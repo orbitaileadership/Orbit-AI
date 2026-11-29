@@ -235,7 +235,7 @@ export function SettingsDialog({ open, tab: initialTab, onClose, email, appName,
       onClose={onClose}
       onClick={(e) => e.target === ref.current && onClose()}
       aria-label="Settings"
-      className="settings-dialog m-auto h-dvh max-h-dvh w-screen max-w-none bg-surface-100 p-0 text-ink shadow-menu backdrop:bg-black/50 sm:h-[min(92dvh,780px)] sm:w-[min(96vw,1040px)] sm:rounded-3xl sm:border sm:border-line"
+      className={`settings-dialog m-auto h-dvh max-h-dvh w-screen max-w-none ${tab === "profile" || tab === "account" ? "bg-[light-dark(var(--info-surface),color-mix(in_srgb,var(--info-surface)_60%,black))]" : "bg-surface-100"} p-0 text-ink shadow-menu backdrop:bg-black/50 sm:h-[min(92dvh,780px)] sm:w-[min(96vw,1040px)] sm:rounded-3xl sm:border sm:border-line`}
     >
       <div className="flex h-full flex-col sm:flex-row">
         <nav className="flex shrink-0 flex-col border-b border-line sm:w-64 sm:border-b-0 sm:border-r" aria-label="Settings sections">
