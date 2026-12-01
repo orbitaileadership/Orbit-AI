@@ -6,7 +6,7 @@
 - Repository / branch / exact commit or PR: orbitaileadership/Orbit-AI, `feature/agent-loop-docs`
 - Working tree: clean
 - What changed and why (brief): added `docs/code_review.md` (reviewer checklist); added the Agent loop section to `AGENTS.md` and narrowed the no-merge safeguard to allow loop merges only; `updater.toml` turns on auto-merge for safe PRs and labels risky ones `needs-human`; `reviewer.toml` reviews against the checklist.
-- Important decisions and their approval source: automatic release of safe changes, approved by Noah and Jake on November 30, 2026 (`docs/DECISIONS.md`).
+- Important decisions and their approval source: automatic release of safe changes, approved by Noah on November 30, 2026 (`docs/DECISIONS.md`).
 - Relevant source files / documents / service records: `AGENTS.md`, `docs/code_review.md`, `.codex/agents/`
 - Checks actually run and results; distinguish synthetic/local from live: all three agent TOML files parse. Documentation and agent config only; no app code changed.
 - Database state: none
