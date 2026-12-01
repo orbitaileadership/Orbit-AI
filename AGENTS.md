@@ -47,6 +47,10 @@ Feature work runs on a `feature/<chat-name>` branch using the three agents in `.
 
 No agent approves its own PR, merges a `needs-human` PR, applies migrations to shared databases or makes paid live calls. A PR that adds a migration is always `needs-human`; the migration is applied to production before that PR merges.
 
+**Every task ends at step 7 or 8.** Opening a PR is never the finish line. Even if a prompt says "open a PR" or "stop at the PR", the updater turns on auto-merge (safe) or adds `needs-human` (risky). The only exception is a prompt that explicitly says "do not merge": then the updater opens the PR without auto-merge and says so.
+
+**Scope.** Commit only what the task needs: the change, tests for it, and the review, tester report, handoff and PR description files. Test harnesses, demo or mini apps, screenshot scripts, screenshots, logs and temporary configs are built in a temporary folder outside the repo and never committed. If the task seems to need something extra (a dependency, new tooling, a refactor or another feature), the updater asks the user before adding it.
+
 ## Commands
 
 Use scripts actually present in `package.json`: `npm run dev`, `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`. Check availability before claiming an end-to-end script exists. Live evaluations/provider checks cost money and require authorization.

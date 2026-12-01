@@ -22,13 +22,17 @@ keep the change to the approved scope, reuse existing components and config, and
 1. Before writing code, make sure the reviewer has written docs/reviews/<branch>.md
    (with "/" replaced by "-"). Build against that checklist.
 2. Make the smallest change that meets the checklist. Add or update tests for the behaviour you change.
+   Don't add dependencies, tooling, refactors or extra features the task didn't ask for; if one seems needed,
+   ask the user first.
 3. Run all four checks and keep the real output:
    npm run lint
    npm run typecheck
    npm test
    npm run build
    Fix failures you caused. If a failure isn't yours, say so with the exact error; don't hide it.
-4. Commit on the feature branch with a clear message.
+4. Before committing, run `git status` and `git diff --stat main...HEAD`. Commit only the change, its tests and the
+   review/report/handoff/PR files. Remove test harnesses, mini apps, screenshot scripts, screenshots, logs and
+   temporary configs (yours or the tester's) from the branch. Then commit with a clear message.
 5. Hand off to student_tester with: what changed, how to start it (`npm run dev`), which screens and flows to try,
    and any synthetic test account or seed data it needs.
 6. Hand off to reviewer with: the commit SHA, the four check results, and the tester's report.
@@ -73,5 +77,8 @@ keep the change to the approved scope, reuse existing components and config, and
    - Risky: `gh pr create --base main --body-file docs/reviews/<branch>-pr.md --label needs-human`. The label must
      be on the PR when it is opened so Slack posts it. Do not turn on auto-merge. Stop and report that the PR is
      waiting for Noah or Jake.
-6. Never approve your own PR, merge with --admin, or remove the needs-human label.
+6. Always finish step 5. Opening the PR is not the end of the task, even if the prompt said "open a PR" or
+   "stop at the PR": a safe change gets auto-merge, a risky one gets needs-human. Skip auto-merge only if the user
+   explicitly said "do not merge", and then say so in your final report.
+7. Never approve your own PR, merge with --admin, or remove the needs-human label.
 """
