@@ -8,7 +8,7 @@ Seeded from the conversation and existing engineering protocol on October 19, 20
 
 | Decision | Owner/source | Date/status |
 |---|---|---|
-| Use `orbitaileadership/Orbit-AI` as the primary repository; old repository is history | Jake's repository migration request; `docs/REPOSITORY_MIGRATION.md` | Confirmed in this chat |
+| Use `orbitaileadership/Orbit-AI` as the primary repository; old repository is history | Jake's repository migration request | Confirmed in this chat |
 | Preserve existing access, login, routing, auth and database behavior while simplifying landing/signup | Jake's approved landing requirements; `docs/PUBLIC_LANDING.md` | Confirmed; implementation restored by migration |
 | Western uses account creation/verification; other Canadian institutions use waitlists; unlisted institutions can be entered manually | Jake's registration brief | Confirmed; retain server validation |
 | Shared Courses and syllabus review are part of the product | Jake's approved scope; `docs/COURSE_WORKSPACE.md` | Confirmed |
@@ -22,7 +22,7 @@ New entry format: decision; owner; date; source/link; affected behavior; what it
 
 ## November 2, 2026 — Topic-based study generation and private prompts
 
-Noah approved concise shared instructions for MCQ, flashcards and short answer: review substantive learning materials and research identified topics with available permitted tools before generation; use syllabi as scope maps, excluding administrative trivia. Respect course-only restrictions and disclose evidence limits. Full system instructions stay server-side, with only a short launch request exposed to the frontend. Noah explicitly authorized deploying this focused change to Orbit. See [handoff](handoffs/2026-11-02-topic-based-study-prompts.md).
+Noah approved concise shared instructions for MCQ, flashcards and short answer: review substantive learning materials and research identified topics with available permitted tools before generation; use syllabi as scope maps, excluding administrative trivia. Respect course-only restrictions and disclose evidence limits. Full system instructions stay server-side, with only a short launch request exposed to the frontend. Noah explicitly authorized deploying this focused change to Orbit. See handoff.
 
 ## October 31, 2026 — Multiple-choice study flow
 
@@ -30,7 +30,7 @@ Noah requested that students click through multiple-choice questions without wai
 
 ## October 28, 2026 — Pause paid large-document infrastructure
 
-Noah chose to keep Supabase on its Free plan for now and revisit the paid Storage plan and hosted document worker in one week. This defers the full 512 MiB production release approved earlier; it does not change the approved feature design or activate billing. The live PDF-only preview remains the production path while the full release gates in [PRODUCTION_LARGE_FILE_ROLLOUT.md](PRODUCTION_LARGE_FILE_ROLLOUT.md) are unmet.
+Noah chose to keep Supabase on its Free plan for now and revisit the paid Storage plan and hosted document worker in one week. This defers the full 512 MiB production release approved earlier; it does not change the approved feature design or activate billing. The live PDF-only preview remains the production path while the full release gates (formerly `PRODUCTION_LARGE_FILE_ROLLOUT.md`, now in Git history) are unmet.
 
 Noah also approved pinning Vercel's Production branch to `codex/pdf-only-production` at `6f6b8e7` after a documentation PR merge auto-deployed schema-dependent main code and surfaced `db_setup` on live file actions. Future main merges should remain Previews until the full rollout gates are met and Production branch tracking is intentionally restored to `main`. This supersedes automatic production deployment from main during the Free-plan pause.
 
@@ -46,7 +46,7 @@ Implementation caps existing entitlements and preserves trial expiry and smaller
 
 ## October 23, 2026 — Centralized Courses Hub
 
-Noah approved revamping Courses into a centralized academic hub inspired by Google Docs, using the supplied Courses Workspace memo and continuing implementation. The core hub organizes courses, upcoming work, materials, assignment folders, chats and study preparation. It supersedes the previous scattered course navigation while retaining existing course records, reviewed evidence and context limits. Study in this iteration prepares unsent chat prompts; advanced adaptive learning and external integrations remain later work. See `COURSES_HUB_PLAN.md`. Approval covers implementation; production release, shared migrations and paid provider checks still require their existing authorization.
+Noah approved revamping Courses into a centralized academic hub inspired by Google Docs, using the supplied Courses Workspace memo and continuing implementation. The core hub organizes courses, upcoming work, materials, assignment folders, chats and study preparation. It supersedes the previous scattered course navigation while retaining existing course records, reviewed evidence and context limits. Study in this iteration prepares unsent chat prompts; advanced adaptive learning and external integrations remain later work. Approval covers implementation; production release, shared migrations and paid provider checks still require their existing authorization.
 
 ## October 19, 2026 — Courses contain folders
 
@@ -79,7 +79,7 @@ Jake explicitly approved deployment of a three-provider vote when Google is unav
 
 ## October 23, 2026 — Courses Workspace revamp approved
 
-The user requested Dashboard / Sections / Quiz, a visual calendar and graded-event resources, then approved the written [revamp plan](COURSES_WORKSPACE_REVAMP_PLAN.md) with “go ahead.” This supersedes the earlier unsent Study setup and Overview/Assignments navigation. Reuse existing folders, evidence retention, eligibility/RLS and reserve → call → reconcile. Supported first integrations use explicit delegated Google/Microsoft refresh and reviewed writes/invitations; Apple uses `.ics` copies, Anki/Quizlet use validated export/import. Continuous background calendar sync, private subscriptions and direct study-app account sync require further design/access; they are not represented as implemented. Implementation permission does not authorize production deployment, shared migration 0022, paid model validation or real invitations.
+The user requested Dashboard / Sections / Quiz, a visual calendar and graded-event resources, then approved the written revamp plan with “go ahead.” This supersedes the earlier unsent Study setup and Overview/Assignments navigation. Reuse existing folders, evidence retention, eligibility/RLS and reserve → call → reconcile. Supported first integrations use explicit delegated Google/Microsoft refresh and reviewed writes/invitations; Apple uses `.ics` copies, Anki/Quizlet use validated export/import. Continuous background calendar sync, private subscriptions and direct study-app account sync require further design/access; they are not represented as implemented. Implementation permission does not authorize production deployment, shared migration 0022, paid model validation or real invitations.
 
 ## October 24, 2026 — Courses workspace simplification
 
