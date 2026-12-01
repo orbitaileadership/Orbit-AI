@@ -1,5 +1,9 @@
 # Orbit AI — approved decisions register
 
+## December 1, 2026 — approve risky PRs from Slack
+
+Noah approved merging `needs-human` PRs from Slack: an `approve` reply in the PR's `#orbit-releases` thread from Noah's or Jake's personal Slack account squash-merges the PR once required checks pass (`.github/workflows/slack-approve.yml`, `scripts/slack-approve.mjs`). The `main` ruleset still applies. An approval counts only when nothing was pushed or force-pushed after the Slack post; otherwise a person merges on GitHub. The shared Orbit AI Slack account cannot approve, because AI tools connect to Slack as it and no agent may approve its own PR.
+
 ## November 30, 2026 — agent loop auto-merges safe changes
 
 Noah approved automatic release through the Codex agent loop in `AGENTS.md`. When the reviewer passes, lint/typecheck/test/build pass and GitHub's required checks pass, the updater turns on GitHub auto-merge, and Vercel deploys `main`. Changes the reviewer marks HUMAN REVIEW REQUIRED, or that touch the "Needs a human" list in `docs/code_review.md` (auth, proxy, login/signup, billing, economics config, migrations, paid live calls), get the `needs-human` label, are posted to Slack, and wait for Noah or Jake. Migrations are applied to production before the PR that needs them merges. Payments stay disabled. Jake to be informed as product owner of releases. This supersedes the earlier rule that no agent merges or deploys.
