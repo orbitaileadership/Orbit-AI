@@ -15,12 +15,20 @@ export function isApproval(text) {
   return typeof text === "string" && APPROVAL.test(text);
 }
 
-/** PR number of a GitHub Slack-app post for this repository, read only from the post's title link. */
+/**
+ * PR number of a GitHub Slack-app post for this repository. Read only from the link GitHub generates: the
+ * attachment's title_link, or the URL at the very start of its title in Slack link markup ("<url|#97 PR title>").
+ * Text after the "|" (the PR title, which the author controls) is never searched.
+ */
 export function prNumberFrom(message, { repo, githubBotUser }) {
   if (!message?.bot_id || message.user !== githubBotUser) return null;
   const escaped = repo.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const pattern = new RegExp(`^https://github\\.com/${escaped}/pull/(\\d+)(?:[?#].*)?$`, "i");
-  const numbers = new Set((message.attachments ?? []).map(a => a.title_link?.match(pattern)?.[1]).filter(Boolean));
+  const url = `https://github\\.com/${escaped}/pull/(\\d+)`;
+  const linkPattern = new RegExp(`^${url}(?:[?#][^\\s|<>]*)?$`, "i");
+  const titlePattern = new RegExp(`^<${url}(?:[?#][^\\s|<>]*)?\\|`, "i");
+  const numbers = new Set((message.attachments ?? [])
+    .flatMap(a => [a.title_link?.match(linkPattern)?.[1], a.title?.match(titlePattern)?.[1]])
+    .filter(Boolean));
   return numbers.size === 1 ? Number([...numbers][0]) : null;
 }
 
@@ -120,7 +128,7 @@ export async function run(env = process.env) {
   const threaded = (await slackPaged("conversations.history", { channel, oldest }, "messages", slackToken)).filter(m => m.reply_count > 0);
   const parents = threaded.filter(m => prNumberFrom(m, { repo, githubBotUser }));
   // IDs only, so a wrong bot setting is visible in the log without exposing message text.
-  for (const m of threaded.filter(m => !parents.includes(m))) console.log(`Skipped threaded post ${m.ts}: user=${m.user ?? "none"} bot_id=${m.bot_id ?? "none"} attachments=${m.attachments?.length ?? 0}.`);
+  for (const m of threaded.filter(m => !parents.includes(m))) console.log(`Skipped threaded post ${m.ts}: user=${m.user ?? "none"} bot_id=${m.bot_id ?? "none"} attachments=${m.attachments?.length ?? 0} fields=${(m.attachments ?? []).map(a => Object.keys(a).sort().join("+")).join(",") || "none"}.`);
   console.log(`Found ${parents.length} GitHub PR post(s) with replies in the last ${LOOKBACK_DAYS} days.`);
   const threads = [];
   for (const parent of parents) threads.push({ parent, replies: await slackPaged("conversations.replies", { channel, ts: parent.ts }, "messages", slackToken) });
