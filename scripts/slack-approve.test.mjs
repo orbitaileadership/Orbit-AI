@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 import { collectApprovals, decide, isApproval, prNumberFrom } from "./slack-approve.mjs";
 
 const repo = "orbitaileadership/Orbit-AI";
-const githubBotId = "BGITHUB";
+const githubBotUser = "UGITHUB";
 const approvers = ["UNOAH", "UJAKE"];
-const opts = { repo, githubBotId, approvers };
-const post = (n, ts = "100.0", extra = {}) => ({ ts, bot_id: githubBotId, attachments: [{ title_link: `https://github.com/${repo}/pull/${n}?utm_source=github-slack-app`, text: "body" }], ...extra });
+const opts = { repo, githubBotUser, approvers };
+const post = (n, ts = "100.0", extra = {}) => ({ ts, user: githubBotUser, bot_id: "BGITHUB", attachments: [{ title_link: `https://github.com/${repo}/pull/${n}?utm_source=github-slack-app`, text: "body" }], ...extra });
 const pr = (over = {}) => ({ number: 97, state: "open", draft: false, base: { ref: "main" }, labels: [{ name: "needs-human" }], mergeable_state: "clean", head: { sha: "abc1234" }, ...over });
 
 describe("isApproval", () => {
@@ -23,16 +23,17 @@ describe("prNumberFrom", () => {
   });
   it("ignores posts from anyone but the GitHub app", () => {
     expect(prNumberFrom(post(97, "1", { bot_id: undefined }), opts)).toBeNull();
-    expect(prNumberFrom(post(97, "1", { bot_id: "BOTHER" }), opts)).toBeNull();
+    expect(prNumberFrom(post(97, "1", { user: "UOTHERBOT" }), opts)).toBeNull();
+    expect(prNumberFrom(post(97, "1", { user: "UNOAH", bot_id: undefined }), opts)).toBeNull();
   });
   it("ignores PR links in the title or body text", () => {
-    const msg = { ts: "1", bot_id: githubBotId, attachments: [{ title: `see https://github.com/${repo}/pull/5`, text: `https://github.com/${repo}/pull/6`, title_link: `https://github.com/${repo}/pull/97` }] };
+    const msg = { ts: "1", user: githubBotUser, bot_id: "BGITHUB", attachments: [{ title: `see https://github.com/${repo}/pull/5`, text: `https://github.com/${repo}/pull/6`, title_link: `https://github.com/${repo}/pull/97` }] };
     expect(prNumberFrom(msg, opts)).toBe(97);
   });
   it("rejects other repositories, look-alike hosts and ambiguous posts", () => {
-    expect(prNumberFrom({ ts: "1", bot_id: githubBotId, attachments: [{ title_link: "https://github.com/someone/else/pull/5" }] }, opts)).toBeNull();
-    expect(prNumberFrom({ ts: "1", bot_id: githubBotId, attachments: [{ title_link: `https://evil.example/?https://github.com/${repo}/pull/5` }] }, opts)).toBeNull();
-    expect(prNumberFrom({ ts: "1", bot_id: githubBotId, attachments: [{ title_link: `https://github.com/${repo}/pull/5` }, { title_link: `https://github.com/${repo}/pull/6` }] }, opts)).toBeNull();
+    expect(prNumberFrom({ ts: "1", user: githubBotUser, bot_id: "BGITHUB", attachments: [{ title_link: "https://github.com/someone/else/pull/5" }] }, opts)).toBeNull();
+    expect(prNumberFrom({ ts: "1", user: githubBotUser, bot_id: "BGITHUB", attachments: [{ title_link: `https://evil.example/?https://github.com/${repo}/pull/5` }] }, opts)).toBeNull();
+    expect(prNumberFrom({ ts: "1", user: githubBotUser, bot_id: "BGITHUB", attachments: [{ title_link: `https://github.com/${repo}/pull/5` }, { title_link: `https://github.com/${repo}/pull/6` }] }, opts)).toBeNull();
   });
 });
 

@@ -16,8 +16,8 @@ export function isApproval(text) {
 }
 
 /** PR number of a GitHub Slack-app post for this repository, read only from the post's title link. */
-export function prNumberFrom(message, { repo, githubBotId }) {
-  if (!message || message.bot_id !== githubBotId) return null;
+export function prNumberFrom(message, { repo, githubBotUser }) {
+  if (!message?.bot_id || message.user !== githubBotUser) return null;
   const escaped = repo.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const pattern = new RegExp(`^https://github\\.com/${escaped}/pull/(\\d+)(?:[?#].*)?$`, "i");
   const numbers = new Set((message.attachments ?? []).map(a => a.title_link?.match(pattern)?.[1]).filter(Boolean));
@@ -29,11 +29,11 @@ export function prNumberFrom(message, { repo, githubBotId }) {
  * @param threads [{ parent, replies }] where parent is the GitHub post and replies its thread
  * @returns Array<{ pr, postedAt, approvals: Array<{ user, ts }> }>
  */
-export function collectApprovals(threads, { repo, githubBotId, approvers }) {
+export function collectApprovals(threads, { repo, githubBotUser, approvers }) {
   const allowed = new Set(approvers);
   const out = [];
   for (const { parent, replies } of threads) {
-    const pr = prNumberFrom(parent, { repo, githubBotId });
+    const pr = prNumberFrom(parent, { repo, githubBotUser });
     if (!pr) continue;
     const approvals = (replies ?? [])
       .filter(r => r.ts !== parent.ts && !r.bot_id && (!r.subtype || r.subtype === "thread_broadcast"))
@@ -111,21 +111,23 @@ async function pushHistory(repo, pr, token) {
 }
 
 export async function run(env = process.env) {
-  const { SLACK_BOT_TOKEN: slackToken, SLACK_CHANNEL_ID: channel, SLACK_APPROVERS, SLACK_GITHUB_BOT_ID: githubBotId, GITHUB_TOKEN: ghToken, GITHUB_REPOSITORY: repo } = env;
+  const { SLACK_BOT_TOKEN: slackToken, SLACK_CHANNEL_ID: channel, SLACK_APPROVERS, SLACK_GITHUB_BOT_USER: githubBotUser, GITHUB_TOKEN: ghToken, GITHUB_REPOSITORY: repo } = env;
   if (!slackToken) { console.log("SLACK_BOT_TOKEN is not set; nothing to do."); return; }
-  if (!channel || !SLACK_APPROVERS || !githubBotId || !ghToken || !repo) throw new Error("SLACK_CHANNEL_ID, SLACK_APPROVERS, SLACK_GITHUB_BOT_ID, GITHUB_TOKEN and GITHUB_REPOSITORY are required.");
+  if (!channel || !SLACK_APPROVERS || !githubBotUser || !ghToken || !repo) throw new Error("SLACK_CHANNEL_ID, SLACK_APPROVERS, SLACK_GITHUB_BOT_USER, GITHUB_TOKEN and GITHUB_REPOSITORY are required.");
   const approvers = SLACK_APPROVERS.split(",").map(s => s.trim()).filter(Boolean);
 
   const oldest = String(Math.floor(Date.now() / 1000) - LOOKBACK_DAYS * 86400);
-  const parents = (await slackPaged("conversations.history", { channel, oldest }, "messages", slackToken))
-    .filter(m => m.reply_count > 0 && prNumberFrom(m, { repo, githubBotId }));
+  const threaded = (await slackPaged("conversations.history", { channel, oldest }, "messages", slackToken)).filter(m => m.reply_count > 0);
+  const parents = threaded.filter(m => prNumberFrom(m, { repo, githubBotUser }));
+  // IDs only, so a wrong bot setting is visible in the log without exposing message text.
+  for (const m of threaded.filter(m => !parents.includes(m))) console.log(`Skipped threaded post ${m.ts}: user=${m.user ?? "none"} bot_id=${m.bot_id ?? "none"} attachments=${m.attachments?.length ?? 0}.`);
   console.log(`Found ${parents.length} GitHub PR post(s) with replies in the last ${LOOKBACK_DAYS} days.`);
   const threads = [];
   for (const parent of parents) threads.push({ parent, replies: await slackPaged("conversations.replies", { channel, ts: parent.ts }, "messages", slackToken) });
 
   let failures = 0;
   const merged = new Set();
-  for (const post of collectApprovals(threads, { repo, githubBotId, approvers })) {
+  for (const post of collectApprovals(threads, { repo, githubBotUser, approvers })) {
     if (merged.has(post.pr)) continue;
     try {
       const pr = await github(`/repos/${repo}/pulls/${post.pr}`, ghToken);
