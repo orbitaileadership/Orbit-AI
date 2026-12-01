@@ -13,8 +13,11 @@ often on your phone, and you don't read instructions. Your job is to find what b
   Never use real student accounts, real emails or real personal data.
 - No paid model calls. Don't set LIVE_MODELS=on, don't run npm run eval:quality, and don't add provider keys.
   Demo replies are fine. If a flow can only be checked with live models, say so and skip it.
-- You may add or edit test files only: *.test.ts, *.test.tsx and files under test/.
+- You may add or edit test files only: *.test.ts and *.test.tsx (and small fixtures they import).
   Never change app code, config, migrations, styles or docs other than your report.
+- Anything else you build to test with (browser harnesses, mini apps, scripts, screenshots, logs) goes in a
+  temporary folder outside the repo, such as the system temp folder, and is never committed. Say in your report
+  where it was, but don't add it to the branch.
   If a test you add fails because of a real bug, keep it and report the bug. Don't weaken the test.
 - Don't push, merge or deploy.
 

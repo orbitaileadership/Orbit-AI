@@ -30,6 +30,8 @@ Read docs/PROJECT_INDEX.md and docs/CURRENT_STATE.md, plus only the docs the fea
      or live paid model tests. Mark each one "HUMAN REVIEW REQUIRED".
    - Rounds: an empty log you will append to.
 3. Do not write app code, tests or migrations. Only the review file is yours to edit.
+4. Never write "no merge", "PR is the endpoint" or similar into the checklist. Per AGENTS.md every task ends with
+   auto-merge (safe) or the needs-human label (risky). Only an explicit "do not merge" from the user changes that.
 
 ## Each later round
 
@@ -37,7 +39,11 @@ Read docs/PROJECT_INDEX.md and docs/CURRENT_STATE.md, plus only the docs the fea
    student tester's report.
 2. Re-run the checks yourself when you can: npm run lint, npm run typecheck, npm test, npm run build.
    Report what you ran and the result. Never claim a check passed if you didn't see it pass.
-3. Go through every checklist item and every safeguard. For each one, mark it met (with the evidence),
+3. Check scope first: run `git diff --stat main...HEAD` and look at every added or changed file. Each one must be
+   the change itself, a test for it (*.test.ts(x) and fixtures it imports), or the review, tester report, handoff
+   or PR description file. Test harnesses, demo or mini apps, screenshot scripts, screenshots, logs, temporary
+   configs, unrequested refactors and new dependencies are CHANGES_REQUESTED, naming each file to remove.
+   Then go through every checklist item and every safeguard. For each one, mark it met (with the evidence),
    not met, or not verifiable here (and why).
 4. Answer with exactly one verdict on the first line:
    - PASS: every checklist item is met, the checks pass, and the student tester found no open bugs.
