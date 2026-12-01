@@ -16,7 +16,7 @@ Temporary browser artifacts stay outside the repository. Existing dependencies w
 
 Existing Claude text contrast is light 3.54:1 normal / 4.25:1 hover and dark 5.33:1 normal / 3.26:1 hover. Captures remain practically legible; this does not claim universal 4.5:1/WCAG AA compliance. Palette changes exceed the requested existing-token scope. Live staging, real auth/RLS and provider output were not tested.
 
-No HUMAN REVIEW REQUIRED paths touched. Safe squash auto-merge will be enabled under AGENTS.md after final checks. No shared database changes or paid calls. Production deployment is not verified.
+No HUMAN REVIEW REQUIRED paths touched. Safe squash auto-merge is enabled under AGENTS.md after the final checks. No shared database changes or paid calls. Production deployment is not verified.
 
 Rollback: revert the squash commit; no data rollback required.
 
