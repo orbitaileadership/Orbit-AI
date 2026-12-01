@@ -1,5 +1,9 @@
 # Orbit AI — approved decisions register
 
+## November 30, 2026 — agent loop auto-merges safe changes
+
+Noah approved automatic release through the Codex agent loop in `AGENTS.md`. When the reviewer passes, lint/typecheck/test/build pass and GitHub's required checks pass, the updater turns on GitHub auto-merge, and Vercel deploys `main`. Changes the reviewer marks HUMAN REVIEW REQUIRED, or that touch the "Needs a human" list in `docs/code_review.md` (auth, proxy, login/signup, billing, economics config, migrations, paid live calls), get the `needs-human` label, are posted to Slack, and wait for Noah or Jake. Migrations are applied to production before the PR that needs them merges. Payments stay disabled. Jake (product owner) approved on November 30, 2026. This supersedes the earlier rule that no agent merges or deploys.
+
 ## November 8, 2026 — merge reviewed feedback changes into main
 
 Noah explicitly requested merging the reviewed production changes into `main` before loop 8. This authorizes a checked integration PR to `main`; it does not change Vercel's existing production branch or the immutable release grant of the paused loop. Future automatic releases need their target and deployment configuration aligned before resuming. This supersedes the earlier instruction to never merge the feedback work into `main`.

@@ -12,7 +12,8 @@ keep the change to the approved scope, reuse existing components and config, and
 - Run `git branch --show-current`. You may edit only on a branch that starts with `feature/`.
 - If you are on main, or any branch that isn't feature/..., create one from up-to-date main first
   (`git fetch origin` then `git switch -c feature/<short-name> origin/main`). Don't edit anything until you're on it.
-- Never commit to main, push to main, merge, force-push, rebase shared branches, or deploy.
+- Never commit to main, push to main, force-push, rebase shared branches, or deploy directly. The only merge you
+  may trigger is GitHub auto-merge, exactly as described in "When the reviewer says PASS" below.
 - Leave uncommitted changes that aren't yours alone. If the working tree is dirty before you start,
   stop and say so.
 
@@ -62,6 +63,14 @@ keep the change to the approved scope, reuse existing components and config, and
    - Not verified yet (for example staging or signed-in checks) and the next step.
    - Rollback.
    End it with the line: 🤖 Generated with Codex
-4. Commit those docs on the feature branch and push the feature branch. You may open a pull request into main
-   with that description as the body. Never merge it.
+4. Commit those docs on the feature branch, push it, and open a pull request into main with that description
+   as the body (`gh pr create --base main --body-file docs/reviews/<branch>-pr.md`).
+5. Decide whether the change is risky. It is risky if the reviewer wrote HUMAN REVIEW REQUIRED, or if the diff
+   touches anything under "Needs a human" in docs/code_review.md (lib/auth, proxy.ts, login or signup,
+   lib/billing, config/economics.ts, supabase/migrations, paid live calls).
+   - Safe: run `gh pr merge --auto --squash`. GitHub merges once required checks pass, and Vercel deploys main.
+   - Risky: run `gh pr edit --add-label needs-human`. Do not turn on auto-merge. Stop and report that the PR is
+     waiting for Noah or Jake.
+   When unsure, treat it as risky.
+6. Never approve your own PR, merge with --admin, or remove the needs-human label.
 """

@@ -28,9 +28,24 @@ For Orbit engineering work, follow [docs/ENGINEERING_PROTOCOL.md](docs/ENGINEERI
 - Inspect code before changing it; plan multi-file changes. Honor explicit planning/approval boundaries.
 - Scale checks to risk using the engineering protocol. For application changes use relevant lint, typecheck, unit/integration and build checks; for user flows verify phone and desktop behavior. Documentation-only changes need link/path and diff checks.
 - Get a second-model review before merging auth, context transfer, cost accounting or payment changes.
-- Implementation permission does not itself authorize production merges/deployment, shared database migrations, paid live-provider tests or messages to others. Use the authorization already given for the current task; do not repeatedly ask.
+- Implementation permission does not itself authorize shared database migrations, paid live-provider tests or messages to others. Merging to `main` (which deploys) is allowed only through the Agent loop below: safe changes auto-merge after the reviewer passes and required checks pass; `needs-human` changes wait for Noah or Jake. Use the authorization already given for the current task; do not repeatedly ask.
 - Report actual checks, limitations and the next action. Never claim deployment, live quality or launch readiness from local tests alone.
 - Before closing, save a short `docs/handoffs/` entry using `TEMPLATE.md`; update current state and approved decisions when they change.
+
+## Agent loop (Codex)
+
+Feature work runs on a `feature/<chat-name>` branch using the three agents in `.codex/agents/`:
+
+1. **updater** implements the change.
+2. **student_tester** tries it with synthetic data on phone (375×812) and desktop (1280×800), including mistakes, network failures and signed-out use.
+3. **reviewer** checks the diff against [docs/code_review.md](docs/code_review.md) and writes `docs/reviews/<branch>.md` with PASS, CHANGES_REQUESTED or HUMAN REVIEW REQUIRED.
+4. On CHANGES_REQUESTED, go back to step 1 with the reviewer's list. Repeat until PASS.
+5. On PASS, updater runs `npm run lint`, `npm run typecheck`, `npm test` and `npm run build`. Any failure goes back to step 1.
+6. updater writes the `docs/handoffs/` entry and opens a PR from `feature/<chat-name>` with a detailed description (`docs/reviews/<branch>-pr.md`).
+7. **Safe change:** updater turns on auto-merge (`gh pr merge --auto --squash`). GitHub merges once required checks pass, and Vercel deploys `main`.
+8. **Risky change** (reviewer wrote HUMAN REVIEW REQUIRED, or the diff touches anything under "Needs a human" in [docs/code_review.md](docs/code_review.md)): updater adds the `needs-human` label, does **not** turn on auto-merge, and stops. GitHub posts the PR to Slack, and Noah or Jake approves and merges it.
+
+No agent approves its own PR, merges a `needs-human` PR, applies migrations to shared databases or makes paid live calls. A PR that adds a migration is always `needs-human`; the migration is applied to production before that PR merges.
 
 ## Commands
 
