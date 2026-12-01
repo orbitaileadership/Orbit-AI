@@ -1,0 +1,33 @@
+name: Daily Slack summary
+
+# Every morning: post one message to #orbit-releases listing the PRs merged to main in the last 24 hours
+# and what each one changed. Nothing is posted on days with no merges. See scripts/daily-summary.mjs.
+on:
+  schedule:
+    # 14:00 UTC = 9:00 AM Toronto in winter (10:00 AM in summer).
+    - cron: '0 14 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  summary:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/daily-summary.mjs
+        env:
+          # Same Orbit Approvals Slack app as Slack approvals; needs the chat:write scope to post.
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+          # #orbit-releases
+          SLACK_CHANNEL_ID: C0CN7BXCQ91
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
