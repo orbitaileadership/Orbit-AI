@@ -1405,9 +1405,9 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
           </button>
         </div>
         <div className="px-3">
-          <button onClick={newChat} className={`group/new flex w-full items-center gap-3 px-3 py-2.5 text-left text-[15px] transition hover:bg-surface-200 ${theme.itemClass}`}>
+          <button onClick={newChat} className={`group/new flex w-full items-center gap-3 px-3 py-2.5 text-left text-[15px] text-brand transition hover:bg-surface-200 hover:text-brand-strong ${theme.itemClass}`}>
             {theme.newChatAccent ? (
-              <span aria-hidden className="-ml-0.5 grid h-[22px] w-[22px] place-items-center rounded-full bg-brand text-on-brand transition-transform group-hover/new:rotate-90">
+              <span aria-hidden className="-ml-0.5 grid h-[22px] w-[22px] place-items-center rounded-full transition-transform group-hover/new:rotate-90">
                 <svg viewBox="0 0 16 16" width="12" height="12"><path d="M8 3v10M3 8h10" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
               </span>
             ) : (
