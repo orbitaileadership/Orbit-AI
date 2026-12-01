@@ -113,7 +113,7 @@ The Vercel preview built successfully: https://orbit-ai-git-fix-github-context-b
 
 ### Complete legacy migration
 
-The subsequent migration restores all source updates from legacy main b6cc5b1 and the final legacy context-fix branch 87479e3 onto the organization's existing main history. The original organization snapshot 938904f has the exact same tree as legacy b758dd6. A no-file-change merge links that matching baseline, followed by a normal three-way merge of the final legacy branch. The resulting runtime source, assets, tests and migration files match 87479e3 exactly; newer organization validation notes are retained. See REPOSITORY_MIGRATION.md for the completeness checks. The user confirmed both deployments use the same Supabase database; no shared database changes were executed by this source migration.
+The subsequent migration restores all source updates from legacy main b6cc5b1 and the final legacy context-fix branch 87479e3 onto the organization's existing main history. The original organization snapshot 938904f has the exact same tree as legacy b758dd6. A no-file-change merge links that matching baseline, followed by a normal three-way merge of the final legacy branch. The resulting runtime source, assets, tests and migration files match 87479e3 exactly; newer organization validation notes are retained. See Git history (removed `docs/REPOSITORY_MIGRATION.md`) for the completeness checks. The user confirmed both deployments use the same Supabase database; no shared database changes were executed by this source migration.
 
 ### Syllabus PDF imports
 

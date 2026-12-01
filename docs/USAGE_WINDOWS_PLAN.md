@@ -24,4 +24,4 @@ Independent `gpt-6-astra` review completed. Fixed settlement synchronization, le
 
 Migration `0023_usage_windows.sql` was applied and verified on production Supabase after Noah requested deployment. Originally numbered 0022, it was renumbered without SQL changes to avoid the concurrently released Courses migration. Do not reapply merely for renumbering. It protects older callers immediately as well. Do not deploy the new caller without the migration or remove the guarded SQL functions when reverting UI code. No subscription payments or balance grants are part of this migration.
 
-Local validation and remaining staging checks are recorded in [the handoff](handoffs/2026-10-23-usage-windows.md). True multi-session PostgreSQL contention and signed-in staging behavior remain unverified; in-memory SQL checks are synthetic.
+Local validation and remaining staging checks are recorded in the handoff. True multi-session PostgreSQL contention and signed-in staging behavior remain unverified; in-memory SQL checks are synthetic.

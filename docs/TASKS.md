@@ -74,7 +74,7 @@ Status: `[ ]` todo · `[~]` in progress · `[x]` done. Keep optional features of
 - [x] Recheck AI-memory consent and add transactional database enforcement (migration 0013).
 - [x] Gate unmatched attachment/scanned-page fallbacks and omit zero-match saved facts.
 - [ ] Apply 0013 to staging before deployment; validate a synthetic video and live preference changes.
-See JAKE_MERGE_FIXES.md for migration-order caveats and validation limits.
+Migration-order caveats were in the removed `JAKE_MERGE_FIXES.md` (Git history).
 
 ## Orbit mode (Jake, October 15)
 - [x] Separate Orbit interface and saved text conversations; four independent no-self ballots.

@@ -26,10 +26,10 @@ Approved requirements describe intended behavior. Current code and tests establi
 | Orbit Mode | `docs/ORBIT_MODE.md`, `lib/orbit/`, `app/api/orbit/`, `components/orbit-chat.tsx`, `config/orbit.ts`, migration `0014` |
 | Plugins / integrations | `docs/INTEGRATIONS.md`, `lib/plugins/`, `lib/connectors/`, auth/OAuth routes and relevant tests |
 | Response quality | `docs/RESPONSE_QUALITY.md`, `config/quality.ts`, `benchmarks/`, provider adapters and tests |
-| Branding / interface | `app/globals.css`, `components/brand.tsx`, `config/themes.ts`, `public/brand/`, `public/providers/`, `public/institutions/`, `docs/INSTITUTION_ASSETS.json` |
+| Branding / interface | `app/globals.css`, `components/brand.tsx`, `config/themes.ts`, `public/brand/`, `public/providers/`, `public/institutions/` |
 | Deployment / schema | `docs/ACCESS_AND_ENVIRONMENTS.md`, actual deployment/schema records, `.env.example`, `package.json`, ALL `supabase/migrations/`; old `docs/SETUP.md` needs reconciliation |
 | Local large-document worker | `docs/LOCAL_DOCUMENT_WORKER.md`, `docs/LARGE_FILE_PREVIEW_PLAN.md`, `compose.document-worker.yml`, migration `0026` |
-| Repository history | `docs/REPOSITORY_MIGRATION.md`, `docs/JAKE_MERGE_FIXES.md`, Git history, linked issues/PRs; old repo is reference only |
+| Repository history | Git history, linked issues/PRs; old repo is reference only |
 
 ## Workspace workflow
 
@@ -40,7 +40,7 @@ See `PROJECT_WORKFLOW.md` for focused chats, branches and archive steps. `AGENT_
 - `CURRENT_STATE.md`: update after verified changes; keep current facts and a short next-action list.
 - `DECISIONS.md`: record approved lasting decisions, owner/date/source, and superseded decisions.
 - `ACCESS_AND_ENVIRONMENTS.md`: non-secret service locations, owners, environments and access gaps.
-- `handoffs/`: one dated summary per task. Old summaries are history, loaded only when needed.
+- `handoffs/`: one dated summary per task, written from `handoffs/TEMPLATE.md`. Summaries before November 30, 2026 were removed; they remain in Git history.
 
 ## External source register
 
@@ -51,6 +51,5 @@ See `PROJECT_WORKFLOW.md` for focused chats, branches and archive steps. `AGENT_
 | Vercel deployment records | Add non-secret dashboard URL in access map | Not included in a Git clone |
 | Supabase applied-schema history and policies | Noah to maintain access and applied-migration record | File presence alone is insufficient |
 | GitHub issues / PRs | New repository's Issues / Pull requests | Link relevant item in each handoff |
-| Historical engineering conversation | `handoffs/2026-10-19-history.md` summarizes the known outcomes | Full transcript is optional private reference, not required context |
 
 Do not upload every source to every chat. Keep the full repository available and let each task read what it needs. Synced `sources/` folders are read-only reference material.

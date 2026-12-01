@@ -134,7 +134,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 <!-- END:nextjs-agent-rules -->
 
 ## Jake merge-compatible fixes (Oct 15)
-Read `docs/JAKE_MERGE_FIXES.md`. Migration 0013 is required for atomic AI-memory consent. Video generation must pass
+Migration 0013 is required for atomic AI-memory consent. Video generation must pass
 full-input counting and the shared context ceiling. Preserve main's v2 billing/analytics migrations; do not restore the
 removed legacy 0009_smart_context.sql. Ordinary course material uses a smaller allowance; whole-file tasks expand explicitly.
 

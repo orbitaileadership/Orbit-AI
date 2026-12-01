@@ -72,4 +72,4 @@ npx supabase --workdir .local-supabase stop
 - File stays queued: run another worker check; inspect status and attempts without logging document contents.
 - Office preview differs from original: LibreOffice may alter proprietary effects or fonts. Keep the original downloadable.
 
-See [the implementation plan](LARGE_FILE_PREVIEW_PLAN.md) and [local validation handoff](handoffs/2026-10-27-local-supabase-document-worker.md) for release gates and extraction bounds.
+See [the implementation plan](LARGE_FILE_PREVIEW_PLAN.md) and local validation handoff for release gates and extraction bounds.
