@@ -30,6 +30,14 @@ describe("prNumberFrom", () => {
     const msg = { ts: "1", user: githubBotUser, bot_id: "BGITHUB", attachments: [{ title: `see https://github.com/${repo}/pull/5`, text: `https://github.com/${repo}/pull/6`, title_link: `https://github.com/${repo}/pull/97` }] };
     expect(prNumberFrom(msg, opts)).toBe(97);
   });
+  it("reads the link GitHub puts at the start of the title in Slack link markup", () => {
+    const titled = (title) => ({ ts: "1", user: githubBotUser, bot_id: "BGITHUB", attachments: [{ title, pretext: "Pull request opened" }] });
+    expect(prNumberFrom(titled(`<https://github.com/${repo}/pull/97?utm_source=github-slack-app&amp;utm_medium=notifications|#97 Risky-merge test>`), opts)).toBe(97);
+    // The PR title (after "|") is author-controlled and must never supply the number.
+    expect(prNumberFrom(titled(`<https://github.com/${repo}/pull/97|#97 see <https://github.com/${repo}/pull/5|x>>`), opts)).toBe(97);
+    expect(prNumberFrom(titled(`#97 <https://github.com/${repo}/pull/5|x>`), opts)).toBeNull();
+    expect(prNumberFrom(titled(`<https://github.com/someone/else/pull/5|#5>`), opts)).toBeNull();
+  });
   it("rejects other repositories, look-alike hosts and ambiguous posts", () => {
     expect(prNumberFrom({ ts: "1", user: githubBotUser, bot_id: "BGITHUB", attachments: [{ title_link: "https://github.com/someone/else/pull/5" }] }, opts)).toBeNull();
     expect(prNumberFrom({ ts: "1", user: githubBotUser, bot_id: "BGITHUB", attachments: [{ title_link: `https://evil.example/?https://github.com/${repo}/pull/5` }] }, opts)).toBeNull();
