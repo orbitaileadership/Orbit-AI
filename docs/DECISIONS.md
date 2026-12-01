@@ -2,7 +2,7 @@
 
 ## December 1, 2026 — approve risky PRs from Slack
 
-Noah approved merging `needs-human` PRs from Slack: an `approve` reply in the PR's `#orbit-releases` thread from Noah, Jake or the shared Orbit AI Slack account squash-merges the PR once required checks pass (`.github/workflows/slack-approve.yml`, `scripts/slack-approve.mjs`). The `main` ruleset still applies. An approval counts only when nothing was pushed or force-pushed after the Slack post; otherwise a person merges on GitHub. Noah chose to include the shared Orbit AI account, so anyone or any tool signed in to Slack as it can approve a release.
+Noah approved merging `needs-human` PRs from Slack: an `approve` reply in the PR's `#orbit-releases` thread from Noah's or Jake's personal Slack account squash-merges the PR once required checks pass (`.github/workflows/slack-approve.yml`, `scripts/slack-approve.mjs`). The `main` ruleset still applies. An approval counts only when nothing was pushed or force-pushed after the Slack post; otherwise a person merges on GitHub. The shared Orbit AI Slack account cannot approve, because AI tools connect to Slack as it and no agent may approve its own PR.
 
 ## November 30, 2026 — agent loop auto-merges safe changes
 
