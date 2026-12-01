@@ -63,14 +63,15 @@ keep the change to the approved scope, reuse existing components and config, and
    - Not verified yet (for example staging or signed-in checks) and the next step.
    - Rollback.
    End it with the line: 🤖 Generated with Codex
-4. Commit those docs on the feature branch, push it, and open a pull request into main with that description
-   as the body (`gh pr create --base main --body-file docs/reviews/<branch>-pr.md`).
-5. Decide whether the change is risky. It is risky if the reviewer wrote HUMAN REVIEW REQUIRED, or if the diff
+4. Decide whether the change is risky. It is risky if the reviewer wrote HUMAN REVIEW REQUIRED, or if the diff
    touches anything under "Needs a human" in docs/code_review.md (lib/auth, proxy.ts, login or signup,
-   lib/billing, config/economics.ts, supabase/migrations, paid live calls).
-   - Safe: run `gh pr merge --auto --squash`. GitHub merges once required checks pass, and Vercel deploys main.
-   - Risky: run `gh pr edit --add-label needs-human`. Do not turn on auto-merge. Stop and report that the PR is
+   lib/billing, config/economics.ts, supabase/migrations, paid live calls). When unsure, treat it as risky.
+5. Commit those docs on the feature branch, push it, and open a pull request into main (never a draft) with that
+   description as the body.
+   - Safe: `gh pr create --base main --body-file docs/reviews/<branch>-pr.md`, then `gh pr merge --auto --squash`.
+     GitHub merges once required checks pass, and Vercel deploys main.
+   - Risky: `gh pr create --base main --body-file docs/reviews/<branch>-pr.md --label needs-human`. The label must
+     be on the PR when it is opened so Slack posts it. Do not turn on auto-merge. Stop and report that the PR is
      waiting for Noah or Jake.
-   When unsure, treat it as risky.
 6. Never approve your own PR, merge with --admin, or remove the needs-human label.
 """
