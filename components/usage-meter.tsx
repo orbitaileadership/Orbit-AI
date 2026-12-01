@@ -62,6 +62,7 @@ export function UsageMeter({ usage, size = "compact", children }: { usage: Usage
   const accountLeft = Math.max(0, 100 - usedPercent(usage));
   const labels = { daily: 'Daily', weekly: 'Weekly', monthly: 'Monthly' };
   const periods = { daily: 'Past 24 hours', weekly: 'Past 7 days', monthly: 'Past 30 days' };
+  const recoveryPeriods = { daily: '24 hours', weekly: '7 days', monthly: '30 days' };
   return <div className={`rounded-2xl border border-line bg-surface-100 ${large ? 'p-5' : 'p-3.5'}`}>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h3 className={`${large ? 'text-base' : 'text-sm'} font-medium`}>Usage limits</h3>
@@ -81,6 +82,7 @@ export function UsageMeter({ usage, size = "compact", children }: { usage: Usage
             <div className="h-full rounded-full transition-[width,background-color] duration-500 motion-reduce:transition-none" style={{ width: `${left}%`, background: TONE[tone] }} />
           </div>
           <div className="mt-1.5 flex flex-wrap justify-between gap-1 text-[11px] text-ink-subtle"><span>{periods[window.key]}</span><span>{left <= 0 ? 'Limit reached' : TONE_LABEL[tone]}</span></div>
+          {large && <p className="mt-1 text-[11px] text-ink-subtle">Frees up gradually over the next {recoveryPeriods[window.key]}.</p>}
           {large && window.nextReleaseAt && <p className="mt-1 text-[11px] text-ink-subtle">Usage starts freeing up {new Date(window.nextReleaseAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}.</p>}
           {window.heldPercent > 0 && <p className="mt-1 text-[11px] text-ink-subtle">Includes {window.heldPercent < 1 ? '<1' : Math.ceil(window.heldPercent)}% held for work in progress.</p>}
           {usage.canViewCosts && window.costs && <p className="mt-1 text-[11px] text-ink-muted">Admin · US${((window.costs.spent + window.costs.reserved) / 1e6).toFixed(2)} used/held of US${(window.costs.limit / 1e6).toFixed(2)}</p>}
