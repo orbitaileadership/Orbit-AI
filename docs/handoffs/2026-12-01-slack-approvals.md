@@ -7,7 +7,7 @@
 - Working tree: clean
 - What changed and why (brief): GitHub's Slack app does not send thread replies to GitHub (tested on PR #97), so `.github/workflows/slack-approve.yml` runs `scripts/slack-approve.mjs` every 5 minutes. It reads the channel, takes the PR number only from the GitHub app's title link, and squash-merges via REST pinned to the head SHA when the PR is `clean`. An approval counts only if the head was pushed before the Slack post and nothing was force-pushed after it. Each PR is handled separately, so one failure doesn't block others.
 - Important decisions and their approval source: Noah chose Slack approvals (option A) and allowed only Noah's and Jake's personal Slack accounts (the shared Orbit AI account is excluded) (`docs/DECISIONS.md`, Dec 1).
-- Relevant source files / documents / service records: Slack channel C0CN7BXCQ91; GitHub Slack app bot ID B0CN8ADKEVB; `SLACK_BOT_TOKEN` repository secret (Slack app with `channels:history`, invited to the channel).
+- Relevant source files / documents / service records: Slack channel C0CN7BXCQ91; GitHub Slack app bot user U0CN7C7T4F5; `SLACK_BOT_TOKEN` repository secret (Slack app with `channels:history`, invited to the channel).
 - Checks actually run and results; distinguish synthetic/local from live: unit tests for parsing and decisions pass locally; eslint passes; second-model review (Sonnet) findings on PR-number parsing, push-time checks, guard dependency and per-PR errors were fixed. Not yet run against live Slack/GitHub.
 - Database state: none
 - Release state: not deployed

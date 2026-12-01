@@ -34,8 +34,8 @@ jobs:
           SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
           # #orbit-releases
           SLACK_CHANNEL_ID: C0CN7BXCQ91
-          # The GitHub Slack app's bot ID; only its posts are treated as PR posts.
-          SLACK_GITHUB_BOT_ID: B0CN8ADKEVB
+          # The GitHub Slack app's bot user (@github); only its posts are treated as PR posts.
+          SLACK_GITHUB_BOT_USER: U0CN7C7T4F5
           # Who may approve: Noah and Jake's personal Slack accounts only. The shared Orbit AI account is left out
           # on purpose: AI tools connect to Slack as it, and no agent may approve its own PR.
           SLACK_APPROVERS: U0CF5SC3T08,U0CE58JGU3V
