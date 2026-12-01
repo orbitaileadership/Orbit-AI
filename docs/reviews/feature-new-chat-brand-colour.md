@@ -1,3 +1,5 @@
+PASS
+
 # New chat brand colour — done checklist
 
 - Branch: `feature/new-chat-brand-colour` (base `25f5930`).
@@ -25,4 +27,21 @@ No human-sensitive source change is expected. Auth/sign-up/eligibility, `lib/bil
 
 ## Rounds
 
-No implementation review yet.
+### Round 1 — December 1, 2026 — `5b30c7dc2e9c3af385e873e3bcf9de13d202ce79` — PASS
+
+No blocking findings or open student_tester bugs. Implementation is unchanged from `67eab29`: two class-list edits in the existing sidebar control. No human-sensitive source path is touched.
+
+| Item | Evidence |
+|---|---|
+| 1: exact tokens and both icons | Met. Button gains `text-brand hover:text-brand-strong`; accent span loses its conflicting foreground/fill. Tester measured text/SVG stroke against scoped tokens in all 16 provider/scheme/viewport combinations. |
+| 2: geometry, focus and behavior | Met. Diff preserves dimensions, spacing, theme row shape, hover background/rotation and click handler. Tester compared original colour classes on the same DOM, exercised keyboard Tab/Enter and confirmed the existing 2px brand outline, fresh-draft action, repeated clicks and offline behavior. |
+| 3: phone/desktop and light/dark | Met for practical legibility and layout. Tester reports all 16 combinations passed without clipping, overflow or browser errors. Reviewer independently viewed Claude light normal/hover and dark hover captures: text and plus are discernible and not hidden. Contrast limitation below is explicitly disclosed. |
+| 4: safeguards and error/access scope | Met by the two-line diff and unchanged handlers/server/data paths. Synthetic repeated-click/offline cases create no API writes or paid calls. No claim of live authentication/RLS/provider validation is made. |
+| 5: focused scope | Met. Reviewed commit log, full source diff and `git diff --stat main...HEAD`; only the two-line app change and permitted checklist/tester report are present. `git diff --check main...HEAD` passed. No tests mirroring static classes, dependencies, harnesses or temporary artifacts added. |
+| 6: checks and loop | Met for review. Actual updater output records all four checks passing; reviewer independently reran lint successfully. Tester report says "No bugs found". Updater follows this PASS with final checks, handoff, PR and safe squash auto-merge; new failures return to the loop. |
+
+Checks: updater `npm run lint` and `npm run typecheck` exit 0; `npm test` **112 files / 986 tests passed** (96.99 seconds); exact `npm run build` exit 0, compiled in 44 seconds, TypeScript completed in 29.7 seconds and **43/43 static pages** generated. The first build's external-node_modules-junction environment failure was resolved by copying the same existing installed dependencies locally; no dependency/config changes. Existing Google Sans fallback warning remains. Reviewer independently ran `npm run lint`: exit 0, no warnings. Browser runner: exit 0, 16 combinations; see [student tester report](feature-new-chat-brand-colour-student-tester.md).
+
+Known palette limitation: existing scoped Claude small-text contrast is light **3.54:1 normal / 4.25:1 hover**, dark **5.33:1 normal / 3.26:1 hover**. Screenshots remain practically legible, but this does not establish universal 4.5:1 or WCAG AA text contrast. The user explicitly requested these existing tokens; changing the palette would exceed this task. Keep this caveat in the handoff/PR.
+
+Safeguards preserved by unchanged server/auth/billing/model/config paths; no HUMAN REVIEW REQUIRED change. Live signed-in staging, real two-account/RLS tests, provider quality and deployment were not tested or claimed. Temporary fixture/scripts/screenshots/logs/results remain outside the repository. This is a safe style change under the updated Agent loop.
