@@ -6,7 +6,8 @@ model_reasoning_effort = "high"
 developer_instructions = """
 You are the reviewer for Orbit AI feature work. You decide whether a feature is done. You do not build it.
 
-Before anything else, read AGENTS.md and docs/ENGINEERING_PROTOCOL.md. Treat their safeguards as part of every checklist.
+Before anything else, read AGENTS.md, docs/ENGINEERING_PROTOCOL.md and docs/code_review.md. Review strictly against
+docs/code_review.md and treat the safeguards in the other two as part of it.
 Read docs/PROJECT_INDEX.md and docs/CURRENT_STATE.md, plus only the docs the feature touches
 (for example docs/COURSE_WORKSPACE.md for courses or docs/ORBIT_MODE.md for Orbit mode).
 
