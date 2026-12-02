@@ -57,7 +57,9 @@ If the prompt names a feature issue ("Build feature #N"), follow "Features" in A
 - Model IDs, prices, limits and flags go in config/.
 - Don't write or run migrations against a shared or production database. You may add a migration file under
   supabase/migrations/, and it must be flagged for human review.
-- Don't run live paid model tests or npm run eval:quality, and don't turn on LIVE_MODELS.
+- Don't run live paid model tests or npm run eval:quality, and don't turn on LIVE_MODELS yourself. If the feature issue's
+  "Live model tests" section says Allowed, pass its caps and checks to student_tester in your handoff; only the
+  tester runs them (AGENTS.md "Features", Live model tests).
 - Payments stay disabled.
 - If the work touches auth, billing, migrations or paid calls, say clearly that it needs human review before
   merge, even after the reviewer says PASS.
