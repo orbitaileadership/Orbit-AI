@@ -6,6 +6,7 @@ import { FOLDER_ACCESS, IMAGE_MODELS, MENU_MAIN, PROVIDERS, defaultModelFor, get
 import { THEMES } from "@/config/themes";
 import { missedConcepts, type QuizState } from "@/lib/chat/quiz";
 import { STUDY_WIDGET_ERROR_TEXT } from "@/lib/courses/quiz-output";
+import { claimQuizSubmit, consumeQuizSubmit } from "@/lib/courses/quiz-launch";
 import { answersLeft, answersText, isLow, timesCheaper, typicalAnswerMicros } from "@/lib/billing/estimate";
 import { signOut } from "../login/actions";
 import { ProviderLogo } from "@/components/provider-logo";
@@ -142,6 +143,12 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
   const [projects, setProjects] = useState<Record<ProviderId, Project[]>>(() => perProvider<Project[]>(() => []));
   const [courseProjects, setCourseProjects] = useState<Project[]>([]);
   const [quizReadyIds, setQuizReadyIds] = useState<Set<string>>(() => new Set());
+  const launchOwner = useRef({});
+  const launchView = useRef(0);
+  const courseInventory = useRef(0);
+  const [quizLaunch, setQuizLaunch] = useState<typeof courseLaunch>(null);
+  const appliedLaunch = useRef<typeof courseLaunch>(null);
+  const cancelLaunch = () => { launchView.current++; consumeQuizSubmit(courseLaunch?.submitQuiz); consumeQuizSubmit(quizLaunch?.submitQuiz); };
   const [activeIds, setActiveIds] = useState<Record<ProviderId, string | null>>(() => perProvider<string | null>(() => null));
   const [projectFilter, setProjectFilter] = useState<Record<ProviderId, string | null>>(() => perProvider<string | null>(() => null));
   const [draftModels, setDraftModels] = useState<Record<ProviderId, string>>(() =>
@@ -193,7 +200,7 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
   const [searchOpen, setSearchOpen] = useState(false);
   const [page, setPage] = useState<"chat" | "plugins">("chat");
   const [pluginsTab, setPluginsTab] = useState<"plugins" | "skills">("plugins");
-  const openPlugins = (tab: "plugins" | "skills" = "plugins") => { setPluginsTab(tab); setPage("plugins"); setSidebarOpen(false); };
+  const openPlugins = (tab: "plugins" | "skills" = "plugins") => { cancelLaunch(); setPluginsTab(tab); setPage("plugins"); setSidebarOpen(false); };
   const extensions = useExtensions();
   // @-mentions: "@GitHub" in the message box makes the AI use that plugin for this message (like the apps).
   const [mentions, setMentions] = useState<PluginId[]>([]);
@@ -355,6 +362,7 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
       localStorage.setItem(APP_KEY, orbitMode ? "orbit" : provider);
     } catch {}
     if (convs[provider] !== null) return;
+    const token=courseInventory.current;
     (async () => {
       const [c, p] = await Promise.all([
         fetch(`/api/conversations?provider=${provider}`).catch(() => null),
@@ -363,6 +371,7 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
       if (c && handleAuth(c)) return;
       const list: ConvSummary[] = c?.ok ? (await c.json()).conversations : [];
       const projs: Project[] = p?.ok ? (await p.json()).projects : [];
+      if(token!==courseInventory.current)return;
       for (const r of [c, p]) {
         if (r && !r.ok) {
           const e = (await r.clone().json().catch(() => ({}))) as { message?: string };
@@ -378,23 +387,33 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
 
   useEffect(() => {
     if (!courseLaunch || !ready) return;
+    if (appliedLaunch.current?.key === courseLaunch.key && appliedLaunch.current.submitQuiz === courseLaunch.submitQuiz) return;
     let cancelled=false;
+    const token=++launchView.current;
     if (courseLaunch.provider === "orbit") {
       setOrbitMode(true); // eslint-disable-line react-hooks/set-state-in-effect
       return;
     }
     const p=courseLaunch.provider as ProviderId;
     if (!PROVIDERS.includes(p)) return;
-    Promise.all([fetch(`/api/conversations?provider=${p}`).then(r=>r.json()),fetch(`/api/projects?provider=${p}`).then(r=>r.json())]).then(([c,projects])=>{
-      if(cancelled)return;
+    const auto=claimQuizSubmit(courseLaunch.submitQuiz,launchOwner.current);
+    if(runRef.current||archiveRef.current)consumeQuizSubmit(courseLaunch.submitQuiz);
+    Promise.all([`/api/conversations?provider=${p}`,`/api/projects?provider=${p}`].map(async path=>{
+      const response=await fetch(path); if(handleAuth(response)||!response.ok)throw new Error(); return response.json();
+    })).then(([c,projects])=>{
+      if(cancelled||token!==launchView.current)return;
+      if(courseLaunch.conversationId&&!c.conversations?.some((chat:ConvSummary)=>chat.id===courseLaunch.conversationId))throw new Error();
+      courseInventory.current++;
+      appliedLaunch.current=courseLaunch;
       setConvs(prev=>({...prev,[p]:c.conversations??[]}));setProjects(prev=>({...prev,[p]:projects.projects??[]}));
       setProvider(p);setOrbitMode(false);setPage("chat");setImageMode(false);setPending([]);
       setProjectFilter(prev=>({...prev,[p]:(courseLaunch.folder?.id ?? courseLaunch.course.id)}));setActiveIds(prev=>({...prev,[p]:courseLaunch.conversationId??null}));
       if (courseLaunch.conversationId) setQuizReadyIds(previous => { const next = new Set(previous); if (courseLaunch.startQuiz) next.add(courseLaunch.conversationId!); else next.delete(courseLaunch.conversationId!); return next; });
       setInput(courseLaunch.prompt+(courseLaunch.startQuiz?"":courseLaunch.item?`\n\nAssignment: ${courseLaunch.item.title}\nDue: ${courseLaunch.item.due??"unconfirmed"}\n${courseLaunch.item.details}`:""));
-    }).catch(()=>alertLine("Could not open the course chat. Please try again."));
+      setQuizLaunch(auto?courseLaunch:null);
+    }).catch(()=>{if(!cancelled&&token===launchView.current){consumeQuizSubmit(courseLaunch.submitQuiz);alertLine("Could not open the course chat. Please try again.");}});
     return()=>{cancelled=true;};
-  },[courseLaunch,ready]);
+  },[courseLaunch,ready,handleAuth]);
 
   useEffect(() => {
     if (!ready) return;
@@ -434,10 +453,10 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
     const id = active.id;
     (async () => {
       const res = await fetch(`/api/conversations/${id}`).catch(() => null);
-      if (!res || handleAuth(res) || !res.ok) return;
+      if (!res || handleAuth(res) || !res.ok) { consumeQuizSubmit(quizLaunch?.conversationId===id?quizLaunch.submitQuiz:undefined); alertLine("Could not open this chat. Reopen it to try again."); return; }
       const out = (await res.json()) as { messages: Message[]; mode?: StudyMode; courseOnly?: boolean; summarized?: boolean; summaryIncomplete?: boolean; quiz?: QuizState | null; quizStartReady?: boolean };
       setQuizReadyIds(previous => { const next = new Set(previous); if (out.quizStartReady) next.add(id); else next.delete(id); return next; });
-      if (out.quizStartReady) {
+      if (out.quizStartReady && quizLaunch?.conversationId !== id) {
         if (active.projectId) void fetch(`/api/courses/${active.projectId}/quiz?conversationId=${id}`)
           .then(r => r.ok ? r.json() : null).then(data => { if (data?.prompt && openedChatRef.current === id) setInput(current => current || data.prompt); }).catch(() => {});
       }
@@ -446,8 +465,8 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
       );
       setMessages((prev) => (prev[id] ? prev : { ...prev, [id]: withActivity }));
       setSettings((prev) => (prev[id] ? prev : { ...prev, [id]: { mode: out.mode ?? "chat", courseOnly: Boolean(out.courseOnly), summarized: out.summarized, summaryIncomplete:out.summaryIncomplete, quiz: out.quiz } }));
-    })();
-  }, [active, messages, handleAuth]);
+    })().catch(()=>{consumeQuizSubmit(quizLaunch?.conversationId===id?quizLaunch.submitQuiz:undefined);alertLine("Could not open this chat. Reopen it to try again.");});
+  }, [active, messages, handleAuth, quizLaunch]);
 
   // Follow the reply while the student is at the bottom; if they scroll up to read, stay put and show a ↓ button.
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -476,7 +495,7 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
   const patchMessages = (key: string, fn: (m: Message[]) => Message[]) =>
     setMessages((prev) => ({ ...prev, [key]: fn(prev[key] ?? []) }));
 
-  const setActive = (id: string | null) => setActiveIds((prev) => ({ ...prev, [provider]: id }));
+  const setActive = (id: string | null) => { cancelLaunch(); setActiveIds((prev) => ({ ...prev, [provider]: id })); };
 
   // Which chat the student is looking at, for the running (orange) / finished-unseen (blue) dots.
   useEffect(() => { if (orbitMode) setOrbitLoaded(true); }, [orbitMode]); // eslint-disable-line react-hooks/set-state-in-effect
@@ -514,6 +533,7 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
   }
 
   async function setModel(id: string) {
+    cancelLaunch();
     if (!getModel(id)?.enabled) return;
     if (active) {
       const res=await fetch(`/api/conversations/${active.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ modelId: id }) }).catch(()=>null);
@@ -523,6 +543,7 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
   }
 
   function pickProvider(p: ProviderId) {
+    cancelLaunch();
     setProvider(p);
     setInput("");
     setImageMode(false);
@@ -532,6 +553,7 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
 
   newChatRef.current = () => newChat();
   function newChat() {
+    cancelLaunch();
     setPage("chat");
     setActive(null);
     setMessages((prev) => ({ ...prev, [`${DRAFT}:${provider}`]: [] }));
@@ -723,6 +745,19 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
     busyRef.current = run !== null;
     sendRef.current = send;
   });
+  useEffect(() => {
+    if (!quizLaunch?.submitQuiz || quizLaunch.submitQuiz.consumed) return;
+    if (courseLaunch !== quizLaunch || orbitMode || page !== "chat" || run || archiving || pending.length) {
+      consumeQuizSubmit(quizLaunch.submitQuiz); return;
+    }
+    if (provider !== quizLaunch.provider || !active || active.id !== quizLaunch.conversationId || !messages[active.id] || !settings[active.id]) return;
+    // Never substitute the saved model or auto-start an already claimed quiz.
+    if (!quizReadyIds.has(active.id) || modelId !== active.modelId || !currentModel?.enabled || generationProvider !== provider || input !== quizLaunch.prompt) {
+      consumeQuizSubmit(quizLaunch.submitQuiz); return;
+    }
+    consumeQuizSubmit(quizLaunch.submitQuiz);
+    void sendRef.current(quizLaunch.prompt);
+  }, [quizLaunch, courseLaunch, orbitMode, page, run, archiving, pending, provider, active, messages, settings, quizReadyIds, modelId, currentModel, generationProvider, input]);
   const sendByVoice = useCallback(async (text: string) => {
     for (let i = 0; busyRef.current && i < 100; i++) await new Promise((r) => setTimeout(r, 100));
     await sendRef.current(text, false, { voice: true });
@@ -737,6 +772,8 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
     const content = text.trim() || (readyQuizRetry ? priorQuestion?.content?.trim() ?? "" : "");
     const ready = pending.filter((p) => p.file);
     if ((!content && (!retry || readyQuizRetry) && !ready.length) || runRef.current || archiveRef.current || pending.some((p) => p.uploading)) return;
+    if (quizLaunch?.conversationId === active?.id && (!messages[msgKey] || !settings[msgKey])) return;
+    cancelLaunch();
     const key = msgKey;
     const label = currentModel?.label ?? theme.appName;
     stick.current = true; // a new question always brings the view to the bottom
@@ -1389,7 +1426,7 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
     </div>}
     <div data-theme={provider} hidden={orbitMode} className="flex h-dvh bg-surface-000 font-ui text-ink">
       {/* App rail */}
-      <AppRail active={provider} dots={railDots} onOrbit={() => setOrbitMode(true)} onProvider={pickProvider}
+      <AppRail active={provider} dots={railDots} onOrbit={() => { cancelLaunch(); setOrbitMode(true); }} onProvider={pickProvider}
         account={<AccountMenu compact isAdmin={isAdmin} email={email} onSettings={() => setSettingsOpen("general")} signOut={signOut} />} />
 
       {/* This app's projects + chats */}
@@ -1529,7 +1566,7 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
             </div>
           )}
           <div className="ml-auto md:hidden">
-            <AppSwitcher active={provider} dots={railDots} onOrbit={() => setOrbitMode(true)} onProvider={pickProvider} />
+            <AppSwitcher active={provider} dots={railDots} onOrbit={() => { cancelLaunch(); setOrbitMode(true); }} onProvider={pickProvider} />
           </div>
         </header>
 

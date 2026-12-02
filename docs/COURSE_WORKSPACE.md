@@ -1,5 +1,11 @@
 # Course workspace V1 — October 17, 2026
 
+## December 1, 2026 — new quiz auto-submit
+
+**Start in selected AI** creates the saved section quiz and submits its starting request once, after the selected provider or Orbit conversation and quiz state finish loading. This applies to multiple choice, short answer and flashcards. The one-time intent exists only on that creation handoff; opening a saved quiz, refreshing, remounting or returning to a chat never reconstructs it. An unstarted saved quiz still requires an explicit Send.
+
+Navigation, changed drafts/models, busy states and failed loading cancel automatic submission. A failed or uncertain generation uses the existing visible error and manual recovery flow; it does not replay automatically. The client uses the existing send functions, server-owned quiz instructions, atomic start claim, section context, ownership rules and normal reserve → call → reconcile accounting. See [feature #113](https://github.com/orbitaileadership/Orbit-AI/issues/113) and the feature handoff for validation and release status.
+
 ## October 26, 2026 — Local large-file and viewer work
 
 Course and graded-section resources now share the private in-app viewer used by chats. Original PDFs open directly; Word/PowerPoint and supported spreadsheet formats require a separately deployed worker to create private PDF renditions. Supported documents over 20 MiB queue for background indexing, while chat and Orbit can use only the bounded text passages that are ready. This work is local on `codex/large-file-preview`: migration 0026, the global Storage setting and the worker have not been deployed or tested with signed-in users. Syllabus **import** still has its own 20 MB extraction limit, even though saved course resources can use the larger upload path. See [the plan](LARGE_FILE_PREVIEW_PLAN.md).

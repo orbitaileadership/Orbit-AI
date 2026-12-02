@@ -38,7 +38,10 @@ export function CourseQuiz({ course, ai, onAi, onCourse, onLaunch, onSessionSave
   const launchId = useRef(crypto.randomUUID());
   const launchSectionId = useRef(sectionId);
   const locked = useRef(false);
+  const view = useRef({ version: 0 });
   const base = `/api/courses/${course.id}/quiz`;
+
+  useEffect(() => { const scope = view.current; return () => { scope.version++; }; }, [active, base]);
 
   useEffect(() => {
     if (!active) return;
@@ -47,16 +50,18 @@ export function CourseQuiz({ course, ai, onAi, onCourse, onLaunch, onSessionSave
     return () => { alive = false; };
   }, [active, base, revision]);
 
-  function handoff(conversation: Session, prompt: string, folder: { id: string; name: string }) {
+  function handoff(conversation: Session, prompt: string, folder: { id: string; name: string }, submit = false) {
     const item = sections.find(section => section.id === conversation.study_config.section_id);
     if (!item) throw new Error('This graded section is no longer available.');
     onLaunch({ course, item, folder, provider: conversation.orbit_mode ? 'orbit' : conversation.provider,
       conversationId: conversation.id, prompt: conversation.study_config.start_state === 'ready' ? prompt : '',
-      startQuiz: conversation.study_config.start_state === 'ready' });
+      startQuiz: conversation.study_config.start_state === 'ready',
+      ...(submit && conversation.study_config.start_state === 'ready' ? { submitQuiz: {} } : {}) });
   }
 
   async function start() {
-    if (locked.current || !sectionId) return;
+    if (locked.current || !active || !sectionId) return;
+    const token = view.current.version;
     locked.current = true; setBusy(true); setError('');
     if (launchSectionId.current !== sectionId) {
       launchId.current = crypto.randomUUID();
@@ -65,20 +70,24 @@ export function CourseQuiz({ course, ai, onAi, onCourse, onLaunch, onSessionSave
     const requestLaunchId = launchId.current;
     try {
       const workspace = await api(`/api/courses/${course.id}/assignments/${sectionId}`, {});
+      if (token !== view.current.version) return;
       if (workspace.course) onCourse(workspace.course);
       const saved = await api(base, { launchId: requestLaunchId, sectionId, format, count, provider: ai });
       launchId.current = crypto.randomUUID();
+      if (token !== view.current.version) return;
       onSessionSaved();
-      handoff(saved.conversation, saved.prompt, saved.folder);
+      handoff(saved.conversation, saved.prompt, saved.folder, true);
     } catch (e) { setError(e instanceof Error ? e.message : 'Could not create the quiz.'); }
     finally { locked.current = false; setBusy(false); setRevision(v => v + 1); }
   }
 
   async function open(session: Session) {
     if (locked.current) return;
+    const token = view.current.version;
     locked.current = true; setBusy(true); setError('');
     try {
       const saved = await api(`${base}?conversationId=${session.id}`);
+      if (token !== view.current.version) return;
       const item = sections.find(section => section.id === session.study_config.section_id);
       if (!item?.folderId) throw new Error('This graded section is no longer available.');
       handoff(saved.conversation, saved.prompt, { id: item.folderId, name: item.title });
