@@ -272,7 +272,7 @@ export async function POST(request: Request) {
         // Cancellation can arrive while the placeholder is being persisted.
         // Stop before invoking the lead; an already-started answer still drains.
         if(request.signal.aborted) throw new OrbitError("orbit_cancelled");
-        send({t:"reply",replyId,modelId:lead.id});emitStage(adaptiveSession?"adaptive_answering":"answering");
+        send({t:"reply",replyId,modelId:lead.id});emitStage(adaptiveSession?(adaptiveSession.path==="tasks"?"adaptive_synthesizing":"adaptive_answering"):"answering");
         if(adaptiveSession) await adaptiveSession.answer({browserSignal:request.signal,delta:text=>{answer+=text;send({t:"delta",v:text});}});
         else if(live) await orbitCall({userId:user.id,conversationId:conversation.id,userMessageId:saved.data.id,model:lead,operation:"orbit_answer",thinkingLevel:body.thinkingLevel,system:finalSystem,history:ctx.turns,maxOutput:ORBIT.answerOutput,
           signal:AbortSignal.timeout(ORBIT.answerTimeoutMs),delta:text=>{answer+=text;send({t:"delta",v:text});}});

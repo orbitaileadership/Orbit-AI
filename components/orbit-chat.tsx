@@ -26,7 +26,7 @@ import { isAdaptiveDetails, readOrbitDetails, type OrbitDetails } from "@/lib/or
 
 type Message = { id: string; role: "user" | "assistant"; content: string; status?: string; model_id?: string; orbit_details?: OrbitDetails | null; attachments?: UploadedFile[] };
 type Chat = { id: string; title: string; projectId: string | null; sectionFolderId?: string | null };
-const PHASES: Record<string,string> = {preparing:"Preparing this turn…",planning:"Planning a direct answer…",adaptive_summarizing:"Updating bounded conversation context…",adaptive_answering:"Answering directly…",voting:"Checking availability and collecting votes…",voting_without_google:"Google is unavailable. Three AIs are voting without it…",retrying_google:"Google is temporarily unavailable. Retrying its vote once…",summarizing:"Updating conversation context…",collaborating:"A specialist is contributing…",answering:"The lead is answering…"};
+const PHASES: Record<string,string> = {preparing:"Preparing this turn…",planning:"Planning this request…",adaptive_summarizing:"Updating bounded conversation context…",adaptive_working:"Working on coordinated tasks…",adaptive_verifying:"Checking a selected task…",adaptive_escalating:"Reworking one deficient task…",adaptive_synthesizing:"Integrating the accepted work…",adaptive_answering:"Answering directly…",voting:"Checking availability and collecting votes…",voting_without_google:"Google is unavailable. Three AIs are voting without it…",retrying_google:"Google is temporarily unavailable. Retrying its vote once…",summarizing:"Updating conversation context…",collaborating:"A specialist is contributing…",answering:"The lead is answering…"};
 const ERRORS: Record<string,string> = {
   section_unavailable:"This section was removed, so its saved chat can be read but cannot use section materials. Start a new chat in a current section.",
   orbit_thinking_unavailable:"The selected thinking level is unavailable for Orbit’s configured models. Contact the team.",
@@ -35,6 +35,12 @@ const ERRORS: Record<string,string> = {
   orbit_no_capable_model:"No available Orbit model supports this request and effort setting. Try again when the required models are available.",
   orbit_invalid_plan:"Orbit could not validate its plan. Completed calls may use allowance; retry manually if needed.",
   orbit_tasks_unavailable:"This plan needs coordinated tasks, which are not available in this preview. Completed calls may use allowance.",
+  orbit_task_failed:"A required task could not be completed. Earlier calls may use allowance; reopen this chat before retrying manually.",
+  orbit_task_insufficient:"There is not enough supplied information to complete a required task. Add the missing context before trying again; earlier calls may use allowance.",
+  orbit_verification_invalid:"Orbit could not validate a required check. The turn remains incomplete; earlier calls may use allowance.",
+  orbit_verification_unavailable:"A suitable model for a required check is unavailable. The turn remains incomplete; earlier calls may use allowance.",
+  orbit_escalation_unavailable:"A suitable model for reworking the task is unavailable. The turn remains incomplete; earlier calls may use allowance.",
+  orbit_redundant_plan:"Orbit proposed duplicate work and stopped before running it. Planning may use allowance; retry manually if needed.",
   orbit_google_unavailable:"Google could not join the vote (503). Completed calls may still use allowance.",
   orbit_call_timeout:"A model timed out before Orbit could complete the answer. Completed calls may still use allowance.",
   orbit_vote_failed:"Orbit’s vote could not be completed. No answer was generated. Completed routing calls may still use allowance.",
@@ -75,11 +81,12 @@ export function LeadChip({ decision: raw, status, content }: { decision: OrbitDe
   const decision = readOrbitDetails(raw);
   if (!decision) return null;
   if (isAdaptiveDetails(decision)) {
-    const answer = decision.activities.findLast(activity => activity.stage === "answer");
+    const answer = decision.activities.findLast(activity => activity.stage === "answer" || activity.stage === "synthesis");
     const model = answer?.modelId ? getModel(answer.modelId)?.label ?? answer.modelId : null;
     const answered = !decision.demo && decision.status === "complete" && status === "complete" && Boolean(hideRememberMarkers(content).trim());
+    const hasWork = decision.activities.some(activity => ["task", "verification", "escalation", "answer", "synthesis"].includes(activity.stage));
     return <p role="note" className="mb-3 max-w-full break-words text-xs leading-5 text-ink-muted">
-      {decision.demo ? "Adaptive Orbit demo · no provider calls" : `Adaptive Orbit · ${decision.path === "direct" ? "direct path" : "task plan"}`}
+      {decision.demo ? "Adaptive Orbit demo · no provider calls" : `Adaptive Orbit · ${!hasWork && decision.status !== "complete" ? "planning" : decision.path === "direct" ? "direct path" : "coordinated tasks"}`}
       {model ? ` · ${answered ? "Answered by" : "Answer attempt:"} ${model} · effort ${answer?.effort?.replaceAll("_", " ") ?? "unreported"}` : ""}
       {!decision.demo && !answered ? ` · ${decision.status === "running" ? "in progress" : "incomplete"}` : ""}
     </p>;

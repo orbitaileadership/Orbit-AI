@@ -24,6 +24,14 @@ describe("minimal adaptive attribution", () => {
     const html = renderToStaticMarkup(createElement(LeadChip, { decision: demo, status: "complete", content: "Synthetic demo" }));
     expect(html).toContain("no provider calls"); expect(html).not.toContain("Answered by");
   });
+  it("attributes a task run to its actual synthesis author without claiming every task was verified", () => {
+    const run: AdaptiveRun = { ...details(), path: "tasks", activities: [details().activities[0],
+      ...["task-1", "task-2"].map((taskId, i) => ({ ...details().activities[1], id: `work:${i}`, taskId, stage: "task" as const, reason: "deterministic_check_passed" as const })),
+      { ...details().activities[1], stage: "synthesis", reason: "integration_needed" },
+    ] };
+    const html = renderToStaticMarkup(createElement(LeadChip, { decision: run, status: "complete", content: "Synthetic integrated answer" }));
+    expect(html).toContain("coordinated tasks"); expect(html).toContain("Answered by"); expect(html).toContain("GPT-6.1 Sol"); expect(html).not.toContain("independently verified");
+  });
   it.each(["preparing", "planning", "adaptive_summarizing", "adaptive_answering"])("keeps %s status neutral about votes", phase => {
     const html = renderToStaticMarkup(createElement(OrbitVotePanel, { phase, decision: null, message: "Synthetic status" }));
     expect(html).not.toContain("Each AI nominates"); expect(html).toContain('role="status"'); expect(html).toContain('aria-live="polite"');

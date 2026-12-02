@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeSupabase } from "@/test/fake-supabase";
 import { ADAPTIVE_ORBIT } from "@/config/orbit";
 import { DIRECT_PLANNER_SYSTEM } from "@/lib/orbit/direct-context";
+import { WORKER_SYSTEM, VERIFIER_SYSTEM, ESCALATION_SYSTEM } from "@/lib/orbit/execution-context";
+import { ProviderError } from "@/lib/providers/types";
 const s = vi.hoisted(() => ({ fake: null as ReturnType<typeof fakeSupabase> | null, rpc: vi.fn(), stream: vi.fn(), reserve: vi.fn(), settle: vi.fn(), gate: vi.fn(), live: true,
   missing: [] as string[], disabled: [] as string[], preferences: "", answer: "Synthetic direct answer", planPatch: {} as Record<string, unknown>, authError: null as Response | null, saveMemories: vi.fn() }));
 vi.mock("@/lib/api", async orig => ({ ...await orig<typeof import("@/lib/api")>(), requireAppUser: async () => s.authError ? { error: s.authError } : { user: { id: "u" }, supabase: s.fake!.client } }));
@@ -21,7 +23,10 @@ beforeEach(() => {
   s.rpc.mockReset().mockImplementation(async (name: string) => ({ data: name === "claim_orbit_turn" ? true : null, error: null }));
   s.reserve.mockReset().mockResolvedValue({ ok: true }); s.settle.mockReset().mockResolvedValue(undefined); s.gate.mockReset().mockResolvedValue("ok");
   s.stream.mockReset().mockImplementation(async function* (o) {
-    yield { delta: o.system === DIRECT_PLANNER_SYSTEM ? JSON.stringify(plan()) : o.system.startsWith("You summarize") ? "Synthetic updated summary" : s.answer };
+    const payload = o.system.startsWith("You summarize") ? null : JSON.parse(o.history[0].content);
+    yield { delta: o.system === DIRECT_PLANNER_SYSTEM ? JSON.stringify(plan()) : o.system.startsWith("You summarize") ? "Synthetic updated summary" :
+      o.system === VERIFIER_SYSTEM ? JSON.stringify({ taskId: payload.task.id, verdict: "pass", reason: null }) :
+        o.system === WORKER_SYSTEM || o.system === ESCALATION_SYSTEM ? JSON.stringify({ taskId: payload.task.id, status: "complete", answer: `Synthetic analysis ${payload.task.id}`, evidenceIds: payload.context.sources.map((source: { id: string }) => source.id) }) : s.answer };
     yield { usage: { input: 100, output: 30, cached: 0, reasoning: 0 } }; yield { finish: "stop" };
   });
 });
@@ -55,12 +60,13 @@ describe("adaptive direct Orbit route", () => {
     expect(output.at(-1)).toMatchObject({ t: "error", code: "orbit_invalid_plan" }); expect(s.stream).toHaveBeenCalledTimes(1);
     expect(s.fake!.db.messages.find(row => row.role === "assistant")).toMatchObject({ status: "partial", model_id: null, orbit_details: { status: "failed" } });
   });
-  it("explicitly rejects a valid task plan without executing or rewriting it", async () => {
+  it("executes a valid task plan with one synthesis and no extra direct answer", async () => {
     const assessment = plan().assessment;
-    s.planPatch = { path: "tasks", tasks: ["a", "b"].map(id => ({ id, purpose: "Synthetic subproblem", dependsOn: [], contextIds: [], evidenceIds: [], assessment })) };
+    s.planPatch = { path: "tasks", tasks: ["a", "b"].map(id => ({ id, purpose: `Synthetic subproblem ${id}`, dependsOn: [], contextIds: [], evidenceIds: [], assessment })) };
     const output = await events(await POST(req({ content: "A decomposable request" })));
-    expect(output.at(-1)).toMatchObject({ t: "error", code: "orbit_tasks_unavailable" }); expect(s.stream).toHaveBeenCalledTimes(1);
-    expect(s.fake!.db.messages.find(row => row.role === "assistant")?.orbit_details).toMatchObject({ path: "tasks", status: "failed" });
+    expect(output.at(-1)).toMatchObject({ t: "done", content: s.answer }); expect(s.stream).toHaveBeenCalledTimes(4);
+    expect(s.reserve.mock.calls.map(call => call[5].operation)).toEqual(["orbit_plan", "orbit_task", "orbit_task", "orbit_synthesis"]);
+    expect(s.fake!.db.messages.find(row => row.role === "assistant")?.orbit_details).toMatchObject({ path: "tasks", status: "complete" });
   });
   it("preserves original corrections/preferences/summary even when planner omits and rewrites them", async () => {
     const id = crypto.randomUUID(); s.fake!.db.conversations.push({ id, user_id: "u", orbit_mode: true, summary: "Lossy synthetic summary", summary_upto: 1 });
@@ -136,19 +142,84 @@ describe("adaptive direct Orbit route", () => {
     const output = await events(await POST(req({ content: "Question" })));
     expect(output.at(-1)).toMatchObject({ t: "done", warning: "orbit_postsave_failed" }); expect(s.fake!.db.messages.find(row => row.role === "assistant")).toMatchObject({ status: "complete", orbit_details: { status: "complete" } });
   });
-  it.each(["mcq", "short-answer", "flashcards"])("preserves atomic %s launch, server instructions and no-replay reopen", async format => {
+  it.each(["mcq", "short-answer", "flashcards"].flatMap(format => ["direct", "tasks"].map(path => ({ format, path }))))("preserves atomic $format $path launch, server instructions and no-replay reopen", async ({ format, path }) => {
     const course = crypto.randomUUID(), folder = crypto.randomUUID(), id = crypto.randomUUID(), section = "synthetic-section";
     s.fake!.db.projects.push({ id: course, user_id: "u", is_folder: false, name: "Synthetic Biology", course_data: { items: [{ id: section, title: "Cells", kind: "exam", details: "Membranes", folderId: folder }] } }, { id: folder, user_id: "u", is_folder: true, parent_course_id: course, name: "Cells" });
     s.fake!.db.conversations.push({ id, user_id: "u", orbit_mode: true, project_id: course, section_folder_id: folder, mode: "quiz", quiz_state: null,
       study_config: { format, count: 5, section_id: section, start_state: "ready" } });
+    if (path === "tasks") s.planPatch = { path, tasks: ["a", "b"].map(id => ({ id, purpose: `Study component ${id}`, dependsOn: [], contextIds: [], evidenceIds: [], assessment: plan().assessment })) };
     const widget = format === "flashcards" ? { type: "flashcards", cards: Array.from({ length: 5 }, (_, i) => ({ front: `Synthetic concept ${i}?`, back: `Synthetic explanation ${i}` })) } :
       { type: format === "mcq" ? "quiz" : "short_answer_quiz", questions: Array.from({ length: 5 }, (_, i) => format === "mcq" ? { question: `Synthetic question ${i}?`, options: ["A", "B"], correct: 1, explanation: "B is supported" } : { question: `Synthetic question ${i}?`, answer: "Synthetic model answer" }) };
     s.answer = `\`\`\`orbit-widget\n${JSON.stringify(widget)}\n\`\`\``;
     const output = await events(await POST(req({ content: "Start this quiz", conversationId: id, startQuiz: true })));
-    expect(output.at(-1).t).toBe("done"); expect(s.stream).toHaveBeenCalledTimes(2);
-    for (const [call] of s.stream.mock.calls) expect(JSON.parse(call.history[0].content).constraints.join("\n")).toContain("Generate exactly 5");
+    expect(output.at(-1).t).toBe("done"); expect(s.stream).toHaveBeenCalledTimes(path === "tasks" ? 4 : 2);
+    for (const [call] of s.stream.mock.calls) { const payload = JSON.parse(call.history[0].content); expect((payload.context ?? payload).constraints.join("\n")).toContain("Generate exactly 5"); }
     expect((s.fake!.db.conversations[0].study_config as { start_state: string }).start_state).toBe("started");
     expect((await POST(req({ content: "Start again", conversationId: id, startQuiz: true }))).status).toBe(409);
-    expect((await GET(new Request(`http://x/api/orbit?conversationId=${id}`))).status).toBe(200); expect(s.stream).toHaveBeenCalledTimes(2);
+    expect((await GET(new Request(`http://x/api/orbit?conversationId=${id}`))).status).toBe(200); expect(s.stream).toHaveBeenCalledTimes(path === "tasks" ? 4 : 2);
+  });
+  it("fits summary, planner, three tasks, one check, one recovery and synthesis in eight accounted attempts", async () => {
+    const id = crypto.randomUUID(); s.fake!.db.conversations.push({ id, user_id: "u", orbit_mode: true, summary: null, summary_upto: null });
+    s.fake!.db.messages.push({ id: "old-long", conversation_id: id, user_id: "u", seq: -3, role: "assistant", content: "Earlier synthetic response ".repeat(1500), status: "complete", kind: "text" },
+      { id: "retained-correction", conversation_id: id, user_id: "u", seq: -2, role: "user", content: "Correction: 7 percent, table", status: "complete", kind: "text" });
+    const simple = plan().assessment, complex = { ...simple, complexity: "complex", domain: "math" };
+    s.planPatch = { path: "tasks", assessment: complex, tasks: [
+      { id: "a", purpose: "Compute corrected quantity", dependsOn: [], contextIds: [], evidenceIds: [], assessment: complex },
+      { id: "b", purpose: "Describe the comparison", dependsOn: [], contextIds: [], evidenceIds: [], assessment: simple },
+      { id: "c", purpose: "Combine the accepted components", dependsOn: ["a", "b"], contextIds: [], evidenceIds: [], assessment: simple },
+    ] };
+    const normal = s.stream.getMockImplementation()!;
+    s.stream.mockImplementation(async function* (o) {
+      if (o.system === WORKER_SYSTEM && JSON.parse(o.history[0].content).task.id === "task-1") { yield { delta: "Structurally deficient output" }; yield { usage: { input: 100, output: 10, reasoning: 0, cached: 0 } }; yield { finish: "stop" }; }
+      else yield* normal(o);
+    });
+    const output = await events(await POST(req({ content: "Combine the corrected analyses", conversationId: id, thinkingLevel: "high" })));
+    expect(output.at(-1)).toMatchObject({ t: "done" }); expect(s.reserve).toHaveBeenCalledTimes(8); expect(s.settle).toHaveBeenCalledTimes(8);
+    expect(s.reserve.mock.calls.map(call => call[5].operation)).toEqual(["summary", "orbit_plan", "orbit_task", "orbit_task", "orbit_escalate", "orbit_verify", "orbit_task", "orbit_synthesis"]);
+    expect(new Set(s.reserve.mock.calls.map(call => call[5].parentRequestId)).size).toBe(1);
+    const message = s.fake!.db.messages.find(row => row.role === "assistant" && row.id !== "old-long")!;
+    expect(message.orbit_details).toMatchObject({ status: "complete", path: "tasks", activities: expect.arrayContaining([
+      expect.objectContaining({ stage: "task", taskId: "task-1", status: "failed", reason: "deterministic_check_failed" }),
+      expect.objectContaining({ stage: "escalation", taskId: "task-1", status: "complete" }), expect.objectContaining({ stage: "verification", taskId: "task-1", status: "complete" }),
+    ]) });
+    const final = s.stream.mock.calls.at(-1)![0]; expect(message.model_id).toBe(final.model.id); expect(final.thinkingLevel).toBe("high");
+    const payload = JSON.parse(final.history[0].content); expect(payload.taskAnalyses).toHaveLength(3); expect(payload.checkReport).toMatchObject({ outcome: "pass", taskId: "task-1", recoveredTaskId: "task-1" });
+    expect(payload.context.history[0].content).toContain("7 percent"); expect(payload.context.summary).toBe("Synthetic updated summary");
+  });
+  it("retains the failed targeted verdict after same-task recovery and does not claim a second verification", async () => {
+    const simple = plan().assessment;
+    s.planPatch = { path: "tasks", tasks: [
+      { id: "a", purpose: "Check the computation", dependsOn: [], contextIds: [], evidenceIds: [], assessment: { ...simple, domain: "math" } },
+      { id: "b", purpose: "Describe the checked result", dependsOn: ["a"], contextIds: [], evidenceIds: [], assessment: simple },
+    ] };
+    const normal = s.stream.getMockImplementation()!;
+    s.stream.mockImplementation(async function* (o) {
+      if (o.system === VERIFIER_SYSTEM) { const id = JSON.parse(o.history[0].content).task.id; yield { delta: JSON.stringify({ taskId: id, verdict: "deficient", reason: "calculation" }) }; yield { finish: "stop" }; }
+      else yield* normal(o);
+    });
+    const output = await events(await POST(req({ content: "Use the corrected result" })));
+    expect(output.at(-1).t).toBe("done"); const message = s.fake!.db.messages.find(row => row.role === "assistant")!;
+    expect(message.orbit_details).toMatchObject({ status: "complete", activities: expect.arrayContaining([
+      expect.objectContaining({ stage: "verification", taskId: "task-1", status: "failed", reason: "targeted_check" }), expect.objectContaining({ stage: "escalation", taskId: "task-1", status: "complete" }),
+    ]) });
+    expect(JSON.parse(s.stream.mock.calls.at(-1)![0].history[0].content).checkReport).toMatchObject({ outcome: "recovered_without_recheck", reason: "calculation" });
+  });
+  it("holds the Orbit lease until a cancelled sibling's settlement drains after a fatal task failure", async () => {
+    s.planPatch = { path: "tasks", tasks: ["a", "b"].map(id => ({ id, purpose: `Independent component ${id}`, dependsOn: [], contextIds: [], evidenceIds: [], assessment: plan().assessment })) };
+    const normal = s.stream.getMockImplementation()!; let finishSettlement!: () => void;
+    const settlement = new Promise<void>(resolve => { finishSettlement = resolve; });
+    s.settle.mockImplementation(async (_id, _state, _cost, _usage, _code, metadata) => { if (metadata.adaptiveTaskId === "task-2") await settlement; });
+    s.stream.mockImplementation(async function* (o) {
+      if (o.system !== WORKER_SYSTEM) { yield* normal(o); return; }
+      const payload = JSON.parse(o.history[0].content);
+      if (payload.task.id === "task-1") { await new Promise(resolve => setTimeout(resolve, 10)); throw new ProviderError("unavailable", 503, true); }
+      await new Promise<void>(resolve => o.signal.addEventListener("abort", () => resolve(), { once: true })); throw o.signal.reason;
+    });
+    const response = await POST(req({ content: "Two components" })), result = events(response);
+    await vi.waitFor(() => expect(s.settle.mock.calls.some(call => call[5]?.adaptiveTaskId === "task-2")).toBe(true));
+    expect(s.rpc.mock.calls.some(([name]) => name === "release_orbit_turn")).toBe(false);
+    finishSettlement(); const output = await result;
+    expect(output.at(-1)).toMatchObject({ t: "error", code: "orbit_call_failed" }); expect(s.reserve.mock.calls.map(call => call[5].operation)).toEqual(["orbit_plan", "orbit_task", "orbit_task"]);
+    expect(s.rpc).toHaveBeenLastCalledWith("release_orbit_turn", expect.any(Object)); expect(s.fake!.db.messages.find(row => row.role === "assistant")?.status).toBe("partial");
   });
 });
