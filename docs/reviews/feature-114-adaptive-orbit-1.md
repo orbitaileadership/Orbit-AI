@@ -39,4 +39,36 @@ None expected for the approved pure PR 1 scope. Reclassify as **HUMAN REVIEW REQ
 
 ## Rounds
 
-_No implementation review rounds yet. Round 0 checklist prepared December 1, 2026 on `feature/114-adaptive-orbit-1` before updater implementation._
+Round 0 checklist prepared December 1, 2026 on `feature/114-adaptive-orbit-1` before updater implementation.
+
+### December 1, 2026 — final implementation review
+
+**Verdict: PASS**
+
+Reviewed implementation commit `ae884b04f62f3ab5f54d3a15cd8a968f56aa2cc7` against issue PR 1 and base `64e17f9`. Local `main` is stale; its historical diff contains unrelated already-landed changes, so the scoped review uses the actual branch base. The committed implementation diff is ten files / 506 added lines: configuration, three pure modules, four test files, this review and the tester report. No production caller imports an adaptive module, and no route/UI/provider/accounting/auth/schema or feature #113 behavior changes.
+
+Checklist evidence:
+
+| Item | Result and evidence |
+| --- | --- |
+| 1 | Met: `adaptive-policy.test.ts` checks approved limits, exact `on` opt-in and unchanged legacy version. Configuration only; no environment activation. |
+| 2 | Met: `adaptive-plan.test.ts` accepts direct requests and a three-task/depth-three out-of-order DAG, freezes output and preserves inputs. |
+| 3 | Met: strict exact-key parsers and negative tests reject malformed input, graph/reference errors, unsupported capabilities and policy/model/budget injection. |
+| 4 | Met for contract scope: separate readonly `RequirementEnvelope`, owned reference allowlists and task dependency IDs; plan output cannot mint worker evidence. Runtime envelope creation and context transfer remain later work. |
+| 5 | Met: allowlist/registry enablement/availability/capability floor precede configured ranking; tests reject unavailable or incapable choices and preserve lower model ceilings. No measured ranking claim. |
+| 6 | Met: Auto has explicit reason codes; explicit Low/Medium/High is preserved or rejected using existing supported-model configuration. Adapters and legacy semantics are untouched. |
+| 7 | Met: versioned code-only activity records actual provider/model/effort, status and bounded duration; unknown prose/private fields and false attribution are rejected. Tester and reviewer completion/path findings were fixed. Task/call/verifier/escalation metadata bounds are checked; runtime dispatch/admission remains later work. |
+| 8 | Met: import/diff inspection confirms no active integration. Existing `orbit_details` API and `LeadChip`/`OrbitVotePanel` still consume the unchanged legacy `Decision`. Existing mocked route regressions pass. |
+| 9 | Met proportionally: tester report records no open bugs, eight added regressions and honest screen-check limitations. Phone/desktop/accessibility/network screens have no changed surface and were not visually checked. No live RLS claim. |
+| 10 | Met using the existing CI webpack build variant, with the default-build limitation below. Scope/diff checks pass; no throwaway artifacts or unrelated changes. Handoff/PR description remain updater's required release artifacts. |
+
+Resolved findings: the initial parser accepted unrecovered failed/partial/cancelled work and task/synthesis activity labelled direct. Reviewer also identified skipped required work accepted as complete. Final validation rejects these cases and retains honest failed-task history only after successful same-task escalation. Two-task fixtures ensure negative tests do not pass merely on a cardinality mismatch. See [tester report](feature-114-adaptive-orbit-1-tester.md).
+
+Checks and provenance:
+
+- Reviewer independently ran `npx vitest run lib/orbit/adaptive-plan.test.ts lib/orbit/adaptive-policy.test.ts lib/orbit/adaptive-contracts.test.ts lib/orbit/adaptive-student.test.ts lib/orbit/voting.test.ts app/api/orbit/route.test.ts`: **six files, 150 tests passed**.
+- Reviewer independently inspected all implementation/test files, production imports, legacy metadata readers and commit scope; `git diff --check 64e17f9...HEAD`: **passed**.
+- Updater final results supplied for the reviewed source: `npm run lint`: **passed, exit 0**; `npm run typecheck`: **passed, exit 0**; `npm test` outside sandbox: **119 files, 1,114 tests passed**; `npm run build -- --webpack` outside sandbox: **passed, 43 pages**. Reviewer did not rerun full build/type generation concurrently with updater.
+- Default `npm run build` did **not** pass locally: first attempt hit sandbox font-network restrictions; the elevated attempt hit a Turbopack CSS worker panic on unchanged `course-workspace-revamp.css` (Node exited before connection, exit 0). No application workaround was added. The successful webpack variant is the command already used by `.github/workflows/feedback-checks.yml:40`; hosted required checks remain the merge gate. This PASS does not assert default Turbopack succeeded.
+
+Safeguards met by unchanged execution boundaries and synthetic test coverage. No HUMAN REVIEW REQUIRED item is touched by this pure PR 1 implementation; budget declarations do not change reservation/settlement execution. Safe reviewed auto-merge may proceed after required hosted checks. No paid calls, shared migrations, activation, live quality verification or deployment verification were performed. PR 2 still requires independent second-model accounting review and human approval.
