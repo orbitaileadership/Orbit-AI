@@ -41,4 +41,44 @@ Independent second-model review is mandatory and separate from this review. Impl
 
 ## Rounds
 
-Round 0 checklist prepared December 1, 2026 on the verified `feature/114-adaptive-orbit-2` branch before updater implementation. No implementation verdict yet.
+Round 0 checklist prepared December 1, 2026 on the verified `feature/114-adaptive-orbit-2` branch before updater implementation.
+
+### December 1, 2026 — final implementation review
+
+**Verdict: HUMAN REVIEW REQUIRED.** Technical review passes with no remaining blocking defect. This is not merge approval; updater must open the PR with `needs-human` and leave auto-merge off.
+
+Reviewed source commit `964acc7db233544712c1abbf6584722f293987e0`, against base `09b37aa`. The scoped commit contains 14 files / 811 additions and 16 deletions: configuration, admission, existing paid-call/budget/summary boundaries, relevant tests and review evidence. The handoff and PR description remain required updater artifacts. No route, UI, migration, dependency, pricing/allowance, activation or feature #113 change is present.
+
+Checklist assessment:
+
+| Item | Result and evidence |
+| --- | --- |
+| 1 | Met: stage configuration and `AdaptiveTurnAdmission` bound admitted attempts, concurrency, verification/escalation, monotonic estimates and time. `orbitCall` rejects adaptive operations without correctly scoped admission. Tests cover limits, malformed estimates, invalid stages and permit reuse. |
+| 2 | Met: synchronous counter mutations precede gates/reservation awaits; deferred-reservation and competing-last-allowance tests demonstrate atomic admission. Permit completion returns its active slot once; estimates/counts remain committed after lower cost, released or denied reservations. Admitted/dispatched counters remain distinct. |
+| 3 | Met: constructor prices protected eligible final models at global/per-model ceilings; helpers preserve final monetary/time/call headroom. Final admission consumes the reserve once, rejects overlap/reuse and does not reopen after final reserve failure. Cost overrun or unpriceable usage blocks subsequent dispatch. Supplier invoice bounds remain explicitly unguaranteed. |
+| 4 | Met: canonical registry/model and validated text/history/output/effort are snapshotted before awaits. Allowlist/enablement, supported explicit effort, text-only payload and lower model/global ceilings are checked before reserve. Supported effort passes unchanged; no substitution or silent retry. Mutation regression verifies the dispatch cannot exceed its priced snapshot. |
+| 5 | Met: fail-closed settings gate plus key/model/cancellation checks run before reserve and before dispatch. Atomic reserve retains budget/trial/global/rolling rules. Tests cover malformed/unreadable switches, settings/key/model/cancellation changes during reserve and denied budgets/trials. |
+| 6 | Met: every adaptive invocation has a request ID, actual stage/model/correlation metadata and existing reserve/settle path. Known usage settles actual cost; no-usage ambiguous/observed-stream outcomes remain uncertain; certain undispatched cancellation/gate rejection releases. Usage is observed before callbacks; contradictory prestart errors cannot erase observed work. Failed settlement retains conservative ledger exposure. Cancelled/expired work is drained/reconciled then rejected before successful completion. |
+| 7 | Met: inspected OpenAI/Google optional-setting retry paths; adaptive calls omit `cacheKey` and `fast` and preserve explicit effort. Tests assert one invocation and option omission. Existing legacy dispatch path remains compatible. No autonomous retry added. |
+| 8 | Met: operation/correlation metadata is bounded to stage/IDs/effort/dispatched/finish fields, without raw prompts or analysis. Migration `0009` declares unconstrained text operation and JSONB metadata; local PGlite compatibility fixture confirms every new stage survives existing RPCs. Aggregate model-spend reporting groups operation strings; existing chat-only token/typical-answer reports remain chat-only. No schema change. |
+| 9 | Met: scoped summary captures scope/options/messages, uses an explicit model and shared admitted call, and checks cancellation before persistence. Tests cover no-scope legacy behavior, batching/counting, denied/incomplete/cancelled work, owner/checkpoint filters and conflict read. No failed/incomplete scoped summary advances `summary_upto`. |
+| 10 | Met within PR scope: no active route/client integration or flag setting changes. Legacy Orbit call/route, attachments, provider and financial tests pass, including existing mocked access/foreign-data/lease/quiz regressions. These are not shared-database or live RLS claims. |
+| 11 | Met proportionally: tester reports no open bugs after ten added fault regressions and 286 tests across 14 focused files. Full required checks passed using the existing CI webpack build command; default Turbopack failure is separately disclosed below. Phone/desktop/accessibility/network screens have no new surface and were not checked. Scope and whitespace checks pass; no temporary artifacts. |
+| 12 | Met for technical review; release gate remains pending: distinct **gpt-6.1-sol** review found no unresolved blocker and independently passed 179 tests across 11 files. See [second-model review](feature-114-adaptive-orbit-2-second-model.md). Human approval remains mandatory; no agent may merge or approve this risky PR. |
+
+Findings resolved during review:
+
+- A helper could return success after caller cancellation or deadline expiry during streaming/settlement. Final permit checks now reject after reconciling usage; cancellation/timeout regressions pass.
+- Mutable caller system/history/output options could enlarge a request after pricing/admission. Immutable request/history snapshots and captured validated scalar options now preserve the priced dispatch; nested-history and appended-turn mutation regressions pass.
+- Observed output followed by a contradictory prestart provider/callback error could release a paid attempt. Stream observation now forces uncertainty without usage; genuine prestream typed rejection still releases. Regression tests cover both branches.
+- The independent construction review found misplaced usage observation in the legacy loop; corrected before final review. A new PGlite fixture initially polluted later aggregate expectations; fixture cleanup now isolates its synthetic rows/settings without weakening existing aggregate assertions.
+
+Validation and provenance:
+
+- Primary reviewer independently ran the initial five-file admission/adaptive-call/legacy-call/summary/budget milestone: **97 tests passed**. After the subsequent fixes, inspected the final source, all added regressions and [tester report](feature-114-adaptive-orbit-2-tester.md); did not duplicate concurrent full build/type generation.
+- Student tester final scoped run: **286 tests across 14 files passed**, including all ten tester regressions and local PGlite financial/schema compatibility. Distinct second-model independent run: **179 tests across 11 files passed**.
+- Updater supplied final results for this source: `npm run lint`: **exit 0**; `npm run typecheck`: **exit 0**; elevated `npm test`: **125 files / 1,192 tests passed** (105.47 seconds); elevated `npm run build -- --webpack`: **passed, 43 pages**. The webpack command is already used by `.github/workflows/feedback-checks.yml`.
+- Default elevated `npm run build` did **not** pass locally: unchanged `course-hub.css` hit a Turbopack CSS worker failure (Node exited before connection, exit 0). No application workaround was added. Successful webpack validation does not claim default Turbopack succeeded; required hosted checks remain the release gate.
+- Primary reviewer independently ran `git diff --check 09b37aa...HEAD`: **passed**, and inspected production imports and the full scoped diff. No new live adaptive caller is wired; ordinary summary and legacy Orbit callers retain their prior branches.
+
+**HUMAN REVIEW REQUIRED:** `lib/billing/budget.ts`, `lib/orbit/call.ts`, `lib/orbit/admission.ts` and scoped `lib/chat/summary.ts` accounting/cancellation changes. Next action: updater commits final review/handoff/PR description, opens the risky PR with `needs-human`, and waits for Noah or Jake. No paid calls, shared migrations, production flag enablement or deployment verification occurred. The adaptive flag remains off. PR 3 and all later dependent PRs wait for approval/merge of this PR.

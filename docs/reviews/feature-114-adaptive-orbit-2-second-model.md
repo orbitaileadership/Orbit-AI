@@ -7,7 +7,7 @@
 ## Reviewer provenance and scope
 
 - Independent second-model reviewer: **gpt-6.1-sol**, explicitly configured by the supervising agent for this review, separate from implementation and the primary reviewer.
-- Reviewed December 1, 2026, branch `feature/114-adaptive-orbit-2`, against base `09b37aa` plus the new admission and test files visible in the workspace.
+- Reviewed December 1, 2026, branch `feature/114-adaptive-orbit-2`, against base `09b37aa` plus the new admission and test files visible in the workspace. Supervising agent subsequently identified the unchanged reviewed source as commit `964acc7db233544712c1abbf6584722f293987e0`; this evidence update is documentation only.
 - Read issue [#114](https://github.com/orbitaileadership/Orbit-AI/issues/114), applicable workspace/protocol/review instructions, Orbit documentation, current accounting and provider adapters, and the complete PR 2 implementation/test changes.
 - Reviewed only accounted stage operations, supported effort, turn admission, cancellation and scoped summaries. Planner/executor/route/UI integration and activation belong to later PRs.
 - Edited only this review document. No application changes, commits, paid calls, shared database writes or production activation were performed by this reviewer.
@@ -31,10 +31,19 @@ The initial construction review identified misplaced usage observation in the le
 
 - `npm test -- lib/orbit/admission.test.ts lib/orbit/adaptive-call.test.ts lib/orbit/adaptive-student-accounting.test.ts lib/chat/summary-scope.test.ts lib/chat/summary.test.ts lib/orbit/call.test.ts lib/billing/adaptive-gate.test.ts lib/billing/budget.test.ts lib/billing/outcome.test.ts lib/providers/providers.test.ts lib/providers/completion.test.ts` — **179 tests passed across 11 files; exit 0**.
 - `git diff --check` — passed.
-- Source inspection included the new local PGlite operation/metadata compatibility fixture. This reviewer did not execute that database suite; updater owns its final isolated rerun and full checks.
+- Source inspection included the new local PGlite operation/metadata compatibility fixture. This reviewer did not independently execute that database suite; it is included in updater's complete test results below.
 
 ## Required checks and limitations
 
-Updater's final lint, typecheck, complete test suite and production build evidence was pending when this technical review was written. The supervising reviewer must verify those results before release; this report does not claim they passed.
+Final updater evidence supplied by the supervising agent after this source review, with no intervening application source changes; these checks were not independently rerun by this reviewer:
+
+- `npm run lint` — exit 0.
+- `npm run typecheck` — exit 0.
+- Elevated `npm test` — **1,192 tests passed across 125 files**, 105.47 seconds.
+- Elevated `npm run build -- --webpack` — passed, 43 pages.
+- Default elevated `npm run build` — failed in the unchanged `course-hub.css` Turbopack CSS worker with “Node exited before connection” (worker exit 0). No workaround was introduced. The passing webpack build does not establish that default Turbopack passed.
+- Final diff check passed; no adaptive imports were added under application routes or components.
+
+Technical accounting review remains clear of unresolved blockers. **HUMAN REVIEW REQUIRED** remains the release verdict: apply `needs-human`, do not enable auto-merge, and leave merge approval to Noah/Jake. The default-build limitation must remain visible in the main review and PR description.
 
 No screen or adaptive route is enabled in PR 2, so phone/desktop browser testing does not establish additional behavior for this infrastructure boundary. Auth, ownership, lease, quiz and disconnect integration still require their later staged regression checks. No live provider correctness, actual invoice ceiling, production database deployment or launch-readiness claim follows from these mocked tests. The adaptive flag remains off; estimated token accounting is not a guaranteed supplier invoice bound.
