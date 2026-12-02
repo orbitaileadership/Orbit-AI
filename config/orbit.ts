@@ -58,3 +58,5 @@ export const ADAPTIVE_STAGES = {
 } as const;
 export type AdaptiveStage = keyof typeof ADAPTIVE_STAGES;
 export type AdaptiveOperation = typeof ADAPTIVE_STAGES[AdaptiveStage]["operation"];
+/** Planner/summary candidates are cheap configured priors; never silently change after dispatch. */
+export const ADAPTIVE_PLANNERS = ["anthropic-haiku-5-5", "openai-luna"] as const;

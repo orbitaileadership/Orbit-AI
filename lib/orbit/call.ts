@@ -28,7 +28,13 @@ type CallOptions = {
 };
 export type AdaptiveCallOptions = CallOptions & {
   operation: AdaptiveOperation; adaptive: { admission: AdaptiveTurnAdmission; stage: AdaptiveStage; taskId?: string };
+  lifecycle?: (event: AdaptiveCallLifecycle) => void;
 };
+export type AdaptiveCallLifecycle = Readonly<{
+  id: string; stage: AdaptiveStage; status: "running" | "complete" | "failed"; dispatched: boolean;
+  modelId: string | null; provider: ModelOption["provider"] | null;
+  effort: ThinkingLevel | "provider_default" | "disabled" | null; durationMs: number; code?: string;
+}>;
 type LegacyCallOptions = CallOptions & { operation: "orbit_vote" | "orbit_specialist" | "orbit_answer"; adaptive?: never };
 
 /** Every paid phase has its own priced ledger row. Never logs prompt or output text. */
@@ -89,7 +95,7 @@ async function adaptiveCall(o: AdaptiveCallOptions): Promise<{ text: string; fin
   const identity = admission.identity;
   if (identity.userId !== o.userId || identity.conversationId !== o.conversationId || identity.userMessageId !== o.userMessageId) throw new OrbitError("orbit_admission_required");
   // Dispatch exactly the request priced below, even if its caller mutates options during an await.
-  const system = o.system, maxOutput = o.maxOutput, thinkingLevel = o.thinkingLevel, delta = o.delta, signal = o.signal;
+  const system = o.system, maxOutput = o.maxOutput, thinkingLevel = o.thinkingLevel, delta = o.delta, signal = o.signal, lifecycle = o.lifecycle;
   const history = o.history.map(turn => Object.freeze({ role: turn.role, content: turn.content }));
   Object.freeze(history);
   if (!registryModel?.enabled || !ADAPTIVE_MODEL_POLICY.some(p => p.modelId === registryModel.id)) throw new OrbitError("orbit_provider_unavailable");
@@ -112,6 +118,12 @@ async function adaptiveCall(o: AdaptiveCallOptions): Promise<{ text: string; fin
     effort: thinkingLevel ?? (disableThinking ? "disabled" : "provider_default"), dispatched: false };
   let reserveAttempted = false, reserveKnown = false, reserved = false, dispatched = false, settlementAttempted = false;
   let text = "", usage: Usage | undefined, finish: FinishReason = "unknown", actual: number | undefined, observedStream = false;
+  const startedAt = Date.now();
+  const notify = (status: AdaptiveCallLifecycle["status"], code?: string) => {
+    try { lifecycle?.(Object.freeze({ id, stage, status, dispatched, modelId: dispatched ? model.id : null, provider: dispatched ? model.provider : null,
+      effort: dispatched ? metadata.effort! : null, durationMs: Math.max(0, Math.min(ADAPTIVE_ORBIT.deadlineMs, Date.now() - startedAt)), ...(code ? { code } : {}) })); }
+    catch { /* Telemetry must not interrupt reservation/dispatch/reconciliation. */ }
+  };
   const gate = async () => {
     const result = await adaptiveDispatchGate(model.provider);
     if (result !== "ok") throw new OrbitError(result);
@@ -127,6 +139,8 @@ async function adaptiveCall(o: AdaptiveCallOptions): Promise<{ text: string; fin
     reserved = true;
     await gate();
     permit.dispatch(); dispatched = true;
+    // Synchronous handoff: final callers can detach browser cancellation at this exact boundary.
+    notify("running");
     // No cacheKey/fast: adapters' optional-setting HTTP400 retries must not hide an attempt.
     for await (const event of ADAPTERS[model.provider].stream({ model, system, history,
       maxOutput, apiKey: apiKeyFor(model.provider)!, signal: permit.signal,
@@ -142,6 +156,7 @@ async function adaptiveCall(o: AdaptiveCallOptions): Promise<{ text: string; fin
     // Drain/reconcile a dispatched attempt, but never declare cancelled or expired work complete.
     permit.check();
     if (finish !== "stop" || !text.trim()) throw new OrbitError("orbit_incomplete_response");
+    notify("complete");
     return { text, finish };
   } catch (error) {
     if (!settlementAttempted && (reserved || (reserveAttempted && !reserveKnown))) {
@@ -151,12 +166,16 @@ async function adaptiveCall(o: AdaptiveCallOptions): Promise<{ text: string; fin
       try { await settle(id, state, actual ?? 0, usage, !dispatched ? "adaptive_predispatch" : "orbit_call_failed", { ...metadata, dispatched, finishReason: finish }); }
       catch { /* A failed settlement keeps the existing conservative reserved row. */ }
     }
-    if (error instanceof OrbitError) throw error;
-    if (error instanceof AdmissionError) throw new OrbitError(error.code === "orbit_turn_timeout" && permit.signal.aborted && permit.signal.reason?.name === "TimeoutError" ? "orbit_call_timeout" : error.code);
+    if (error instanceof OrbitError) { notify("failed", error.code); throw error; }
+    if (error instanceof AdmissionError) {
+      const code = error.code === "orbit_turn_timeout" && permit.signal.aborted && permit.signal.reason?.name === "TimeoutError" ? "orbit_call_timeout" : error.code;
+      notify("failed", code); throw new OrbitError(code);
+    }
     const timedOut = permit.signal.aborted && permit.signal.reason?.name === "TimeoutError" && !(error instanceof ProviderError);
     // Fixed codes only; no raw exception, provider response, prompt or credentials.
     console.error("[orbit] adaptive call failed", { requestId: id, provider: model.provider, modelId: model.id, operation: policy.operation,
       code: timedOut ? "timeout" : error instanceof ProviderError ? error.code : "unknown", dispatched });
-    throw new OrbitError(!reserveKnown && reserveAttempted ? "reserve_failed" : timedOut ? "orbit_call_timeout" : "orbit_call_failed");
+    const code = !reserveKnown && reserveAttempted ? "reserve_failed" : timedOut ? "orbit_call_timeout" : "orbit_call_failed";
+    notify("failed", code); throw new OrbitError(code);
   } finally { permit.finish(actual); }
 }

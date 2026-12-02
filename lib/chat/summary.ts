@@ -5,7 +5,7 @@ import { reserve, settle } from "@/lib/billing/budget";
 import { ADAPTERS } from "@/lib/providers";
 import type { Usage } from "@/lib/providers/types";
 import { costMicros, reservationMicros, estimateTokens } from "./context";
-import { orbitCall, OrbitError } from "@/lib/orbit/call";
+import { orbitCall, OrbitError, type AdaptiveCallLifecycle } from "@/lib/orbit/call";
 import type { AdaptiveTurnAdmission } from "@/lib/orbit/admission";
 
 // Long chats: messages that no longer fit are folded into a running summary (written by the app's cheapest
@@ -21,7 +21,7 @@ export type SummaryMessage = { seq: number; role: string; content: string; model
 /** Optional adaptive boundary: explicit model, shared turn admission, and caller cancellation.
  * There is no arbitrary runner callback that could accidentally bypass accounting.
  */
-export type AdaptiveSummaryScope = Readonly<{ admission: AdaptiveTurnAdmission; modelId: string; signal: AbortSignal }>;
+export type AdaptiveSummaryScope = Readonly<{ admission: AdaptiveTurnAdmission; modelId: string; signal: AbortSignal; lifecycle?: (event: AdaptiveCallLifecycle) => void }>;
 function checkSummaryScope(scope?: AdaptiveSummaryScope) {
   if (scope?.signal.aborted) throw new OrbitError("orbit_cancelled");
   if (scope && Date.now() >= scope.admission.deadline) throw new OrbitError("orbit_turn_timeout");
@@ -118,7 +118,7 @@ async function foldIn(
     checkSummaryScope(o.scope);
     const result = await orbitCall({ userId: o.userId, conversationId: o.conversationId, userMessageId: o.userMessageId,
       model: model!, operation: "summary", adaptive: { admission: o.scope.admission, stage: "summary" },
-      system, history: [{ role: "user", content: prompt }], maxOutput: Math.min(maxOutput, model!.maxOutputTokens), signal: o.scope.signal });
+      system, history: [{ role: "user", content: prompt }], maxOutput: Math.min(maxOutput, model!.maxOutputTokens), signal: o.scope.signal, lifecycle: o.scope.lifecycle });
     checkSummaryScope(o.scope);
     return result.text; // orbitCall requires nonempty terminal stop before returning
   }

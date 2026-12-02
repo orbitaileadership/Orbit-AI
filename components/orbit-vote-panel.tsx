@@ -2,6 +2,7 @@ import { PROVIDERS } from "@/config/models";
 import { THEMES } from "@/config/themes";
 import { OrbitHero } from "@/components/orbit-hero";
 import type { Decision } from "@/lib/orbit/voting";
+import { isAdaptiveDetails, readOrbitDetails, type OrbitDetails } from "@/lib/orbit/details";
 
 const STEPS = ["voting", "summarizing", "collaborating", "answering"] as const;
 const LABELS: Record<string, string> = { voting: "Vote", summarizing: "Context", collaborating: "Specialist", answering: "Answer" };
@@ -12,7 +13,14 @@ export function OrbitAvailabilityNotice({ decision }: { decision: Decision }) {
 
 // Live view of an Orbit turn: the orbit spins fast while the four AIs vote, then the chosen lead lifts out.
 // Purely presentational; it only reflects stage/decision events the server already sends.
-export function OrbitVotePanel({ phase, decision, message }: { phase: string; decision: Decision | null; message: string }) {
+export function OrbitVotePanel({ phase, decision: raw, message }: { phase: string; decision: OrbitDetails | null; message: string }) {
+  const decision = readOrbitDetails(raw);
+  if ((decision && isAdaptiveDetails(decision)) || phase === "planning" || phase.startsWith("adaptive_") || phase === "preparing") {
+    return <div role="status" aria-live="polite" className="min-w-0 py-2">
+      <p className="orbit-shimmer text-[15px] font-medium">{message}</p>
+      <p className="mt-1 text-xs leading-5 text-ink-muted">{phase === "preparing" ? "Preparing this Orbit turn." : decision && isAdaptiveDetails(decision) && decision.demo ? "Simulated adaptive turn; no provider calls." : "Planning once, then a direct answer. No routing votes."}</p>
+    </div>;
+  }
   const votes = (p: string) => decision?.ballots.filter(b => b.nominee === p).length ?? 0;
   const step = phase === "retrying_google" || phase === "voting_without_google" ? "voting" : phase;
   const at = STEPS.indexOf(step as (typeof STEPS)[number]);

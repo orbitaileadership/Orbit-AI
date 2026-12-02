@@ -22,16 +22,19 @@ import { SpeakButton } from "@/components/speak-button";
 import { UsageShortcut } from "@/components/usage-meter";
 import { hideRememberMarkers } from "@/lib/profile/personal";
 import { STUDY_WIDGET_ERROR_TEXT } from "@/lib/courses/quiz-output";
-import type { Decision } from "@/lib/orbit/voting";
+import { isAdaptiveDetails, readOrbitDetails, type OrbitDetails } from "@/lib/orbit/details";
 
-type Message = { id: string; role: "user" | "assistant"; content: string; status?: string; model_id?: string; orbit_details?: Decision; attachments?: UploadedFile[] };
+type Message = { id: string; role: "user" | "assistant"; content: string; status?: string; model_id?: string; orbit_details?: OrbitDetails | null; attachments?: UploadedFile[] };
 type Chat = { id: string; title: string; projectId: string | null; sectionFolderId?: string | null };
-const PHASES: Record<string,string> = {voting:"Checking availability and collecting votes…",voting_without_google:"Google is unavailable. Three AIs are voting without it…",retrying_google:"Google is temporarily unavailable. Retrying its vote once…",summarizing:"Updating conversation context…",collaborating:"A specialist is contributing…",answering:"The lead is answering…"};
+const PHASES: Record<string,string> = {preparing:"Preparing this turn…",planning:"Planning a direct answer…",adaptive_summarizing:"Updating bounded conversation context…",adaptive_answering:"Answering directly…",voting:"Checking availability and collecting votes…",voting_without_google:"Google is unavailable. Three AIs are voting without it…",retrying_google:"Google is temporarily unavailable. Retrying its vote once…",summarizing:"Updating conversation context…",collaborating:"A specialist is contributing…",answering:"The lead is answering…"};
 const ERRORS: Record<string,string> = {
   section_unavailable:"This section was removed, so its saved chat can be read but cannot use section materials. Start a new chat in a current section.",
   orbit_thinking_unavailable:"The selected thinking level is unavailable for Orbit’s configured models. Contact the team.",
   orbit_not_enabled:"Orbit mode is in preview. The team needs to enable it before live use.",
-  orbit_provider_unavailable:"Orbit needs all four providers enabled and configured. No partial vote was started.",
+  orbit_provider_unavailable:"A model needed for this Orbit turn is unavailable. Completed calls may still use allowance.",
+  orbit_no_capable_model:"No available Orbit model supports this request and effort setting. Try again when the required models are available.",
+  orbit_invalid_plan:"Orbit could not validate its plan. Completed calls may use allowance; retry manually if needed.",
+  orbit_tasks_unavailable:"This plan needs coordinated tasks, which are not available in this preview. Completed calls may use allowance.",
   orbit_google_unavailable:"Google could not join the vote (503). Completed calls may still use allowance.",
   orbit_call_timeout:"A model timed out before Orbit could complete the answer. Completed calls may still use allowance.",
   orbit_vote_failed:"Orbit’s vote could not be completed. No answer was generated. Completed routing calls may still use allowance.",
@@ -60,14 +63,27 @@ const ERRORS: Record<string,string> = {
 };
 
 function orbitErrorText(code: unknown, phase: "start" | "finish") {
+  if (phase === "finish" && code === "reserve_failed") return "Orbit could not reserve the next call. Your turn may already be saved, and completed calls may use allowance. Reopen the chat before retrying manually.";
   if (typeof code === "string" && ERRORS[code]) return ERRORS[code];
   const safeCode = typeof code === "string" && /^[a-z_]{1,40}$/.test(code) ? ` (${code})` : "";
   return phase === "start" ? `Orbit could not start this turn${safeCode}. Your message was not sent; try again.` : `Orbit could not finish this turn${safeCode}. Completed calls may still use allowance.`;
 }
 
 /** Routing selection is not proof of a completed answer or specialist contribution. */
-export function LeadChip({ decision, status, content }: { decision: Decision; status?: string; content: string }) {
+export function LeadChip({ decision: raw, status, content }: { decision: OrbitDetails; status?: string; content: string }) {
   const [open, setOpen] = useState(false);
+  const decision = readOrbitDetails(raw);
+  if (!decision) return null;
+  if (isAdaptiveDetails(decision)) {
+    const answer = decision.activities.findLast(activity => activity.stage === "answer");
+    const model = answer?.modelId ? getModel(answer.modelId)?.label ?? answer.modelId : null;
+    const answered = !decision.demo && decision.status === "complete" && status === "complete" && Boolean(hideRememberMarkers(content).trim());
+    return <p role="note" className="mb-3 max-w-full break-words text-xs leading-5 text-ink-muted">
+      {decision.demo ? "Adaptive Orbit demo · no provider calls" : `Adaptive Orbit · ${decision.path === "direct" ? "direct path" : "task plan"}`}
+      {model ? ` · ${answered ? "Answered by" : "Answer attempt:"} ${model} · effort ${answer?.effort?.replaceAll("_", " ") ?? "unreported"}` : ""}
+      {!decision.demo && !answered ? ` · ${decision.status === "running" ? "in progress" : "incomplete"}` : ""}
+    </p>;
+  }
   const votes = decision.ballots.filter(b => b.nominee === decision.lead).length;
   const lead = getModel(decision.leadModelId)?.label;
   const answered = !decision.demo && status === "complete" && Boolean(hideRememberMarkers(content).trim());
@@ -127,7 +143,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
   const [chats,setChats]=useState<Chat[]>([]), [active,setActive]=useState<string|null>(null);
   const [messages,setMessages]=useState<Message[]>([]), [input,setInput]=useState("");
   const [busy,setBusy]=useState(false), [loading,setLoading]=useState(false), [phase,setPhase]=useState(""), [error,setError]=useState("");
-  const [decision,setDecision]=useState<Decision|null>(null), [dropped,setDropped]=useState(false), [sidebar,setSidebar]=useState(false);
+  const [decision,setDecision]=useState<OrbitDetails|null>(null), [dropped,setDropped]=useState(false), [sidebar,setSidebar]=useState(false);
   const [firstName,setFirstName]=useState("");
   const [files,setFiles]=useState<UploadedFile[]>([]), [uploading,setUploading]=useState(false), picker=useRef<HTMLInputElement>(null);
   const [previewFileId,setPreviewFileId]=useState<string|null>(null);
@@ -180,7 +196,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
     try {
       const res=await fetch(`/api/orbit?conversationId=${id}`);if(!res.ok)throw new Error();
       const data=await res.json();if(token!==view.current)return;
-      setCourse(data.course??null);setActive(id);setMessages(data.messages);setDropped(data.olderMessages);setDecision(null);
+      setCourse(data.course??null);setActive(id);setMessages(data.messages.map((message:Message)=>({...message,orbit_details:readOrbitDetails(message.orbit_details)})));setDropped(data.olderMessages);setDecision(null);
       setQuizReadyIds(previous=>{const next=new Set(previous);if(data.quizStartReady)next.add(id);else next.delete(id);return next;});
       if(data.quizStartReady&&data.course?.id&&!preserveInput)void fetch(`/api/courses/${data.course.id}/quiz?conversationId=${id}`)
         .then(r=>r.ok?r.json():null).then(saved=>{if(saved?.prompt&&token===view.current)setInput(current=>current||saved.prompt);}).catch(()=>{});
@@ -245,7 +261,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
     if(files.some(f=>f.status==="queued"||f.status==="processing")){setError("A file is still being indexed. Wait until it is ready before sending it to Orbit.");return;}
     consumeQuizSubmit(quizLaunch?.submitQuiz);sendLock.current=true;
     const attachmentIds=files.map(f=>f.id),sentFiles=files;
-    setBusy(true);setError("");setInput("");setFiles([]);setDecision(null);setPhase("voting");
+    setBusy(true);setError("");setInput("");setFiles([]);setDecision(null);setPhase("preparing");
     const userId=crypto.randomUUID(),localReply=crypto.randomUUID();let terminal=false,completed=false,accepted=false,serverReply:string|undefined;
     setMessages(prev=>[...prev,{id:userId,role:"user",content,attachments:sentFiles},{id:localReply,role:"assistant",content:"",status:"streaming"}]);
     const abort=new AbortController();controller.current=abort;
@@ -258,9 +274,10 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
       const reader=res.body.getReader(),decoder=new TextDecoder();let buffer="",text="";
       const event=(line:string)=>{
         const ev=JSON.parse(line);
-        if(ev.t==="meta"){accepted=true;setActive(ev.conversationId);setDropped(ev.dropped);}
+        if(ev.t==="meta"){accepted=true;setActive(ev.conversationId);setDropped(ev.dropped);if(ev.path==="adaptive")setPhase("planning");}
         else if(ev.t==="stage")setPhase(ev.stage);
-        else if(ev.t==="decision"){setDecision(ev.decision);patch({orbit_details:ev.decision});}
+        else if(ev.t==="decision"){const details=readOrbitDetails(ev.decision);setDecision(details);patch({orbit_details:details});}
+        else if(ev.t==="adaptive_run"){const details=readOrbitDetails(ev.run);if(details&&isAdaptiveDetails(details)){setDecision(details);patch({orbit_details:details});}}
         else if(ev.t==="reply"){serverReply=ev.replyId;patch({id:ev.replyId,model_id:ev.modelId});}
         else if(ev.t==="delta"){text+=ev.v;patch({content:text});}
         else if(ev.t==="done"){terminal=true;completed=true;patch({content:ev.content,status:"complete"});if(ev.warning)setError(orbitErrorText(ev.warning,"finish"));}
@@ -294,25 +311,25 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
   const folderIcon=<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden className="shrink-0"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h3l1.5 1.5h4.5A1.5 1.5 0 0 1 14 6v5.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z" fill="none" stroke="currentColor" strokeWidth="1.3" /></svg>;
   const composer=(
     <form onSubmit={e=>{e.preventDefault();void send();}} className="w-full">
-      {course&&<div className="mx-auto mb-2 flex max-w-3xl items-center gap-2 px-2 text-xs text-ink-muted">{folderIcon}<span className="font-medium text-ink">{course.name}</span><span>· relevant course text goes to all four AIs</span></div>}
+      {course&&<div className="mx-auto mb-2 flex max-w-3xl items-center gap-2 px-2 text-xs text-ink-muted">{folderIcon}<span className="font-medium text-ink">{course.name}</span><span>· selected course text goes to this turn’s participating models</span></div>}
       <div className="orbit-composer chat-column relative mx-auto max-w-3xl rounded-[28px] border border-line bg-surface-100 p-2.5 pl-4 shadow-composer transition focus-within:border-line-strong">
         {(files.length>0||uploading)&&<div className="mb-2 flex flex-wrap gap-2 pt-1">
-          {files.map(f=><FileChip key={f.id} name={f.name} kind={f.kind} state={f.status} detail={[fileNote(f),"excerpts go to all four AIs"].filter(Boolean).join(" · ")} onOpen={()=>setPreviewFileId(f.id)} onRemove={busy?undefined:()=>setFiles(prev=>prev.filter(x=>x.id!==f.id))}/>)}
+          {files.map(f=><FileChip key={f.id} name={f.name} kind={f.kind} state={f.status} detail={[fileNote(f),"selected excerpts go to participating models"].filter(Boolean).join(" · ")} onOpen={()=>setPreviewFileId(f.id)} onRemove={busy?undefined:()=>setFiles(prev=>prev.filter(x=>x.id!==f.id))}/>)}
           {uploading&&<FileChip name="Uploading" state="uploading"/>}
         </div>}
-        <textarea aria-label="Message Orbit" placeholder={empty?"Ask all four AIs anything":"Reply to Orbit…"} maxLength={24000} rows={empty?2:1} value={input} disabled={busy||loading}
+        <textarea aria-label="Message Orbit" placeholder={empty?"Ask Orbit anything":"Reply to Orbit…"} maxLength={24000} rows={empty?2:1} value={input} disabled={busy||loading}
           onChange={e=>setInput(e.target.value)} onInput={e=>{const t=e.currentTarget;t.style.height="auto";t.style.height=`${Math.min(t.scrollHeight,200)}px`;}}
           onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();void send();}}}
           className="max-h-52 w-full resize-none bg-transparent py-1.5 text-base text-ink outline-none placeholder:text-ink-subtle disabled:opacity-60"/>
         <div className="mt-1 flex items-center gap-1.5">
           <input ref={picker} type="file" multiple hidden onChange={e=>void attach(e.target.files)}/>
-          <button type="button" aria-label="Attach documents" title={`Attach up to ${ORBIT.maxAttachments} text documents (excerpts go to all four AIs)`} disabled={busy||loading||uploading||files.length>=ORBIT.maxAttachments} onClick={()=>picker.current?.click()}
+          <button type="button" aria-label="Attach documents" title={`Attach up to ${ORBIT.maxAttachments} text documents (selected excerpts go to participating models)`} disabled={busy||loading||uploading||files.length>=ORBIT.maxAttachments} onClick={()=>picker.current?.click()}
             className="grid h-9 w-9 place-items-center rounded-full border border-line text-ink-muted transition hover:bg-surface-200 hover:text-ink disabled:opacity-40">
             <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden><path d="M10 4v12M4 10h12" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"/></svg>
           </button>
-          <span title="Orbit tries four voters. Google may be retried once; if unavailable, the other three vote without it. At most one specialist helps and one lead answers." className="flex items-center gap-1.5 rounded-full px-2 py-1.5 text-xs text-ink-muted">
+          <span title="Orbit may plan a direct answer or use routing votes. This turn’s path and actual answer model appear with the response." className="flex items-center gap-1.5 rounded-full px-2 py-1.5 text-xs text-ink-muted">
             <span className="flex -space-x-1">{PROVIDERS.map(p=><span key={p} className="grid h-5 w-5 place-items-center rounded-full border border-surface-100 bg-surface-200"><ProviderLogo provider={p} size={11}/></span>)}</span>
-            <span className="hidden sm:inline">Up to 4 AIs vote · one answers</span>
+            <span className="hidden sm:inline">Orbit routing · one answer</span>
           </span>
           <span className="flex-1"/>
           <label className="relative shrink-0" title="Lead answer thinking level. Higher effort may take longer and use more allowance; voting stays unchanged.">
@@ -328,7 +345,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
               </button>}
         </div>
       </div>
-      <p className="mx-auto mt-2 max-w-3xl text-center text-[11px] leading-4 text-ink-subtle">Orbit can make mistakes. Your message and selected context go to all four AIs; routing adds time and uses more allowance.</p>
+      <p className="mx-auto mt-2 max-w-3xl text-center text-[11px] leading-4 text-ink-subtle">Orbit can make mistakes. Your message and selected context go to participating models. Planning, routing and answers use allowance.</p>
     </form>
   );
 
@@ -386,7 +403,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
       {empty ? <div className="flex flex-1 flex-col items-center justify-center overflow-y-auto px-4 pb-[8vh]">
         <OrbitHero size={168}/>
         <h1 className="mt-6 text-center text-[30px] font-medium tracking-tight sm:text-[40px]"><span className="orbit-gradient-text">{greetingFor(firstName)}</span></h1>
-        <p className="mb-7 mt-2 max-w-md text-center text-sm leading-6 text-ink-muted">ChatGPT, Claude, Gemini and Grok vote on which of them should answer. Ask anything, or bring in a course folder.</p>
+        <p className="mb-7 mt-2 max-w-md text-center text-sm leading-6 text-ink-muted">Orbit selects models for your request. Ask anything, or bring in a course folder.</p>
         {composer}
         {!input.trim()&&<div className="no-scrollbar -mx-4 mt-5 flex min-w-0 max-w-[100vw] gap-2 self-stretch overflow-x-auto px-4 sm:mx-0 sm:flex-wrap sm:justify-center sm:overflow-visible sm:px-0">
           {STARTERS.map(st=><button key={st.label} type="button" onClick={()=>{setInput(st.text);requestAnimationFrame(()=>{const el=document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message Orbit"]');el?.focus();el?.setSelectionRange(st.text.length,st.text.length);});}}
