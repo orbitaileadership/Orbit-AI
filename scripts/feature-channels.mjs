@@ -2,6 +2,7 @@
 // - A `feature` issue is opened: create a Slack channel named from its "Slack channel" field, invite Noah and Jake,
 //   post the brief there and announce it in #orbit-codex. The channel ID is saved in a marker comment on the issue.
 // - A PR that says "Part of #N" is opened, labeled needs-human, merged or closed: post one line in that channel.
+// - Any risky (needs-human) PR, feature or not, also gets its approval request in #orbit-releases.
 // - The issue is closed: post the result, announce it in #orbit-codex and archive the channel.
 // Runs only from main (issues and pull_request_target events), never from PR code. Uses issue and PR metadata the
 // agents wrote for teammates; no code, secrets or student data. Logs IDs only.
@@ -202,27 +203,46 @@ async function onIssueClosed(issue, env, c) {
   console.log(`Archived channel ${channelId} for issue ${issue.number}.`);
 }
 
-async function onPullRequest(action, pr, label, env, c) {
+/** Where to post a PR message: the feature's channel, and #orbit-releases for every approval request. */
+export function targetsFor(message, { featureChannel, releasesChannel }) {
+  const targets = [];
+  if (featureChannel) targets.push({ channel: featureChannel, text: message.text });
+  if (message.metadata && releasesChannel && releasesChannel !== featureChannel) {
+    targets.push({ channel: releasesChannel, text: message.text + (featureChannel ? ` Feature channel: <#${featureChannel}>.` : "") });
+  }
+  return targets;
+}
+
+async function featureChannelFor(pr, c) {
+  const number = linkedIssue(pr.body);
+  if (!number) return null;
+  const issue = await c.gh("GET", `/repos/${c.repo}/issues/${number}`);
+  if (issue.pull_request || !hasLabel(issue, "feature")) return null;
+  return c.savedChannel(number);
+}
+
+async function onPullRequest(action, eventPr, label, env, c) {
+  // The event can describe the PR from before its labels were added (`gh pr create --label` adds them just after
+  // opening), so decide from the PR as it is now. A closed PR's event is already final.
+  const pr = action === "closed" ? eventPr : await c.gh("GET", `/repos/${c.repo}/pulls/${eventPr.number}`);
   const message = prMessage(action, pr, label, c.repo);
   if (!message) { console.log(`PR ${pr.number} ${action}: nothing to post.`); return; }
-  const number = linkedIssue(pr.body);
-  if (!number) { console.log(`PR ${pr.number} names no feature issue; skipped.`); return; }
-  const issue = await c.gh("GET", `/repos/${c.repo}/issues/${number}`);
-  if (issue.pull_request || !hasLabel(issue, "feature")) { console.log(`Issue ${number} is not a feature; skipped.`); return; }
-  const channelId = await c.savedChannel(number);
-  if (!channelId) { console.log(`Feature ${number} has no channel; skipped.`); return; }
-  if (message.metadata) {
-    // "opened" with the label also fires "labeled": post one request per commit.
-    const history = await c.slack("conversations.history", { channel: channelId, limit: 100, include_all_metadata: true });
-    if (!history.ok) throw new Error(`Slack conversations.history failed: ${history.error}`);
-    const botUser = env.SLACK_APPROVAL_BOT_USER;
-    if (hasRequest(history.messages, { pr: pr.number, sha: pr.head.sha, botUser })) {
-      console.log(`PR ${pr.number} already has a request for ${pr.head.sha.slice(0, 7)}; skipped.`);
-      return;
+  const featureChannel = await featureChannelFor(pr, c);
+  const targets = targetsFor(message, { featureChannel, releasesChannel: env.SLACK_RELEASES_CHANNEL_ID });
+  if (!targets.length) { console.log(`PR ${pr.number} ${action}: no feature channel and not an approval request; skipped.`); return; }
+  for (const { channel, text } of targets) {
+    if (message.metadata) {
+      // "opened" with the label also fires "labeled": post one request per commit in each channel.
+      const history = await c.slack("conversations.history", { channel, limit: 100, include_all_metadata: true });
+      if (!history.ok) throw new Error(`Slack conversations.history failed: ${history.error}`);
+      if (hasRequest(history.messages, { pr: pr.number, sha: pr.head.sha, botUser: env.SLACK_APPROVAL_BOT_USER })) {
+        console.log(`PR ${pr.number} already has a request for ${pr.head.sha.slice(0, 7)} in ${channel}; skipped.`);
+        continue;
+      }
     }
+    await c.post(channel, text, message.metadata);
+    console.log(`Posted PR ${pr.number} ${action} to ${channel}.`);
   }
-  await c.post(channelId, message.text, message.metadata);
-  console.log(`Posted PR ${pr.number} ${action} to ${channelId}.`);
 }
 
 export async function run(env = process.env) {
