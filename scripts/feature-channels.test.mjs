@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  APPROVAL_REQUEST, MARKER, announceMessage, channelFromComments, channelName, closedMessages, hasRequest, introMessage, linkedIssue, oneLine, prMessage, run, sections,
+  APPROVAL_REQUEST, MARKER, announceMessage, channelFromComments, channelName, closedMessages, hasRequest, introMessage, linkedIssue, oneLine, prMessage, run, sections, targetsFor,
 } from "./feature-channels.mjs";
 
 const BODY = [
@@ -57,6 +57,18 @@ describe("linkedIssue", () => {
     expect(linkedIssue("> Part of #9 (quoted)")).toBeNull();
     expect(linkedIssue("See #120 for context")).toBeNull();
     expect(linkedIssue(null)).toBeNull();
+  });
+});
+
+describe("targetsFor", () => {
+  const request = { text: "req", metadata: { event_type: APPROVAL_REQUEST } };
+  it("sends approval requests to the feature channel and #orbit-releases", () => {
+    expect(targetsFor(request, { featureChannel: "CF", releasesChannel: "CR" }).map(t => t.channel)).toEqual(["CF", "CR"]);
+    expect(targetsFor(request, { featureChannel: null, releasesChannel: "CR" })).toEqual([{ channel: "CR", text: "req" }]);
+  });
+  it("keeps progress lines in the feature channel only", () => {
+    expect(targetsFor({ text: "merged" }, { featureChannel: "CF", releasesChannel: "CR" })).toEqual([{ channel: "CF", text: "merged" }]);
+    expect(targetsFor({ text: "merged" }, { featureChannel: null, releasesChannel: "CR" })).toEqual([]);
   });
 });
 
@@ -146,7 +158,7 @@ describe("run", () => {
     const env = {
       SLACK_BOT_TOKEN: "xoxb-test", GITHUB_TOKEN: "gh-test", GITHUB_REPOSITORY: "o/r", GITHUB_EVENT_PATH: path,
       GITHUB_EVENT_NAME: eventName, SLACK_CODEX_CHANNEL_ID: "CFEED", SLACK_FEATURE_MEMBERS: "UNOAH,UJAKE",
-      SLACK_APPROVAL_BOT_USER: "UBOT",
+      SLACK_APPROVAL_BOT_USER: "UBOT", SLACK_RELEASES_CHANNEL_ID: "CREL",
     };
     return { env, calls };
   }
@@ -194,11 +206,12 @@ describe("run", () => {
     expect(post.body.text).toContain("merged.");
   });
 
-  it("posts one approval request per commit for a risky PR", async () => {
+  it("posts one approval request per commit for a risky PR, in its feature channel and #orbit-releases", async () => {
     const risky = pr({ labels: [{ name: "needs-human" }] });
     const sha = "a".repeat(40);
     const existing = { user: "UBOT", ts: String(Date.now() / 1000 - 60), metadata: { event_type: APPROVAL_REQUEST, event_payload: { repo: "o/r", pr: 131, sha } } };
     const routes = history => url => {
+      if (url.endsWith("/pulls/131")) return risky;
       if (url.endsWith("/issues/120")) return issue();
       if (url.endsWith("/comments?per_page=100")) return [marker("CFEAT")];
       if (url.endsWith("conversations.history")) return { ok: true, messages: history };
@@ -208,19 +221,55 @@ describe("run", () => {
     await run(env);
     const history = calls.find(c => c.url.endsWith("conversations.history"));
     expect(history.body).toMatchObject({ channel: "CFEAT", include_all_metadata: "true" });
-    const post = calls.find(c => c.url.endsWith("chat.postMessage"));
-    expect(post.body.metadata.event_payload).toEqual({ repo: "o/r", pr: 131, sha });
+    const posts = calls.filter(c => c.url.endsWith("chat.postMessage"));
+    expect(posts.map(c => c.body.channel)).toEqual(["CFEAT", "CREL"]);
+    for (const post of posts) expect(post.body.metadata.event_payload).toEqual({ repo: "o/r", pr: 131, sha });
+    expect(posts[1].body.text).toContain("Feature channel: <#CFEAT>");
 
     ({ env, calls } = await setup("pull_request_target", { action: "labeled", label: { name: "needs-human" }, pull_request: risky }, routes([existing])));
     await run(env);
     expect(calls.some(c => c.url.endsWith("chat.postMessage"))).toBe(false);
   });
 
-  it("skips PRs that point at an issue that isn't a feature", async () => {
-    const { env, calls } = await setup("pull_request_target", { action: "opened", pull_request: pr() }, url =>
-      url.endsWith("/issues/120") ? issue({ labels: [] }) : { ok: true });
+  it("skips safe PRs that point at an issue that isn't a feature", async () => {
+    const { env, calls } = await setup("pull_request_target", { action: "opened", pull_request: pr() }, url => {
+      if (url.endsWith("/pulls/131")) return pr();
+      return url.endsWith("/issues/120") ? issue({ labels: [] }) : { ok: true };
+    });
     await run(env);
     expect(calls.some(c => c.url.includes("slack.com"))).toBe(false);
+  });
+
+  it("uses the PR's current labels: opened before needs-human was attached still gets a request", async () => {
+    const atOpen = pr();
+    const now = pr({ labels: [{ name: "needs-human" }] });
+    const { env, calls } = await setup("pull_request_target", { action: "opened", pull_request: atOpen }, url => {
+      if (url.endsWith("/pulls/131")) return now;
+      if (url.endsWith("/issues/120")) return issue();
+      if (url.endsWith("/comments?per_page=100")) return [marker("CFEAT")];
+      if (url.endsWith("conversations.history")) return { ok: true, messages: [] };
+      return { ok: true };
+    });
+    await run(env);
+    const posts = calls.filter(c => c.url.endsWith("chat.postMessage"));
+    expect(posts.map(c => c.body.channel)).toEqual(["CFEAT", "CREL"]);
+    for (const post of posts) {
+      expect(post.body.text).toContain("needs Noah or Jake");
+      expect(post.body.text).not.toContain("merges on its own");
+    }
+  });
+
+  it("posts a risky PR that isn't part of a feature to #orbit-releases only", async () => {
+    const risky = pr({ body: "Fixes the login redirect.", labels: [{ name: "needs-human" }] });
+    const { env, calls } = await setup("pull_request_target", { action: "opened", pull_request: risky }, url => {
+      if (url.endsWith("/pulls/131")) return risky;
+      if (url.endsWith("conversations.history")) return { ok: true, messages: [] };
+      return { ok: true };
+    });
+    await run(env);
+    const posts = calls.filter(c => c.url.endsWith("chat.postMessage"));
+    expect(posts.map(c => c.body.channel)).toEqual(["CREL"]);
+    expect(posts[0].body.text).not.toContain("Feature channel");
   });
 
   it("archives the channel when the feature closes", async () => {

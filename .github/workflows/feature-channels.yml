@@ -47,5 +47,7 @@ jobs:
           SLACK_FEATURE_MEMBERS: U0CF5SC3T08,U0CE58JGU3V
           # Orbit Approvals bot user; used to avoid posting the same approval request twice.
           SLACK_APPROVAL_BOT_USER: U0CNG8L6RRP
+          # #orbit-releases: every risky PR's approval request is posted here too.
+          SLACK_RELEASES_CHANNEL_ID: C0CN7BXCQ91
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
