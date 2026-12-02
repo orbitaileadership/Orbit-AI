@@ -11,6 +11,7 @@ import { parseAdaptiveRun, type AdaptiveActivity, type AdaptiveRun } from "./ada
 import { selectAdaptiveModel, type AdaptiveAvailability, type AdaptiveReasoning, type ModelSelection } from "./adaptive-policy";
 import { orbitCall, orbitInputTokens, OrbitError, type AdaptiveCallLifecycle } from "./call";
 import { contextReferences, contextTurns, directAnswerSystem, DIRECT_PLANNER_SYSTEM, type DirectContext } from "./direct-context";
+import { executeTaskPlan, type ExecutionOutput, type TaskUpdate } from "./executor";
 
 const SIMPLE: Assessment = Object.freeze({ complexity: "simple", domain: "general", ambiguity: "low", information: "sufficient", capabilities: ["text"] as const });
 export async function adaptiveAvailability(live: boolean): Promise<AdaptiveAvailability> {
@@ -24,7 +25,7 @@ const failureReason = (code?: string): AdaptiveActivity["reason"] => code?.inclu
   code?.includes("budget") || code === "trial_expired" ? "budget_limit" : code?.includes("call_limit") ? "call_limit" :
     code?.includes("unavailable") || code === "paused" ? "unavailable" : code?.includes("invalid") || code?.includes("incomplete") ? "invalid_output" : "provider_failed";
 
-/** One planner and one direct answer only. No task execution or hidden legacy fallback. */
+/** One planner, then either a direct answer or a bounded checked task graph and one synthesis. */
 export class AdaptiveDirectSession {
   readonly admission: AdaptiveTurnAdmission;
   readonly planner: ModelOption;
@@ -32,6 +33,7 @@ export class AdaptiveDirectSession {
   #reasoning: AdaptiveReasoning; #availability: AdaptiveAvailability;
   #activities: AdaptiveActivity[] = []; #path: "direct" | "tasks" = "direct";
   #context?: DirectContext; #answer?: ModelSelection; #missing = false;
+  #execution?: ExecutionOutput;
   #emit: (event: object) => void;
 
   constructor(o: { identity: AdaptiveTurnIdentity; availability: AdaptiveAvailability; reasoning: AdaptiveReasoning; startedAt: number; live: boolean; emit: (event: object) => void }) {
@@ -49,17 +51,28 @@ export class AdaptiveDirectSession {
     return parseAdaptiveRun({ version: ADAPTIVE_ORBIT.version, path: this.#path, status, requestedReasoning: this.#reasoning, activities: [...this.#activities], demo: !this.live });
   }
   #lifecycle = (event: AdaptiveCallLifecycle) => {
-    const activity: AdaptiveActivity = { id: event.id, taskId: null, stage: event.stage, status: event.status,
-      reason: event.status === "failed" ? failureReason(event.code) : event.stage === "answer" ? "direct_request" : "configured_policy",
+    const checking = ["task", "verification", "escalation"].includes(event.stage);
+    const activity: AdaptiveActivity = { id: event.id, taskId: event.taskId, stage: event.stage, status: checking && event.status === "complete" ? "running" : event.status,
+      reason: event.status === "failed" ? failureReason(event.code) : event.stage === "answer" ? "direct_request" : event.stage === "synthesis" ? "integration_needed" :
+        event.stage === "task" ? "dependency_ready" : event.stage === "verification" ? "targeted_check" : event.stage === "escalation" ? "deficient_task" : "configured_policy",
       modelId: event.modelId, provider: event.provider, effort: event.effort, durationMs: event.durationMs };
     const at = this.#activities.findIndex(a => a.id === event.id);
     if (at < 0) this.#activities.push(activity); else this.#activities[at] = activity;
     this.#emit({ t: "adaptive_run", version: ADAPTIVE_ORBIT.version, run: this.details("running") });
   };
   failAnswer(code: string) {
-    const answer = this.#activities.findLastIndex(activity => activity.stage === "answer");
+    const answer = this.#activities.findLastIndex(activity => activity.stage === "answer" || activity.stage === "synthesis");
     if (answer >= 0) this.#activities[answer] = { ...this.#activities[answer], status: "failed", reason: failureReason(code) };
   }
+  #updateTask = (update: TaskUpdate) => {
+    const at = this.#activities.findLastIndex(activity => activity.taskId === update.taskId && activity.stage === update.stage);
+    if (at >= 0) {
+      if (update.preserveFailure && ["failed", "partial", "cancelled"].includes(this.#activities[at].status)) return;
+      this.#activities[at] = { ...this.#activities[at], status: update.status, reason: update.reason };
+    } else this.#activities.push({ id: crypto.randomUUID(), taskId: update.taskId, stage: update.stage, status: update.status,
+      reason: update.reason, modelId: null, provider: null, effort: null, durationMs: 0 });
+    this.#emit({ t: "adaptive_run", version: ADAPTIVE_ORBIT.version, run: this.details("running") });
+  };
   #preflight(context: DirectContext) {
     const turns = contextTurns(context);
     const check = (model: ModelOption, system: string, output: number) => {
@@ -100,24 +113,30 @@ export class AdaptiveDirectSession {
       throw new OrbitError("orbit_invalid_plan");
     }
     this.#path = plan.path;
-    if (plan.path !== "direct") throw new OrbitError("orbit_tasks_unavailable");
+    if (plan.path === "tasks") {
+      this.#execution = await executeTaskPlan({ plan, context, availability: this.#availability, reasoning: this.#reasoning, admission: this.admission,
+        signal: o.signal, lifecycle: this.#lifecycle, update: this.#updateTask, stage: stage => this.#emit({ t: "stage", stage }) });
+      this.#answer = this.#execution.selection;
+      return;
+    }
     this.#missing = plan.assessment.information === "missing";
     try { this.#answer = selectAdaptiveModel(plan.assessment, this.#availability, this.#reasoning); }
     catch { throw new OrbitError("orbit_no_capable_model"); }
   }
   get model() { if (!this.#answer) throw new OrbitError("orbit_invalid_plan"); return this.#answer.model; }
+  get path() { return this.#path; }
   async answer(o: { browserSignal: AbortSignal; delta: (text: string) => void }) {
     if (!this.#context || !this.#answer) throw new OrbitError("orbit_invalid_plan");
     if (o.browserSignal.aborted) throw new OrbitError("orbit_cancelled");
-    if (!this.live) { o.delta("(Adaptive Orbit demo — no provider calls or API cost) This is a simulated direct answer. Live adaptive mode plans once and answers directly; task execution is not available in this stage."); return; }
+    if (!this.live) { o.delta("(Adaptive Orbit demo — no provider calls or API cost) This is a simulated direct answer. Live adaptive mode plans once, then answers directly or coordinates a bounded task plan."); return; }
     const lifetime = new AbortController();
     const abort = () => lifetime.abort(o.browserSignal.reason);
     o.browserSignal.addEventListener("abort", abort, { once: true });
     if (o.browserSignal.aborted) abort();
     const selection = this.#answer, context = this.#context;
     try {
-      await orbitCall({ ...this.admission.identity, model: selection.model, operation: "orbit_adaptive_answer", adaptive: { admission: this.admission, stage: "answer" },
-        thinkingLevel: selection.thinkingLevel ?? undefined, system: directAnswerSystem(selection.model.label, context.quiz, this.#missing), history: contextTurns(context),
+      await orbitCall({ ...this.admission.identity, model: selection.model, operation: this.#execution ? "orbit_synthesis" : "orbit_adaptive_answer", adaptive: { admission: this.admission, stage: this.#execution ? "synthesis" : "answer" },
+        thinkingLevel: selection.thinkingLevel ?? undefined, system: this.#execution?.system ?? directAnswerSystem(selection.model.label, context.quiz, this.#missing), history: this.#execution?.history ?? contextTurns(context),
         maxOutput: selection.maxOutputTokens, signal: lifetime.signal, delta: o.delta,
         lifecycle: event => {
           // Until the accounted dispatch handoff, an abort still stops/release a pending reservation.

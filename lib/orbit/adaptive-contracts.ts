@@ -6,7 +6,7 @@ import type { AdaptiveReasoning } from "./adaptive-policy";
 
 export const ACTIVITY_STAGES = ["planner", "task", "verification", "escalation", "synthesis", "answer", "summary"] as const;
 export const ACTIVITY_STATUSES = ["pending", "running", "complete", "partial", "failed", "cancelled", "skipped"] as const;
-export const ACTIVITY_REASONS = ["configured_policy", "direct_request", "dependency_ready", "deterministic_check_failed", "targeted_check", "deficient_task", "integration_needed", "context_limit", "unavailable", "budget_limit", "call_limit", "timeout", "cancelled", "invalid_output", "dependency_failed", "provider_failed"] as const;
+export const ACTIVITY_REASONS = ["configured_policy", "direct_request", "dependency_ready", "deterministic_check_passed", "deterministic_check_failed", "targeted_check", "deficient_task", "integration_needed", "context_limit", "insufficient_information", "unavailable", "budget_limit", "call_limit", "timeout", "cancelled", "invalid_output", "dependency_failed", "provider_failed"] as const;
 /** Code-only activity excludes planner prose, prompts, analysis, source text and private reasoning. */
 export type AdaptiveActivity = Readonly<{
   id: string; taskId: string | null; stage: typeof ACTIVITY_STAGES[number];
