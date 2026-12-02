@@ -2,6 +2,8 @@ name: Feature channels
 
 # A Slack channel per feature (AGENTS.md "Features"): created when a `feature` issue opens, gets a line for each of
 # its PRs ("Part of #N"), and is archived when the issue closes. New features are announced in #orbit-codex.
+# Risky (needs-human) feature PRs get an approval request there, pinned to the head commit and re-posted after new
+# commits; scripts/slack-approve.mjs merges on an "approve" reply from Noah or Jake.
 # See scripts/feature-channels.mjs.
 #
 # pull_request_target runs this workflow and script from main, never from the PR's own code, so a PR can't change
@@ -10,7 +12,7 @@ on:
   issues:
     types: [opened, labeled, closed]
   pull_request_target:
-    types: [opened, reopened, ready_for_review, labeled, closed]
+    types: [opened, reopened, ready_for_review, labeled, synchronize, closed]
     branches: [main]
 
 permissions:
@@ -37,11 +39,13 @@ jobs:
           node-version: '22'
       - run: node scripts/feature-channels.mjs
         env:
-          # Orbit Approvals Slack app; needs chat:write, channels:manage and channels:read.
+          # Orbit Approvals Slack app; needs chat:write, channels:manage, channels:read and channels:history.
           SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
           # #orbit-codex (repository variable). Without it, features get channels but no announcement.
           SLACK_CODEX_CHANNEL_ID: ${{ vars.SLACK_CODEX_CHANNEL_ID }}
           # Invited to every feature channel: Noah, Jake.
           SLACK_FEATURE_MEMBERS: U0CF5SC3T08,U0CE58JGU3V
+          # Orbit Approvals bot user; used to avoid posting the same approval request twice.
+          SLACK_APPROVAL_BOT_USER: U0CNG8L6RRP
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}

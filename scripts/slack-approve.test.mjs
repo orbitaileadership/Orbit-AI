@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { collectApprovals, decide, isApproval, prNumberFrom } from "./slack-approve.mjs";
+import { APPROVAL_REQUEST, collectApprovals, collectRequestApprovals, decide, decidePinned, isApproval, prNumberFrom, requestFrom } from "./slack-approve.mjs";
+import { APPROVAL_REQUEST as POSTED_TYPE } from "./feature-channels.mjs";
 
 const repo = "orbitaileadership/Orbit-AI";
 const githubBotUser = "UGITHUB";
@@ -97,5 +98,74 @@ describe("decide", () => {
   });
   it("picks the most recent approval", () => {
     expect(decide(pr(), { postedAt: "200.0", approvals: [{ user: "UNOAH", ts: "250.0" }, { user: "UJAKE", ts: "300.0" }] }, history).by.user).toBe("UJAKE");
+  });
+});
+
+describe("approval requests in feature channels", () => {
+  const BOT = "UORBITBOT";
+  const SHA = "a".repeat(40);
+  const ropts = { repo, approvalBotUser: BOT, approvers };
+  const request = (over = {}, payload = {}) => ({
+    ts: "100.0", user: BOT, bot_id: "BORBIT",
+    metadata: { event_type: APPROVAL_REQUEST, event_payload: { repo, pr: 131, sha: SHA, ...payload } },
+    ...over,
+  });
+
+  it("uses the same metadata type the Feature channels workflow posts", () => {
+    expect(APPROVAL_REQUEST).toBe(POSTED_TYPE);
+  });
+  it("reads the PR and commit from the bot's own request", () => {
+    expect(requestFrom(request(), ropts)).toEqual({ pr: 131, sha: SHA });
+  });
+  it("ignores requests not posted by the Orbit Approvals bot", () => {
+    expect(requestFrom(request({ user: "UNOAH", bot_id: undefined }), ropts)).toBeNull();
+    expect(requestFrom(request({ user: "UOTHERBOT" }), ropts)).toBeNull();
+    expect(requestFrom(request({ bot_id: undefined }), ropts)).toBeNull();
+    expect(requestFrom(request(), { ...ropts, approvalBotUser: undefined })).toBeNull();
+  });
+  it("ignores edited or other-subtype messages and bad metadata", () => {
+    expect(requestFrom(request({ subtype: "message_changed" }), ropts)).toBeNull();
+    expect(requestFrom(request({ metadata: { event_type: "something_else", event_payload: { repo, pr: 131, sha: SHA } } }), ropts)).toBeNull();
+    expect(requestFrom(request({}, { repo: "someone/else" }), ropts)).toBeNull();
+    expect(requestFrom(request({}, { pr: "131" }), ropts)).toBeNull();
+    expect(requestFrom(request({}, { pr: -1 }), ropts)).toBeNull();
+    expect(requestFrom(request({}, { sha: "abc1234" }), ropts)).toBeNull();
+    expect(requestFrom(request({ metadata: undefined }), ropts)).toBeNull();
+  });
+  it("collects approve replies from Noah or Jake only", () => {
+    const threads = [{
+      channel: "CFEAT",
+      parent: request(),
+      replies: [
+        request(),
+        { ts: "150.0", user: "UOTHER", text: "approve" },
+        { ts: "160.0", user: "UNOAH", text: "looks good" },
+        { ts: "170.0", user: "UNOAH", bot_id: "BX", text: "approve" },
+        { ts: "180.0", user: "UNOAH", subtype: "message_changed", text: "approve" },
+        { ts: "190.0", user: "UJAKE", text: "Approve!" },
+      ],
+    }];
+    expect(collectRequestApprovals(threads, ropts)).toEqual([
+      { pr: 131, sha: SHA, channel: "CFEAT", postedAt: "100.0", approvals: [{ user: "UJAKE", ts: "190.0" }] },
+    ]);
+  });
+  it("skips threads whose parent is not a valid request", () => {
+    const threads = [{ channel: "C", parent: { ts: "1", user: "UNOAH", text: "approve #131" }, replies: [{ ts: "2", user: "UNOAH", text: "approve" }] }];
+    expect(collectRequestApprovals(threads, ropts)).toEqual([]);
+  });
+
+  const pinned = { sha: SHA, postedAt: "100.0", approvals: [{ user: "UNOAH", ts: "200.0" }] };
+  it("merges when the PR is still at the approved commit and clean", () => {
+    expect(decidePinned(pr({ head: { sha: SHA } }), pinned)).toEqual({ act: true, by: { user: "UNOAH", ts: "200.0" } });
+  });
+  it("refuses when the PR has moved past the approved commit", () => {
+    expect(decidePinned(pr({ head: { sha: "b".repeat(40) } }), pinned)).toMatchObject({ act: false, reason: "new commits since the approval request" });
+  });
+  it("waits for checks and refuses closed, draft, non-main or unlabeled PRs", () => {
+    expect(decidePinned(pr({ head: { sha: SHA }, mergeable_state: "blocked" }), pinned).act).toBe(false);
+    for (const over of [{ state: "closed" }, { draft: true }, { base: { ref: "dev" } }, { labels: [] }]) {
+      expect(decidePinned(pr({ head: { sha: SHA }, ...over }), pinned).act).toBe(false);
+    }
+    expect(decidePinned(pr({ head: { sha: SHA } }), { ...pinned, approvals: [] }).act).toBe(false);
   });
 });

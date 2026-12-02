@@ -1,11 +1,15 @@
-// Slack approvals for risky PRs (see AGENTS.md "Agent loop").
-// GitHub's Slack app posts needs-human PRs to #orbit-releases. When an allowed Slack account replies
-// "approve" in that post's thread, this script squash-merges the PR once GitHub reports it clean
-// (every required check passed), pinned to the commit that was approved. The main ruleset still applies.
+// Slack approvals for risky PRs (see AGENTS.md "Agent loop" and "Features").
+// When an allowed Slack account replies "approve" in a request's thread, this script squash-merges the PR once
+// GitHub reports it clean (every required check passed), pinned to the commit that was approved. The main
+// ruleset still applies. Requests come from two places:
 //
-// An approval covers only what was posted: it counts when the PR's head commit was pushed before the
-// Slack post and nothing was pushed or force-pushed after it. Otherwise the PR needs a human merge on GitHub.
-// Logs PR numbers and Slack user IDs only, never message text.
+// 1. GitHub's Slack app posts needs-human PRs to #orbit-releases. An approval counts when the PR's head commit
+//    was pushed before the Slack post and nothing was pushed or force-pushed after it.
+// 2. The Feature channels workflow (scripts/feature-channels.mjs) posts approval requests for feature PRs in
+//    each feature's channel, as the Orbit Approvals bot, with the PR number and exact head commit in the
+//    message metadata. An approval merges only that commit; after new commits a new request is posted.
+//
+// Logs PR numbers, channel IDs and Slack user IDs only, never message text.
 
 const APPROVAL = /^\s*approved?\s*[.!]*\s*$/i;
 const LOOKBACK_DAYS = 7;
@@ -32,6 +36,65 @@ export function prNumberFrom(message, { repo, githubBotUser }) {
   return numbers.size === 1 ? Number([...numbers][0]) : null;
 }
 
+/** Slack message metadata type of approval requests (same value as APPROVAL_REQUEST in feature-channels.mjs). */
+export const APPROVAL_REQUEST = "orbit_approval_request";
+const SHA = /^[0-9a-f]{40}$/;
+
+/**
+ * PR number and pinned commit of an approval request posted by the Orbit Approvals bot, or null. Only the
+ * bot's own posts count: only the Feature channels workflow holds its token, and no agent does.
+ */
+export function requestFrom(message, { repo, approvalBotUser }) {
+  if (!approvalBotUser || !message?.bot_id || message.user !== approvalBotUser) return null;
+  if (message.subtype && message.subtype !== "bot_message") return null;
+  const meta = message.metadata;
+  if (meta?.event_type !== APPROVAL_REQUEST) return null;
+  const { repo: metaRepo, pr, sha } = meta.event_payload ?? {};
+  if (metaRepo !== repo || !Number.isInteger(pr) || pr <= 0 || typeof sha !== "string" || !SHA.test(sha)) return null;
+  return { pr, sha };
+}
+
+/** Approvals in a thread: replies from allowed people (not bots, not edits) that say approve, after the post. */
+function approvalsIn(parent, replies, allowed) {
+  return (replies ?? [])
+    .filter(r => r.ts !== parent.ts && Number(r.ts) > Number(parent.ts) && !r.bot_id && (!r.subtype || r.subtype === "thread_broadcast"))
+    .filter(r => allowed.has(r.user) && isApproval(r.text))
+    .map(r => ({ user: r.user, ts: r.ts }));
+}
+
+/**
+ * Collects approvals per approval request posted by the Orbit Approvals bot.
+ * @returns Array<{ pr, sha, channel, postedAt, approvals }>
+ */
+export function collectRequestApprovals(threads, { repo, approvalBotUser, approvers }) {
+  const allowed = new Set(approvers);
+  const out = [];
+  for (const { channel, parent, replies } of threads) {
+    const request = requestFrom(parent, { repo, approvalBotUser });
+    if (!request) continue;
+    const approvals = approvalsIn(parent, replies, allowed);
+    if (approvals.length) out.push({ ...request, channel, postedAt: parent.ts, approvals });
+  }
+  return out;
+}
+
+/**
+ * Decides whether to merge a PR for an approval request pinned to one commit.
+ * @param pr GitHub REST pull request (with mergeable_state)
+ * @param post { sha, postedAt, approvals }
+ */
+export function decidePinned(pr, post) {
+  if (pr.state !== "open") return { act: false, reason: "not open" };
+  if (pr.draft) return { act: false, reason: "draft" };
+  if (pr.base?.ref !== "main") return { act: false, reason: "base is not main" };
+  if (!pr.labels?.some(l => l.name === "needs-human")) return { act: false, reason: "no needs-human label" };
+  if (pr.head?.sha !== post.sha) return { act: false, reason: "new commits since the approval request" };
+  if (!post.approvals.length) return { act: false, reason: "no approval" };
+  if (pr.mergeable_state !== "clean") return { act: false, reason: `waiting for checks (${pr.mergeable_state ?? "unknown"})` };
+  const by = post.approvals.reduce((a, b) => (Number(b.ts) > Number(a.ts) ? b : a));
+  return { act: true, by };
+}
+
 /**
  * Collects approvals per Slack post.
  * @param threads [{ parent, replies }] where parent is the GitHub post and replies its thread
@@ -43,10 +106,7 @@ export function collectApprovals(threads, { repo, githubBotUser, approvers }) {
   for (const { parent, replies } of threads) {
     const pr = prNumberFrom(parent, { repo, githubBotUser });
     if (!pr) continue;
-    const approvals = (replies ?? [])
-      .filter(r => r.ts !== parent.ts && !r.bot_id && (!r.subtype || r.subtype === "thread_broadcast"))
-      .filter(r => allowed.has(r.user) && isApproval(r.text))
-      .map(r => ({ user: r.user, ts: r.ts }));
+    const approvals = approvalsIn(parent, replies, allowed);
     if (approvals.length) out.push({ pr, postedAt: parent.ts, approvals });
   }
   return out;
@@ -118,8 +178,36 @@ async function pushHistory(repo, pr, token) {
   };
 }
 
+/** Squash-merges a PR at exactly `sha` and leaves a comment. */
+async function merge(repo, pr, sha, by, where, token) {
+  await github(`/repos/${repo}/pulls/${pr.number}/merge`, token, { method: "PUT", body: JSON.stringify({ merge_method: "squash", sha }) });
+  console.log(`PR #${pr.number}: merged at ${sha.slice(0, 7)}, approved by ${by.user}${where}.`);
+  await github(`/repos/${repo}/issues/${pr.number}/comments`, token, { method: "POST", body: JSON.stringify({ body: `Merged after a Slack approval by Slack user \`${by.user}\`${where}, at commit ${sha.slice(0, 7)}.` }) })
+    .catch(error => console.log(`PR #${pr.number}: merged, but the comment failed (${error.message}).`));
+}
+
+/** Approval requests with replies in every channel the Orbit Approvals bot is a member of. */
+async function requestThreads({ repo, approvalBotUser, oldest }, token) {
+  const channels = await slackPaged("users.conversations", { types: "public_channel", exclude_archived: "true" }, "channels", token);
+  const threads = [];
+  let failed = 0;
+  for (const { id: channel } of channels) {
+    // One unreadable channel (rate limit, removed bot) must not block approvals in the others.
+    try {
+      const messages = await slackPaged("conversations.history", { channel, oldest, include_all_metadata: "true" }, "messages", token);
+      const parents = messages.filter(m => m.reply_count > 0 && requestFrom(m, { repo, approvalBotUser }));
+      for (const parent of parents) threads.push({ channel, parent, replies: await slackPaged("conversations.replies", { channel, ts: parent.ts }, "messages", token) });
+    } catch (error) {
+      failed++;
+      console.error(`Channel ${channel}: ${error.message}`);
+    }
+  }
+  console.log(`Found ${threads.length} approval request(s) with replies in ${channels.length} channel(s).`);
+  return { threads, failed };
+}
+
 export async function run(env = process.env) {
-  const { SLACK_BOT_TOKEN: slackToken, SLACK_CHANNEL_ID: channel, SLACK_APPROVERS, SLACK_GITHUB_BOT_USER: githubBotUser, GITHUB_TOKEN: ghToken, GITHUB_REPOSITORY: repo } = env;
+  const { SLACK_BOT_TOKEN: slackToken, SLACK_CHANNEL_ID: channel, SLACK_APPROVERS, SLACK_GITHUB_BOT_USER: githubBotUser, SLACK_APPROVAL_BOT_USER: approvalBotUser, GITHUB_TOKEN: ghToken, GITHUB_REPOSITORY: repo } = env;
   if (!slackToken) { console.log("SLACK_BOT_TOKEN is not set; nothing to do."); return; }
   if (!channel || !SLACK_APPROVERS || !githubBotUser || !ghToken || !repo) throw new Error("SLACK_CHANNEL_ID, SLACK_APPROVERS, SLACK_GITHUB_BOT_USER, GITHUB_TOKEN and GITHUB_REPOSITORY are required.");
   const approvers = SLACK_APPROVERS.split(",").map(s => s.trim()).filter(Boolean);
@@ -141,14 +229,38 @@ export async function run(env = process.env) {
       const pr = await github(`/repos/${repo}/pulls/${post.pr}`, ghToken);
       const decision = decide(pr, post, await pushHistory(repo, pr, ghToken));
       if (!decision.act) { console.log(`PR #${post.pr}: skipped (${decision.reason}).`); continue; }
-      await github(`/repos/${repo}/pulls/${pr.number}/merge`, ghToken, { method: "PUT", body: JSON.stringify({ merge_method: "squash", sha: pr.head.sha }) });
+      await merge(repo, pr, pr.head.sha, decision.by, "", ghToken);
       merged.add(pr.number);
-      console.log(`PR #${pr.number}: merged at ${pr.head.sha.slice(0, 7)}, approved by ${decision.by.user}.`);
-      await github(`/repos/${repo}/issues/${pr.number}/comments`, ghToken, { method: "POST", body: JSON.stringify({ body: `Merged after a Slack approval by Slack user \`${decision.by.user}\`, at commit ${pr.head.sha.slice(0, 7)}.` }) })
-        .catch(error => console.log(`PR #${pr.number}: merged, but the comment failed (${error.message}).`));
     } catch (error) {
       failures++;
       console.error(`PR #${post.pr}: ${error.message}`);
+    }
+  }
+
+  // Approval requests in feature channels, each pinned to one commit.
+  if (!approvalBotUser) console.log("SLACK_APPROVAL_BOT_USER is not set; feature-channel requests skipped.");
+  else {
+    let requests = [];
+    try {
+      const { threads, failed } = await requestThreads({ repo, approvalBotUser, oldest }, slackToken);
+      failures += failed;
+      requests = collectRequestApprovals(threads, { repo, approvalBotUser, approvers });
+    } catch (error) {
+      failures++;
+      console.error(`Feature-channel requests: ${error.message}`);
+    }
+    for (const post of requests) {
+      if (merged.has(post.pr)) continue;
+      try {
+        const pr = await github(`/repos/${repo}/pulls/${post.pr}`, ghToken);
+        const decision = decidePinned(pr, post);
+        if (!decision.act) { console.log(`PR #${post.pr} (${post.channel}): skipped (${decision.reason}).`); continue; }
+        await merge(repo, pr, post.sha, decision.by, ` in ${post.channel}`, ghToken);
+        merged.add(pr.number);
+      } catch (error) {
+        failures++;
+        console.error(`PR #${post.pr}: ${error.message}`);
+      }
     }
   }
   if (failures) throw new Error(`${failures} PR(s) failed; see above.`);
