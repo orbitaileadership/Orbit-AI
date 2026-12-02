@@ -184,7 +184,12 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
       setQuizReadyIds(previous=>{const next=new Set(previous);if(data.quizStartReady)next.add(id);else next.delete(id);return next;});
       if(data.quizStartReady&&data.course?.id&&!preserveInput)void fetch(`/api/courses/${data.course.id}/quiz?conversationId=${id}`)
         .then(r=>r.ok?r.json():null).then(saved=>{if(saved?.prompt&&token===view.current)setInput(current=>current||saved.prompt);}).catch(()=>{});
-    } catch {if(token===view.current){consumeQuizSubmit(courseLaunch?.conversationId===id?courseLaunch.submitQuiz:undefined);setError("Could not open this chat. Try again.");}}
+    } catch {if(token===view.current){
+      const failedLaunch=preserveInput&&courseLaunch?.conversationId===id&&courseLaunch.submitQuiz;
+      consumeQuizSubmit(failedLaunch||undefined);
+      if(failedLaunch)setInput("");
+      setError(failedLaunch?"Could not open this quiz. Open it from Saved quizzes to try again.":"Could not open this chat. Try again.");
+    }}
     finally{if(token===view.current)setLoading(false);}
   }
   const openChatRef=useRef(openChat);
