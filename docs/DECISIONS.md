@@ -1,10 +1,12 @@
 # Orbit AI — approved decisions register
 
+## December 1, 2026 — parallel feature loops
+
+Noah approved running several features at once. A feature starts in the dispatcher chat as a `feature` GitHub issue that lists small PRs, and a separate Codex Worktree chat builds them one by one following "Features" in `AGENTS.md`. Each feature gets its own simply named Slack channel; `#orbit-codex` lists features and `#orbit-releases` keeps the daily summary. Feature PRs don't edit CURRENT_STATE or DECISIONS.
+
 ## December 1, 2026 — approve risky PRs from Slack
 
 Noah approved merging `needs-human` PRs from Slack: an `approve` reply in the PR's `#orbit-releases` thread from Noah's or Jake's personal Slack account squash-merges the PR once required checks pass (`.github/workflows/slack-approve.yml`, `scripts/slack-approve.mjs`). The `main` ruleset still applies. An approval counts only when nothing was pushed or force-pushed after the Slack post; otherwise a person merges on GitHub. The shared Orbit AI Slack account cannot approve, because AI tools connect to Slack as it and no agent may approve its own PR.
-
-- **2026-12-01 — Parallel features.** Features start from a dispatcher chat as `feature` GitHub issues and are built PR by PR in separate Worktree chats, each with its own simply named Slack channel; `#orbit-codex` lists features and `#orbit-releases` keeps the daily summary. Approved by Noah.
 
 ## November 30, 2026 — agent loop auto-merges safe changes
 
