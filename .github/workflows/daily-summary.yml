@@ -2,10 +2,9 @@ name: Daily Slack summary
 
 # Every morning: post one message to #orbit-releases listing the PRs merged to main in the last 24 hours
 # and what each one changed. Nothing is posted on days with no merges. See scripts/daily-summary.mjs.
+# Started at 9:00 AM America/Toronto by an external cron-job.org job that calls this workflow's dispatch API
+# (see slack-approve.yml). GitHub's own schedule trigger did not run reliably and could have posted twice.
 on:
-  schedule:
-    # 14:00 UTC = 9:00 AM Toronto in winter (10:00 AM in summer).
-    - cron: '0 14 * * *'
   workflow_dispatch:
 
 permissions:
