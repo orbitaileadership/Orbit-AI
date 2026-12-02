@@ -4,9 +4,9 @@ name: Slack approvals
 # that PR once every required check has passed. Posts are GitHub's in #orbit-releases (nothing may be pushed after
 # the post) and the Orbit Approvals bot's requests in feature channels (pinned to one commit).
 # See scripts/slack-approve.mjs and AGENTS.md "Agent loop" and "Features".
+# Started every 5 minutes by an external cron-job.org job that calls this workflow's dispatch API with a
+# fine-grained token (Orbit-AI only, Actions read/write). GitHub's own schedule trigger rarely fired here.
 on:
-  schedule:
-    - cron: '*/5 * * * *'
   workflow_dispatch:
 
 permissions:
