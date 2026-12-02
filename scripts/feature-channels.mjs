@@ -1,0 +1,203 @@
+// Slack channel per feature (see AGENTS.md "Features").
+// - A `feature` issue is opened: create a Slack channel named from its "Slack channel" field, invite Noah and Jake,
+//   post the brief there and announce it in #orbit-codex. The channel ID is saved in a marker comment on the issue.
+// - A PR that says "Part of #N" is opened, labeled needs-human, merged or closed: post one line in that channel.
+// - The issue is closed: post the result, announce it in #orbit-codex and archive the channel.
+// Runs only from main (issues and pull_request_target events), never from PR code. Uses issue and PR metadata the
+// agents wrote for teammates; no code, secrets or student data. Logs IDs only.
+
+import { readFile } from "node:fs/promises";
+import { slackEscape } from "./daily-summary.mjs";
+
+export const MARKER = "orbit-feature-channel";
+const MAX_NAME = 30;
+
+/** Slack-safe channel name from the brief's "Slack channel" field, or feature-<number> when it is unusable. */
+export function channelName(raw, number) {
+  const name = String(raw ?? "")
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/^#/, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, MAX_NAME)
+    .replace(/-+$/, "");
+  return /[a-z]/.test(name) ? name : `feature-${number}`;
+}
+
+/** Reads the "### Heading" sections of an issue body (the dispatcher's brief). Keys are lowercase headings. */
+export function sections(body) {
+  const out = {};
+  let current = null;
+  for (const line of String(body ?? "").split(/\r?\n/)) {
+    const heading = line.match(/^###\s+(.+?)\s*$/);
+    if (heading) { current = heading[1].toLowerCase(); out[current] = []; continue; }
+    if (current) out[current].push(line);
+  }
+  return Object.fromEntries(Object.entries(out).map(([k, v]) => [k, v.join("\n").trim()]));
+}
+
+/** The feature issue a PR belongs to, from "Part of #N" (or "Closes #N") in its description. */
+export function linkedIssue(prBody) {
+  const match = String(prBody ?? "").match(/\b(?:part of|closes|fixes|resolves)\s+#(\d+)\b/i);
+  return match ? Number(match[1]) : null;
+}
+
+/** Channel ID saved by this workflow, trusting only comments written by github-actions. */
+export function channelFromComments(comments) {
+  const pattern = new RegExp(`<!--\\s*${MARKER}:\\s*(C[A-Z0-9]+)\\s*-->`);
+  for (const c of comments ?? []) {
+    if (c.user?.login !== "github-actions[bot]") continue;
+    const match = String(c.body ?? "").match(pattern);
+    if (match) return match[1];
+  }
+  return null;
+}
+
+const hasLabel = (item, name) => (item?.labels ?? []).some(l => (typeof l === "string" ? l : l.name) === name);
+const link = (url, text) => `<${url}|${slackEscape(text)}>`;
+
+export function introMessage(issue) {
+  const s = sections(issue.body);
+  const prs = (s["pull requests"] ?? "").split(/\r?\n/).filter(l => /^\s*[-*]\s*\[[ xX]\]/.test(l)).slice(0, 15);
+  return [
+    `:rocket: *${slackEscape(issue.title)}* · ${link(issue.html_url, `#${issue.number}`)}`,
+    s.summary ? slackEscape(s.summary) : null,
+    prs.length ? `\n*Pull requests*\n${prs.map(l => slackEscape(l.trim())).join("\n")}` : null,
+    "\nProgress is posted here. Safe PRs merge on their own; risky ones wait for Noah or Jake to reply `approve`.",
+  ].filter(Boolean).join("\n");
+}
+
+export function announceMessage(issue, channelId) {
+  const summary = sections(issue.body).summary;
+  return `:rocket: New feature: *${slackEscape(issue.title)}* → <#${channelId}>` + (summary ? `\n${slackEscape(summary)}` : "");
+}
+
+export function closedMessages(issue, channelId) {
+  const head = issue.state_reason === "not_planned" ? ":no_entry_sign: Stopped" : ":white_check_mark: Shipped";
+  const ref = `*${slackEscape(issue.title)}* (${link(issue.html_url, `#${issue.number}`)})`;
+  return {
+    channel: `${head}: ${ref}. This channel is now archived.`,
+    feed: `${head}: ${ref} · <#${channelId}>`,
+  };
+}
+
+/** One progress line for a PR event, or null when the event isn't worth posting. */
+export function prMessage(action, pr, label) {
+  const ref = link(pr.html_url, `#${pr.number} ${pr.title}`);
+  const ask = "It needs Noah or Jake: reply `approve` to its post in #orbit-releases.";
+  if (action === "opened" || action === "reopened" || action === "ready_for_review") {
+    if (pr.draft) return null;
+    return hasLabel(pr, "needs-human")
+      ? `:raising_hand: ${ref} opened. ${ask}`
+      : `:hammer_and_wrench: ${ref} opened. It merges on its own once checks pass.`;
+  }
+  if (action === "labeled" && label === "needs-human" && !pr.draft) return `:raising_hand: ${ref} was marked risky. ${ask}`;
+  if (action === "closed") return pr.merged ? `:white_check_mark: ${ref} merged.` : `:x: ${ref} closed without merging.`;
+  return null;
+}
+
+function clients(env) {
+  const { SLACK_BOT_TOKEN: slackToken, GITHUB_TOKEN: ghToken, GITHUB_REPOSITORY: repo } = env;
+  const gh = async (method, path, body) => {
+    const res = await fetch(`https://api.github.com${path}`, {
+      method,
+      headers: { Authorization: `Bearer ${ghToken}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    if (!res.ok) throw new Error(`GitHub ${method} ${path} failed: ${res.status}`);
+    return res.json();
+  };
+  const slack = async (method, args) => {
+    const res = await fetch(`https://slack.com/api/${method}`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${slackToken}`, "Content-Type": "application/json; charset=utf-8" },
+      body: JSON.stringify(args),
+    });
+    return res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }));
+  };
+  const post = async (channel, text) => {
+    const body = await slack("chat.postMessage", { channel, text, unfurl_links: false, unfurl_media: false });
+    if (!body.ok) throw new Error(`Slack chat.postMessage to ${channel} failed: ${body.error}`);
+  };
+  const savedChannel = async number => channelFromComments(await gh("GET", `/repos/${repo}/issues/${number}/comments?per_page=100`));
+  return { gh, slack, post, savedChannel, repo };
+}
+
+async function createChannel(slack, base) {
+  for (let i = 1; i <= 9; i++) {
+    const name = i === 1 ? base : `${base.slice(0, MAX_NAME - 2).replace(/-+$/, "")}-${i}`;
+    const body = await slack("conversations.create", { name, is_private: false });
+    if (body.ok) return body.channel;
+    if (body.error !== "name_taken") throw new Error(`Slack conversations.create failed: ${body.error}`);
+  }
+  throw new Error(`Slack channel names ${base} to ${base}-9 are all taken.`);
+}
+
+async function onIssueOpened(issue, env, c) {
+  if (!hasLabel(issue, "feature") || issue.state !== "open") { console.log(`Issue ${issue.number} is not an open feature; skipped.`); return; }
+  if (await c.savedChannel(issue.number)) { console.log(`Issue ${issue.number} already has a channel; skipped.`); return; }
+
+  const channel = await createChannel(c.slack, channelName(sections(issue.body)["slack channel"], issue.number));
+  // Save the channel first, so a later failure can't make a rerun create a second channel.
+  await c.gh("POST", `/repos/${c.repo}/issues/${issue.number}/comments`, {
+    body: `<!-- ${MARKER}: ${channel.id} -->\nSlack channel for this feature: #${channel.name}`,
+  });
+  const members = (env.SLACK_FEATURE_MEMBERS ?? "").split(",").map(s => s.trim()).filter(Boolean);
+  if (members.length) {
+    const invited = await c.slack("conversations.invite", { channel: channel.id, users: members.join(","), force: true });
+    if (!invited.ok && invited.error !== "already_in_channel") console.log(`Invite to ${channel.id} failed: ${invited.error}`);
+  }
+  await c.post(channel.id, introMessage(issue));
+  if (env.SLACK_CODEX_CHANNEL_ID) await c.post(env.SLACK_CODEX_CHANNEL_ID, announceMessage(issue, channel.id));
+  else console.log("SLACK_CODEX_CHANNEL_ID is not set; no #orbit-codex announcement.");
+  console.log(`Created channel ${channel.id} for issue ${issue.number}.`);
+}
+
+async function onIssueClosed(issue, env, c) {
+  if (!hasLabel(issue, "feature")) { console.log(`Issue ${issue.number} is not a feature; skipped.`); return; }
+  const channelId = await c.savedChannel(issue.number);
+  if (!channelId) { console.log(`Issue ${issue.number} has no channel; skipped.`); return; }
+  const text = closedMessages(issue, channelId);
+  await c.post(channelId, text.channel);
+  if (env.SLACK_CODEX_CHANNEL_ID) await c.post(env.SLACK_CODEX_CHANNEL_ID, text.feed);
+  const archived = await c.slack("conversations.archive", { channel: channelId });
+  if (!archived.ok && archived.error !== "already_archived") throw new Error(`Slack conversations.archive failed: ${archived.error}`);
+  console.log(`Archived channel ${channelId} for issue ${issue.number}.`);
+}
+
+async function onPullRequest(action, pr, label, c) {
+  const text = prMessage(action, pr, label);
+  if (!text) { console.log(`PR ${pr.number} ${action}: nothing to post.`); return; }
+  const number = linkedIssue(pr.body);
+  if (!number) { console.log(`PR ${pr.number} names no feature issue; skipped.`); return; }
+  const issue = await c.gh("GET", `/repos/${c.repo}/issues/${number}`);
+  if (issue.pull_request || !hasLabel(issue, "feature")) { console.log(`Issue ${number} is not a feature; skipped.`); return; }
+  const channelId = await c.savedChannel(number);
+  if (!channelId) { console.log(`Feature ${number} has no channel; skipped.`); return; }
+  await c.post(channelId, text);
+  console.log(`Posted PR ${pr.number} ${action} to ${channelId}.`);
+}
+
+export async function run(env = process.env) {
+  if (!env.SLACK_BOT_TOKEN) { console.log("SLACK_BOT_TOKEN is not set; nothing to do."); return; }
+  if (!env.GITHUB_TOKEN || !env.GITHUB_REPOSITORY || !env.GITHUB_EVENT_PATH) {
+    throw new Error("GITHUB_TOKEN, GITHUB_REPOSITORY and GITHUB_EVENT_PATH are required.");
+  }
+  const event = JSON.parse(await readFile(env.GITHUB_EVENT_PATH, "utf8"));
+  const c = clients(env);
+  const name = env.GITHUB_EVENT_NAME;
+
+  if (name === "issues") {
+    if (event.action === "opened" || (event.action === "labeled" && event.label?.name === "feature")) return onIssueOpened(event.issue, env, c);
+    if (event.action === "closed") return onIssueClosed(event.issue, env, c);
+  } else if (name === "pull_request_target") {
+    return onPullRequest(event.action, event.pull_request, event.label?.name, c);
+  }
+  console.log(`${name} ${event.action}: nothing to do.`);
+}
+
+if (process.argv[1]?.endsWith("feature-channels.mjs")) {
+  run().catch(error => { console.error(error.message); process.exit(1); });
+}

@@ -1,0 +1,47 @@
+name: Feature channels
+
+# A Slack channel per feature (AGENTS.md "Features"): created when a `feature` issue opens, gets a line for each of
+# its PRs ("Part of #N"), and is archived when the issue closes. New features are announced in #orbit-codex.
+# See scripts/feature-channels.mjs.
+#
+# pull_request_target runs this workflow and script from main, never from the PR's own code, so a PR can't change
+# what runs with the Slack token. Nothing from the PR is checked out or executed.
+on:
+  issues:
+    types: [opened, labeled, closed]
+  pull_request_target:
+    types: [opened, reopened, ready_for_review, labeled, closed]
+    branches: [main]
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: read
+
+concurrency:
+  # One run at a time per issue or PR, so "opened" and "labeled" for a new issue can't both create a channel.
+  group: feature-channels-${{ github.event.issue.number || github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/feature-channels.mjs
+        env:
+          # Orbit Approvals Slack app; needs chat:write, channels:manage and channels:read.
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+          # #orbit-codex (repository variable). Without it, features get channels but no announcement.
+          SLACK_CODEX_CHANNEL_ID: ${{ vars.SLACK_CODEX_CHANNEL_ID }}
+          # Invited to every feature channel: Noah, Jake.
+          SLACK_FEATURE_MEMBERS: U0CF5SC3T08,U0CE58JGU3V
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
