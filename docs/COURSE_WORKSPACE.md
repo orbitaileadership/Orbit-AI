@@ -4,7 +4,7 @@
 
 **Start in selected AI** creates the saved section quiz and submits its starting request once, after the selected provider or Orbit conversation and quiz state finish loading. This applies to multiple choice, short answer and flashcards. The one-time intent exists only on that creation handoff; opening a saved quiz, refreshing, remounting or returning to a chat never reconstructs it. An unstarted saved quiz still requires an explicit Send.
 
-Navigation, changed drafts/models, busy states and failed loading cancel automatic submission. A failed or uncertain generation uses the existing visible error and manual recovery flow; it does not replay automatically. The client uses the existing send functions, server-owned quiz instructions, atomic start claim, section context, ownership rules and normal reserve → call → reconcile accounting. See [feature #113](https://github.com/orbitaileadership/Orbit-AI/issues/113) and the feature handoff for validation and release status.
+Navigation, changed drafts/models, busy states and failed loading cancel automatic submission. A failed or uncertain generation uses the existing visible error and manual recovery flow; it does not replay automatically. The client uses the existing send functions, server-owned quiz instructions, atomic start claim, section context, ownership rules and normal reserve → call → reconcile accounting. See [feature #113](https://github.com/orbitaileadership/Orbit-AI/issues/113) and the [feature handoff](handoffs/2026-12-01-quiz-auto-submit.md) for validation and release status.
 
 ## October 26, 2026 — Local large-file and viewer work
 
