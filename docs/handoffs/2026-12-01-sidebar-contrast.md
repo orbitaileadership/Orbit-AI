@@ -1,0 +1,18 @@
+# Task handoff — sidebar New chat contrast
+
+- Date / owner: December 1, 2026 / Noah; updater, student tester and reviewer agents.
+- Status: implemented; reviewer PASS; safe release through GitHub auto-merge.
+- Task and acceptance criteria: [feature #109](https://github.com/orbitaileadership/Orbit-AI/issues/109), one PR correcting sidebar New chat label contrast to at least 4.5:1 across five themes, both schemes and enabled states while retaining appearance.
+- Repository / branch / exact commit or PR: `orbitaileadership/Orbit-AI`, `feature/109-sidebar-contrast-1`; implementation `d7ee556d9249b9dbd82c0b6e137bd63075d582c7`; review and release evidence accompany the feature PR.
+- Working tree: only task implementation, focused test and required review/tester/handoff/PR-description documents; committed together before push.
+- What changed and why (brief): label-only CSS token overrides darken Claude light text and lighten Claude dark hover text. Existing passing colors, shared brand tokens, icons, handlers, size and spacing stay unchanged.
+- Important decisions and their approval source: approved scope in #109; minimum measured enabled contrast 4.633038386972545, without rounding to pass. Reviewer approved the safe release path with no open defects or human-review triggers.
+- Relevant source files / documents / service records: `app/globals.css`, `app/chat/chat-app.tsx`, `app/chat/sidebar-contrast.test.ts`; [review](../reviews/feature-109-sidebar-contrast-1.md), [tester report](../reviews/feature-109-sidebar-contrast-1-tester.md), [PR description](../reviews/feature-109-sidebar-contrast-1-pr.md).
+- Checks actually run and results; distinguish synthetic/local from live: lint, typecheck, 115 test files / 1,042 tests (including 17 contrast regressions), and production build passed before review; required post-PASS checks repeated before push. Existing Google Sans fallback build warning remains. Initial sandbox helper EPERM/EACCES and timing failures resolved without code changes by an escalated full run with two Vitest workers; stalled sandbox build was cancelled before successful escalated build. Full final logs remain outside the repository under the OS temporary `orbit-109-final-checks` directory.
+- Browser evidence: actual ChatApp/OrbitChat and CSS in an external synthetic harness; isolated Chrome measured all 240 theme/preference/OS/viewport/state cases at >=4.5:1. Phone 375×812 and desktop 1280×800, keyboard, empty chat, repeat activation, failure/retry and theme cascade checks passed. Existing route isolation tests and real anonymous local HTTP checks passed.
+- Database state: no migrations or database changes; no shared database writes.
+- Release state: not deployed at handoff preparation; updater opens the safe PR and enables auto-merge after final checks. Merge and issue closure must be verified against GitHub; this document alone is not deployment evidence.
+- Known risks or unverified behavior: synthetic component/backend evidence and fallback fonts; no signed-in staging, production-font, shared RLS or live provider certification. Disabled Orbit behavior unchanged and source-inspected; extra runtime busy-state check incomplete. No paid calls.
+- Rollback/recovery: revert the feature's squash commit; no database recovery needed.
+- Next action and owner: updater confirms required checks and merge, ticks #109's single PR and closes the feature. Noah may verify deployed appearance; if shared current-state documentation needs refreshing, do it outside this feature PR.
+- Authorization still needed: none for the scoped safe auto-merge path; production or live-provider certification is not claimed.
