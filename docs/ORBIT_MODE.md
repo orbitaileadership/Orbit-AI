@@ -1,5 +1,17 @@
 # Orbit mode — bounded four-provider routing preview
 
+## Adaptive direct path — default off
+
+[Feature #114](https://github.com/orbitaileadership/Orbit-AI/issues/114) stages an adaptive path behind server-only `ORBIT_ADAPTIVE_ENABLED`. It defaults off and is snapshotted once before the legacy all-four-provider gate. No production activation or paid evaluation is authorized by these implementation PRs. With the flag off, the existing ballot path below remains in use.
+
+The intermediate direct path uses one configured cheap planner and one capable answer, plus a scoped summary only when existing bounded-history policy requires it. Eligible selected models are sufficient; an unrelated unavailable provider does not require fake participation. A valid decomposed task plan returns `orbit_tasks_unavailable` until the separate DAG-executor stage is implemented. Invalid plans, missing capability and availability/budget failures stop explicitly; spending never triggers a hidden legacy fallback.
+
+Planner and answer each receive an immutable envelope containing the current original request once, chronological retained history/corrections, existing summary, preferences, study constraints, owned bounded source blocks and context limitations. Planner omissions/paraphrases cannot replace originals or mint evidence. Source IDs identify the supplied bounded blocks, not unseen full files. Exact phase prompts are checked before avoidable spending; data is never silently shortened to make the new path fit.
+
+All phases share the PR 2 admission boundary: eight admitted attempts, concurrency two, one verifier/escalation maximum (neither is used by the direct stage), 240 seconds and 150,000 micros cumulative estimates, with final-call headroom protected. Every dispatched operation retains reserve → call → reconcile. Estimates are heuristic, not a guaranteed invoice ceiling. User cancellation stops helpers and an undispatched final reservation; the final lifetime detaches from the browser only at the accounted dispatch handoff so actual usage and saved completion can drain afterward.
+
+Adaptive records use `orbit-adaptive-v1` rather than ballot-shaped metadata. Minimal live/saved readers show truthful path/actual-answer attribution and effort, including disabled helper thinking; full activity exploration belongs to a later stage. Offline adaptive demos explicitly disclose simulation, contain no attributed call activity and perform no provider/accounting calls. Navigation/reopen starts no model call. Existing auth, ownership, lease, atomic quiz claims, partial/error states and complete-only effects remain shared with the legacy flow. See the [feature handoff](handoffs/2026-12-01-adaptive-orbit.md) and per-PR reviews for current validation/approval state.
+
 ## November 8, 2026 — available Gemini answer candidate
 
 Loop3 reached all four ballots but its Gemini 3.1 Pro lead returned HTTP429. Google AI Studio then showed the Orbit AI project on the free tier with zero request/token allowance for 3.1 Pro, while Gemini 3.8 Flash and the 3.1 Flash-Lite voter had nonzero allowances. The owner requested using available models instead of adding billing. Orbit's configured Google answer/specialist candidate is now `google-default` (Gemini 3.8 Flash). Voters see that actual model's label and description before choosing; saved responses retain its actual model ID. This is a configuration change before voting, not a hidden retry or replacement after a lead fails. Standalone Pro selection remains subject to the account's allowance.

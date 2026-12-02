@@ -12,13 +12,14 @@ export type AdaptiveActivity = Readonly<{
   id: string; taskId: string | null; stage: typeof ACTIVITY_STAGES[number];
   status: typeof ACTIVITY_STATUSES[number]; reason: typeof ACTIVITY_REASONS[number];
   provider: NonNullable<ReturnType<typeof getModel>>["provider"] | null;
-  modelId: string | null; effort: ThinkingLevel | "provider_default" | null; durationMs: number;
+  modelId: string | null; effort: ThinkingLevel | "provider_default" | "disabled" | null; durationMs: number;
 }>;
 /** Distinct from legacy Decision; not yet written to orbit_details or emitted by the route. */
 export type AdaptiveRun = Readonly<{
   version: typeof ADAPTIVE_ORBIT.version; path: "direct" | "tasks";
   status: "running" | "complete" | "partial" | "failed" | "cancelled";
   requestedReasoning: AdaptiveReasoning; activities: readonly AdaptiveActivity[];
+  demo?: boolean;
 }>;
 export type AdaptiveEvent =
   | Readonly<{ t: "adaptive_activity"; version: typeof ADAPTIVE_ORBIT.version; activity: AdaptiveActivity }>
@@ -35,8 +36,8 @@ export function parseAdaptiveActivity(value: unknown): AdaptiveActivity {
   if (a.modelId === null ? a.provider !== null || a.effort !== null || requiresDispatch :
     !model || !ADAPTIVE_MODEL_POLICY.some(p => p.modelId === model.id) || a.provider !== model.provider ||
     ["pending", "skipped"].includes(status) ||
-    !(a.effort === "provider_default" || THINKING_LEVELS.some(v => v === a.effort)) ||
-    (a.effort !== "provider_default" && !supportsThinkingLevel(model.apiModel))) throw new Error("orbit_invalid_activity");
+    !(a.effort === "provider_default" || a.effort === "disabled" || THINKING_LEVELS.some(v => v === a.effort)) ||
+    (a.effort === "disabled" ? model.apiModel !== "claude-haiku-5-5" : a.effort !== "provider_default" && !supportsThinkingLevel(model.apiModel))) throw new Error("orbit_invalid_activity");
   if (!Number.isSafeInteger(a.durationMs) || (a.durationMs as number) < 0 || (a.durationMs as number) > ADAPTIVE_ORBIT.deadlineMs) throw new Error("orbit_invalid_activity");
   return Object.freeze({ id: referenceId(a.id), taskId: a.taskId === null ? null : referenceId(a.taskId),
     stage, status, reason: enumValue(a.reason, ACTIVITY_REASONS),
@@ -45,7 +46,9 @@ export function parseAdaptiveActivity(value: unknown): AdaptiveActivity {
 }
 
 export function parseAdaptiveRun(value: unknown): AdaptiveRun {
-  const r = exactObject(value, ["version", "path", "status", "requestedReasoning", "activities"]);
+  const hasDemo = Boolean(value && typeof value === "object" && Object.hasOwn(value, "demo"));
+  const r = exactObject(value, ["version", "path", "status", "requestedReasoning", "activities", ...(hasDemo ? ["demo"] : [])]);
+  if (hasDemo && typeof r.demo !== "boolean") throw new Error("orbit_invalid_activity");
   if (!Array.isArray(r.activities) || r.activities.length > ADAPTIVE_ORBIT.maxActivityEvents) throw new Error("orbit_invalid_activity");
   const activities = r.activities.map(parseAdaptiveActivity);
   if (new Set(activities.map(a => a.id)).size !== activities.length) throw new Error("orbit_invalid_activity");
@@ -58,12 +61,13 @@ export function parseAdaptiveRun(value: unknown): AdaptiveRun {
     (path === "direct" && activities.some(a => !["planner", "answer", "summary"].includes(a.stage))) ||
     activities.some(a => ["verification", "escalation"].includes(a.stage) && !taskIds.has(a.taskId))) throw new Error("orbit_invalid_activity");
   const status = enumValue(r.status, ["running", "complete", "partial", "failed", "cancelled"]);
-  if (status === "complete" && (!activities.some(a => ["answer", "synthesis"].includes(a.stage) && a.status === "complete") ||
+  if (r.demo === true && activities.length) throw new Error("orbit_invalid_activity");
+  if (status === "complete" && r.demo !== true && (!activities.some(a => ["answer", "synthesis"].includes(a.stage) && a.status === "complete") ||
     (path === "tasks" && taskIds.size < 2) ||
     activities.some((a, index) => ["pending", "running"].includes(a.status) ||
       (a.stage === "task" && a.status === "skipped") ||
       (["failed", "partial", "cancelled"].includes(a.status) &&
         !(a.taskId && activities.slice(index + 1).some(recovery => recovery.taskId === a.taskId && recovery.stage === "escalation" && recovery.status === "complete")))))) throw new Error("orbit_invalid_activity");
   return Object.freeze({ version: enumValue(r.version, [ADAPTIVE_ORBIT.version]), path, status,
-    requestedReasoning: enumValue(r.requestedReasoning, ["auto", ...THINKING_LEVELS]), activities: Object.freeze(activities) });
+    requestedReasoning: enumValue(r.requestedReasoning, ["auto", ...THINKING_LEVELS]), activities: Object.freeze(activities), ...(hasDemo ? { demo: r.demo as boolean } : {}) });
 }
