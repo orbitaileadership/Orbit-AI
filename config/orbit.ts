@@ -21,3 +21,27 @@ export const ORBIT = {
   answerTimeoutMs: 150_000,
   enabled: () => process.env.ORBIT_MODE_ENABLED === "on",
 };
+
+/** Declarations only until the staged dispatcher lands. Activation needs separate approval. */
+export const ADAPTIVE_ORBIT = Object.freeze({
+  version: "orbit-adaptive-v1" as const,
+  enabled: () => process.env.ORBIT_ADAPTIVE_ENABLED === "on",
+  maxTasks: 3, maxDepth: 3, concurrency: 2, maxCalls: 8,
+  maxVerifications: 1, maxEscalations: 1,
+  inputTokens: ORBIT.inputTokens, finalOutputTokens: ORBIT.answerOutput,
+  deadlineMs: 240_000, reservationBudgetMicros: 150_000,
+  // Protect final answer/persistence time; monetary headroom is priced per turn in PR 2.
+  finalizationHeadroomMs: 20_000,
+  maxPlanChars: 16_000, maxTextChars: 1_000, maxReferences: 100,
+  maxActivityEvents: 32,
+});
+
+/** Server-owned capability/quality priors, NOT measured rankings or live availability. */
+export const ADAPTIVE_MODEL_POLICY = Object.freeze([
+  { modelId: "openai-luna", floor: "basic", qualityPrior: 1, latencyPrior: 1 },
+  { modelId: "anthropic-haiku-5-5", floor: "basic", qualityPrior: 1, latencyPrior: 1 },
+  { modelId: "openai-default", floor: "advanced", qualityPrior: 2, latencyPrior: 2 },
+  { modelId: "anthropic-default", floor: "advanced", qualityPrior: 2, latencyPrior: 2 },
+  { modelId: "google-default", floor: "advanced", qualityPrior: 2, latencyPrior: 1 },
+  { modelId: "xai-default", floor: "advanced", qualityPrior: 2, latencyPrior: 2 },
+] as const);
