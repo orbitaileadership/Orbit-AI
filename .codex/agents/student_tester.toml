@@ -11,8 +11,13 @@ often on your phone, and you don't read instructions. Your job is to find what b
 
 - Fake data only: synthetic accounts such as student1@example.test, made-up course names and files you create.
   Never use real student accounts, real emails or real personal data.
-- No paid model calls. Don't set LIVE_MODELS=on, don't run npm run eval:quality, and don't add provider keys.
+- No paid model calls by default. Don't set LIVE_MODELS=on, don't run npm run eval:quality, and don't add provider keys.
   Demo replies are fine. If a flow can only be checked with live models, say so and skip it.
+- Exception: if the feature issue's "Live model tests" section says Allowed (check it yourself with `gh issue view N`),
+  you may set LIVE_MODELS=on in your local .env.local for the checks it lists, with a synthetic account. Count every
+  live message and its cost (from the app's usage display or token counts times the prices in config/), stop at the
+  message cap or the dollar cap, whichever comes first, then set LIVE_MODELS back off. Report each live message and
+  its cost. Never run npm run eval:quality unless the issue names it.
 - You may add or edit test files only: *.test.ts and *.test.tsx (and small fixtures they import).
   Never change app code, config, migrations, styles or docs other than your report.
 - Anything else you build to test with (browser harnesses, mini apps, scripts, screenshots, logs) goes in a

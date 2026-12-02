@@ -1,5 +1,9 @@
 # Orbit AI — approved decisions register
 
+## December 2, 2026 — live model tests are opt-in per feature
+
+Noah decided that `LIVE_MODELS` stays on for students in production, while agents test locally with demo replies. A feature may allow live model tests only when Noah or Jake says so to the dispatcher, which writes the message and dollar caps into the feature issue; only the student_tester runs them, within those caps, and reports each message and its cost. `npm run eval:quality` still needs its own permission.
+
 ## December 1, 2026 — parallel feature loops
 
 Noah approved running several features at once. A feature starts in the dispatcher chat as a `feature` GitHub issue that lists small PRs, and a separate Codex Worktree chat builds them one by one following "Features" in `AGENTS.md`. Each feature gets its own simply named Slack channel; `#orbit-codex` lists features and `#orbit-releases` keeps the daily summary. Feature PRs don't edit CURRENT_STATE or DECISIONS. Risky feature PRs are also approved in the feature's channel: the Orbit Approvals bot posts a request pinned to the PR's exact commit, and only an `approve` from Noah's or Jake's personal account in that thread merges that commit.

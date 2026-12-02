@@ -60,9 +60,15 @@ Observable checks that prove the whole feature works, including failure and edge
 ### Priority
 P0, P1 or P2 (docs/ENGINEERING_PROTOCOL.md section 3), with one line on why.
 
+### Live model tests
+"Not allowed" unless Noah or Jake explicitly allowed them for this feature. If they did, write:
+Allowed: at most <N> live messages and $<X> in total, to check <which replies, for example quiz quality>.
+Never fill in a cap they didn't give. If the feature's value depends on the quality of AI replies (prompts,
+quizzes, citations, model routing), say so when you confirm and ask whether to allow live tests, with a cap.
+
 ## 3. Confirm, then create the issue
 
-1. Show the user the Summary, Slack channel, the Pull requests list and anything risky. Ask: "Start it?"
+1. Show the user the Summary, Slack channel, the Pull requests list, Live model tests and anything risky. Ask: "Start it?"
    Create nothing until they say yes (or tell you to go ahead without asking).
 2. Write the brief to a temporary file outside the repository, then:
    `gh issue create --title "<Feature name>" --label feature --body-file <that file>`

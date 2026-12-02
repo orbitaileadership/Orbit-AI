@@ -45,7 +45,7 @@ Feature work runs on a `feature/<chat-name>` branch using the three agents in `.
 7. **Safe change:** updater turns on auto-merge (`gh pr merge --auto --squash`). GitHub merges once required checks pass, and Vercel deploys `main`.
 8. **Risky change** (reviewer wrote HUMAN REVIEW REQUIRED, or the diff touches anything under "Needs a human" in [docs/code_review.md](docs/code_review.md)): updater adds the `needs-human` label, does **not** turn on auto-merge, and stops. GitHub posts the PR to `#orbit-releases` in Slack. Noah or Jake replies `approve` from their own Slack account in that post's thread; the `Slack approvals` workflow (every 5 minutes) squash-merges it once required checks pass. An approval covers only what was posted: if commits are pushed after the Slack post, the PR must be merged by a person on GitHub.
 
-No agent approves its own PR, merges a `needs-human` PR, applies migrations to shared databases or makes paid live calls. A PR that adds a migration is always `needs-human`; the migration is applied to production before that PR merges.
+No agent approves its own PR, merges a `needs-human` PR, applies migrations to shared databases or makes paid live calls (except live model tests a feature issue allows; see "Features"). A PR that adds a migration is always `needs-human`; the migration is applied to production before that PR merges.
 
 **Every task ends at step 7 or 8.** Opening a PR is never the finish line. Even if a prompt says "open a PR" or "stop at the PR", the updater turns on auto-merge (safe) or adds `needs-human` (risky). The only exception is a prompt that explicitly says "do not merge": then the updater opens the PR without auto-merge and says so.
 
@@ -70,6 +70,7 @@ Each feature gets its own Slack channel, named from the brief's "Slack channel" 
 5. **Finish.** When every PR in the list is merged, comment on the issue with a short summary and close it (`gh issue close <issue>`).
 6. **Shared docs.** Feature PRs don't edit `docs/CURRENT_STATE.md` or `docs/DECISIONS.md`, because parallel features would keep conflicting there. Each feature keeps one handoff, `docs/handoffs/<YYYY-MM-DD>-<slack channel>.md`, updated with every PR. If shared state or a decision should change, say so under "Next action" in the handoff.
 7. **Scope changes.** If the work needs something the issue doesn't list, ask the user in the feature chat. Change the issue only after they agree.
+8. **Live model tests.** Local testing uses demo replies (`LIVE_MODELS` off), so it costs nothing. Only when the issue's "Live model tests" section says `Allowed` (written because Noah or Jake asked for it) may the student_tester turn `LIVE_MODELS=on` in its local `.env.local`, with a synthetic account, for the checks listed there and within its message and dollar caps. It stops at whichever cap comes first, turns `LIVE_MODELS` off again, and lists every live message and its cost in its report. `npm run eval:quality` still needs its own explicit permission. This never changes Vercel, CI or production settings.
 
 ## Commands
 
