@@ -1,0 +1,183 @@
+import { mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  MARKER, announceMessage, channelFromComments, channelName, closedMessages, introMessage, linkedIssue, prMessage, run, sections,
+} from "./feature-channels.mjs";
+
+const BODY = [
+  "### Summary", "", "Students can organize course files in folders, like Google Drive.", "",
+  "### Slack channel", "", "course-drive", "",
+  "### Pull requests", "", "- [ ] PR 1: Folder tree (safe)", "- [x] PR 2: Folder table (risky: adds a migration) (after PR 1)", "",
+  "### Priority", "", "P1",
+].join("\n");
+const issue = (over = {}) => ({
+  number: 120, title: "Course Drive", html_url: "https://github.com/o/r/issues/120", state: "open",
+  labels: [{ name: "feature" }], body: BODY, ...over,
+});
+const pr = (over = {}) => ({
+  number: 131, title: "Add folder tree", html_url: "https://github.com/o/r/pull/131", draft: false, merged: false,
+  labels: [], body: "Part of #120\n\nAdds the folder tree.", ...over,
+});
+const marker = id => ({ user: { login: "github-actions[bot]" }, body: `<!-- ${MARKER}: ${id} -->\nSlack channel for this feature: #x` });
+
+describe("channelName", () => {
+  it("keeps simple names and makes others Slack-safe", () => {
+    expect(channelName("course-drive", 120)).toBe("course-drive");
+    expect(channelName("#Course Drive!", 120)).toBe("course-drive");
+    expect(channelName("  Études & Quizzes  ", 7)).toBe("etudes-quizzes");
+  });
+  it("caps the length without a trailing hyphen", () => {
+    const name = channelName("a-very-long-feature-name-that-goes-on-and-on", 1);
+    expect(name.length).toBeLessThanOrEqual(30);
+    expect(name.endsWith("-")).toBe(false);
+  });
+  it("falls back to feature-<number> when nothing usable is left", () => {
+    expect(channelName("", 120)).toBe("feature-120");
+    expect(channelName("2026", 5)).toBe("feature-5");
+    expect(channelName(undefined, 9)).toBe("feature-9");
+  });
+});
+
+describe("sections", () => {
+  it("reads ### headings into lowercase keys", () => {
+    const s = sections(BODY.replace(/\n/g, "\r\n"));
+    expect(s.summary).toBe("Students can organize course files in folders, like Google Drive.");
+    expect(s["slack channel"]).toBe("course-drive");
+    expect(s.priority).toBe("P1");
+  });
+});
+
+describe("linkedIssue", () => {
+  it("finds Part of / Closes references", () => {
+    expect(linkedIssue("Part of #120\nmore")).toBe(120);
+    expect(linkedIssue("This closes #7.")).toBe(7);
+    expect(linkedIssue("See #120 for context")).toBeNull();
+    expect(linkedIssue(null)).toBeNull();
+  });
+});
+
+describe("channelFromComments", () => {
+  it("trusts only github-actions comments", () => {
+    const forged = { user: { login: "noah" }, body: `<!-- ${MARKER}: CFORGED1 -->` };
+    expect(channelFromComments([forged])).toBeNull();
+    expect(channelFromComments([forged, marker("C0123ABC")])).toBe("C0123ABC");
+    expect(channelFromComments([])).toBeNull();
+  });
+});
+
+describe("messages", () => {
+  it("intro lists the PR checklist and escapes markup", () => {
+    const text = introMessage(issue({ title: "Drive <!channel>" }));
+    expect(text).toContain("Drive &lt;!channel&gt;");
+    expect(text).toContain("- [ ] PR 1: Folder tree (safe)");
+    expect(text).toContain("- [x] PR 2");
+    expect(text).not.toContain("<!channel>");
+  });
+  it("announcement links the channel", () => {
+    expect(announceMessage(issue(), "C1")).toContain("→ <#C1>");
+  });
+  it("closed messages say shipped or stopped", () => {
+    expect(closedMessages(issue(), "C1").feed).toContain("Shipped");
+    expect(closedMessages(issue({ state_reason: "not_planned" }), "C1").channel).toContain("Stopped");
+  });
+  it("PR lines cover opened, risky, merged, closed and skip drafts", () => {
+    expect(prMessage("opened", pr())).toContain("merges on its own");
+    expect(prMessage("opened", pr({ labels: [{ name: "needs-human" }] }))).toContain("approve");
+    expect(prMessage("opened", pr({ draft: true }))).toBeNull();
+    expect(prMessage("labeled", pr(), "needs-human")).toContain("marked risky");
+    expect(prMessage("labeled", pr(), "bug")).toBeNull();
+    expect(prMessage("closed", pr({ merged: true }))).toContain("merged.");
+    expect(prMessage("closed", pr())).toContain("without merging");
+    expect(prMessage("synchronize", pr())).toBeNull();
+  });
+});
+
+describe("run", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  async function setup(eventName, event, routes) {
+    const dir = await mkdtemp(join(tmpdir(), "feature-channels-"));
+    const path = join(dir, "event.json");
+    await writeFile(path, JSON.stringify(event));
+    const calls = [];
+    vi.stubGlobal("fetch", vi.fn(async (url, init = {}) => {
+      const form = String(init.headers?.["Content-Type"] ?? "").startsWith("application/x-www-form-urlencoded");
+      const body = !init.body ? undefined : form ? Object.fromEntries(new URLSearchParams(init.body)) : JSON.parse(init.body);
+      calls.push({ url, method: init.method ?? "GET", body });
+      const reply = routes(url, body, calls);
+      return { ok: true, status: 200, json: async () => reply };
+    }));
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const env = {
+      SLACK_BOT_TOKEN: "xoxb-test", GITHUB_TOKEN: "gh-test", GITHUB_REPOSITORY: "o/r", GITHUB_EVENT_PATH: path,
+      GITHUB_EVENT_NAME: eventName, SLACK_CODEX_CHANNEL_ID: "CFEED", SLACK_FEATURE_MEMBERS: "UNOAH,UJAKE",
+    };
+    return { env, calls };
+  }
+
+  it("creates a channel (retrying a taken name), saves it, invites, posts and announces", async () => {
+    const { env, calls } = await setup("issues", { action: "opened", issue: issue() }, (url, body) => {
+      if (url.endsWith("/comments?per_page=100")) return [];
+      if (url.endsWith("conversations.create")) {
+        return body.name === "course-drive" ? { ok: false, error: "name_taken" } : { ok: true, channel: { id: "CNEW", name: body.name } };
+      }
+      return { ok: true };
+    });
+    await run(env);
+    const slack = calls.filter(c => c.url.includes("slack.com"));
+    expect(slack.filter(c => c.url.endsWith("conversations.create")).map(c => c.body.name)).toEqual(["course-drive", "course-drive-2"]);
+    const comment = calls.find(c => c.method === "POST" && c.url.endsWith("/issues/120/comments"));
+    expect(comment.body.body).toContain(`<!-- ${MARKER}: CNEW -->`);
+    expect(slack.find(c => c.url.endsWith("conversations.invite")).body.users).toBe("UNOAH,UJAKE");
+    const posts = slack.filter(c => c.url.endsWith("chat.postMessage")).map(c => c.body.channel);
+    expect(posts).toEqual(["CNEW", "CFEED"]);
+  });
+
+  it("does not create a second channel when one is saved", async () => {
+    const { env, calls } = await setup("issues", { action: "labeled", label: { name: "feature" }, issue: issue() }, url =>
+      url.endsWith("/comments?per_page=100") ? [marker("CEXIST")] : { ok: true });
+    await run(env);
+    expect(calls.some(c => c.url.includes("slack.com"))).toBe(false);
+  });
+
+  it("ignores issues without the feature label", async () => {
+    const { env, calls } = await setup("issues", { action: "opened", issue: issue({ labels: [{ name: "bug" }] }) }, () => ({ ok: true }));
+    await run(env);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("posts PR progress to the feature's channel", async () => {
+    const { env, calls } = await setup("pull_request_target", { action: "closed", pull_request: pr({ merged: true }) }, url => {
+      if (url.endsWith("/issues/120")) return issue();
+      if (url.endsWith("/comments?per_page=100")) return [marker("CFEAT")];
+      return { ok: true };
+    });
+    await run(env);
+    const post = calls.find(c => c.url.endsWith("chat.postMessage"));
+    expect(post.body.channel).toBe("CFEAT");
+    expect(post.body.text).toContain("merged.");
+  });
+
+  it("skips PRs that point at an issue that isn't a feature", async () => {
+    const { env, calls } = await setup("pull_request_target", { action: "opened", pull_request: pr() }, url =>
+      url.endsWith("/issues/120") ? issue({ labels: [] }) : { ok: true });
+    await run(env);
+    expect(calls.some(c => c.url.includes("slack.com"))).toBe(false);
+  });
+
+  it("archives the channel when the feature closes", async () => {
+    const { env, calls } = await setup("issues", { action: "closed", issue: issue({ state: "closed", state_reason: "completed" }) }, url =>
+      url.endsWith("/comments?per_page=100") ? [marker("CFEAT")] : { ok: true });
+    await run(env);
+    const slack = calls.filter(c => c.url.includes("slack.com")).map(c => `${c.url.split("/").pop()} ${c.body.channel}`);
+    expect(slack).toEqual(["chat.postMessage CFEAT", "chat.postMessage CFEED", "conversations.archive CFEAT"]);
+  });
+
+  it("does nothing without a Slack token", async () => {
+    const { env, calls } = await setup("issues", { action: "opened", issue: issue() }, () => ({ ok: true }));
+    await run({ ...env, SLACK_BOT_TOKEN: "" });
+    expect(calls).toHaveLength(0);
+  });
+});

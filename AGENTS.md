@@ -55,6 +55,8 @@ No agent approves its own PR, merges a `needs-human` PR, applies migrations to s
 
 Larger work runs as a **feature**: one GitHub issue with the `feature` label that lists small PRs. The issue is the source of truth for scope. Several features can run at the same time, each in its own Codex chat in Worktree mode.
 
+Each feature gets its own Slack channel, named from the brief's "Slack channel" field. The `Feature channels` workflow creates it when the issue opens, invites Noah and Jake, announces it in `#orbit-codex`, posts a line when each `Part of #<issue>` PR opens, is marked risky, merges or closes, and archives the channel when the issue closes. Agents never post to Slack themselves.
+
 1. **Start.** In the dispatcher chat, Noah or Jake describes the feature in a sentence or two. The **dispatcher** writes the brief, creates the issue once they say yes, and starts the feature chat.
 2. **Set up the worktree.** A new worktree has no `node_modules` or `.env.local`. Run `npm ci`, and copy `.env.local` from the main checkout (the first path in `git worktree list`). Never commit it.
 3. **Build PR by PR.** The feature chat runs the Agent loop above once for each PR in the issue's list, in order. Each PR:
