@@ -7,7 +7,7 @@
 ## Provenance and scope
 
 - Independent reviewer model: **gpt-6.1-sol**, explicitly configured by the supervising agent as the distinct second model, separate from implementation and the primary reviewer.
-- Reviewed December 2, 2026, branch `feature/114-adaptive-orbit-3`, against merged PR 2 base `cb897739f92f3c70958ccd848bdbb3ef12d9093e`. Final source commit and build evidence will be recorded when supplied by the supervising agent.
+- Reviewed December 2, 2026, branch `feature/114-adaptive-orbit-3`, against merged PR 2 base `cb897739f92f3c70958ccd848bdbb3ef12d9093e`. The supervising agent identified the unchanged reviewed source as commit `923ced0a4d92732f9d3ca45cd923440ef85abb64`, with a clean tree before this documentation update.
 - Read the approved issue scope, applicable workspace/protocol/review instructions, course/Orbit documentation, existing context/accounting/provider/persistence paths and all PR 3 implementation/test changes. Rechecked the final source after the finish-phase reservation-copy fix and additional tests/documentation.
 - Applied the Supabase skill's ownership/key/RLS checklist to the existing data boundary; consulted its [current changelog](https://supabase.com/changelog) and [RLS guidance](https://supabase.com/docs/guides/database/postgres/row-level-security). No new table, policy, function, client privilege or schema change was introduced.
 - This reviewer changed only this document. No application/test edits, Git mutations, paid calls, shared database writes, deployment or activation were performed.
@@ -36,10 +36,10 @@ The following results were supplied by the supervising agent/tester and were not
 - `npm run lint`, `npm run typecheck` and final diff check — passed.
 - Final `npm test -- --maxWorkers=2` — **1,228 tests passed across 128 files**, 29.20 seconds. An earlier unrestricted run had 1,227 passes and one unrelated five-second Excel timeout during browser contention. The isolated Excel suite passed 14/14 in 1.84 seconds; no test or configuration was changed to obtain the final full pass.
 - Tester report: **44 actual Chrome scenarios passed at 375×812 and 1280×800**, using the actual application components/CSS with synthetic API accounts, responses and persistence and external hosts blocked. Separate tester server/context/render/accounting/summary regression: **153 tests passed**. See [tester report](feature-114-adaptive-orbit-3-tester.md) for scenario counts, selector correction and limitations.
-- Default elevated `npm run build` failed on unchanged `course-workspace-revamp.css` with the known local Turbopack worker panic, “Node exited before connection” (worker exit 0). No workaround was introduced. CI-equivalent webpack production build evidence is pending and must be recorded before release.
+- Default elevated `npm run build` failed on unchanged `course-workspace-revamp.css` with the known local Turbopack worker panic, “Node exited before connection” (worker exit 0). No workaround was introduced. Elevated `npm run build -- --webpack` passed, generating **43 pages**; this does not establish that default Turbopack passed.
 
 ## Limits and next action
 
 Browser API identities, denial states, streaming and persistence were synthetic; they do not demonstrate live two-account RLS or real provider behavior. Server drain/accounting were checked separately with mocked boundaries. No invoice ceiling, live quality, deployed reliability or launch readiness is established. The adaptive flag stays default-off; DAG execution, full activity UI and evaluation belong to later PRs.
 
-Record the final source commit and production-build result, retain any default-build limitation in the primary review/PR, then open with `needs-human` and wait for Noah/Jake. Do not auto-merge or activate adaptive mode.
+Final source commit and webpack production-build evidence are recorded above. Retain the default-build limitation in the primary review/PR, open with `needs-human` and wait for Noah/Jake. Do not auto-merge or activate adaptive mode.
