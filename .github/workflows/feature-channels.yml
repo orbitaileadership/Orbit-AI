@@ -39,7 +39,7 @@ jobs:
           node-version: '22'
       - run: node scripts/feature-channels.mjs
         env:
-          # Orbit Approvals Slack app; needs chat:write, channels:manage and channels:read.
+          # Orbit Approvals Slack app; needs chat:write, channels:manage, channels:read and channels:history.
           SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
           # #orbit-codex (repository variable). Without it, features get channels but no announcement.
           SLACK_CODEX_CHANNEL_ID: ${{ vars.SLACK_CODEX_CHANNEL_ID }}

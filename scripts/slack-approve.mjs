@@ -190,13 +190,20 @@ async function merge(repo, pr, sha, by, where, token) {
 async function requestThreads({ repo, approvalBotUser, oldest }, token) {
   const channels = await slackPaged("users.conversations", { types: "public_channel", exclude_archived: "true" }, "channels", token);
   const threads = [];
+  let failed = 0;
   for (const { id: channel } of channels) {
-    const messages = await slackPaged("conversations.history", { channel, oldest, include_all_metadata: "true" }, "messages", token);
-    const parents = messages.filter(m => m.reply_count > 0 && requestFrom(m, { repo, approvalBotUser }));
-    for (const parent of parents) threads.push({ channel, parent, replies: await slackPaged("conversations.replies", { channel, ts: parent.ts }, "messages", token) });
+    // One unreadable channel (rate limit, removed bot) must not block approvals in the others.
+    try {
+      const messages = await slackPaged("conversations.history", { channel, oldest, include_all_metadata: "true" }, "messages", token);
+      const parents = messages.filter(m => m.reply_count > 0 && requestFrom(m, { repo, approvalBotUser }));
+      for (const parent of parents) threads.push({ channel, parent, replies: await slackPaged("conversations.replies", { channel, ts: parent.ts }, "messages", token) });
+    } catch (error) {
+      failed++;
+      console.error(`Channel ${channel}: ${error.message}`);
+    }
   }
   console.log(`Found ${threads.length} approval request(s) with replies in ${channels.length} channel(s).`);
-  return threads;
+  return { threads, failed };
 }
 
 export async function run(env = process.env) {
@@ -235,7 +242,9 @@ export async function run(env = process.env) {
   else {
     let requests = [];
     try {
-      requests = collectRequestApprovals(await requestThreads({ repo, approvalBotUser, oldest }, slackToken), { repo, approvalBotUser, approvers });
+      const { threads, failed } = await requestThreads({ repo, approvalBotUser, oldest }, slackToken);
+      failures += failed;
+      requests = collectRequestApprovals(threads, { repo, approvalBotUser, approvers });
     } catch (error) {
       failures++;
       console.error(`Feature-channel requests: ${error.message}`);

@@ -38,9 +38,9 @@ export function sections(body) {
   return Object.fromEntries(Object.entries(out).map(([k, v]) => [k, v.join("\n").trim()]));
 }
 
-/** The feature issue a PR belongs to, from "Part of #N" (or "Closes #N") in its description. */
+/** The feature issue a PR belongs to, from a line that starts with "Part of #N" (or "Closes #N"). */
 export function linkedIssue(prBody) {
-  const match = String(prBody ?? "").match(/\b(?:part of|closes|fixes|resolves)\s+#(\d+)\b/i);
+  const match = String(prBody ?? "").match(/^\s*(?:part of|closes|fixes|resolves)\s+#(\d+)\b/im);
   return match ? Number(match[1]) : null;
 }
 
@@ -56,13 +56,18 @@ export function channelFromComments(comments) {
 }
 
 const hasLabel = (item, name) => (item?.labels ?? []).some(l => (typeof l === "string" ? l : l.name) === name);
-const link = (url, text) => `<${url}|${slackEscape(text)}>`;
+/** Author-written text as one escaped line of at most `max` characters, so it can't fake extra lines. */
+export function oneLine(text, max = 120) {
+  const flat = String(text ?? "").replace(/\s+/g, " ").trim();
+  return slackEscape(flat.length > max ? `${flat.slice(0, max - 1).trimEnd()}…` : flat);
+}
+const link = (url, text) => `<${url}|${oneLine(text)}>`;
 
 export function introMessage(issue) {
   const s = sections(issue.body);
   const prs = (s["pull requests"] ?? "").split(/\r?\n/).filter(l => /^\s*[-*]\s*\[[ xX]\]/.test(l)).slice(0, 15);
   return [
-    `:rocket: *${slackEscape(issue.title)}* · ${link(issue.html_url, `#${issue.number}`)}`,
+    `:rocket: *${oneLine(issue.title)}* · ${link(issue.html_url, `#${issue.number}`)}`,
     s.summary ? slackEscape(s.summary) : null,
     prs.length ? `\n*Pull requests*\n${prs.map(l => slackEscape(l.trim())).join("\n")}` : null,
     "\nProgress is posted here. Safe PRs merge on their own; risky ones wait for Noah or Jake to reply `approve`.",
@@ -71,12 +76,12 @@ export function introMessage(issue) {
 
 export function announceMessage(issue, channelId) {
   const summary = sections(issue.body).summary;
-  return `:rocket: New feature: *${slackEscape(issue.title)}* → <#${channelId}>` + (summary ? `\n${slackEscape(summary)}` : "");
+  return `:rocket: New feature: *${oneLine(issue.title)}* → <#${channelId}>` + (summary ? `\n${oneLine(summary, 300)}` : "");
 }
 
 export function closedMessages(issue, channelId) {
   const head = issue.state_reason === "not_planned" ? ":no_entry_sign: Stopped" : ":white_check_mark: Shipped";
-  const ref = `*${slackEscape(issue.title)}* (${link(issue.html_url, `#${issue.number}`)})`;
+  const ref = `*${oneLine(issue.title)}* (${link(issue.html_url, `#${issue.number}`)})`;
   return {
     channel: `${head}: ${ref}. This channel is now archived.`,
     feed: `${head}: ${ref} · <#${channelId}>`,
@@ -112,10 +117,14 @@ export function prMessage(action, pr, label, repo) {
   return null;
 }
 
-/** True when the channel already has an approval request from this bot for this PR at this commit. */
-export function hasRequest(messages, { pr, sha, botUser }) {
-  return (messages ?? []).some(m => m.user === botUser && m.metadata?.event_type === APPROVAL_REQUEST &&
-    m.metadata.event_payload?.pr === pr && m.metadata.event_payload?.sha === sha);
+/** Requests older than this are posted again: Slack approvals only reads the last 7 days. */
+const REQUEST_MAX_AGE_DAYS = 6;
+
+/** True when the channel has a recent approval request from this bot for this PR at this commit. */
+export function hasRequest(messages, { pr, sha, botUser, nowMs = Date.now() }) {
+  const newerThan = nowMs / 1000 - REQUEST_MAX_AGE_DAYS * 86400;
+  return (messages ?? []).some(m => m.user === botUser && Number(m.ts) > newerThan &&
+    m.metadata?.event_type === APPROVAL_REQUEST && m.metadata.event_payload?.pr === pr && m.metadata.event_payload?.sha === sha);
 }
 
 function clients(env) {

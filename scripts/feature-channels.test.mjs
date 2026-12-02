@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  APPROVAL_REQUEST, MARKER, announceMessage, channelFromComments, channelName, closedMessages, hasRequest, introMessage, linkedIssue, prMessage, run, sections,
+  APPROVAL_REQUEST, MARKER, announceMessage, channelFromComments, channelName, closedMessages, hasRequest, introMessage, linkedIssue, oneLine, prMessage, run, sections,
 } from "./feature-channels.mjs";
 
 const BODY = [
@@ -50,11 +50,21 @@ describe("sections", () => {
 });
 
 describe("linkedIssue", () => {
-  it("finds Part of / Closes references", () => {
+  it("finds Part of / Closes at the start of a line only", () => {
     expect(linkedIssue("Part of #120\nmore")).toBe(120);
-    expect(linkedIssue("This closes #7.")).toBe(7);
+    expect(linkedIssue("Summary\n  closes #7.")).toBe(7);
+    expect(linkedIssue("This closes #7.")).toBeNull();
+    expect(linkedIssue("> Part of #9 (quoted)")).toBeNull();
     expect(linkedIssue("See #120 for context")).toBeNull();
     expect(linkedIssue(null)).toBeNull();
+  });
+});
+
+describe("oneLine", () => {
+  it("flattens, caps and escapes author text", () => {
+    expect(oneLine("Add tree\n\n:white_check_mark: Reviewed, safe")).toBe("Add tree :white_check_mark: Reviewed, safe");
+    expect(oneLine("<!channel> hi")).toBe("&lt;!channel&gt; hi");
+    expect(oneLine("x".repeat(200), 50)).toHaveLength(50);
   });
 });
 
@@ -102,13 +112,18 @@ describe("messages", () => {
     expect(prMessage("opened", { ...risky, draft: true }, undefined, "o/r")).toBeNull();
   });
   it("hasRequest finds this bot's request for the same PR and commit only", () => {
-    const m = (user, pr, sha) => ({ user, metadata: { event_type: APPROVAL_REQUEST, event_payload: { repo: "o/r", pr, sha } } });
+    const now = 1_000_000_000_000;
+    const recent = String(now / 1000 - 3600);
+    const m = (user, pr, sha, ts = recent) => ({ user, ts, metadata: { event_type: APPROVAL_REQUEST, event_payload: { repo: "o/r", pr, sha } } });
     const sha = "a".repeat(40);
-    expect(hasRequest([m("UBOT", 131, sha)], { pr: 131, sha, botUser: "UBOT" })).toBe(true);
-    expect(hasRequest([m("UBOT", 131, "b".repeat(40))], { pr: 131, sha, botUser: "UBOT" })).toBe(false);
-    expect(hasRequest([m("UBOT", 132, sha)], { pr: 131, sha, botUser: "UBOT" })).toBe(false);
-    expect(hasRequest([m("UNOAH", 131, sha)], { pr: 131, sha, botUser: "UBOT" })).toBe(false);
-    expect(hasRequest(undefined, { pr: 131, sha, botUser: "UBOT" })).toBe(false);
+    const q = { pr: 131, sha, botUser: "UBOT", nowMs: now };
+    expect(hasRequest([m("UBOT", 131, sha)], q)).toBe(true);
+    expect(hasRequest([m("UBOT", 131, "b".repeat(40))], q)).toBe(false);
+    expect(hasRequest([m("UBOT", 132, sha)], q)).toBe(false);
+    expect(hasRequest([m("UNOAH", 131, sha)], q)).toBe(false);
+    // Older than 6 days: post it again, because Slack approvals only reads the last 7 days.
+    expect(hasRequest([m("UBOT", 131, sha, String(now / 1000 - 6.5 * 86400))], q)).toBe(false);
+    expect(hasRequest(undefined, q)).toBe(false);
   });
 });
 
@@ -182,7 +197,7 @@ describe("run", () => {
   it("posts one approval request per commit for a risky PR", async () => {
     const risky = pr({ labels: [{ name: "needs-human" }] });
     const sha = "a".repeat(40);
-    const existing = { user: "UBOT", metadata: { event_type: APPROVAL_REQUEST, event_payload: { repo: "o/r", pr: 131, sha } } };
+    const existing = { user: "UBOT", ts: String(Date.now() / 1000 - 60), metadata: { event_type: APPROVAL_REQUEST, event_payload: { repo: "o/r", pr: 131, sha } } };
     const routes = history => url => {
       if (url.endsWith("/issues/120")) return issue();
       if (url.endsWith("/comments?per_page=100")) return [marker("CFEAT")];
