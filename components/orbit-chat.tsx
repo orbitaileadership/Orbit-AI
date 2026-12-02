@@ -23,8 +23,9 @@ import { UsageShortcut } from "@/components/usage-meter";
 import { hideRememberMarkers } from "@/lib/profile/personal";
 import { STUDY_WIDGET_ERROR_TEXT } from "@/lib/courses/quiz-output";
 import { isAdaptiveDetails, readOrbitDetails, type OrbitDetails } from "@/lib/orbit/details";
+import { AdaptiveActivityPanel } from "@/components/orbit-activity";
 
-type Message = { id: string; role: "user" | "assistant"; content: string; status?: string; model_id?: string; orbit_details?: OrbitDetails | null; attachments?: UploadedFile[] };
+type Message = { id: string; displayKey?: string; role: "user" | "assistant"; content: string; status?: string; model_id?: string; orbit_details?: OrbitDetails | null; attachments?: UploadedFile[] };
 type Chat = { id: string; title: string; projectId: string | null; sectionFolderId?: string | null };
 const PHASES: Record<string,string> = {preparing:"Preparing this turn…",planning:"Planning this request…",adaptive_summarizing:"Updating bounded conversation context…",adaptive_working:"Working on coordinated tasks…",adaptive_verifying:"Checking a selected task…",adaptive_escalating:"Reworking one deficient task…",adaptive_synthesizing:"Integrating the accepted work…",adaptive_answering:"Answering directly…",voting:"Checking availability and collecting votes…",voting_without_google:"Google is unavailable. Three AIs are voting without it…",retrying_google:"Google is temporarily unavailable. Retrying its vote once…",summarizing:"Updating conversation context…",collaborating:"A specialist is contributing…",answering:"The lead is answering…"};
 const ERRORS: Record<string,string> = {
@@ -81,15 +82,8 @@ export function LeadChip({ decision: raw, status, content }: { decision: OrbitDe
   const decision = readOrbitDetails(raw);
   if (!decision) return null;
   if (isAdaptiveDetails(decision)) {
-    const answer = decision.activities.findLast(activity => activity.stage === "answer" || activity.stage === "synthesis");
-    const model = answer?.modelId ? getModel(answer.modelId)?.label ?? answer.modelId : null;
     const answered = !decision.demo && decision.status === "complete" && status === "complete" && Boolean(hideRememberMarkers(content).trim());
-    const hasWork = decision.activities.some(activity => ["task", "verification", "escalation", "answer", "synthesis"].includes(activity.stage));
-    return <p role="note" className="mb-3 max-w-full break-words text-xs leading-5 text-ink-muted">
-      {decision.demo ? "Adaptive Orbit demo · no provider calls" : `Adaptive Orbit · ${!hasWork && decision.status !== "complete" ? "planning" : decision.path === "direct" ? "direct path" : "coordinated tasks"}`}
-      {model ? ` · ${answered ? "Answered by" : "Answer attempt:"} ${model} · effort ${answer?.effort?.replaceAll("_", " ") ?? "unreported"}` : ""}
-      {!decision.demo && !answered ? ` · ${decision.status === "running" ? "in progress" : "incomplete"}` : ""}
-    </p>;
+    return <AdaptiveActivityPanel run={decision} answered={answered} messageStatus={status}/>;
   }
   const votes = decision.ballots.filter(b => b.nominee === decision.lead).length;
   const lead = getModel(decision.leadModelId)?.label;
@@ -134,7 +128,7 @@ const STARTERS = [
 const greetingFor = (name: string) => { const h = new Date().getHours(); return `${h < 5 || h >= 18 ? "Good evening" : h < 12 ? "Good morning" : "Good afternoon"}${name ? `, ${name}` : ""}`; };
 
 export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, account, onUsage, visible=true, dots, onActivity }: { userId: string; onUsage?: () => void; account?: (compact: boolean) => ReactNode; visible?: boolean; dots?: Partial<Record<ProviderId | "orbit", "running" | "done">>; onActivity?: (state: "running" | "done" | null) => void; onSelectProvider: (provider: ProviderId) => void; onCourses?:()=>void; courseLaunch?:(import("@/lib/courses/types").CourseLaunch & {key:number})|null }) {
-  const [thinkingLevel,setThinkingLevel]=useState<ThinkingLevel>(DEFAULT_THINKING_LEVEL);
+  const [thinkingLevel,setThinkingLevel]=useState<ThinkingLevel | "auto">(DEFAULT_THINKING_LEVEL);
   const [archivesOpen,setArchivesOpen]=useState(false);
   const [archiveStatus,setArchiveStatus]=useState("");
   const [folderFilter,setFolderFilter]=useState<{id:string;name:string}|null>(null);
@@ -167,7 +161,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
     const timer=window.setInterval(()=>{void refresh();},5_000);
     return()=>{alive=false;window.clearInterval(timer);};
   },[files]);
-  const controller=useRef<AbortController|null>(null), bottom=useRef<HTMLDivElement>(null), view=useRef(0);
+  const controller=useRef<AbortController|null>(null), bottom=useRef<HTMLDivElement>(null), transcript=useRef<HTMLDivElement>(null), view=useRef(0);
   const refresh=useCallback(async()=>{
     const [list,groups,folders]=await Promise.all([fetch("/api/conversations?provider=orbit"),fetch("/api/courses"),fetch("/api/projects")]);
     if(groups.ok)setCourseGroups((await groups.json()).courses??[]);
@@ -188,7 +182,13 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
   // Loads remote data; state updates happen after the fetch responses.
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(()=>{refresh().catch(()=>setError("Could not load Orbit chats."));return()=>controller.current?.abort();},[refresh]);
-  useEffect(()=>{bottom.current?.scrollIntoView({behavior:"smooth"});},[messages,phase]);
+  useEffect(()=>{
+    // Live snapshots must not pull an inspected disclosure (or its keyboard focus) out of view.
+    const area=transcript.current;
+    if(area?.querySelector("details[data-orbit-activity][open]") ||
+      (area?.contains(document.activeElement) && document.activeElement?.closest("[data-orbit-activity]")))return;
+    bottom.current?.scrollIntoView({behavior:"smooth"});
+  },[messages,phase]);
   // Orbit stays mounted while the student is elsewhere: report running (orange) / finished-unseen (blue) for the app rail.
   const seen=useRef(true);
   useEffect(()=>{
@@ -270,12 +270,12 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
     const attachmentIds=files.map(f=>f.id),sentFiles=files;
     setBusy(true);setError("");setInput("");setFiles([]);setDecision(null);setPhase("preparing");
     const userId=crypto.randomUUID(),localReply=crypto.randomUUID();let terminal=false,completed=false,accepted=false,serverReply:string|undefined;
-    setMessages(prev=>[...prev,{id:userId,role:"user",content,attachments:sentFiles},{id:localReply,role:"assistant",content:"",status:"streaming"}]);
+    setMessages(prev=>[...prev,{id:userId,role:"user",content,attachments:sentFiles},{id:localReply,displayKey:localReply,role:"assistant",content:"",status:"streaming"}]);
     const abort=new AbortController();controller.current=abort;
     const patch=(change:Partial<Message>)=>setMessages(prev=>prev.map(m=>m.id===localReply||m.id===serverReply?{...m,...change}:m));
     const firstQuizTurn=Boolean(active&&quizReadyIds.has(active));
     try {
-      const res=await fetch("/api/orbit",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({content,thinkingLevel,startQuiz:firstQuizTurn,...(attachmentIds.length?{attachmentIds}:{}),...(active?{conversationId:active}:{projectId:course?.id})}),signal:abort.signal});
+      const res=await fetch("/api/orbit",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({content,...(thinkingLevel==="auto"?{}:{thinkingLevel}),startQuiz:firstQuizTurn,...(attachmentIds.length?{attachmentIds}:{}),...(active?{conversationId:active}:{projectId:course?.id})}),signal:abort.signal});
       if(!res.ok){const d=await res.json().catch(()=>({}));throw new Error(orbitErrorText(d.error,"start"));}
       if(!res.body)throw new Error("The response connection could not be opened.");
       const reader=res.body.getReader(),decoder=new TextDecoder();let buffer="",text="";
@@ -334,14 +334,15 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
             className="grid h-9 w-9 place-items-center rounded-full border border-line text-ink-muted transition hover:bg-surface-200 hover:text-ink disabled:opacity-40">
             <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden><path d="M10 4v12M4 10h12" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"/></svg>
           </button>
-          <span title="Orbit may plan a direct answer or use routing votes. This turn’s path and actual answer model appear with the response." className="flex items-center gap-1.5 rounded-full px-2 py-1.5 text-xs text-ink-muted">
+          <span title="Orbit may plan a direct answer, coordinate bounded tasks, or use legacy routing votes. The response shows this turn’s recorded path and actual answer model." className="flex items-center gap-1.5 rounded-full px-2 py-1.5 text-xs text-ink-muted">
             <span className="flex -space-x-1">{PROVIDERS.map(p=><span key={p} className="grid h-5 w-5 place-items-center rounded-full border border-surface-100 bg-surface-200"><ProviderLogo provider={p} size={11}/></span>)}</span>
             <span className="hidden sm:inline">Orbit routing · one answer</span>
           </span>
           <span className="flex-1"/>
-          <label className="relative shrink-0" title="Lead answer thinking level. Higher effort may take longer and use more allowance; voting stays unchanged.">
+          <label className="relative shrink-0" title="Thinking policy is explained below. Higher effort may take longer and use more allowance.">
             <span className="sr-only">Orbit thinking level</span>
-            <select aria-label="Orbit thinking level" value={thinkingLevel} disabled={busy||loading} onChange={e=>setThinkingLevel(e.target.value as ThinkingLevel)} className="max-w-40 cursor-pointer rounded-full bg-transparent px-2 py-1.5 text-sm font-medium text-ink-muted outline-none transition hover:bg-surface-300 focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50">
+            <select aria-label="Orbit thinking level" value={thinkingLevel} disabled={busy||loading} onChange={e=>setThinkingLevel(e.target.value as ThinkingLevel | "auto")} className="max-w-40 cursor-pointer rounded-full bg-transparent px-2 py-1.5 text-sm font-medium text-ink-muted outline-none transition hover:bg-surface-300 focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50">
+              <option value="auto" className="bg-surface-100 text-ink">Auto thinking</option>
               {THINKING_LEVELS.map(level=><option key={level} value={level} className="bg-surface-100 text-ink">{level[0].toUpperCase()+level.slice(1)} thinking</option>)}
             </select>
           </label>
@@ -353,6 +354,10 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
         </div>
       </div>
       <p className="mx-auto mt-2 max-w-3xl text-center text-[11px] leading-4 text-ink-subtle">Orbit can make mistakes. Your message and selected context go to participating models. Planning, routing and answers use allowance.</p>
+      <details className="mx-auto mt-1 max-w-3xl text-center text-[11px] leading-5 text-ink-subtle">
+        <summary className="cursor-pointer rounded-lg">Thinking policy</summary>
+        <p className="px-2">Medium is the initial default. Auto lets adaptive Orbit choose supported proportional effort or provider defaults; legacy Orbit uses its lead model’s provider default. Explicit Low, Medium or High applies to adaptive work, checks, recovery and final answers; legacy applies it to the lead answer only. Planner, summary and other bounded helpers retain their configured policy. Unsupported explicit settings fail rather than being silently dropped. Higher effort may take longer and use more allowance. Saved activity shows the requested and actual settings for that turn.</p>
+      </details>
     </form>
   );
 
@@ -420,12 +425,12 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
         {error&&<p role="alert" className="mt-5 w-full max-w-3xl rounded-xl border border-line-strong bg-surface-100 p-4 text-sm">{error}</p>}
       </div> : <>
         <div className="min-h-0 flex-1 overflow-y-auto">
-          <div className="chat-column chat-transcript mx-auto max-w-3xl px-4 py-6">
+          <div ref={transcript} className="chat-column chat-transcript mx-auto max-w-3xl px-4 py-6">
             {loading&&<p role="status" className="orbit-shimmer text-sm">Opening chat…</p>}
             {dropped&&<p className="mb-6 rounded-xl bg-surface-200 px-4 py-2.5 text-center text-xs text-ink-muted">Recent messages and any available summary are used. Older history may be left out or partly summarized. This view shows the latest {ORBIT.contextRows} saved messages.</p>}
             {messages.map((m,idx)=>m.role==="user"
               ? <div key={m.id} className="group msg-in mb-8 flex flex-col items-end gap-1"><div className="max-w-[85%] whitespace-pre-wrap rounded-3xl bg-surface-200 px-5 py-2.5 text-[16px] leading-7">{m.content}</div>{m.attachments?.length ? <div className="flex max-w-[85%] flex-wrap justify-end gap-2">{m.attachments.map(f=><FileChip key={f.id} name={f.name} kind={f.kind} state={f.status} detail={fileNote(f)} onOpen={()=>setPreviewFileId(f.id)}/>)}</div> : null}<div className="opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 max-md:opacity-100"><CopyButton text={m.content}/></div></div>
-              : <article key={m.id} className="msg-in mb-8">
+              : <article key={m.displayKey??m.id} className="msg-in mb-8">
                 {m.orbit_details&&<LeadChip decision={m.orbit_details} status={m.status} content={m.content}/>}
                 {m.status==="error"&&m.content===STUDY_WIDGET_ERROR_TEXT
                   ? <div className="rounded-xl border border-warning/30 bg-surface-100 p-4 text-sm text-ink" role="alert">{STUDY_WIDGET_ERROR_TEXT} <button type="button" onClick={()=>setInput("Regenerate the interactive study set.")} className="font-semibold text-brand underline underline-offset-4">Prepare retry</button></div>

@@ -18,7 +18,7 @@ export function OrbitVotePanel({ phase, decision: raw, message }: { phase: strin
   if ((decision && isAdaptiveDetails(decision)) || phase === "planning" || phase.startsWith("adaptive_") || phase === "preparing") {
     return <div role="status" aria-live="polite" className="min-w-0 py-2">
       <p className="orbit-shimmer text-[15px] font-medium">{message}</p>
-      <p className="mt-1 text-xs leading-5 text-ink-muted">{phase === "preparing" ? "Preparing this Orbit turn." : decision && isAdaptiveDetails(decision) && decision.demo ? "Simulated adaptive turn; no provider calls." : decision && isAdaptiveDetails(decision) && decision.path === "tasks" ? "Coordinated tasks with selective checks, then one integrated answer. No routing votes." : "Planning once, then an answer. No routing votes."}</p>
+      <p className="mt-1 text-xs leading-5 text-ink-muted">{phase === "preparing" ? "Preparing this Orbit turn." : decision && isAdaptiveDetails(decision) && decision.demo ? "Simulated adaptive turn; no provider calls." : decision && isAdaptiveDetails(decision) && decision.path === "tasks" ? "Coordinated tasks with selective checks, then one integrated answer. No routing votes." : phase === "adaptive_answering" ? "A direct answer follows planning. No routing votes." : "Planning a direct answer or bounded coordinated tasks. No routing votes."}</p>
     </div>;
   }
   const votes = (p: string) => decision?.ballots.filter(b => b.nominee === p).length ?? 0;
