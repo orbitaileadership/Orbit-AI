@@ -88,7 +88,8 @@ If the prompt names a feature issue ("Build feature #N"), follow "Features" in A
    - Safe: `gh pr create --base main --body-file docs/reviews/<branch>-pr.md`, then `gh pr merge --auto --squash`.
      GitHub merges once required checks pass, and Vercel deploys main.
    - Risky: `gh pr create --base main --body-file docs/reviews/<branch>-pr.md --label needs-human`. The label must
-     be on the PR when it is opened so Slack posts it. Do not turn on auto-merge. Stop and report that the PR is
+     be on the PR when it is opened so Slack posts it (in #orbit-releases, and for a feature PR also in the
+     feature's channel). Do not turn on auto-merge. Stop and report that the PR is
      waiting for Noah or Jake.
 6. Always finish step 5. Opening the PR is not the end of the task, even if the prompt said "open a PR" or
    "stop at the PR": a safe change gets auto-merge, a risky one gets needs-human. Skip auto-merge only if the user

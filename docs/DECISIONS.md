@@ -2,7 +2,7 @@
 
 ## December 1, 2026 — parallel feature loops
 
-Noah approved running several features at once. A feature starts in the dispatcher chat as a `feature` GitHub issue that lists small PRs, and a separate Codex Worktree chat builds them one by one following "Features" in `AGENTS.md`. Each feature gets its own simply named Slack channel; `#orbit-codex` lists features and `#orbit-releases` keeps the daily summary. Feature PRs don't edit CURRENT_STATE or DECISIONS.
+Noah approved running several features at once. A feature starts in the dispatcher chat as a `feature` GitHub issue that lists small PRs, and a separate Codex Worktree chat builds them one by one following "Features" in `AGENTS.md`. Each feature gets its own simply named Slack channel; `#orbit-codex` lists features and `#orbit-releases` keeps the daily summary. Feature PRs don't edit CURRENT_STATE or DECISIONS. Risky feature PRs are also approved in the feature's channel: the Orbit Approvals bot posts a request pinned to the PR's exact commit, and only an `approve` from Noah's or Jake's personal account in that thread merges that commit.
 
 ## December 1, 2026 — approve risky PRs from Slack
 

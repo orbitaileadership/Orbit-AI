@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  MARKER, announceMessage, channelFromComments, channelName, closedMessages, introMessage, linkedIssue, prMessage, run, sections,
+  APPROVAL_REQUEST, MARKER, announceMessage, channelFromComments, channelName, closedMessages, hasRequest, introMessage, linkedIssue, prMessage, run, sections,
 } from "./feature-channels.mjs";
 
 const BODY = [
@@ -18,7 +18,7 @@ const issue = (over = {}) => ({
 });
 const pr = (over = {}) => ({
   number: 131, title: "Add folder tree", html_url: "https://github.com/o/r/pull/131", draft: false, merged: false,
-  labels: [], body: "Part of #120\n\nAdds the folder tree.", ...over,
+  labels: [], body: "Part of #120\n\nAdds the folder tree.", head: { sha: "a".repeat(40) }, state: "open", ...over,
 });
 const marker = id => ({ user: { login: "github-actions[bot]" }, body: `<!-- ${MARKER}: ${id} -->\nSlack channel for this feature: #x` });
 
@@ -82,15 +82,33 @@ describe("messages", () => {
     expect(closedMessages(issue(), "C1").feed).toContain("Shipped");
     expect(closedMessages(issue({ state_reason: "not_planned" }), "C1").channel).toContain("Stopped");
   });
-  it("PR lines cover opened, risky, merged, closed and skip drafts", () => {
-    expect(prMessage("opened", pr())).toContain("merges on its own");
-    expect(prMessage("opened", pr({ labels: [{ name: "needs-human" }] }))).toContain("approve");
-    expect(prMessage("opened", pr({ draft: true }))).toBeNull();
-    expect(prMessage("labeled", pr(), "needs-human")).toContain("marked risky");
-    expect(prMessage("labeled", pr(), "bug")).toBeNull();
-    expect(prMessage("closed", pr({ merged: true }))).toContain("merged.");
-    expect(prMessage("closed", pr())).toContain("without merging");
-    expect(prMessage("synchronize", pr())).toBeNull();
+  it("PR lines cover opened, merged, closed and skip drafts", () => {
+    expect(prMessage("opened", pr(), undefined, "o/r").text).toContain("merges on its own");
+    expect(prMessage("opened", pr({ draft: true }), undefined, "o/r")).toBeNull();
+    expect(prMessage("labeled", pr(), "bug", "o/r")).toBeNull();
+    expect(prMessage("closed", pr({ merged: true }), undefined, "o/r").text).toContain("merged.");
+    expect(prMessage("closed", pr({ labels: [{ name: "needs-human" }] }), undefined, "o/r").text).toContain("without merging");
+    expect(prMessage("synchronize", pr(), undefined, "o/r")).toBeNull();
+  });
+  it("risky PRs get an approval request pinned to the head commit", () => {
+    const risky = pr({ labels: [{ name: "needs-human" }] });
+    for (const [action, label] of [["opened"], ["labeled", "needs-human"], ["synchronize"]]) {
+      const message = prMessage(action, risky, label, "o/r");
+      expect(message.text).toContain("Reply `approve` in this thread");
+      expect(message.text).toContain("`aaaaaaa`");
+      expect(message.metadata).toEqual({ event_type: APPROVAL_REQUEST, event_payload: { repo: "o/r", pr: 131, sha: "a".repeat(40) } });
+    }
+    expect(prMessage("synchronize", risky, undefined, "o/r").text).toContain("has new commits");
+    expect(prMessage("opened", { ...risky, draft: true }, undefined, "o/r")).toBeNull();
+  });
+  it("hasRequest finds this bot's request for the same PR and commit only", () => {
+    const m = (user, pr, sha) => ({ user, metadata: { event_type: APPROVAL_REQUEST, event_payload: { repo: "o/r", pr, sha } } });
+    const sha = "a".repeat(40);
+    expect(hasRequest([m("UBOT", 131, sha)], { pr: 131, sha, botUser: "UBOT" })).toBe(true);
+    expect(hasRequest([m("UBOT", 131, "b".repeat(40))], { pr: 131, sha, botUser: "UBOT" })).toBe(false);
+    expect(hasRequest([m("UBOT", 132, sha)], { pr: 131, sha, botUser: "UBOT" })).toBe(false);
+    expect(hasRequest([m("UNOAH", 131, sha)], { pr: 131, sha, botUser: "UBOT" })).toBe(false);
+    expect(hasRequest(undefined, { pr: 131, sha, botUser: "UBOT" })).toBe(false);
   });
 });
 
@@ -113,6 +131,7 @@ describe("run", () => {
     const env = {
       SLACK_BOT_TOKEN: "xoxb-test", GITHUB_TOKEN: "gh-test", GITHUB_REPOSITORY: "o/r", GITHUB_EVENT_PATH: path,
       GITHUB_EVENT_NAME: eventName, SLACK_CODEX_CHANNEL_ID: "CFEED", SLACK_FEATURE_MEMBERS: "UNOAH,UJAKE",
+      SLACK_APPROVAL_BOT_USER: "UBOT",
     };
     return { env, calls };
   }
@@ -158,6 +177,28 @@ describe("run", () => {
     const post = calls.find(c => c.url.endsWith("chat.postMessage"));
     expect(post.body.channel).toBe("CFEAT");
     expect(post.body.text).toContain("merged.");
+  });
+
+  it("posts one approval request per commit for a risky PR", async () => {
+    const risky = pr({ labels: [{ name: "needs-human" }] });
+    const sha = "a".repeat(40);
+    const existing = { user: "UBOT", metadata: { event_type: APPROVAL_REQUEST, event_payload: { repo: "o/r", pr: 131, sha } } };
+    const routes = history => url => {
+      if (url.endsWith("/issues/120")) return issue();
+      if (url.endsWith("/comments?per_page=100")) return [marker("CFEAT")];
+      if (url.endsWith("conversations.history")) return { ok: true, messages: history };
+      return { ok: true };
+    };
+    let { env, calls } = await setup("pull_request_target", { action: "opened", pull_request: risky }, routes([]));
+    await run(env);
+    const history = calls.find(c => c.url.endsWith("conversations.history"));
+    expect(history.body).toMatchObject({ channel: "CFEAT", include_all_metadata: "true" });
+    const post = calls.find(c => c.url.endsWith("chat.postMessage"));
+    expect(post.body.metadata.event_payload).toEqual({ repo: "o/r", pr: 131, sha });
+
+    ({ env, calls } = await setup("pull_request_target", { action: "labeled", label: { name: "needs-human" }, pull_request: risky }, routes([existing])));
+    await run(env);
+    expect(calls.some(c => c.url.endsWith("chat.postMessage"))).toBe(false);
   });
 
   it("skips PRs that point at an issue that isn't a feature", async () => {

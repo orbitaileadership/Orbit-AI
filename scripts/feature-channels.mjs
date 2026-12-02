@@ -83,19 +83,39 @@ export function closedMessages(issue, channelId) {
   };
 }
 
-/** One progress line for a PR event, or null when the event isn't worth posting. */
-export function prMessage(action, pr, label) {
+/** Slack message metadata type for approval requests; scripts/slack-approve.mjs reads it. */
+export const APPROVAL_REQUEST = "orbit_approval_request";
+
+/** An approval request for a risky PR, pinned to its current head commit. */
+export function approvalRequest(pr, repo, { updated = false } = {}) {
   const ref = link(pr.html_url, `#${pr.number} ${pr.title}`);
-  const ask = "It needs Noah or Jake: reply `approve` to its post in #orbit-releases.";
+  const sha = pr.head.sha;
+  return {
+    text: `:raising_hand: ${ref}${updated ? " has new commits and" : ""} needs Noah or Jake. ` +
+      `Reply \`approve\` in this thread to merge commit \`${sha.slice(0, 7)}\` once checks pass. ` +
+      "If more commits are pushed, a new request replaces this one.",
+    metadata: { event_type: APPROVAL_REQUEST, event_payload: { repo, pr: pr.number, sha } },
+  };
+}
+
+/** What to post for a PR event: { text, metadata? }, or null when the event isn't worth posting. */
+export function prMessage(action, pr, label, repo) {
+  const ref = link(pr.html_url, `#${pr.number} ${pr.title}`);
+  const risky = hasLabel(pr, "needs-human") && !pr.draft && pr.state !== "closed";
+  if (action === "closed") return { text: pr.merged ? `:white_check_mark: ${ref} merged.` : `:x: ${ref} closed without merging.` };
   if (action === "opened" || action === "reopened" || action === "ready_for_review") {
     if (pr.draft) return null;
-    return hasLabel(pr, "needs-human")
-      ? `:raising_hand: ${ref} opened. ${ask}`
-      : `:hammer_and_wrench: ${ref} opened. It merges on its own once checks pass.`;
+    return risky ? approvalRequest(pr, repo) : { text: `:hammer_and_wrench: ${ref} opened. It merges on its own once checks pass.` };
   }
-  if (action === "labeled" && label === "needs-human" && !pr.draft) return `:raising_hand: ${ref} was marked risky. ${ask}`;
-  if (action === "closed") return pr.merged ? `:white_check_mark: ${ref} merged.` : `:x: ${ref} closed without merging.`;
+  if (action === "labeled" && label === "needs-human" && risky) return approvalRequest(pr, repo);
+  if (action === "synchronize" && risky) return approvalRequest(pr, repo, { updated: true });
   return null;
+}
+
+/** True when the channel already has an approval request from this bot for this PR at this commit. */
+export function hasRequest(messages, { pr, sha, botUser }) {
+  return (messages ?? []).some(m => m.user === botUser && m.metadata?.event_type === APPROVAL_REQUEST &&
+    m.metadata.event_payload?.pr === pr && m.metadata.event_payload?.sha === sha);
 }
 
 function clients(env) {
@@ -122,9 +142,10 @@ function clients(env) {
     });
     return res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }));
   };
-  const post = async (channel, text) => {
-    const body = await slack("chat.postMessage", { channel, text, unfurl_links: false, unfurl_media: false });
+  const post = async (channel, text, metadata) => {
+    const body = await slack("chat.postMessage", { channel, text, unfurl_links: false, unfurl_media: false, ...(metadata ? { metadata } : {}) });
     if (!body.ok) throw new Error(`Slack chat.postMessage to ${channel} failed: ${body.error}`);
+    return body;
   };
   const savedChannel = async number => channelFromComments(await gh("GET", `/repos/${repo}/issues/${number}/comments?per_page=100`));
   return { gh, slack, post, savedChannel, repo };
@@ -172,16 +193,26 @@ async function onIssueClosed(issue, env, c) {
   console.log(`Archived channel ${channelId} for issue ${issue.number}.`);
 }
 
-async function onPullRequest(action, pr, label, c) {
-  const text = prMessage(action, pr, label);
-  if (!text) { console.log(`PR ${pr.number} ${action}: nothing to post.`); return; }
+async function onPullRequest(action, pr, label, env, c) {
+  const message = prMessage(action, pr, label, c.repo);
+  if (!message) { console.log(`PR ${pr.number} ${action}: nothing to post.`); return; }
   const number = linkedIssue(pr.body);
   if (!number) { console.log(`PR ${pr.number} names no feature issue; skipped.`); return; }
   const issue = await c.gh("GET", `/repos/${c.repo}/issues/${number}`);
   if (issue.pull_request || !hasLabel(issue, "feature")) { console.log(`Issue ${number} is not a feature; skipped.`); return; }
   const channelId = await c.savedChannel(number);
   if (!channelId) { console.log(`Feature ${number} has no channel; skipped.`); return; }
-  await c.post(channelId, text);
+  if (message.metadata) {
+    // "opened" with the label also fires "labeled": post one request per commit.
+    const history = await c.slack("conversations.history", { channel: channelId, limit: 100, include_all_metadata: true });
+    if (!history.ok) throw new Error(`Slack conversations.history failed: ${history.error}`);
+    const botUser = env.SLACK_APPROVAL_BOT_USER;
+    if (hasRequest(history.messages, { pr: pr.number, sha: pr.head.sha, botUser })) {
+      console.log(`PR ${pr.number} already has a request for ${pr.head.sha.slice(0, 7)}; skipped.`);
+      return;
+    }
+  }
+  await c.post(channelId, message.text, message.metadata);
   console.log(`Posted PR ${pr.number} ${action} to ${channelId}.`);
 }
 
@@ -198,7 +229,7 @@ export async function run(env = process.env) {
     if (event.action === "opened" || (event.action === "labeled" && event.label?.name === "feature")) return onIssueOpened(event.issue, env, c);
     if (event.action === "closed") return onIssueClosed(event.issue, env, c);
   } else if (name === "pull_request_target") {
-    return onPullRequest(event.action, event.pull_request, event.label?.name, c);
+    return onPullRequest(event.action, event.pull_request, event.label?.name, env, c);
   }
   console.log(`${name} ${event.action}: nothing to do.`);
 }

@@ -1,8 +1,9 @@
 name: Slack approvals
 
-# Every 5 minutes: an "approve" reply from an allowed Slack account under a needs-human PR's post in
-# #orbit-releases squash-merges that PR once every required check has passed, as long as nothing was pushed
-# after the post. See scripts/slack-approve.mjs and AGENTS.md "Agent loop".
+# Every 5 minutes: an "approve" reply from an allowed Slack account under a needs-human PR's post squash-merges
+# that PR once every required check has passed. Posts are GitHub's in #orbit-releases (nothing may be pushed after
+# the post) and the Orbit Approvals bot's requests in feature channels (pinned to one commit).
+# See scripts/slack-approve.mjs and AGENTS.md "Agent loop" and "Features".
 on:
   schedule:
     - cron: '*/5 * * * *'
@@ -36,6 +37,9 @@ jobs:
           SLACK_CHANNEL_ID: C0CN7BXCQ91
           # The GitHub Slack app's bot user (@github); only its posts are treated as PR posts.
           SLACK_GITHUB_BOT_USER: U0CN7C7T4F5
+          # The Orbit Approvals bot user; only its requests (with PR and commit in the message metadata) count in
+          # feature channels. Only the Feature channels workflow posts as it.
+          SLACK_APPROVAL_BOT_USER: U0CNG8L6RRP
           # Who may approve: Noah and Jake's personal Slack accounts only. The shared Orbit AI account is left out
           # on purpose: AI tools connect to Slack as it, and no agent may approve its own PR.
           SLACK_APPROVERS: U0CF5SC3T08,U0CE58JGU3V
