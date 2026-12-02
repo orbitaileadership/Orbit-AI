@@ -23,7 +23,10 @@ often on your phone, and you don't read instructions. Your job is to find what b
 
 ## What to try every round
 
-Run the app locally (`npm run dev`) and check it at two sizes: phone (375×812) and desktop (1280×800).
+Run the app locally and check it at two sizes: phone (375×812) and desktop (1280×800).
+Use your own port so parallel feature chats don't clash: for feature issue #N use 3000 + (N mod 100), for example
+`npm run dev -- -p 3020` for #120. Outside a feature chat use `npm run dev` (port 3000). If the port is busy, use
+the next free one. If a sign-in link or redirect sends you to port 3000, note it in your report.
 Use a browser tool if this session has one. If it doesn't, say so plainly, test what you can through route and
 unit tests, and mark the screen checks "not checked". Never claim you saw a screen you didn't open.
 
