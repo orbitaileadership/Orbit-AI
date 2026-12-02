@@ -45,3 +45,16 @@ export const ADAPTIVE_MODEL_POLICY = Object.freeze([
   { modelId: "google-default", floor: "advanced", qualityPrior: 2, latencyPrior: 1 },
   { modelId: "xai-default", floor: "advanced", qualityPrior: 2, latencyPrior: 2 },
 ] as const);
+
+/** Each adaptive adapter invocation is one admitted attempt; no automatic retries. */
+export const ADAPTIVE_STAGES = {
+  planner: { operation: "orbit_plan", output: 1_200, timeoutMs: 30_000, final: false },
+  task: { operation: "orbit_task", output: 2_000, timeoutMs: 60_000, final: false },
+  verification: { operation: "orbit_verify", output: 900, timeoutMs: 30_000, final: false },
+  escalation: { operation: "orbit_escalate", output: 2_000, timeoutMs: 60_000, final: false },
+  synthesis: { operation: "orbit_synthesis", output: ORBIT.answerOutput, timeoutMs: ORBIT.answerTimeoutMs, final: true },
+  answer: { operation: "orbit_adaptive_answer", output: ORBIT.answerOutput, timeoutMs: ORBIT.answerTimeoutMs, final: true },
+  summary: { operation: "summary", output: 700, timeoutMs: 60_000, final: false },
+} as const;
+export type AdaptiveStage = keyof typeof ADAPTIVE_STAGES;
+export type AdaptiveOperation = typeof ADAPTIVE_STAGES[AdaptiveStage]["operation"];

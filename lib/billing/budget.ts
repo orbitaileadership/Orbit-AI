@@ -4,6 +4,8 @@ import { getModel, type ProviderId } from "@/config/models";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { Usage } from "@/lib/providers/types";
 import type { UsageContext } from '@/lib/analytics/context';
+import type { AdaptiveOperation, AdaptiveStage } from '@/config/orbit';
+import type { ThinkingLevel } from '@/config/thinking';
 
 // v3 reservations add rolling windows; v2 settlement retains the existing accounting semantics.
 export type ReserveResult =
@@ -16,7 +18,8 @@ export type CallMetadata = {
   apiModel?: string; unitType?: "image" | "minute" | "1000_characters" | "request";
   units?: number; parentRequestId?: string; providerRequestId?: string; userMessageId?: string;
   environment?: "evaluation"; providerCostUsdMicros?: number; costInUsdTicks?: string;
-  conversationId?: string; provider?: ProviderId | "tavily" | "elevenlabs" | "wolfram"; operation?: "evaluation" | "wolfram" | "syllabus" | "chat" | "summary" | "embedding" | "search" | "image" | "transcription" | "speech" | "orbit_vote" | "orbit_specialist" | "orbit_answer";
+  conversationId?: string; provider?: ProviderId | "tavily" | "elevenlabs" | "wolfram"; operation?: "evaluation" | "wolfram" | "syllabus" | "chat" | "summary" | "embedding" | "search" | "image" | "transcription" | "speech" | "orbit_vote" | "orbit_specialist" | "orbit_answer" | AdaptiveOperation;
+  adaptiveStage?: AdaptiveStage; adaptiveTaskId?: string; effort?: ThinkingLevel | "provider_default" | "disabled"; dispatched?: boolean;
   inputEstimate?: number; contextTarget?: number; historyDropped?: boolean; retrievedCount?: number; latencyMs?: number; finishReason?: string; qualityVersion?: string; unitCostUsdMicros?: number; requestedToolCount?: number;
 };
 export async function reserve(userId: string, requestId: string, modelId: string, kind: "text" | "image", boundMicros: number, metadata: CallMetadata = {}): Promise<ReserveResult> {
@@ -69,6 +72,18 @@ export async function settle(requestId: string, state: "settled" | "uncertain" |
 export async function isProviderDisabled(provider: ProviderId): Promise<boolean> {
   const { data } = await createAdminClient().from("settings").select("value").eq("key", "disabled_providers").maybeSingle();
   return Array.isArray(data?.value) && (data.value as string[]).includes(provider);
+}
+
+/** Adaptive calls fail closed on missing/malformed/unreadable switches. Existing callers are unchanged. */
+export async function adaptiveDispatchGate(provider: ProviderId): Promise<"ok" | "paused" | "orbit_provider_unavailable"> {
+  try {
+    const { data, error } = await createAdminClient().from("settings").select("key,value").in("key", ["global_stop", "disabled_providers"]);
+    if (error || !data) return "orbit_provider_unavailable";
+    const values = new Map(data.map(row => [row.key, row.value]));
+    const stop = values.get("global_stop"), disabled = values.get("disabled_providers");
+    if (typeof stop !== "boolean" || !Array.isArray(disabled) || disabled.some(p => typeof p !== "string")) return "orbit_provider_unavailable";
+    return stop ? "paused" : disabled.includes(provider) ? "orbit_provider_unavailable" : "ok";
+  } catch { return "orbit_provider_unavailable"; }
 }
 
 /** Simple per-user rate limit: at most `max` model calls per minute. Spoken-reply audio isn't counted (a voice

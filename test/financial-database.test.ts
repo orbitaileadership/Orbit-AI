@@ -5,6 +5,7 @@ import { pgcrypto } from "@electric-sql/pglite/contrib/pgcrypto";
 import { vector } from "@electric-sql/pglite-pgvector";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { TokenUsageReport } from '@/lib/analytics/report';
+import { ADAPTIVE_STAGES } from '@/config/orbit';
 
 const U="11111111-1111-4111-8111-111111111111", V="22222222-2222-4222-8222-222222222222", C="33333333-3333-4333-8333-333333333333";
 let db:PGlite;
@@ -27,6 +28,29 @@ beforeAll(async()=>{
  insert into public.conversations(id,user_id,provider,model_id) values('${C}','${U}','openai','openai-default');`);
 },30_000);
 afterAll(async()=>{await db?.close();});
+describe('adaptive accounting operation compatibility',()=>{
+ it('retains every stage and safe correlation metadata through existing reserve/settle RPCs',async()=>{
+  const user='a1140000-0000-4000-8000-000000000002';
+  const saved=(await db.query<{key:string;value:unknown}>(`select key,value from public.settings where key in ('global_stop','usd_cad_rate')`)).rows;
+  try {
+   await db.exec(`update public.settings set value='false' where key='global_stop';update public.settings set value='1.4' where key='usd_cad_rate';`);
+   await db.query(`insert into auth.users(id,email,email_confirmed_at) values($1,'adaptive-synthetic@uwo.ca',now())`,[user]);
+   for(const [stage,policy] of Object.entries(ADAPTIVE_STAGES)) {
+    const request=`adaptive-metadata-${stage}`,metadata={provider:'openai',operation:policy.operation,adaptiveStage:stage,parentRequestId:'synthetic-turn',effort:'low',dispatched:false};
+    const result=await db.query<{r:{ok:boolean}}>(`select public.reserve_budget_v3($1,$2,'openai-default','text',1000,$3::jsonb,'{}') as r`,[user,request,JSON.stringify(metadata)]);
+    expect(result.rows[0].r.ok).toBe(true);
+    await db.query(`select public.settle_budget_v2($1,'settled',10,5,1,0,0,null,0,false,'{"dispatched":true}'::jsonb)`,[request]);
+    const row=(await db.query<{operation:string;state:string;metadata:Record<string,unknown>}>(`select operation,state,metadata from public.ledger where request_id=$1`,[request])).rows[0];
+    expect(row).toMatchObject({operation:policy.operation,state:'settled',metadata:{...metadata,dispatched:true}});
+   }
+  } finally {
+   await db.query(`delete from public.ledger where user_id=$1`,[user]);
+   await db.query(`delete from public.budgets where user_id=$1`,[user]);
+   await db.query(`delete from auth.users where id=$1`,[user]);
+   for(const row of saved)await db.query(`update public.settings set value=$1::jsonb where key=$2`,[JSON.stringify(row.value),row.key]);
+  }
+ });
+});
 describe('large-file worker database boundary',()=>{
  it('binds object paths to owners and keeps processing fields server managed',async()=>{
    const id='99999999-9999-4999-8999-999999999999';
