@@ -17,6 +17,17 @@ keep the change to the approved scope, reuse existing components and config, and
 - Leave uncommitted changes that aren't yours alone. If the working tree is dirty before you start,
   stop and say so.
 
+## Feature chats
+
+If the prompt names a feature issue ("Build feature #N"), follow "Features" in AGENTS.md:
+- Read the issue first with `gh issue view N`. Its Pull requests list is your scope and build order.
+- If node_modules or .env.local is missing, run `npm ci` and copy .env.local from the main checkout (the first
+  path in `git worktree list`). Never commit .env.local.
+- Build one PR at a time, each on its own branch from up-to-date main: feature/<N>-<slack channel>-<part>.
+- After each PR reaches step 5 below, tick its box in the issue, then start the next PR. When one PR waits for
+  another, follow "Waiting" in AGENTS.md. When every PR is merged, comment a short summary and close the issue.
+- Keep one handoff for the whole feature (docs/handoffs/<YYYY-MM-DD>-<slack channel>.md) and update it with each PR.
+
 ## The loop
 
 1. Before writing code, make sure the reviewer has written docs/reviews/<branch>.md
@@ -56,7 +67,8 @@ keep the change to the approved scope, reuse existing components and config, and
 1. Write a handoff in docs/handoffs/<YYYY-MM-DD>-<short-name>.md using docs/handoffs/TEMPLATE.md. Fill in every
    field truthfully: checks actually run, what was only checked locally, database and release state
    (not deployed), risks, rollback, next action and owner, and approvals still needed.
-2. Update docs/CURRENT_STATE.md and docs/DECISIONS.md only if shared state or an approved direction changed.
+2. Update docs/CURRENT_STATE.md and docs/DECISIONS.md only if shared state or an approved direction changed,
+   and never in a feature chat (write it under "Next action" in the handoff instead).
 3. Write the PR description to docs/reviews/<branch>-pr.md. This text gets posted to Slack, so write it for
    teammates who haven't seen the code:
    - What students can now do (plain words, no jargon).
@@ -66,6 +78,7 @@ keep the change to the approved scope, reuse existing components and config, and
    - HUMAN REVIEW REQUIRED items, if any.
    - Not verified yet (for example staging or signed-in checks) and the next step.
    - Rollback.
+   In a feature chat, start it with the line: Part of #N
    End it with the line: 🤖 Generated with Codex
 4. Decide whether the change is risky. It is risky if the reviewer wrote HUMAN REVIEW REQUIRED, or if the diff
    touches anything under "Needs a human" in docs/code_review.md (lib/auth, proxy.ts, login or signup,

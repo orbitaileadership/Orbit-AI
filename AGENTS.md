@@ -51,6 +51,24 @@ No agent approves its own PR, merges a `needs-human` PR, applies migrations to s
 
 **Scope.** Commit only what the task needs: the change, tests for it, and the review, tester report, handoff and PR description files. Test harnesses, demo or mini apps, screenshot scripts, screenshots, logs and temporary configs are built in a temporary folder outside the repo and never committed. If the task seems to need something extra (a dependency, new tooling, a refactor or another feature), the updater asks the user before adding it.
 
+## Features (several at once)
+
+Larger work runs as a **feature**: one GitHub issue with the `feature` label that lists small PRs. The issue is the source of truth for scope. Several features can run at the same time, each in its own Codex chat in Worktree mode.
+
+1. **Start.** In the dispatcher chat, Noah or Jake describes the feature in a sentence or two. The **dispatcher** writes the brief, creates the issue once they say yes, and starts the feature chat.
+2. **Set up the worktree.** A new worktree has no `node_modules` or `.env.local`. Run `npm ci`, and copy `.env.local` from the main checkout (the first path in `git worktree list`). Never commit it.
+3. **Build PR by PR.** The feature chat runs the Agent loop above once for each PR in the issue's list, in order. Each PR:
+   - starts from up-to-date main on its own branch, `feature/<issue>-<slack channel>-<part>` (for example `feature/120-course-drive-1`);
+   - says `Part of #<issue>` in its description;
+   - ends at step 7 or 8 like any other PR, and then gets its box ticked in the issue.
+4. **Waiting.** If the next PR needs an earlier one that hasn't merged yet:
+   - a safe PR: wait for it (`gh pr checks <pr> --watch`, then confirm it merged);
+   - a PR waiting for approval or with a failing check: build a later PR that doesn't depend on it;
+   - nothing left that can be built: comment on the issue with what is waiting, then stop and tell the user to say `continue` once it's approved.
+5. **Finish.** When every PR in the list is merged, comment on the issue with a short summary and close it (`gh issue close <issue>`).
+6. **Shared docs.** Feature PRs don't edit `docs/CURRENT_STATE.md` or `docs/DECISIONS.md`, because parallel features would keep conflicting there. Each feature keeps one handoff, `docs/handoffs/<YYYY-MM-DD>-<slack channel>.md`, updated with every PR. If shared state or a decision should change, say so under "Next action" in the handoff.
+7. **Scope changes.** If the work needs something the issue doesn't list, ask the user in the feature chat. Change the issue only after they agree.
+
 ## Commands
 
 Use scripts actually present in `package.json`: `npm run dev`, `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`. Check availability before claiming an end-to-end script exists. Live evaluations/provider checks cost money and require authorization.
