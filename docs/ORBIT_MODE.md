@@ -78,6 +78,8 @@ Stop aborts voting/specialist work via the request signal. Once the final answer
 
 ## Evaluation before claiming a moat
 
+The additive offline pipeline and **proposed, owner-unaccepted** comparison/rollout gates are documented in [ORBIT_EVALUATION.md](ORBIT_EVALUATION.md). It reuses the synthetic corpus and objective checks, preserves all-phase cost uncertainty, emits metadata-blind review sheets and versioned unaccepted evidence profiles, and never runs providers or changes routing/flags. Mock reports are unmeasured and cannot approve activation. Existing paid evaluation runner/accounting stay unchanged and unrun in feature #114.
+
 Voting can be wrong, providers can share biases, and the no-self-vote constraint can even exclude the strongest choice for a voter. Candidate descriptions are unverified routing hints, not benchmark-based expertise labels. Cheapest configured voters are used to bound overhead; the lead/specialist use configured answer candidates. No claim of optimal routing or superior accuracy has been validated.
 
 Use identical synthetic tasks and blind scoring to compare: each individual default model, Orbit solo routing, and Orbit collaboration. Record task quality, corrections preserved, error rate, total per-task cost (all phases), time to first answer and p95 end-to-end latency. Include simple tasks where routing overhead is hard to justify, mixed-discipline work, writing, mathematics and adversarial attempts to force self-votes or collaboration. Measure the incremental value of the specialist. Establish release thresholds before observing results.
