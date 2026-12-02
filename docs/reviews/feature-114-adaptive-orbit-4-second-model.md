@@ -7,7 +7,7 @@
 ## Provenance and reviewed scope
 
 - Reviewer model: **gpt-6.1-sol**, explicitly configured by the supervising agent as the independent distinct second model, separate from implementation and primary review.
-- Reviewed December 2, 2026, branch `feature/114-adaptive-orbit-4`, against base `c2d3700ed8bda4ff64c75122ed6bb98614f02b09` after merged PR #118. Final source SHA and required full-check/build evidence remain pending from the supervising agent.
+- Reviewed December 2, 2026, branch `feature/114-adaptive-orbit-4`, against base `c2d3700ed8bda4ff64c75122ed6bb98614f02b09` after merged PR #118. The supervising agent identified the reviewed source as commit `bf3e93fea35b9da62a9d09109cc7b695a5e72984`, with a clean tree before documentation updates and no application changes after browser testing.
 - Read current issue #114 scope, applicable workspace/protocol/review instructions, relevant course/Orbit documentation, the existing route/context/admission/provider-call/metadata boundaries and the complete PR 4 source/tests, including final check-report and lease-drain regressions.
 - Scope is the bounded task executor, selective context, deterministic/targeted checks, one recovery, useful synthesis and minimal task-path readers. Full activity/control UI, evaluation, paid tests, migrations, dependencies and activation remain outside this PR.
 - Edited only this report. No app/test changes, Git mutations, paid provider calls, shared database writes or deployment/activation were performed by this reviewer.
@@ -31,7 +31,7 @@ These commands overlap; their test counts must not be added as distinct coverage
 - `npm test -- lib/orbit/executor.test.ts lib/orbit/execution-context.test.ts lib/orbit/execution-results.test.ts lib/orbit/adaptive-call.test.ts lib/orbit/admission.test.ts lib/orbit/adaptive-student-accounting.test.ts lib/orbit/adaptive-contracts.test.ts lib/orbit/direct-context.test.ts lib/chat/summary-scope.test.ts` — **115 passed across 9 files, exit 0**.
 - Latest integration recheck: `npm test -- app/api/orbit/adaptive-route.test.ts lib/orbit/executor.test.ts lib/orbit/execution-student.test.ts` — **40 passed across 3 files, exit 0**. Includes the actual accounted route's eight-attempt summary/planner/three-task/recovery/verifier/synthesis trace and saved final author/High effort, plus failure/recovery and source-isolation/drain probes.
 - `git diff --check` — passed; only nonblocking LF/CRLF advisories.
-- Reviewed the subsequently added route regression asserting no lease release while a cancelled sibling's settlement is pending. Full validation of the final added regressions is recorded below when supplied.
+- Reviewed the subsequently added route regression asserting no lease release while a cancelled sibling's settlement is pending. Updater's full-suite result below includes the final added regressions.
 
 ## Supplied tester and required-check evidence
 
@@ -39,10 +39,13 @@ The following evidence is attributed to the tester/supervising agent and was not
 
 - [Student tester report](feature-114-adaptive-orbit-4-tester.md): **58 actual-component Chrome scenarios passed at 375×812 and 1280×800**. Actual components/CSS used synthetic accounts/APIs/NDJSON/persistence with external hosts blocked. The report preserves the initial two quiz harness timing failures and corrected six-format/viewport rerun; no application defect remained.
 - Tester actual-code mocked executor/route/context/result/render/accounting/summary suite: **180 passed across 9 files**, including eight independent correction/source-isolation/recovery/sibling-drain probes. Browser Stop/persistence simulations are distinguished from actual-code mocked server accounting/drain checks.
-- Final lint, typecheck, full tests, production builds and source SHA are pending and must be recorded before release. No pass is claimed here for checks whose final result has not been supplied.
+- Final `npm run lint` and `npm run typecheck` — passed.
+- Elevated `npm test -- --maxWorkers=2` — **1,278 tests passed across 132 files**, 134.33 seconds.
+- Elevated `npm run build -- --webpack` — passed, **43 pages**.
+- Default `npm run build` — failed in unchanged `course-workspace-revamp.css` with the known local Turbopack worker exit-before-connect failure (worker exit 0). No source workaround was introduced; the passing webpack variant does not establish a default Turbopack pass.
 
 ## Limits and next action
 
 The native **900-token task/recovery and 300-token verifier caps include provider reasoning where applicable**. Their ability to produce useful complete output across explicit native effort settings is unverified by mocks; later separately authorized live evaluation is required. Invalid/incomplete output fails closed. Neither configured model priors nor a targeted check establish measured quality or whole-run correctness.
 
-Synthetic browser identities/denials and mocked database boundaries are not live two-account RLS, supplier invoice or deployed-reliability evidence. No paid calls, shared migration or activation occurred. Preserve these limits and any default-build limitation in the primary review/PR. After final source/check evidence, open with `needs-human` and wait for Noah/Jake; do not auto-merge or activate adaptive mode.
+Synthetic browser identities/denials and mocked database boundaries are not live two-account RLS, supplier invoice or deployed-reliability evidence. No paid calls, shared migration or activation occurred. Final source/check evidence is recorded above. Preserve these limits and the default-build limitation in the primary review/PR. Open with `needs-human` and wait for Noah/Jake; do not auto-merge or activate adaptive mode.
