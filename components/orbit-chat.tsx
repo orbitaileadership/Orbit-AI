@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { PROVIDERS, getModel, type ProviderId } from "@/config/models";
 import { ORBIT } from "@/config/orbit";
 import { THEMES } from "@/config/themes";
+import { claimQuizSubmit, consumeQuizSubmit } from "@/lib/courses/quiz-launch";
 import { ProviderLogo } from "@/components/provider-logo";
 import { AppRail, AppSwitcher, OrbitGlyph } from "@/components/app-rail";
 import { OrbitHero } from "@/components/orbit-hero";
@@ -118,6 +119,10 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
   const [courseFolders,setCourseFolders]=useState<TreeFolder[]>([]);
   const [draftFolder,setDraftFolder]=useState<{id:string;name:string}|null>(null);
   const [quizReadyIds,setQuizReadyIds]=useState<Set<string>>(()=>new Set());
+  const launchOwner=useRef({}), sendLock=useRef(false);
+  const [quizLaunch,setQuizLaunch]=useState<typeof courseLaunch>(null);
+  const appliedLaunch=useRef<typeof courseLaunch>(null);
+  const cancelLaunch=()=>{consumeQuizSubmit(quizLaunch?.submitQuiz);};
   const [course,setCourse]=useState<{id:string;name:string}|null>(null);
   const [chats,setChats]=useState<Chat[]>([]), [active,setActive]=useState<string|null>(null);
   const [messages,setMessages]=useState<Message[]>([]), [input,setInput]=useState("");
@@ -170,29 +175,42 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
   },[busy,visible,onActivity]);
   useEffect(()=>{fetch("/api/profile").then(r=>r.ok?r.json():null).then((j:{profile?:{display_name?:string}}|null)=>{if(j)setFirstName((j.profile?.display_name??"").trim().split(/\s+/)[0]??"");}).catch(()=>{});},[]);
   async function openChat(id:string,preserveInput=false) {
+    if(!preserveInput)cancelLaunch();
     const token=++view.current;setFiles([]);setLoading(true);setSidebar(false);setError("");if(!preserveInput)setInput("");
     try {
       const res=await fetch(`/api/orbit?conversationId=${id}`);if(!res.ok)throw new Error();
       const data=await res.json();if(token!==view.current)return;
       setCourse(data.course??null);setActive(id);setMessages(data.messages);setDropped(data.olderMessages);setDecision(null);
       setQuizReadyIds(previous=>{const next=new Set(previous);if(data.quizStartReady)next.add(id);else next.delete(id);return next;});
-      if(data.quizStartReady&&data.course?.id)void fetch(`/api/courses/${data.course.id}/quiz?conversationId=${id}`)
+      if(data.quizStartReady&&data.course?.id&&!preserveInput)void fetch(`/api/courses/${data.course.id}/quiz?conversationId=${id}`)
         .then(r=>r.ok?r.json():null).then(saved=>{if(saved?.prompt&&token===view.current)setInput(current=>current||saved.prompt);}).catch(()=>{});
-    } catch {if(token===view.current)setError("Could not open this chat. Try again.");}
+    } catch {if(token===view.current){
+      const failedLaunch=preserveInput&&courseLaunch?.conversationId===id&&courseLaunch.submitQuiz;
+      consumeQuizSubmit(failedLaunch||undefined);
+      if(failedLaunch)setInput("");
+      setError(failedLaunch?"Could not open this quiz. Open it from Saved quizzes to try again.":"Could not open this chat. Try again.");
+    }}
     finally{if(token===view.current)setLoading(false);}
   }
+  const openChatRef=useRef(openChat);
+  useEffect(()=>{openChatRef.current=openChat;});
   useEffect(()=>{
     if(!courseLaunch)return;
+    if(appliedLaunch.current?.key===courseLaunch.key&&appliedLaunch.current.submitQuiz===courseLaunch.submitQuiz)return;
+    appliedLaunch.current=courseLaunch;
+    if(sendLock.current){consumeQuizSubmit(courseLaunch.submitQuiz);setError(orbitErrorText("orbit_busy","start"));return;}
+    const auto=claimQuizSubmit(courseLaunch.submitQuiz,launchOwner.current);
+    setQuizLaunch(auto?courseLaunch:null);
     // A deliberate workspace navigation opens a draft or saved course conversation.
-    setCourse({id:courseLaunch.folder?.id??courseLaunch.course.id,name:courseLaunch.folder?.name??courseLaunch.course.name}); // eslint-disable-line react-hooks/set-state-in-effect
+    setCourse({id:courseLaunch.folder?.id??courseLaunch.course.id,name:courseLaunch.folder?.name??courseLaunch.course.name});
     setFolderFilter({id:courseLaunch.course.id,name:courseLaunch.course.name});
     setDraftFolder(courseLaunch.folder??null);
     setInput(courseLaunch.prompt+(courseLaunch.startQuiz?'':courseLaunch.item?`\n\nAssignment: ${courseLaunch.item.title}\nDue: ${courseLaunch.item.due??"unconfirmed"}\n${courseLaunch.item.details}`:""));
     if(courseLaunch.conversationId)setQuizReadyIds(previous=>{const next=new Set(previous);if(courseLaunch.startQuiz)next.add(courseLaunch.conversationId!);else next.delete(courseLaunch.conversationId!);return next;});
-    if(courseLaunch.conversationId){void openChat(courseLaunch.conversationId,true);return;}
+    if(courseLaunch.conversationId){void openChatRef.current(courseLaunch.conversationId,true);return;}
     view.current++;setActive(null);setMessages([]);setDecision(null);setDropped(false);setLoading(false);
   },[courseLaunch]);
-  function newChat(){setFiles([]);setCourse(draftFolder??folderFilter);view.current++;setLoading(false);setActive(null);setMessages([]);setDecision(null);setDropped(false);setError("");setSidebar(false);}
+  function newChat(){cancelLaunch();setFiles([]);setCourse(draftFolder??folderFilter);view.current++;setLoading(false);setActive(null);setMessages([]);setDecision(null);setDropped(false);setError("");setSidebar(false);}
   async function archiveChat() {
     if(!active||busy||loading)return;
     setLoading(true);
@@ -223,8 +241,9 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
     }}finally{setUploading(false);if(picker.current)picker.current.value="";}
   }
   async function send() {
-    const content=input.trim();if(!content||busy||loading)return;
+    const content=input.trim();if(!content||busy||loading||sendLock.current)return;
     if(files.some(f=>f.status==="queued"||f.status==="processing")){setError("A file is still being indexed. Wait until it is ready before sending it to Orbit.");return;}
+    consumeQuizSubmit(quizLaunch?.submitQuiz);sendLock.current=true;
     const attachmentIds=files.map(f=>f.id),sentFiles=files;
     setBusy(true);setError("");setInput("");setFiles([]);setDecision(null);setPhase("voting");
     const userId=crypto.randomUUID(),localReply=crypto.randomUUID();let terminal=false,completed=false,accepted=false,serverReply:string|undefined;
@@ -257,11 +276,21 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
     }
     finally{
       if(firstQuizTurn&&active){const checked=await fetch(`/api/orbit?conversationId=${active}`).catch(()=>null);if(checked?.ok){const status=await checked.json().catch(()=>null);setQuizReadyIds(previous=>{const next=new Set(previous);if(status?.quizStartReady)next.add(active);else next.delete(active);return next;});}}
-      controller.current=null;setBusy(false);setPhase("");await refresh().catch(()=>{});
+      controller.current=null;sendLock.current=false;setBusy(false);setPhase("");await refresh().catch(()=>{});
     }
   }
+  const sendRef=useRef(send);
+  useEffect(()=>{sendRef.current=send;});
+  useEffect(()=>{
+    if(!quizLaunch?.submitQuiz||quizLaunch.submitQuiz.consumed)return;
+    if(courseLaunch!==quizLaunch||!visible||busy||uploading||files.length){consumeQuizSubmit(quizLaunch.submitQuiz);return;}
+    if(loading||active!==quizLaunch.conversationId)return;
+    if(!active||!quizReadyIds.has(active)||input!==quizLaunch.prompt){consumeQuizSubmit(quizLaunch.submitQuiz);return;}
+    consumeQuizSubmit(quizLaunch.submitQuiz);
+    void sendRef.current();
+  },[quizLaunch,courseLaunch,visible,busy,uploading,files,loading,active,quizReadyIds,input]);
   const empty=!messages.length&&!loading;
-  const openFolder=(folder:{id:string;name:string;parent_course_id?:string|null})=>{view.current++;setSidebar(false);setLoading(false);setError("");setFolderFilter({id:folder.parent_course_id??folder.id,name:courseGroups.find(c=>c.id===folder.parent_course_id)?.name??folder.name});setCourse({id:folder.id,name:folder.name});setDraftFolder(folder.parent_course_id?{id:folder.id,name:folder.name}:null);setActive(null);setMessages([]);setInput("");setDecision(null);setDropped(false);setFiles([]);};
+  const openFolder=(folder:{id:string;name:string;parent_course_id?:string|null})=>{cancelLaunch();view.current++;setSidebar(false);setLoading(false);setError("");setFolderFilter({id:folder.parent_course_id??folder.id,name:courseGroups.find(c=>c.id===folder.parent_course_id)?.name??folder.name});setCourse({id:folder.id,name:folder.name});setDraftFolder(folder.parent_course_id?{id:folder.id,name:folder.name}:null);setActive(null);setMessages([]);setInput("");setDecision(null);setDropped(false);setFiles([]);};
   const folderIcon=<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden className="shrink-0"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h3l1.5 1.5h4.5A1.5 1.5 0 0 1 14 6v5.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z" fill="none" stroke="currentColor" strokeWidth="1.3" /></svg>;
   const composer=(
     <form onSubmit={e=>{e.preventDefault();void send();}} className="w-full">
