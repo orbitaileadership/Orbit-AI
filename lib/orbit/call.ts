@@ -1,12 +1,13 @@
-import { supportsThinkingLevel, type ThinkingLevel } from '@/config/thinking';
+import { isThinkingLevel, supportsThinkingLevel, type ThinkingLevel } from '@/config/thinking';
 import { createHash } from 'node:crypto';
 import { failureState } from "@/lib/billing/outcome";
-import type { ModelOption } from "@/config/models";
-import { ORBIT } from "@/config/orbit";
-import { isProviderDisabled, reserve, settle } from "@/lib/billing/budget";
+import { getModel, type ModelOption } from "@/config/models";
+import { ADAPTIVE_MODEL_POLICY, ADAPTIVE_ORBIT, ADAPTIVE_STAGES, ORBIT, type AdaptiveOperation, type AdaptiveStage } from "@/config/orbit";
+import { adaptiveDispatchGate, isProviderDisabled, reserve, settle, type CallMetadata } from "@/lib/billing/budget";
 import { costMicros, estimateTokens, reservationMicros } from "@/lib/chat/context";
 import { ADAPTERS, apiKeyFor } from "@/lib/providers";
 import { ProviderError, type ChatTurn, type FinishReason, type Usage } from "@/lib/providers/types";
+import { AdaptiveTurnAdmission, AdmissionError, type AdmissionPermit } from "./admission";
 
 export class OrbitError extends Error {
   constructor(public code: string, public retryableUnavailable = false) { super(code); }
@@ -20,12 +21,21 @@ export function orbitInputTokens(system: string, history: ChatTurn[]): number {
 const answerCacheKey = (userId: string, conversationId: string) =>
   `orbit-${createHash('sha256').update(`${userId}:${conversationId}`).digest('base64url').slice(0, 32)}`;
 
-/** Every paid phase has its own priced ledger row. Never logs prompt or output text. */
-export async function orbitCall(o: {
-  userId: string; conversationId: string; model: ModelOption; operation: "orbit_vote" | "orbit_specialist" | "orbit_answer";
+type CallOptions = {
+  userId: string; conversationId: string; model: ModelOption;
   thinkingLevel?: ThinkingLevel; userMessageId?: string;
   system: string; history: ChatTurn[]; maxOutput: number; signal: AbortSignal; delta?: (text: string) => void;
-}): Promise<{ text: string; finish: FinishReason }> {
+};
+export type AdaptiveCallOptions = CallOptions & {
+  operation: AdaptiveOperation; adaptive: { admission: AdaptiveTurnAdmission; stage: AdaptiveStage; taskId?: string };
+};
+type LegacyCallOptions = CallOptions & { operation: "orbit_vote" | "orbit_specialist" | "orbit_answer"; adaptive?: never };
+
+/** Every paid phase has its own priced ledger row. Never logs prompt or output text. */
+export async function orbitCall(o: LegacyCallOptions | AdaptiveCallOptions): Promise<{ text: string; finish: FinishReason }> {
+  if (o.adaptive) return adaptiveCall(o);
+  // Runtime boundary as well as the discriminated type: no new operation can omit admission.
+  if (!["orbit_vote", "orbit_specialist", "orbit_answer"].includes(o.operation)) throw new OrbitError("orbit_admission_required");
   if (o.thinkingLevel && (o.operation !== "orbit_answer" || !supportsThinkingLevel(o.model.apiModel))) throw new OrbitError("orbit_thinking_unavailable");
   const key = apiKeyFor(o.model.provider);
   if (!key || await isProviderDisabled(o.model.provider)) throw new OrbitError("orbit_provider_unavailable");
@@ -66,4 +76,87 @@ export async function orbitCall(o: {
   else await settle(id,"uncertain",0,undefined,"no_usage");
   if (finish !== "stop" || !text.trim()) throw new OrbitError("orbit_incomplete_response");
   return { text,finish };
+}
+
+/** Scoped adaptive branch; legacy dispatch/settlement above stays byte-for-byte compatible. */
+async function adaptiveCall(o: AdaptiveCallOptions): Promise<{ text: string; finish: FinishReason }> {
+  const { admission, stage } = o.adaptive;
+  const policy = Object.hasOwn(ADAPTIVE_STAGES, stage) ? ADAPTIVE_STAGES[stage] : undefined;
+  const registryModel = getModel(o.model.id);
+  if (!(admission instanceof AdaptiveTurnAdmission) || !policy || o.operation !== policy.operation) throw new OrbitError("orbit_admission_required");
+  if (["task", "verification", "escalation"].includes(stage) ?
+    typeof o.adaptive.taskId !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9:_-]{0,79}$/.test(o.adaptive.taskId) : o.adaptive.taskId !== undefined) throw new OrbitError("orbit_admission_required");
+  const identity = admission.identity;
+  if (identity.userId !== o.userId || identity.conversationId !== o.conversationId || identity.userMessageId !== o.userMessageId) throw new OrbitError("orbit_admission_required");
+  // Dispatch exactly the request priced below, even if its caller mutates options during an await.
+  const system = o.system, maxOutput = o.maxOutput, thinkingLevel = o.thinkingLevel, delta = o.delta, signal = o.signal;
+  const history = o.history.map(turn => Object.freeze({ role: turn.role, content: turn.content }));
+  Object.freeze(history);
+  if (!registryModel?.enabled || !ADAPTIVE_MODEL_POLICY.some(p => p.modelId === registryModel.id)) throw new OrbitError("orbit_provider_unavailable");
+  // Never trust caller-supplied prices/provider/API IDs; use one immutable registry snapshot.
+  const model = Object.freeze({ ...registryModel });
+  if (thinkingLevel !== undefined && (!isThinkingLevel(thinkingLevel) || !supportsThinkingLevel(model.apiModel))) throw new OrbitError("orbit_thinking_unavailable");
+  if (!Number.isSafeInteger(maxOutput) || maxOutput <= 0 || maxOutput > Math.min(policy.output, model.maxOutputTokens, ADAPTIVE_ORBIT.finalOutputTokens)) throw new OrbitError("orbit_output_limit");
+  if (o.history.some(t => t.images?.length || t.documents?.length || t.videos?.length || t.toolCalls?.length || t.toolResults?.length)) throw new OrbitError("orbit_capability_unavailable");
+  const input = orbitInputTokens(system, history);
+  if (input > Math.min(ADAPTIVE_ORBIT.inputTokens, model.contextTokens - maxOutput)) throw new OrbitError("context_too_large");
+  const bound = reservationMicros(model, input, maxOutput);
+  let permit: AdmissionPermit;
+  try { permit = admission.admit(stage, model.id, bound, signal); }
+  catch (error) { throw error instanceof AdmissionError ? new OrbitError(error.code) : error; }
+  const id = crypto.randomUUID();
+  const disableThinking = !thinkingLevel && model.apiModel === "claude-haiku-5-5" && ["planner", "summary"].includes(stage);
+  const metadata: CallMetadata = { conversationId: o.conversationId, userMessageId: o.userMessageId,
+    parentRequestId: identity.turnId, provider: model.provider, apiModel: model.apiModel,
+    operation: policy.operation, adaptiveStage: stage, adaptiveTaskId: o.adaptive.taskId, inputEstimate: input,
+    effort: thinkingLevel ?? (disableThinking ? "disabled" : "provider_default"), dispatched: false };
+  let reserveAttempted = false, reserveKnown = false, reserved = false, dispatched = false, settlementAttempted = false;
+  let text = "", usage: Usage | undefined, finish: FinishReason = "unknown", actual: number | undefined, observedStream = false;
+  const gate = async () => {
+    const result = await adaptiveDispatchGate(model.provider);
+    if (result !== "ok") throw new OrbitError(result);
+    if (!apiKeyFor(model.provider) || !getModel(model.id)?.enabled) throw new OrbitError("orbit_provider_unavailable");
+    if (permit.signal.aborted) throw new OrbitError(permit.signal.reason?.name === "TimeoutError" ? "orbit_call_timeout" : "orbit_cancelled");
+  };
+  try {
+    await gate();
+    reserveAttempted = true;
+    const r = await reserve(identity.userId, id, model.id, "text", bound, metadata);
+    reserveKnown = true;
+    if (!r.ok) throw new OrbitError(r.reason === "global_stop" ? "paused" : r.reason === "error" ? "reserve_failed" : r.reason);
+    reserved = true;
+    await gate();
+    permit.dispatch(); dispatched = true;
+    // No cacheKey/fast: adapters' optional-setting HTTP400 retries must not hide an attempt.
+    for await (const event of ADAPTERS[model.provider].stream({ model, system, history,
+      maxOutput, apiKey: apiKeyFor(model.provider)!, signal: permit.signal,
+      ...(thinkingLevel ? { thinkingLevel } : {}), ...(disableThinking ? { disableThinking: true } : {}) })) {
+      if (event.delta !== undefined || event.usage !== undefined || event.finish !== undefined || event.toolCall !== undefined) observedStream = true;
+      if (event.usage) { usage = event.usage; permit.observeCost(costMicros(model, usage)); }
+      if (event.finish) finish = event.finish;
+      if (event.delta) { text += event.delta; delta?.(event.delta); }
+    }
+    actual = usage ? costMicros(model, usage) : undefined;
+    settlementAttempted = true;
+    await settle(id, usage ? "settled" : "uncertain", actual ?? 0, usage, usage ? undefined : "no_usage", { ...metadata, dispatched, finishReason: finish });
+    // Drain/reconcile a dispatched attempt, but never declare cancelled or expired work complete.
+    permit.check();
+    if (finish !== "stop" || !text.trim()) throw new OrbitError("orbit_incomplete_response");
+    return { text, finish };
+  } catch (error) {
+    if (!settlementAttempted && (reserved || (reserveAttempted && !reserveKnown))) {
+      actual = usage ? costMicros(model, usage) : undefined;
+      const state = !dispatched ? reserved ? "released" : "uncertain" : usage ? "settled" : observedStream ? "uncertain" : failureState(error);
+      settlementAttempted = true;
+      try { await settle(id, state, actual ?? 0, usage, !dispatched ? "adaptive_predispatch" : "orbit_call_failed", { ...metadata, dispatched, finishReason: finish }); }
+      catch { /* A failed settlement keeps the existing conservative reserved row. */ }
+    }
+    if (error instanceof OrbitError) throw error;
+    if (error instanceof AdmissionError) throw new OrbitError(error.code === "orbit_turn_timeout" && permit.signal.aborted && permit.signal.reason?.name === "TimeoutError" ? "orbit_call_timeout" : error.code);
+    const timedOut = permit.signal.aborted && permit.signal.reason?.name === "TimeoutError" && !(error instanceof ProviderError);
+    // Fixed codes only; no raw exception, provider response, prompt or credentials.
+    console.error("[orbit] adaptive call failed", { requestId: id, provider: model.provider, modelId: model.id, operation: policy.operation,
+      code: timedOut ? "timeout" : error instanceof ProviderError ? error.code : "unknown", dispatched });
+    throw new OrbitError(!reserveKnown && reserveAttempted ? "reserve_failed" : timedOut ? "orbit_call_timeout" : "orbit_call_failed");
+  } finally { permit.finish(actual); }
 }
