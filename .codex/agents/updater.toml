@@ -25,7 +25,9 @@ If the prompt names a feature issue ("Build feature #N"), follow "Features" in A
   path in `git worktree list`). Never commit .env.local.
 - Build one PR at a time, each on its own branch from up-to-date main: feature/<N>-<slack channel>-<part>.
 - After each PR reaches step 5 below, tick its box in the issue, then start the next PR. When one PR waits for
-  another, follow "Waiting" in AGENTS.md. When every PR is merged, comment a short summary and close the issue.
+  another, follow "Waiting" in AGENTS.md. When every PR is merged, comment a short summary and close the issue,
+  then clean up as in "Finish" in AGENTS.md: detach the worktree, delete the feature's local branches, and tell
+  the user the chat can be archived.
 - Keep one handoff for the whole feature (docs/handoffs/<YYYY-MM-DD>-<slack channel>.md) and update it with each PR.
 
 ## The loop
