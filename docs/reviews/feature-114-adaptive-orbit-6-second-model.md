@@ -2,14 +2,14 @@
 
 ## Verdict
 
-**PASS — technical review of the additive offline reporting boundary.** No unresolved scoped defect found after the bounded fixes below. Required final repository checks and source commit evidence are pending. This is not acceptance of an evaluation policy, measured performance, paid collection or adaptive activation.
+**PASS — technical review of the additive offline reporting boundary.** No unresolved scoped defect found after the bounded fixes below. Final repository check and source evidence is recorded below. This is not acceptance of an evaluation policy, measured performance, paid collection or adaptive activation.
 
 The reviewed diff remains safe in scope: it adds offline records/reports/proposed evaluation configuration, synthetic test fixtures, tests and owning documentation. It does not alter runtime billing, paid accounting, model selection, auth/context transfer, flags, allowances, schemas or provider execution. Reclassify if that boundary changes. Noah/Jake still own policy/evidence acceptance and any later live evaluation/activation authorization.
 
 ## Provenance and scope
 
 - Reviewer model: **gpt-6.1-sol**, explicitly configured by the supervising agent as the independent distinct second model, separate from implementation and primary review.
-- Reviewed December 2, 2026, branch `feature/114-adaptive-orbit-6`, against merged PR #121 base `08727ef0c01014095f68ec4935999124a559e50e`. Final source SHA and full-check/build results will be recorded when supplied.
+- Reviewed December 2, 2026, branch `feature/114-adaptive-orbit-6`, against merged PR #121 base `08727ef0c01014095f68ec4935999124a559e50e`. The supervising agent identified final source commit `8366944daefb101c00f37390e0e08d11c7ed2fcc`, with a clean tree before this documentation update; only a display separator and type-only annotation changed after semantic review.
 - Read issue #114, applicable workspace/protocol/review instructions, existing `lib/eval/quality.ts`, accounting/live-runner/corpus behavior, proposed policy, new records/report modules, fixtures/tests and owning documentation.
 - This reviewer edited only this report. No app/test changes, Git mutations, paid runner/model calls, shared database access, Slack messages or activation occurred.
 
@@ -45,8 +45,14 @@ The commands overlap and counts must not be added as unique coverage.
 
 Tester evidence, not independently repeated artifact inspection: [tester report](feature-114-adaptive-orbit-6-tester.md) records an earlier **31 tests across 3 files**, including 12 independent adversarial probes, and inspection of actual temporary synthetic report/CSV/key artifacts. Unknown totals/subtotals/exposure, supplier basis, scoring context, formula-safe display/raw preservation and unmeasured/unaccepted/non-routing profiles were verified. Later fixture alignment and consistency tests are covered by this reviewer's latest 38-test run above.
 
-Final lint, typecheck, full repository tests, default/webpack production-build results and source SHA are pending from updater. No pass is claimed for unsupplied final checks.
+Final evidence supplied by the supervising agent/updater, not independently rerun by this reviewer:
+
+- `npm run lint` and `npm run typecheck` — passed.
+- Final `npm test -- --maxWorkers=1` — **1,358 tests passed across 136 files**, 99.25 seconds, including the Markdown assertion and no worker errors. The initial two-worker run failed worker startup/termination infrastructure after 134 passed files/1,348 tests, with two unhandled timeouts over 614.96 seconds. The isolated 20-test/3-file rerun and complete one-worker reruns at 93.83 and 99.25 seconds passed; no assertion or configuration was weakened.
+- `npm run build -- --webpack` — production build passed, **43 pages**.
+- Default `npm run build` — failed in unchanged `components/course-hub.css` with the local Turbopack/PostCSS worker “Node exited before connection” failure (worker exit 0). A passing webpack build does not establish a default Turbopack pass.
+- Tester final focused suite — **41 passed across 3 files**, including 18 independent probes. This is supplied later coverage, separate from the reviewer's earlier commands; overlapping counts are not summed.
 
 ## Limits and next action
 
-No screen, auth flow or data-access behavior changes, so phone/desktop browser and live two-account RLS checks are not applicable. Synthetic results establish reporting logic, not measured quality, savings, invoice accuracy, provider availability, useful native 900/300-token outputs or deployed readiness. No live comparison exists. Record final source/check evidence, then follow the safe PR reviewer/check/auto-merge workflow only while the diff remains purely offline. Keep adaptive disabled; owner policy acceptance, separately capped authorized live collection, accepted results and explicit activation remain future steps.
+No screen, auth flow or data-access behavior changes, so phone/desktop browser and live two-account RLS checks are not applicable. Synthetic results establish reporting logic, not measured quality, savings, invoice accuracy, provider availability, useful native 900/300-token outputs or deployed readiness. No live comparison exists. Final source/check evidence is recorded above; follow the safe PR reviewer/check/auto-merge workflow only while the diff remains purely offline and retain the default-build limitation in the primary review/PR. Keep adaptive disabled; owner policy acceptance, separately capped authorized live collection, accepted results and explicit activation remain future steps.
