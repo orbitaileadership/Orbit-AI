@@ -103,7 +103,8 @@ describe("run", () => {
     await writeFile(path, JSON.stringify(event));
     const calls = [];
     vi.stubGlobal("fetch", vi.fn(async (url, init = {}) => {
-      const body = init.body ? JSON.parse(init.body) : undefined;
+      const form = String(init.headers?.["Content-Type"] ?? "").startsWith("application/x-www-form-urlencoded");
+      const body = !init.body ? undefined : form ? Object.fromEntries(new URLSearchParams(init.body)) : JSON.parse(init.body);
       calls.push({ url, method: init.method ?? "GET", body });
       const reply = routes(url, body, calls);
       return { ok: true, status: 200, json: async () => reply };

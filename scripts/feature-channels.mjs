@@ -110,10 +110,15 @@ function clients(env) {
     return res.json();
   };
   const slack = async (method, args) => {
+    // chat.postMessage takes JSON; other methods (conversations.*) take form fields.
+    const json = method === "chat.postMessage";
     const res = await fetch(`https://slack.com/api/${method}`, {
       method: "POST",
-      headers: { Authorization: `Bearer ${slackToken}`, "Content-Type": "application/json; charset=utf-8" },
-      body: JSON.stringify(args),
+      headers: {
+        Authorization: `Bearer ${slackToken}`,
+        "Content-Type": json ? "application/json; charset=utf-8" : "application/x-www-form-urlencoded",
+      },
+      body: json ? JSON.stringify(args) : new URLSearchParams(Object.entries(args).map(([k, v]) => [k, String(v)])).toString(),
     });
     return res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }));
   };
