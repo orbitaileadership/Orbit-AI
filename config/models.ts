@@ -222,11 +222,12 @@ export const MODELS: ModelOption[] = [
     provider: "google", providerLabel: "Google", enabled: true,
     apiModel: "gemini-3.1-pro-preview", inputPrice: 2, outputPrice: 12, cachedInputPrice: 0.2, contextTokens: 60_000, maxOutputTokens: 8_000,
   },
+  // Disabled (enabled: false): gemini-4-argon and gemini-2.5-* return 404 "no longer available to new users" (checked Dec 3 2026).
   // More Gemini models (ai.google.dev pricing, paid tier, ≤200k-token prompts; page updated Oct 19 2026).
   {
     // Google raises Argon to $4 / $20 (cache $0.20) on Dec 1 2026 — update then.
     id: "google-gemini-4-argon", label: "Gemini 4 Argon", short: "4 Argon", description: "",
-    provider: "google", providerLabel: "Google", enabled: true,
+    provider: "google", providerLabel: "Google", enabled: false,
     apiModel: "gemini-4-argon", inputPrice: 2, outputPrice: 10, cachedInputPrice: 0.1, contextTokens: 60_000, maxOutputTokens: 8_000,
   },
   {
@@ -252,17 +253,17 @@ export const MODELS: ModelOption[] = [
   },
   {
     id: "google-2-5-pro", label: "Gemini 2.5 Pro", short: "2.5 Pro", description: "",
-    provider: "google", providerLabel: "Google", enabled: true,
+    provider: "google", providerLabel: "Google", enabled: false,
     apiModel: "gemini-2.5-pro", inputPrice: 1.25, outputPrice: 10, cachedInputPrice: 0.125, contextTokens: 60_000, maxOutputTokens: 8_000,
   },
   {
     id: "google-2-5-flash", label: "Gemini 2.5 Flash", short: "2.5 Flash", description: "",
-    provider: "google", providerLabel: "Google", enabled: true,
+    provider: "google", providerLabel: "Google", enabled: false,
     apiModel: "gemini-2.5-flash", inputPrice: 0.3, outputPrice: 2.5, cachedInputPrice: 0.03, contextTokens: 60_000, maxOutputTokens: 8_000,
   },
   {
     id: "google-2-5-flash-lite", label: "Gemini 2.5 Flash-Lite", short: "2.5 Flash-Lite", description: "",
-    provider: "google", providerLabel: "Google", enabled: true,
+    provider: "google", providerLabel: "Google", enabled: false,
     apiModel: "gemini-2.5-flash-lite", inputPrice: 0.1, outputPrice: 0.4, cachedInputPrice: 0.01, contextTokens: 60_000, maxOutputTokens: 8_000,
   },
 
@@ -336,7 +337,7 @@ export const FOLDER_ACCESS: Record<ProviderId, boolean> = { openai: true, anthro
 export const MENU_MAIN: Record<ProviderId, string[]> = {
   openai: ["openai-default", "openai-astra", "openai-luna"],
   anthropic: ["anthropic-opus", "anthropic-default", "anthropic-fable-5-1", "anthropic-haiku-5-5"],
-  google: ["google-default", "google-gemini-4-argon", "google-pro", "google-3-5-flash-lite"],
+  google: ["google-default", "google-pro", "google-3-5-flash-lite"],
   xai: ["xai-default", "xai-grok-4-6", "xai-grok-4-3"],
 };
 /** Model that writes each app's conversation summaries (pinned so new cheap models don't change it silently). */
