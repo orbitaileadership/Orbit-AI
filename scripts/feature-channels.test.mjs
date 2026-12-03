@@ -195,7 +195,7 @@ describe("run", () => {
   });
 
   it("posts PR progress to the feature's channel", async () => {
-    const { env, calls } = await setup("pull_request_target", { action: "closed", pull_request: pr({ merged: true }) }, url => {
+    const { env, calls } = await setup("pull_request", { action: "closed", pull_request: pr({ merged: true }) }, url => {
       if (url.endsWith("/issues/120")) return issue();
       if (url.endsWith("/comments?per_page=100")) return [marker("CFEAT")];
       return { ok: true };
@@ -217,7 +217,7 @@ describe("run", () => {
       if (url.endsWith("conversations.history")) return { ok: true, messages: history };
       return { ok: true };
     };
-    let { env, calls } = await setup("pull_request_target", { action: "opened", pull_request: risky }, routes([]));
+    let { env, calls } = await setup("pull_request", { action: "opened", pull_request: risky }, routes([]));
     await run(env);
     const history = calls.find(c => c.url.endsWith("conversations.history"));
     expect(history.body).toMatchObject({ channel: "CFEAT", include_all_metadata: "true" });
@@ -226,13 +226,13 @@ describe("run", () => {
     for (const post of posts) expect(post.body.metadata.event_payload).toEqual({ repo: "o/r", pr: 131, sha });
     expect(posts[1].body.text).toContain("Feature channel: <#CFEAT>");
 
-    ({ env, calls } = await setup("pull_request_target", { action: "labeled", label: { name: "needs-human" }, pull_request: risky }, routes([existing])));
+    ({ env, calls } = await setup("pull_request", { action: "labeled", label: { name: "needs-human" }, pull_request: risky }, routes([existing])));
     await run(env);
     expect(calls.some(c => c.url.endsWith("chat.postMessage"))).toBe(false);
   });
 
   it("skips safe PRs that point at an issue that isn't a feature", async () => {
-    const { env, calls } = await setup("pull_request_target", { action: "opened", pull_request: pr() }, url => {
+    const { env, calls } = await setup("pull_request", { action: "opened", pull_request: pr() }, url => {
       if (url.endsWith("/pulls/131")) return pr();
       return url.endsWith("/issues/120") ? issue({ labels: [] }) : { ok: true };
     });
@@ -243,7 +243,7 @@ describe("run", () => {
   it("uses the PR's current labels: opened before needs-human was attached still gets a request", async () => {
     const atOpen = pr();
     const now = pr({ labels: [{ name: "needs-human" }] });
-    const { env, calls } = await setup("pull_request_target", { action: "opened", pull_request: atOpen }, url => {
+    const { env, calls } = await setup("pull_request", { action: "opened", pull_request: atOpen }, url => {
       if (url.endsWith("/pulls/131")) return now;
       if (url.endsWith("/issues/120")) return issue();
       if (url.endsWith("/comments?per_page=100")) return [marker("CFEAT")];
@@ -261,7 +261,7 @@ describe("run", () => {
 
   it("posts a risky PR that isn't part of a feature to #orbit-releases only", async () => {
     const risky = pr({ body: "Fixes the login redirect.", labels: [{ name: "needs-human" }] });
-    const { env, calls } = await setup("pull_request_target", { action: "opened", pull_request: risky }, url => {
+    const { env, calls } = await setup("pull_request", { action: "opened", pull_request: risky }, url => {
       if (url.endsWith("/pulls/131")) return risky;
       if (url.endsWith("conversations.history")) return { ok: true, messages: [] };
       return { ok: true };

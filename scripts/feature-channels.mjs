@@ -4,7 +4,7 @@
 // - A PR that says "Part of #N" is opened, labeled needs-human, merged or closed: post one line in that channel.
 // - Any risky (needs-human) PR, feature or not, also gets its approval request in #orbit-releases.
 // - The issue is closed: post the result, announce it in #orbit-codex and archive the channel.
-// Runs only from main (issues and pull_request_target events), never from PR code. Uses issue and PR metadata the
+// Checked out from main for issues and pull_request events, never from PR code. Uses issue and PR metadata the
 // agents wrote for teammates; no code, secrets or student data. Logs IDs only.
 
 import { readFile } from "node:fs/promises";
@@ -257,7 +257,7 @@ export async function run(env = process.env) {
   if (name === "issues") {
     if (event.action === "opened" || (event.action === "labeled" && event.label?.name === "feature")) return onIssueOpened(event.issue, env, c);
     if (event.action === "closed") return onIssueClosed(event.issue, env, c);
-  } else if (name === "pull_request_target") {
+  } else if (name === "pull_request" || name === "pull_request_target") {
     return onPullRequest(event.action, event.pull_request, event.label?.name, env, c);
   }
   console.log(`${name} ${event.action}: nothing to do.`);
