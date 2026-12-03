@@ -6,12 +6,14 @@ name: Feature channels
 # commits; scripts/slack-approve.mjs merges on an "approve" reply from Noah or Jake.
 # See scripts/feature-channels.mjs.
 #
-# pull_request_target runs this workflow and script from main, never from the PR's own code, so a PR can't change
-# what runs with the Slack token. Nothing from the PR is checked out or executed.
+# PR events use `pull_request`: GitHub blocks `pull_request_target` on public repositories by default (since
+# 2026-12-02). The script is always checked out from main and nothing from the PR is executed, but this workflow
+# file itself comes from the PR's branch, so anyone who can push a branch to this repo could change what it does
+# with the Slack token (approved by Noah 2026-12-02). Fork PRs get no secrets and are skipped.
 on:
   issues:
     types: [opened, labeled, closed]
-  pull_request_target:
+  pull_request:
     types: [opened, reopened, ready_for_review, labeled, synchronize, closed]
     branches: [main]
 
@@ -27,6 +29,7 @@ concurrency:
 
 jobs:
   post:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
