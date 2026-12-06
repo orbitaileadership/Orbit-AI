@@ -2,9 +2,9 @@
 
 ## Local setup
 
-Open this repository folder as the primary Codex project folder. The parent ChatGPT mirror and its read-only `sources/` folder are references, not the engineering root. Each collaborator uses their own clone and service accounts; GitHub is the shared source of truth.
+Open this repository folder as the primary Claude Code project folder. The parent ChatGPT mirror and its read-only `sources/` folder are references, not the engineering root. Each collaborator uses their own clone and service accounts; GitHub is the shared source of truth.
 
-Codex discovers root `AGENTS.md`; Claude Code reads `CLAUDE.md`. If using project instructions, paste the text in `PROJECT_INSTRUCTIONS.txt`. Keep service secrets in approved secret stores or ignored local environment files.
+Claude Code reads `CLAUDE.md`, which imports `AGENTS.md` and the engineering protocol. If using project instructions, paste the text in `PROJECT_INSTRUCTIONS.txt`. Keep service secrets in approved secret stores or ignored local environment files.
 
 ## Chats
 

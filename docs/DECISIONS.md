@@ -1,5 +1,9 @@
 # Orbit AI — approved decisions register
 
+## December 6, 2026 — agent loop moves from Codex to Claude Code
+
+Noah's Codex subscription ended and he chose a full move to Claude Code. The dispatcher is the `/feature` skill in a Claude Code desktop session; it creates the feature issue and starts each feature as its own Claude Code session in its own worktree. The updater, student-tester and reviewer are Claude Code subagents in `.claude/agents/`, run by the feature session. `.codex/` is removed; the loop, Slack channels, approvals and merge rules are unchanged.
+
 ## December 2, 2026 — live model tests are opt-in per feature
 
 Noah decided that `LIVE_MODELS` stays on for students in production, while agents test locally with demo replies. A feature may allow live model tests only when Noah or Jake says so to the dispatcher, which writes the message and dollar caps into the feature issue; only the student_tester runs them, within those caps, and reports each message and its cost. `npm run eval:quality` still needs its own permission.

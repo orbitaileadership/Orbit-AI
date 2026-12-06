@@ -2,6 +2,10 @@
 
 On November 30, 2026 the old per-task handoffs (October 19 – November 14) and finished plan documents were removed to keep `docs/` small. Where an entry below mentions a handoff or plan, it is in Git history: `git log --all -- docs/handoffs/` finds it.
 
+## December 6, 2026 — agent loop runs in Claude Code
+
+Feature work uses Claude Code instead of Codex: `/feature <idea>` in a Claude Code desktop session writes the issue and starts a feature session per feature, which runs the updater, student-tester and reviewer subagents (`.claude/agents/`). `.codex/` was removed. GitHub issues, Slack channels, Slack approvals (started every 5 minutes by cron-job.org) and auto-merge work as before.
+
 ## November 8, 2026 — main integration prepared
 
 Noah requested that the reviewed changes already deployed from `codex/pdf-only-production` be merged into `main` before the next feedback loop. A separate integration worktree combines that branch with `main`'s document and course work; loop 8 and its heartbeat remain paused while the integration is checked. Vercel still tracks `codex/pdf-only-production`, so the `main` merge does not itself redeploy the site. The continuous run's release grant still names the pinned production branch and must not be rewritten. See integration handoff.

@@ -1,6 +1,6 @@
 # Orbit AI — Engineering Protocol
 
-**Version:** 1.0 · **Owner:** Noah (technical execution), Jake (product priorities) · **Scope:** All AI-assisted engineering work on Orbit AI, including Codex, Claude Code, and Claude Cowork when this file is made available to the session.
+**Version:** 1.0 · **Owner:** Noah (technical execution), Jake (product priorities) · **Scope:** All AI-assisted engineering work on Orbit AI, including Claude Code and Claude Cowork when this file is made available to the session.
 
 ## 1. Mission
 
@@ -129,9 +129,7 @@ When the team changes priorities or standards, update the owning document in the
 
 ## 11. Tool integration
 
-**Codex:** Add a short instruction near the top of root `AGENTS.md`: `For Orbit engineering work, follow docs/ENGINEERING_PROTOCOL.md. Apply its intake, scope, validation, and reporting rules proportionally to the task.` Codex recognizes root `AGENTS.md` automatically when working in this repo.
-
-**Claude Code:** Root `CLAUDE.md` can import this file with `@docs/ENGINEERING_PROTOCOL.md` (alongside the existing `@AGENTS.md`).
+**Claude Code:** Root `CLAUDE.md` imports this file with `@docs/ENGINEERING_PROTOCOL.md` (alongside `@AGENTS.md`). Feature work uses the `/feature` skill and the subagents in `.claude/` (AGENTS.md "Agent loop" and "Features").
 
 **Claude Cowork:** Configure the Orbit project/folder instructions with: `When performing engineering work for Orbit AI, read and follow ENGINEERING_PROTOCOL.md from the connected Orbit repository before planning or changing code. Treat AGENTS.md as the technical constraints. If the file is inaccessible, say so instead of assuming its contents. Do not treat a planning prompt as authorization to edit code or deploy.` Give the session access to the correct local folder or project files.
 

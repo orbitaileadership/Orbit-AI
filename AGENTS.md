@@ -32,16 +32,16 @@ For Orbit engineering work, follow [docs/ENGINEERING_PROTOCOL.md](docs/ENGINEERI
 - Report actual checks, limitations and the next action. Never claim deployment, live quality or launch readiness from local tests alone.
 - Before closing, save a short `docs/handoffs/` entry using `TEMPLATE.md`; update current state and approved decisions when they change.
 
-## Agent loop (Codex)
+## Agent loop
 
-Feature work runs on a `feature/<chat-name>` branch using the three agents in `.codex/agents/`:
+Feature work runs in a Claude Code session on a `feature/...` branch using the three subagents in `.claude/agents/`. The session runs this loop itself and calls each subagent with the Agent tool; subagents can't call each other, so the session passes each one's output to the next. Round 0: **reviewer** writes the done checklist before any code.
 
 1. **updater** implements the change.
-2. **student_tester** tries it with synthetic data on phone (375×812) and desktop (1280×800), including mistakes, network failures and signed-out use.
+2. **student-tester** tries it with synthetic data on phone (375×812) and desktop (1280×800), including mistakes, network failures and signed-out use.
 3. **reviewer** checks the diff against [docs/code_review.md](docs/code_review.md) and writes `docs/reviews/<branch>.md` with PASS, CHANGES_REQUESTED or HUMAN REVIEW REQUIRED.
 4. On CHANGES_REQUESTED, go back to step 1 with the reviewer's list. Repeat until PASS.
 5. On PASS, updater runs `npm run lint`, `npm run typecheck`, `npm test` and `npm run build`. Any failure goes back to step 1.
-6. updater writes the `docs/handoffs/` entry and opens a PR from `feature/<chat-name>` with a detailed description (`docs/reviews/<branch>-pr.md`).
+6. updater writes the `docs/handoffs/` entry and opens a PR from the `feature/...` branch with a detailed description (`docs/reviews/<branch>-pr.md`).
 7. **Safe change:** updater turns on auto-merge (`gh pr merge --auto --squash`). GitHub merges once required checks pass, and Vercel deploys `main`.
 8. **Risky change** (reviewer wrote HUMAN REVIEW REQUIRED, or the diff touches anything under "Needs a human" in [docs/code_review.md](docs/code_review.md)): updater adds the `needs-human` label, does **not** turn on auto-merge, and stops. GitHub posts the PR to `#orbit-releases` in Slack. Noah or Jake replies `approve` from their own Slack account in that post's thread; the `Slack approvals` workflow (started every 5 minutes by an external cron-job.org timer) squash-merges it once required checks pass. An approval covers only what was posted: if commits are pushed after the Slack post, the PR must be merged by a person on GitHub.
 
@@ -53,13 +53,13 @@ No agent approves its own PR, merges a `needs-human` PR, applies migrations to s
 
 ## Features (several at once)
 
-Larger work runs as a **feature**: one GitHub issue with the `feature` label that lists small PRs. The issue is the source of truth for scope. Several features can run at the same time, each in its own Codex chat in Worktree mode.
+Larger work runs as a **feature**: one GitHub issue with the `feature` label that lists small PRs. The issue is the source of truth for scope. Several features can run at the same time, each in its own Claude Code session with its own worktree.
 
 Each feature gets its own Slack channel, named from the brief's "Slack channel" field. The `Feature channels` workflow creates it when the issue opens, invites Noah and Jake, announces it in `#orbit-codex`, posts a line when each `Part of #<issue>` PR opens, merges or closes, and archives the channel when the issue closes. For a risky PR it posts an approval request, pinned to the PR's current commit (and a new one after every push), in the feature channel and in `#orbit-releases`; a risky PR outside a feature gets it in `#orbit-releases` only. It decides from the PR's current labels, not the event's. Noah or Jake replies `approve` in that thread and the `Slack approvals` workflow merges exactly that commit once checks pass. Agents never post to Slack themselves.
 
-1. **Start.** In the dispatcher chat, Noah or Jake describes the feature in a sentence or two. The **dispatcher** writes the brief, creates the issue once they say yes, and starts the feature chat.
+1. **Start.** In the dispatcher chat (a Claude Code desktop session on this repository), Noah or Jake types `/feature <idea>`. The `feature` skill (`.claude/skills/feature/SKILL.md`) writes the brief, creates the issue once they say yes, and starts the feature session in its own worktree. That session shows under the dispatcher, which hears when it finishes a turn.
 2. **Set up the worktree.** A new worktree has no `node_modules` or `.env.local`. Run `npm ci`, and copy `.env.local` from the main checkout (the first path in `git worktree list`). Never commit it.
-3. **Build PR by PR.** The feature chat runs the Agent loop above once for each PR in the issue's list, in order. Each PR:
+3. **Build PR by PR.** The feature session runs the Agent loop above once for each PR in the issue's list, in order. Each PR:
    - starts from up-to-date main on its own branch, `feature/<issue>-<slack channel>-<part>` (for example `feature/120-course-drive-1`);
    - says `Part of #<issue>` in its description;
    - ends at step 7 or 8 like any other PR, and then gets its box ticked in the issue.
@@ -67,10 +67,10 @@ Each feature gets its own Slack channel, named from the brief's "Slack channel" 
    - a safe PR: wait for it (`gh pr checks <pr> --watch`, then confirm it merged);
    - a PR waiting for approval or with a failing check: build a later PR that doesn't depend on it;
    - nothing left that can be built: comment on the issue with what is waiting, then stop and tell the user to say `continue` once it's approved.
-5. **Finish.** When every PR in the list is merged, comment on the issue with a short summary and close it (`gh issue close <issue>`). Then clean up the worktree: `git switch --detach origin/main`, and delete each local branch from `git branch --list "feature/<issue>-*"` with `git branch -D`. GitHub deletes the remote branches when each PR merges. Finally tell the user the feature is done and this chat can be archived.
+5. **Finish.** When every PR in the list is merged, comment on the issue with a short summary and close it (`gh issue close <issue>`). Then clean up the worktree: `git switch --detach origin/main`, and delete each local branch from `git branch --list "feature/<issue>-*"` with `git branch -D`. GitHub deletes the remote branches when each PR merges. Finally tell the user the feature is done and this session can be archived.
 6. **Shared docs.** Feature PRs don't edit `docs/CURRENT_STATE.md` or `docs/DECISIONS.md`, because parallel features would keep conflicting there. Each feature keeps one handoff, `docs/handoffs/<YYYY-MM-DD>-<slack channel>.md`, updated with every PR. If shared state or a decision should change, say so under "Next action" in the handoff.
-7. **Scope changes.** If the work needs something the issue doesn't list, ask the user in the feature chat. Change the issue only after they agree.
-8. **Live model tests.** Local testing uses demo replies (`LIVE_MODELS` off), so it costs nothing. Only when the issue's "Live model tests" section says `Allowed` (written because Noah or Jake asked for it) may the student_tester turn `LIVE_MODELS=on` in its local `.env.local`, with a synthetic account, for the checks listed there and within its message and dollar caps. It stops at whichever cap comes first, turns `LIVE_MODELS` off again, and lists every live message and its cost in its report. `npm run eval:quality` still needs its own explicit permission. This never changes Vercel, CI or production settings.
+7. **Scope changes.** If the work needs something the issue doesn't list, ask the user in the feature session. Change the issue only after they agree.
+8. **Live model tests.** Local testing uses demo replies (`LIVE_MODELS` off), so it costs nothing. Only when the issue's "Live model tests" section says `Allowed` (written because Noah or Jake asked for it) may the student-tester turn `LIVE_MODELS=on` in its local `.env.local`, with a synthetic account, for the checks listed there and within its message and dollar caps. It stops at whichever cap comes first, turns `LIVE_MODELS` off again, and lists every live message and its cost in its report. `npm run eval:quality` still needs its own explicit permission. This never changes Vercel, CI or production settings.
 
 ## Commands
 

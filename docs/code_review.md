@@ -16,7 +16,7 @@ without approval.
 - [ ] No silent model substitution, dropped history, invented citations, or incomplete answers shown as complete.
 - [ ] Payments stay disabled.
 - [ ] `npm run lint`, `npm run typecheck`, `npm test` and `npm run build` pass (results pasted in the review).
-- [ ] student_tester's report shows the change working on phone (375×812) and desktop (1280×800), including error states.
+- [ ] student-tester's report shows the change working on phone (375×812) and desktop (1280×800), including error states.
 
 ## Needs a human (write HUMAN REVIEW REQUIRED; never PASS on your own)
 - Changes to `lib/auth`, `proxy.ts`, login or signup pages, `lib/billing`, `config/economics.ts`,
