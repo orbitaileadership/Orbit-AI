@@ -57,7 +57,7 @@ describe("sidebar New chat label contrast", () => {
 
   it("scopes token overrides to the label and leaves the button/icon brand colors", () => {
     expect(chat).toContain('<span className="text-sidebar-new-chat group-hover/new:text-sidebar-new-chat-hover">New chat</span>');
-    expect(chat).toContain("text-brand transition hover:bg-surface-200 hover:text-brand-strong");
+    expect(chat).toContain("text-brand-strong transition hover:bg-surface-200 hover:text-brand");
     expect(css).toContain("--color-sidebar-new-chat: var(--sidebar-new-chat, var(--brand));");
     expect(css).toContain("--color-sidebar-new-chat-hover: var(--sidebar-new-chat-hover, var(--brand-strong));");
   });
