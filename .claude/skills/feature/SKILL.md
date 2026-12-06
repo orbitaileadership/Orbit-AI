@@ -25,8 +25,9 @@ If no idea was given, answer the status question below, or ask what the feature 
    touches. Check what already exists; don't plan to rebuild something that is already there.
 2. Check open features so two don't overlap: `gh issue list --label feature --state open`. If the idea overlaps an
    open feature, say which one and ask whether to extend it instead.
-3. Ask at most two short questions, and only when the answer changes scope, cost, safety or what students see.
-   Otherwise choose the smaller, reversible option and write it down as an assumption.
+3. Don't ask clarifying questions. Choose the smaller, reversible reading that keeps Orbit's safeguards and write
+   it under Assumptions. Ask (one short question) only if the idea can't be built without the answer because its
+   readings differ in cost, security or student data.
 
 ## 2. Write the brief
 
@@ -68,13 +69,14 @@ P0, P1 or P2 (docs/ENGINEERING_PROTOCOL.md section 3), with one line on why.
 ### Live model tests
 "Not allowed" unless Noah or Jake explicitly allowed them for this feature. If they did, write:
 Allowed: at most <N> live messages and $<X> in total, to check <which replies, for example quiz quality>.
-Never fill in a cap they didn't give. If the feature's value depends on the quality of AI replies (prompts,
-quizzes, citations, model routing), say so when you confirm and ask whether to allow live tests, with a cap.
+Never fill in a cap they didn't give, and don't ask for one. If the feature's value depends on the quality of AI
+replies (prompts, quizzes, citations, model routing), mention in your report that live tests are off and how to
+allow them.
 
 ## 3. Confirm, then create the issue
 
-1. Show the user the Summary, Slack channel, the Pull requests list, Live model tests and anything risky. Ask: "Start it?"
-   Create nothing until they say yes (or tell you to go ahead without asking).
+1. Typing `/feature` is the go-ahead: create the issue and start the session without asking. Ask "Start it?" first
+   only when a PR in the list is risky or the idea overlaps an open feature; then create nothing until they say yes.
 2. Write the brief to a temporary file outside the repository (your scratchpad), then:
    `gh issue create --title "<Feature name>" --label feature --body-file <that file>`
    Delete the temporary file afterwards. Note the issue number N.
@@ -84,7 +86,7 @@ quizzes, citations, model routing), say so when you confirm and ask whether to a
 1. The prompt for the feature session is exactly:
    Build feature #N. Read it with `gh issue view N`, then follow "Features" and "Agent loop" in AGENTS.md with the updater, student-tester and reviewer subagents until every PR in the issue is merged or waiting for approval.
 2. Start it with the Claude Code desktop app's session tool, `mcp__ccd_session__start_session` (load it with
-   ToolSearch first if it is deferred). The user's yes to "Start it?" is the request to start it, so use:
+   ToolSearch first if it is deferred). The user's `/feature` (or their yes to "Start it?") is the request to start it, so use:
    - initiation "user_asked", context "fresh", use_worktree true;
    - title "Feature #N: <Feature name>", name "feature-N";
    - prompt: the text from step 1;
@@ -92,13 +94,15 @@ quizzes, citations, model routing), say so when you confirm and ask whether to a
      the source of truth for scope.
 3. If that tool isn't available (for example in the terminal version of Claude Code), show the prompt in a code
    block and tell the user: "Start a new Claude Code session on Orbit AI with its own worktree and send this."
-4. Report: the issue link, the Slack channel name, a link to the new session, and what happens next (the feature
-   session builds it, progress shows in Slack, risky PRs wait for Noah or Jake to reply approve).
+4. Report: the issue link, the Slack channel name, the Assumptions you made, a link to the new session, and what
+   happens next (the feature session builds it, progress shows in Slack, risky PRs wait for Noah or Jake to reply
+   approve). If an assumption is wrong, the user tells the feature session.
 
 ## Afterwards
 
 - You get a note here each time a feature session ends a turn. Pass on, in a line or two, anything that needs the
-  user: a question, a PR waiting for approval, a failure, or that the feature is done. Check the issue or PR before
+  user: a question, a PR waiting for approval, a failure, or that the feature is done. Never answer a feature
+  session's question for the user. Check the issue or PR before
   calling anything finished.
 - When a feature is done (issue closed), offer to archive its session; archive only after the user says yes.
 - Follow-ups for a running feature go to that feature's session (SendMessage to its session id), not a new one.

@@ -1,5 +1,9 @@
 # Orbit AI — approved decisions register
 
+## December 6, 2026 — feature sessions decide instead of asking
+
+Noah found the feature loop asked too many questions. `/feature` now creates the issue and starts the session without a confirmation, unless a PR is risky or the idea overlaps an open feature. Feature sessions make design and small scope choices themselves (smaller, reversible, within Orbit's rules), record them on the issue, and ask only about dependencies, outside services, cost, "Needs a human" areas or a change in what the feature is for, all in one message.
+
 ## December 6, 2026 — agent loop moves from Codex to Claude Code
 
 Noah's Codex subscription ended and he chose a full move to Claude Code. The dispatcher is the `/feature` skill in a Claude Code desktop session; it creates the feature issue and starts each feature as its own Claude Code session in its own worktree. The updater, student-tester and reviewer are Claude Code subagents in `.claude/agents/`, run by the feature session. `.codex/` is removed; the loop, Slack channels, approvals and merge rules are unchanged.
