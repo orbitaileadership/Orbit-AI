@@ -29,14 +29,16 @@ function contrast(foreground: string, background: string) {
   return (pair[0] + 0.05) / (pair[1] + 0.05);
 }
 
-describe("sidebar New chat label contrast", () => {
+// The New chat label now uses brand-strong / brand (issue #127), so these
+// token pairs no longer colour it; they are kept as checks on globals.css.
+describe("sidebar --sidebar-new-chat token contrast", () => {
   for (const theme of ["openai", "anthropic", "google", "xai", "orbit"]) {
     const variants = theme === "orbit"
       ? [blocks(":root")[0], blocks(':root:not([data-color="dark"])')[0], blocks(':root[data-color="light"]')[0]]
       : blocks(`[data-theme="${theme}"]`);
 
     for (const [index, mode] of ["dark", "system light", "explicit light"].entries()) {
-      it(`${theme} ${mode} clears 4.5:1 for default, focus, hover and pressed`, () => {
+      it(`${theme} ${mode} --sidebar-new-chat tokens clear 4.5:1 for default and hover`, () => {
         const tokens = { ...variants[0], ...variants[index] };
         expect(variants).toHaveLength(3);
         const normal = theme === "orbit" ? tokens["--ink"] : tokens["--sidebar-new-chat"] ?? tokens["--brand"];
@@ -55,10 +57,16 @@ describe("sidebar New chat label contrast", () => {
     }
   });
 
-  it("scopes token overrides to the label and leaves the button/icon brand colors", () => {
-    expect(chat).toContain('<span className="text-sidebar-new-chat group-hover/new:text-sidebar-new-chat-hover">New chat</span>');
-    expect(chat).toContain("text-brand-strong transition hover:bg-surface-200 hover:text-brand");
+  it("keeps the --sidebar-new-chat token mappings in globals.css", () => {
     expect(css).toContain("--color-sidebar-new-chat: var(--sidebar-new-chat, var(--brand));");
     expect(css).toContain("--color-sidebar-new-chat-hover: var(--sidebar-new-chat-hover, var(--brand-strong));");
+  });
+});
+
+describe("sidebar New chat colours", () => {
+  it("uses brand-strong at rest and brand on hover for the icon and label", () => {
+    expect(chat).toContain("text-brand-strong transition hover:bg-surface-200 hover:text-brand");
+    expect(chat).toContain('<span className="text-brand-strong group-hover/new:text-brand">New chat</span>');
+    expect(chat).not.toContain("text-sidebar-new-chat");
   });
 });
