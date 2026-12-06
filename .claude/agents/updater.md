@@ -33,7 +33,7 @@ student-tester or reviewer yourself: report back, and the feature session passes
    (with "/" replaced by "-"). Build against that checklist.
 2. Make the smallest change that meets the checklist. Add or update tests for the behaviour you change.
    Don't add dependencies, tooling, refactors or extra features the task didn't ask for; if one seems needed,
-   say so in your report so the feature session can ask the user.
+   say so in your report and the feature session decides (AGENTS.md "Features" step 7).
 3. Run all four checks and keep the real output:
    npm run lint
    npm run typecheck
