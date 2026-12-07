@@ -118,3 +118,58 @@ Suite: `env -u TAVILY_API_KEY npx vitest run` gave 1379 passed and 3 failed out 
   - `components/course-hub.test.tsx`: 2 tests added, fail on bug 4.
 - Scratch fixture and logs: `C:/Users/noaht/AppData/Local/Temp/claude/s/003016037900/scratchpad/` (`fx/`, `dev3133.log`, `fx3134.log`).
 - Both dev servers (ports 3133 and 3134) were stopped.
+
+## Round 2: re-test of `306d6cc`
+
+Round 2 result: **1 bug found (minor)**. All 5 round 1 bugs are fixed.
+
+### Environment
+
+- Date: December 7, 2026. Same setup as round 1.
+- **Real server, port 3133:** started with `LIVE_MODELS=off npx next dev -p 3133` and used for signed-out checks only. No production writes and no live model calls.
+- **Fixture, port 3134:** the same fake-fetch fixture outside the repo, re-synced with the six files changed in `306d6cc`. I changed the fixture's fake `DELETE` to match the new rule: only folders linked from an assignment's `folderId` count as sections, and other linked folders are detached.
+- **Browser:** built-in browser at 375×812 and 1280×800, light and dark. Real keyboard input (Enter, Tab, Escape, typing) for the focus and Escape checks.
+
+### Re-checks
+
+| # | Check | Result |
+|---|---|---|
+| 1 | Graded section vs a student's own folder | **Fixed.** Route code: the section set is built from `course_data.items[].folderId` values that are UUIDs, then filtered with `.in('id', linked).eq('parent_course_id', id).eq('user_id', …).eq('is_folder', true)`, with the same complete-count check. Only those sections, and the files in them, are inventoried and deleted. Any other folder linked to the course is left in place and detached by the existing `parent_course_id … on delete set null` (migration `0018`). That detach is not modelled in the fake client, so it is checked by reading the code. The round 1 test "deletes the graded section but keeps a plain folder the student linked to the course, and its files" now passes, and the main seed now links its section through `folderId`. In the fixture, deleting "Synthetic Biology 1001" removed `lab-draft.txt` (section) and `lecture-1-notes.txt` (course). "My own notes" survived with its file and `parent_course_id: null`, and it shows under Folders in the chat sidebar. The dialog now also says "Folders you made yourself and linked to this course are kept, with their files." Side effect, which errs on the safe side: a section folder whose assignment was later removed from the course is no longer linked, so it is kept, not deleted. |
+| 2 | Double Escape while deleting | **Fixed** (1280×800). With a 3 s delay and a forced 500, I pressed Enter to delete, then Escape twice. The dialog stayed `open` throughout: "Deleting…" with a status, then the alert and "Try again". 1 request was sent and there were no console errors. A single Escape after the failure closes the dialog and returns focus to Course options. The menu then opens a fresh dialog with an empty field. |
+| 3 | Focus return | **Fixed.** After Escape: focus on "Course options". After Tab to Cancel and Enter: focus on "Course options". No `DELETE` was sent in either case. After a successful delete, focus is on the `h1` "All courses" with a visible 2px solid outline (`:focus-visible`). Checked at 1280×800 and 375×812. |
+| 4 | Curly-apostrophe name | **Fixed.** For the course "Children’s Literature 1020", I typed `Children's Literature 1020` with a straight `'` on the keyboard. Delete was enabled, Enter deleted the course, and the page landed on All courses with the heading focused. Unit tests for both apostrophe directions and for NFC/NFD pass. |
+| 5 | Label and warning | **Fixed.** The label reads "Type **Synthetic Biology 1001** to confirm" on one line: 19.5px high at a 19.5px line height, at both sizes. The warning uses `--danger`: light `rgb(180,40,40)` (`#b42828`) at 6.41:1, dark `rgb(255,122,122)` (`#ff7a7a`) at 7.68:1. |
+| — | Other contrast | Light: title, label and Cancel 18.96, Delete/Try again 6.41, alert 16.57 (`p.workspace-alert` now uses `--ink`). Dark: label, Cancel and status 17.94, Delete/Try again 7.68, alert 16.82. All are 4.5:1 or higher. |
+| — | Layout | 375×812: the Course options button is 44×44 at x 299–343, and the menu is at x 135–343. The dialog is 341px wide. `scrollWidth` is 375 with the dialog open, while deleting, and after success. 1280×800: no horizontal overflow. |
+| — | Double click | Still 1 request per click burst (round 1 behaviour unchanged). |
+| — | Signed out (real server, 3133) | `DELETE /api/courses/<uuid>`, a malformed id and a junk auth cookie each return `401 {"error":"not_signed_in"}`. `/chat` returns 307 → `http://localhost:3133/login`. |
+| — | Tests | `env -u TAVILY_API_KEY npx vitest run`: **138 files / 1382 tests passed**. The focused files `app/api/courses/[id]/route.test.ts` and `components/course-hub.test.tsx`: 27/27 passed. |
+
+### Bug (round 2)
+
+**6. Focus falls to the page body after a failed delete (minor; it was there in round 1 and I missed it).**
+
+- **Where:** `DeleteCourseDialog` in `components/course-hub.tsx`. Affects 1280×800 and 375×812.
+- **Steps:**
+  1. Course options → Delete course, then type the exact name.
+  2. With a slow network that ends in a 500 or offline, press Enter.
+  3. Wait for the error.
+- **Expected:** focus stays in the dialog, for example on "Try again" or the input, so pressing Enter again retries.
+- **Actual:** `document.activeElement` is `<body>` once the alert appears. It happens with real Enter key presses, and also after the double-Escape case.
+- **Cause:** the focused input is disabled while the request is pending, so the browser drops focus. Nothing moves focus back when the error arrives.
+- **Impact:** the `role="alert"` text is still announced, and Tab goes into the modal, so a keyboard user can recover. But Enter does nothing until they Tab.
+- **Suggested fix:** focus the submit ("Try again") button or the input when `error` is set.
+- **Test:** none added. The component tests render static markup and can't check focus.
+
+### Still not checked (unchanged from round 1)
+
+- Real Supabase end-to-end delete: storage objects removed, `on delete set null` for chats, events and plain folders, and two-account RLS. The worktree env points at production and Docker was not running.
+- A further turn in a former section chat.
+- Real throttling or offline mode, and a real iPhone.
+
+### Files
+
+- This report section, committed on its own.
+- No test files were changed in round 2. The round 1 tester tests are now in `306d6cc`.
+- Fixture and logs (not committed): `C:/Users/noaht/AppData/Local/Temp/claude/s/003016037900/scratchpad/` (`fx/`, `dev3133-r2.log`, `fx3134-r2.log`).
+- Both dev servers were stopped and the viewport was reset.
