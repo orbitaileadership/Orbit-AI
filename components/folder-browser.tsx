@@ -14,11 +14,16 @@ async function request(path: string, body?: object, method = 'POST') {
   if (!response.ok) throw new Error(data.error === 'db_setup' ? 'Folders are not available in this environment yet. Please contact the Orbit team.' : data.message ?? 'Could not load or save folders. Please try again.');
   return data;
 }
+/** Sidebar folders outside the course tree: folders without a course, and folders of an archived course (shown ungrouped, since their course is hidden). */
+export function standaloneFolders<F extends { parent_course_id?: string | null }>(folders: F[], archivedCourses: { id: string }[]) {
+  return folders.filter(f => !f.parent_course_id || archivedCourses.some(c => c.id === f.parent_course_id));
+}
 export function FolderBrowser({ userId, courseId, standaloneOnly = false, active = true, disabled = false, onOpen }: {
   userId: string; courseId?: string; standaloneOnly?: boolean; active?: boolean; disabled?: boolean; onOpen: (folder: Folder) => void;
 }) {
   const [folders, setFolders] = useState<Folder[]>([]);
   const [courses, setCourses] = useState<CourseOption[]>([]);
+  const [archivedCourses, setArchivedCourses] = useState<CourseOption[]>([]);
   const [editing, setEditing] = useState<Folder | null | undefined>(undefined);
   const [files, setFiles] = useState<UploadedFile[]>([]);
   const [uploading, setUploading] = useState<string[]>([]);
@@ -37,7 +42,7 @@ export function FolderBrowser({ userId, courseId, standaloneOnly = false, active
     if (!active) return;
     let cancelled = false;
     Promise.all([request(`/api/projects${courseId ? `?courseId=${courseId}` : ''}`), request('/api/courses')])
-      .then(([data, options]) => { if (!cancelled) { setFolders(data.projects); setCourses(options.courses); setError(''); setLoading(false); } })
+      .then(([data, options]) => { if (!cancelled) { setFolders(data.projects); setCourses(options.courses); setArchivedCourses(options.archived ?? []); setError(''); setLoading(false); } })
       .catch(e => { if (!cancelled) { setError(e.message); setLoading(false); } });
     return () => { cancelled = true; };
   }, [active, courseId, revision]);
@@ -54,7 +59,7 @@ export function FolderBrowser({ userId, courseId, standaloneOnly = false, active
       if (dialogVersion.current === version) setFiles(data.files);
     });
   }
-  const shownFolders = standaloneOnly ? folders.filter(f => !f.parent_course_id) : folders;
+  const shownFolders = standaloneOnly ? standaloneFolders(folders, archivedCourses) : folders;
   const sections = folderSections(shownFolders);
   const create = () => { setFiles([]); setEditing(null); };
   const open = (folder: Folder) => act(async () => { const data = await request(`/api/projects/${folder.id}`, { opened: true }, 'PATCH'); changed(); onOpen(data.project); });
@@ -90,7 +95,7 @@ export function FolderBrowser({ userId, courseId, standaloneOnly = false, active
         New folder
       </button>}
     </div>
-    <ProjectDialog open={editing !== undefined} initial={editing ?? undefined} courses={courses} defaultCourseId={courseId}
+    <ProjectDialog open={editing !== undefined} initial={editing ?? undefined} courses={courses} archivedCourses={archivedCourses} defaultCourseId={courseId}
       files={files} uploading={uploading} error={error} onClose={() => { dialogVersion.current++; setEditing(undefined); }}
       onSave={async value => act(async () => { await request(editing ? `/api/projects/${editing.id}` : '/api/projects', value, editing ? 'PATCH' : 'POST'); setEditing(undefined); changed(); })}
       onDelete={editing ? () => act(async () => { await request(`/api/projects/${editing.id}`, {}, 'DELETE'); changed({ deletedId: editing.id }); setEditing(undefined); }) : undefined}

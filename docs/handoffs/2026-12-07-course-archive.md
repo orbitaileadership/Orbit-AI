@@ -24,3 +24,19 @@
   - Possible follow-up: 4 tests in `app/api/chat/route.test.ts` fail locally when `TAVILY_API_KEY` is set in `.env.local` (CI unaffected); make them independent of that variable. Owner: unassigned.
   - No edit to `docs/CURRENT_STATE.md` or `docs/DECISIONS.md` in this PR; after the feature finishes, CURRENT_STATE could note that courses can be deleted.
 - Authorization still needed: none for PR 1 (safe). PR 2 needs Noah or Jake (migration).
+
+## PR 2 — archive and restore a course (in progress)
+
+- Status: implemented on `feature/133-course-archive-2`, awaiting student-tester and reviewer. Risky (adds a migration): `needs-human`, no auto-merge; migration `0029` must be applied to production by Noah or Jake before merge. Not applied anywhere by an agent.
+- What changed: `supabase/migrations/0029_course_archive.sql` adds nullable `projects.archived_at` (no default, backfill, RLS, trigger or grant change). `POST /api/courses/[id]/archive` `{ archived: boolean }` sets or clears it with server time. `GET /api/courses` returns active courses in `courses` and archived ones (newest archive first) in `archived`. Course options gets Archive course with a short confirmation; All courses gets an Archived courses section with Restore; an archived course's page shows a banner with Restore.
+- Decisions (feature session under AGENTS.md "Features" step 7; reviewer to confirm):
+  - Separate `POST /api/courses/[id]/archive` instead of reusing `PATCH`: the draft `PATCH` and its `updated_at` version check stay untouched, so archiving cannot change course details and edits cannot change `archived_at`. Malformed id → 404.
+  - Idempotent: archiving an archived course keeps its original `archived_at`.
+  - Archived courses come back in the same `GET /api/courses` call (`archived` field) rather than a second endpoint; consumers that only read `courses` are unchanged.
+  - Before migration 0029: `GET /api/courses` treats every course as active with `archived: []`; archive/restore answer `503 db_setup` via `dbError` and change nothing; the UI says "Archiving needs a database update (migration 0029)… Nothing changed." (an archive-specific message, so other course actions keep their existing `db_setup` text).
+  - Folders linked to an archived course stay visible in the chat sidebar Folders list, ungrouped (`standaloneFolders` in `components/folder-browser.tsx`), not grouped under the hidden course. A folder already linked to an archived course keeps that link in the folder dialog ("<name> (archived)"); archived courses are not offered for new links.
+  - Custom calendar events linked to an archived course are hidden from Calendar (`shownCourseEvents` in `components/course-calendar.tsx`); they show on the archived course's own page. Dashboard shows only active courses' work. Nothing is deleted or unlinked.
+  - Chats of an archived course leave the course tree and appear in the plain Chats list (chat app and Orbit), so they still open; no context rule changed.
+  - Views refresh through `orbit:folders-changed` with a new `coursesChanged` detail (not `deletedId`, since nothing was deleted).
+- Course-listing places: `components/course-workspace.tsx` (library cards, hub sidebar, Dashboard, Calendar: active only; archived section on All courses), `app/chat/chat-app.tsx` (course tree: active only; archived courses' chats in Chats), `components/orbit-chat.tsx` (same), `components/folder-browser.tsx` (course options for folders: active only; archived courses' folders ungrouped), `components/project-dialog.tsx` (Course select: active only, plus the current archived link). Single-course lookups (`GET /api/courses/[id]`, chat, quiz, calendar, assignment routes, `lib/courses/context.ts`) are unchanged and work for archived courses.
+- Test infrastructure: `test/fake-supabase.ts` gains a `missingColumns` option to simulate an unapplied migration.

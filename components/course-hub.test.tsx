@@ -2,7 +2,10 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { Course } from "@/lib/courses/types";
-import { CourseHub, DeleteCourseDialog, courseNameMatches } from "./course-hub";
+import { ArchiveCourseDialog, CourseHub, DeleteCourseDialog, courseNameMatches } from "./course-hub";
+import { shownCourseEvents } from "./course-calendar";
+import { standaloneFolders } from "./folder-browser";
+import { ProjectDialog } from "./project-dialog";
 
 const noop = () => {};
 const course = (id: string, name: string, withData = true): Course => ({
@@ -10,13 +13,13 @@ const course = (id: string, name: string, withData = true): Course => ({
   course_data: withData ? { name, term: "Fall 2026", instructor: "", schedule: "", officeHours: "", items: [] } : null,
 });
 
-function render(courses: Course[], { loading = false, initialView, selected = null }: { loading?: boolean; initialView?: "home" | "week" | "library"; selected?: Course | null } = {}) {
+function render(courses: Course[], { loading = false, initialView, selected = null, archived = [] }: { loading?: boolean; initialView?: "home" | "week" | "library"; selected?: Course | null; archived?: Course[] } = {}) {
   return renderToStaticMarkup(createElement(CourseHub, {
     courses, course: selected, files: [], chats: [], item: null, tab: "Dashboard", ai: "openai", loading,
     detailLoading: false, detailError: false, busy: false, active: true, userId: "synthetic-user", uploading: [],
     onPick: noop, onTab: noop, onItem: noop, onAi: noop, onChat: noop, onLaunch: noop, onCreate: noop, onImport: noop,
     onEdit: noop, onUpload: noop, onOpenFile: noop, onRemoveFile: noop, onSource: noop, onChatsChanged: noop,
-    onStatus: noop, onCourse: noop, onRetryDetails: noop, onDeleteCourse: async () => {}, initialView,
+    onStatus: noop, onCourse: noop, onRetryDetails: noop, onDeleteCourse: async () => {}, archived, onArchiveCourse: async () => {}, initialView,
   }));
 }
 const main = (html: string) => html.slice(html.indexOf("<main"), html.indexOf("</main>"));
@@ -114,5 +117,93 @@ describe("Delete course name match with apostrophes and accents", () => {
   });
   it("accepts the same accented name in either Unicode form", () => {
     expect(courseNameMatches("Chimie Générale 1301".normalize("NFC"), "Chimie Générale 1301".normalize("NFD"))).toBe(true);
+  });
+});
+
+describe("Archive course", () => {
+  const archivedCourse = (id: string, name: string, at = "2026-11-20T12:00:00Z"): Course => ({ ...course(id, name), archived_at: at });
+
+  it("shows no Archived courses section when nothing is archived", () => {
+    const html = main(render([course("c1", "Synthetic Biology 1001")], { initialView: "library" }));
+    expect(html).not.toContain("Archived courses");
+  });
+
+  it("lists archived courses at the bottom of All courses with a named Restore button each", () => {
+    const html = main(render([course("c1", "Synthetic Biology 1001")], { initialView: "library", archived: [archivedCourse("a1", "Synthetic Old Term 1000"), archivedCourse("a2", "Synthetic Duplicate")] }));
+    expect(html).toContain('aria-labelledby="archived-courses-title"');
+    expect(html.indexOf("Archived courses")).toBeGreaterThan(html.indexOf("Synthetic Biology 1001"));
+    expect(html).toContain('aria-label="Restore Synthetic Old Term 1000"');
+    expect(html).toContain('aria-label="Restore Synthetic Duplicate"');
+    expect(html).toContain("Fall 2026 · Archived");
+    // Archived courses are not active cards and do not count in the active total.
+    expect(html.match(/class="hub-course-card"/g)).toHaveLength(1);
+  });
+
+  it("keeps archived courses out of the sidebar, Dashboard and active count", () => {
+    const html = render([course("c1", "Synthetic Biology 1001")], { archived: [archivedCourse("a1", "Synthetic Old Term 1000")] });
+    const sidebar = html.slice(html.indexOf("<aside"), html.indexOf("</aside>"));
+    expect(sidebar).not.toContain("Synthetic Old Term 1000");
+    expect(sidebar).toContain('<span class="hub-count">1</span>');
+    expect(main(html)).not.toContain("Synthetic Old Term 1000");
+  });
+
+  it("shows the archived section and a way to create a course when the only course is archived", () => {
+    const html = main(render([], { initialView: "library", archived: [archivedCourse("a1", "Synthetic Old Term 1000")] }));
+    expect(html).toContain("No active courses");
+    expect(html).not.toContain("Your semester starts here");
+    expect(html).not.toContain("Create your first course");
+    expect(buttonLabels(html)).toContain("Create a course");
+    expect(html).toContain('aria-label="Restore Synthetic Old Term 1000"');
+  });
+
+  it("points the Dashboard to the archived courses when the only course is archived", () => {
+    const html = main(render([], { archived: [archivedCourse("a1", "Synthetic Old Term 1000")] }));
+    expect(html).toContain("No active courses");
+    expect(buttonLabels(html)).toContain("View archived courses");
+    expect(html).not.toContain("Create your first course");
+  });
+
+  it("shows an archived course page as archived with Restore", () => {
+    const a = archivedCourse("a1", "Synthetic Old Term 1000");
+    const html = main(render([], { selected: a, archived: [a] }));
+    expect(html).toContain('class="hub-archived-banner"');
+    expect(html).toContain("This course is archived");
+    expect(html).toContain('aria-label="Restore course Synthetic Old Term 1000"');
+    expect(html).toContain('aria-label="Course options"');
+  });
+
+  it("explains archive in a short confirmation without a typed name", () => {
+    const html = renderToStaticMarkup(createElement(ArchiveCourseDialog, { course: course("c1", "Synthetic Biology 1001"), onArchive: async () => {}, onClose: noop }));
+    expect(html).toContain('aria-modal="true"');
+    expect(html).toContain('aria-labelledby="archive-course-title"');
+    expect(html).toContain("Archive Synthetic Biology 1001?");
+    expect(html).toContain("Nothing is deleted. Its sections, files and chats are kept.");
+    expect(html).toContain("Its chats stay in your chat history.");
+    expect(html).toContain("restore it any time from Archived courses");
+    expect(html).not.toContain("<input");
+    expect(buttonLabels(html)).toEqual(["Cancel", "Archive course"]);
+  });
+});
+
+describe("Archived courses elsewhere", () => {
+  const event = (id: string, course_id: string | null) => ({ id, course_id });
+  it("hides custom calendar events of a course that is not shown, and keeps personal ones", () => {
+    const events = [event("e1", "active"), event("e2", "archived"), event("e3", null)];
+    expect(shownCourseEvents(events, [{ id: "active" }]).map(e => e.id)).toEqual(["e1", "e3"]);
+    // On the archived course's own page the course is passed in, so its events show.
+    expect(shownCourseEvents(events, [{ id: "active" }, { id: "archived" }], "archived").map(e => e.id)).toEqual(["e2"]);
+  });
+
+  it("shows folders of an archived course ungrouped in the sidebar", () => {
+    const folders = [{ id: "plain", parent_course_id: null }, { id: "of-active", parent_course_id: "active" }, { id: "of-archived", parent_course_id: "archived" }];
+    expect(standaloneFolders(folders, [{ id: "archived" }]).map(f => f.id)).toEqual(["plain", "of-archived"]);
+  });
+
+  it("does not offer an archived course for new folders but keeps an existing link", () => {
+    const props = { open: false, onClose: noop, onSave: async () => {}, courses: [{ id: "active", name: "Synthetic Active" }], archivedCourses: [{ id: "archived", name: "Synthetic Old Term" }] };
+    const fresh = renderToStaticMarkup(createElement(ProjectDialog, props));
+    expect(fresh).not.toContain("Synthetic Old Term");
+    const linked = renderToStaticMarkup(createElement(ProjectDialog, { ...props, initial: { name: "Notes", instructions: "", parent_course_id: "archived" } }));
+    expect(linked).toContain('<option value="archived">Synthetic Old Term (archived)</option>');
   });
 });

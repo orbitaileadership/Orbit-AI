@@ -11,6 +11,7 @@ const field='mt-1 w-full rounded-xl border border-line bg-surface-100 px-3 py-2 
 const empty=():CourseDraft=>({name:'',term:'',instructor:'',schedule:'',officeHours:'',items:[]});
 const errors:Record<string,string>={extraction_busy:'This syllabus is already being processed. Wait a moment and try again; another extraction has not been started.',confirm_failed:'The course could not be confirmed. It may have changed in another window. Reload courses and review again.',draft_target_changed:'This upload belongs to a different import. Choose the file again.',db_setup:'Courses needs a database update. Ask the team to apply migration 0015.',course_changed:'This course changed in another window. Reload it before saving again.',text_syllabus_required:'This file could not be read. Upload a PDF, DOCX, or TXT syllabus, or create the course manually.',syllabus_pdf_unreadable:'Some syllabus pages could not be read clearly. Try a clearer PDF or an unlocked copy. No course was created.',syllabus_pdf_too_large:'This PDF exceeds the 20 MB or 20 visual-page limit. Upload a smaller syllabus PDF, or create the course manually.',syllabus_too_large:'This syllabus is too long for one extraction. Upload a shorter syllabus or create the course manually.',extraction_not_enabled:'AI extraction is not enabled in this environment. You can create a course manually.',budget:'Your allowance cannot cover this extraction.',rate_limited:'Please wait a minute before trying again.',provider_unavailable:'The syllabus model is unavailable. Please try later.',extraction_incomplete:'The extraction did not finish. No course was created. The attempted call may use allowance.',extraction_failed:'The syllabus could not be extracted. The attempted call may use allowance. Try later or create the course manually.',invalid_draft:'Please check the course fields and dates before saving.',invalid_source:'An extracted source could not be verified. No course was created.'};
 const deleteErrors:Record<string,string>={not_found:'This course could not be found. It may already have been deleted. Close this and reload your courses.',load_failed:'Nothing was deleted: Orbit could not check all of this course’s files. Please try again.',delete_failed:'The course was not deleted. Some of its files may already have been removed or kept for chats. Try again to finish deleting it.',db_setup:errors.db_setup};
+const archiveErrors:Record<string,string>={not_found:'This course could not be found, so nothing changed. Reload your courses.',db_setup:'Archiving needs a database update (migration 0029) that isn’t installed yet. Nothing changed.'};
 async function api(path:string,body?:object,method='POST'){
  const r=await fetch(path,body?{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:undefined);
  const data=await r.json().catch(()=>({}));if(!r.ok)throw new Error(errors[data.error]??data.message??'Could not complete that action. Please try again.');return data;
@@ -37,19 +38,20 @@ export function CourseWorkspace({userId,onChat,onLaunch,active=true}:{active?:bo
  const [previewFileId,setPreviewFileId]=useState<string|null>(null);
  const [details,setDetails]=useState<{id:string;files:CourseFile[];chats:CourseChat[];error:boolean}|null>(null),[refresh,setRefresh]=useState(0);
  const reviewRef=useRef<HTMLDivElement>(null),syllabusInput=useRef<HTMLInputElement>(null),operation=useRef(false);
- const course=courses.find(c=>c.id===selected)??null;
+ const [archived,setArchived]=useState<Course[]>([]);
+ const course=courses.find(c=>c.id===selected)??archived.find(c=>c.id===selected)??null;
  const files=details?.id===selected?details.files:[],chats=details?.id===selected?details.chats:[];
  const closeReview=useCallback(()=>{setDraft(null);setDraftFile(null);setEditing(null);setRevision(null);setUploaded(null);setImporting(false);setSource(null);setError('');},[]);
  const modalOpen=Boolean(draft||importing);
  useEffect(()=>{if(!modalOpen||!active)return;const previous=document.activeElement as HTMLElement|null;const panel=reviewRef.current;panel?.querySelector<HTMLElement>("button,input")?.focus();const key=(e:KeyboardEvent)=>{if(e.key==='Escape'&&!operation.current)closeReview();if(e.key!=='Tab'||!panel)return;const controls=Array.from(panel.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled),textarea:not(:disabled),select:not(:disabled),a[href]'));const first=controls[0],last=controls.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}};document.addEventListener('keydown',key);return()=>{document.removeEventListener('keydown',key);previous?.focus();};},[modalOpen,active,closeReview]);
- const load=useCallback(async()=>{const d=await api('/api/courses');setCourses(d.courses);setLoading(false);},[]);
- useEffect(()=>{let alive=true;if(!active||busy)return;api('/api/courses').then(d=>{if(alive&&!operation.current){setCourses(d.courses);setLoading(false);}}).catch(e=>{if(alive&&!operation.current){setError(e.message);setLoading(false);}});return()=>{alive=false;};},[active,busy]);
+ const load=useCallback(async()=>{const d=await api('/api/courses');setCourses(d.courses);setArchived(d.archived??[]);setLoading(false);},[]);
+ useEffect(()=>{let alive=true;if(!active||busy)return;api('/api/courses').then(d=>{if(alive&&!operation.current){setCourses(d.courses);setArchived(d.archived??[]);setLoading(false);}}).catch(e=>{if(alive&&!operation.current){setError(e.message);setLoading(false);}});return()=>{alive=false;};},[active,busy]);
  useEffect(()=>{let alive=true;if(!selected||!active||busy)return;api(`/api/courses/${selected}`).then(d=>{if(alive&&!operation.current)setDetails({id:selected,files:d.files,chats:d.chats,error:false});}).catch(()=>{if(alive&&!operation.current)setDetails({id:selected,files:[],chats:[],error:true});});return()=>{alive=false;};},[selected,active,refresh,busy]);
  const act=async(fn:()=>Promise<void>)=>{if(operation.current)return;operation.current=true;setBusy(true);setError('');try{await fn();}catch(e){setError(e instanceof Error?e.message:'Please try again.');}finally{operation.current=false;setBusy(false);}};
  const pick=(id:string|null)=>{if(id===selected)setRefresh(v=>v+1);setSelected(id);setTab('Dashboard');setItem(null);setDetails(null);setSource(null);};
  const showSource=(id:string)=>act(async()=>{const d=await api(`/api/courses/source?id=${id}`);setSource(d.source);});
  const openFile=(id:string)=>setPreviewFileId(id);
- const updateCourse=useCallback((c:Course)=>setCourses(old=>old.map(x=>x.id===c.id?c:x)),[]);
+ const updateCourse=useCallback((c:Course)=>{setCourses(old=>old.map(x=>x.id===c.id?c:x));setArchived(old=>old.map(x=>x.id===c.id?{...c,archived_at:x.archived_at}:x));},[]);
  const saveCourse=async(c:Course,d:CourseDraft)=>{const out=await api(`/api/courses/${c.id}`,{draft:d,version:c.updated_at},'PATCH');updateCourse(out.course);return out.course as Course;};
  const importSyllabus=(f:File)=>{if(operation.current)return;setImporting(true);void act(async()=>{const out=await uploadFile(f,userId);if(!('id'in out))throw new Error(out.error);setUploaded(out.id);await extract(out.id);});};
  async function extract(fileId:string){const out=await api('/api/courses/import',{fileId,...(revision?{courseId:revision.id,version:revision.updated_at}:{})});if(out.courseId){await load();pick(out.courseId);setImporting(false);return;}setDraft(revision?.course_data?mergeRevision(revision.course_data,out.draft):out.draft);setDraftFile(fileId);setEditing(null);setImporting(false);}
@@ -72,8 +74,31 @@ export function CourseWorkspace({userId,onChat,onLaunch,active=true}:{active?:bo
    try{r=await fetch(`/api/courses/${c.id}`,{method:'DELETE'});}
    catch{throw new Error(typeof navigator!=='undefined'&&!navigator.onLine?'You’re offline, so the course was not deleted. Reconnect, then try again.':'Orbit couldn’t be reached. Check your connection, then try again.');}
    if(!r.ok){const d=await r.json().catch(()=>({}));throw new Error(deleteErrors[d.error]??'The course was not deleted. Please try again.');}
-   setCourses(old=>old.filter(x=>x.id!==c.id));setSelected(null);setItem(null);setDetails(null);setSource(null);setTab('Dashboard');setError('');
+   setCourses(old=>old.filter(x=>x.id!==c.id));setArchived(old=>old.filter(x=>x.id!==c.id));setSelected(null);setItem(null);setDetails(null);setSource(null);setTab('Dashboard');setError('');
    window.dispatchEvent(new CustomEvent('orbit:folders-changed',{detail:{deletedId:c.id}}));
+  }finally{operation.current=false;setBusy(false);}
+ };
+ // Archive (true) or restore (false). Rejects with a message saying nothing changed; on success every list updates.
+ const archiveCourse=async(c:Course,archive:boolean)=>{
+  if(operation.current)throw new Error('Another change is still saving, so nothing changed. Wait a moment, then try again.');
+  operation.current=true;setBusy(true);
+  try{
+   let r:Response;
+   try{r=await fetch(`/api/courses/${c.id}/archive`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({archived:archive})});}
+   catch{throw new Error(typeof navigator!=='undefined'&&!navigator.onLine?'You’re offline, so nothing changed. Reconnect, then try again.':'Orbit couldn’t be reached, so nothing changed. Check your connection, then try again.');}
+   const d=await r.json().catch(()=>({}));
+   if(!r.ok)throw new Error(archiveErrors[d.error]??'Nothing changed. Please try again.');
+   const next={...c,archived_at:d.course?.archived_at??null};
+   const byName=(a:Course,b:Course)=>a.name.localeCompare(b.name,undefined,{numeric:true});
+   if(archive){
+    setCourses(old=>old.filter(x=>x.id!==c.id));setArchived(old=>[next,...old.filter(x=>x.id!==c.id)]);
+    setSelected(null);setItem(null);setDetails(null);setSource(null);setTab('Dashboard');
+   }else{
+    setArchived(old=>old.filter(x=>x.id!==c.id));setCourses(old=>[...old.filter(x=>x.id!==c.id),next].sort(byName));
+   }
+   setError('');
+   // Nothing was deleted, so other views refetch their course lists rather than treating the course as gone.
+   window.dispatchEvent(new CustomEvent('orbit:folders-changed',{detail:{coursesChanged:true}}));
   }finally{operation.current=false;setBusy(false);}
  };
  const currentItem=item?(course?.course_data?.items.find(i=>i.id===item.id)??null):null;
@@ -83,7 +108,7 @@ export function CourseWorkspace({userId,onChat,onLaunch,active=true}:{active?:bo
    <CourseHub courses={courses} course={course} files={files} chats={chats} item={currentItem} tab={tab} ai={ai} loading={loading} detailLoading={Boolean(selected&&details?.id!==selected)} detailError={Boolean(details&&details.id===selected&&details.error)} busy={busy} active={active} userId={userId} uploading={uploading}
     onChatsChanged={()=>setRefresh(v=>v+1)} onPick={pick} onTab={t=>{setTab(t);setSource(null);}} onItem={setItem} onAi={setAi} onChat={onChat} onLaunch={onLaunch}
     onCreate={()=>{closeReview();setDraft(empty());}} onImport={c=>{closeReview();if(c)setRevision(c);setImporting(true);}}
-    onEdit={c=>{closeReview();setEditing(c);setDraft(c.course_data??{...empty(),name:c.name});}} onUpload={uploadMaterials} onOpenFile={openFile} onRemoveFile={removeFile} onSource={showSource} onCourse={updateCourse} onDeleteCourse={deleteCourse}
+    onEdit={c=>{closeReview();setEditing(c);setDraft(c.course_data??{...empty(),name:c.name});}} onUpload={uploadMaterials} onOpenFile={openFile} onRemoveFile={removeFile} onSource={showSource} onCourse={updateCourse} onDeleteCourse={deleteCourse} archived={archived} onArchiveCourse={archiveCourse}
     onRetryDetails={()=>{setDetails(null);setRefresh(v=>v+1);}}
     onStatus={(i,status)=>{if(!course?.course_data)return;void act(async()=>{await saveCourse(course,{...course.course_data!,items:course.course_data!.items.map(x=>x.id===i.id?{...x,status}:x)});});}} />
    {source&&!modalOpen&&<section className="hub-source-panel" aria-label="Source passage"><div className="hub-section-heading"><h2>Source passage {source.page?`· page ${source.page}`:''}</h2><button className={button} onClick={()=>setSource(null)}>Close source</button></div><p className="my-4 whitespace-pre-wrap text-sm">{source.content}</p><button className={button} onClick={()=>openFile(source.file_id)}>Open document ↗</button></section>}

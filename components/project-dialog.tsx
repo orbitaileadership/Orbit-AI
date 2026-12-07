@@ -7,10 +7,12 @@ import { FileChip } from "./file-chip";
 
 // Create / edit a course: name, instructions every chat in it follows, and reusable course files
 // (lectures, slides, assignment specs) that answers can quote with page references.
-export function ProjectDialog({ open, initial, files, onClose, onSave, onDelete, onUpload, onDeleteFile, onOpenFile, uploading, courses, defaultCourseId, error }: {
+export function ProjectDialog({ open, initial, files, onClose, onSave, onDelete, onUpload, onDeleteFile, onOpenFile, uploading, courses, archivedCourses, defaultCourseId, error }: {
   open: boolean;
   error?: string;
   courses?: { id: string; name: string }[];
+  /** Archived courses are not offered for new links, but a folder already in one keeps it unless the student changes it. */
+  archivedCourses?: { id: string; name: string }[];
   defaultCourseId?: string;
   initial?: { name: string; instructions: string; parent_course_id?: string | null };
   files?: UploadedFile[];
@@ -29,6 +31,8 @@ export function ProjectDialog({ open, initial, files, onClose, onSave, onDelete,
   const [courseId, setCourseId] = useState("");
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const linkedId = initial?.parent_course_id ?? defaultCourseId ?? "";
+  const keptCourse = linkedId && courses && !courses.some(c => c.id === linkedId) ? { id: linkedId, name: `${archivedCourses?.find(c => c.id === linkedId)?.name ?? "Current course"} (archived)` } : null;
 
   useEffect(() => {
     const d = ref.current;
@@ -64,7 +68,7 @@ export function ProjectDialog({ open, initial, files, onClose, onSave, onDelete,
         <label htmlFor="project-name" className="mt-5 block text-sm font-medium">Name</label>
         <input id="project-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} required placeholder="e.g. Assignment 1"
           className="mt-1.5 w-full rounded-xl border border-line-strong bg-surface-000 px-3.5 py-2.5 outline-none focus:border-brand" />
-        {courses && <label className="mt-4 block text-sm font-medium">Course <span className="font-normal text-ink-subtle">(optional)</span><select aria-label="Folder course" value={courseId} onChange={e => setCourseId(e.target.value)} className="mt-1.5 w-full rounded-xl border border-line bg-surface-000 px-3 py-2.5"><option value="">No course</option>{courses.map(course => <option key={course.id} value={course.id}>{course.name}</option>)}</select></label>}
+        {courses && <label className="mt-4 block text-sm font-medium">Course <span className="font-normal text-ink-subtle">(optional)</span><select aria-label="Folder course" value={courseId} onChange={e => setCourseId(e.target.value)} className="mt-1.5 w-full rounded-xl border border-line bg-surface-000 px-3 py-2.5"><option value="">No course</option>{courses.map(course => <option key={course.id} value={course.id}>{course.name}</option>)}{keptCourse && <option value={keptCourse.id}>{keptCourse.name}</option>}</select></label>}
         <label htmlFor="project-instructions" className="mt-4 block text-sm font-medium">Instructions <span className="font-normal text-ink-subtle">(optional)</span></label>
         <textarea id="project-instructions" value={instructions} onChange={(e) => setInstructions(e.target.value)} maxLength={8000} rows={4}
           placeholder="e.g. I'm in second-year stats. Use the course notation and explain step by step."

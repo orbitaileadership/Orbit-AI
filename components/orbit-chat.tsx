@@ -133,6 +133,8 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
   const [archiveStatus,setArchiveStatus]=useState("");
   const [folderFilter,setFolderFilter]=useState<{id:string;name:string}|null>(null);
   const [courseGroups,setCourseGroups]=useState<{id:string;name:string}[]>([]);
+  // Archived courses are hidden from the course tree; their chats stay in the plain chat list.
+  const [archivedCourseIds,setArchivedCourseIds]=useState<Set<string>>(new Set());
   const [courseFolders,setCourseFolders]=useState<TreeFolder[]>([]);
   const [draftFolder,setDraftFolder]=useState<{id:string;name:string}|null>(null);
   const [quizReadyIds,setQuizReadyIds]=useState<Set<string>>(()=>new Set());
@@ -164,14 +166,15 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
   const controller=useRef<AbortController|null>(null), bottom=useRef<HTMLDivElement>(null), transcript=useRef<HTMLDivElement>(null), view=useRef(0);
   const refresh=useCallback(async()=>{
     const [list,groups,folders]=await Promise.all([fetch("/api/conversations?provider=orbit"),fetch("/api/courses"),fetch("/api/projects")]);
-    if(groups.ok)setCourseGroups((await groups.json()).courses??[]);
+    if(groups.ok){const data=await groups.json();setCourseGroups(data.courses??[]);setArchivedCourseIds(new Set((data.archived??[]).map((c:{id:string})=>c.id)));}
     if(folders.ok)setCourseFolders((await folders.json()).projects??[]);
     if(list.ok) setChats((await list.json()).conversations??[]);
   },[]);
   useEffect(() => {
     const changed = (event: Event) => {
-      const id = (event as CustomEvent<{ deletedId?: string }>).detail?.deletedId;
-      if (!id) return;
+      const detail = (event as CustomEvent<{ deletedId?: string; coursesChanged?: boolean }>).detail;
+      const id = detail?.deletedId;
+      if (!id && !detail?.coursesChanged) return;
       setCourse(current => current?.id === id ? null : current);
       setFolderFilter(current => current?.id === id ? null : current);
       void refresh().catch(() => setError("Could not refresh Orbit chats."));
@@ -384,7 +387,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
         </button>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-2">
-        <CourseChatTree storageKey="orbit-course-tree" courses={courseGroups} folders={courseFolders} chats={chats} activeId={active} disabled={busy||loading}
+        <CourseChatTree storageKey="orbit-course-tree" courses={courseGroups} folders={courseFolders} chats={chats.filter(c=>!archivedCourseIds.has(c.projectId??''))} activeId={active} disabled={busy||loading}
           onCourse={openFolder} onSection={folder=>openFolder(folder)} onChat={chat=>{const parent=courseGroups.find(c=>c.id===chat.projectId);setFolderFilter(parent??null);const section=courseFolders.find(f=>f.id===chat.sectionFolderId);setDraftFolder(section?{id:section.id,name:section.name}:null);void openChat(chat.id);}} />
         <FolderBrowser userId={userId} standaloneOnly disabled={busy||loading} onOpen={openFolder}/>
         <SidebarSection storageKey="orbit-recents" title="Chats" actionVisible

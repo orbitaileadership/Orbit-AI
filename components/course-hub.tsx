@@ -69,10 +69,60 @@ export function DeleteCourseDialog({ course, onDelete, onClose }: { course: Cour
   </dialog>;
 }
 
+/** Short confirmation for archiving a course (reversible, so no typed name). Same modal pattern as DeleteCourseDialog. */
+export function ArchiveCourseDialog({ course, onArchive, onClose }: { course: Course; onArchive: () => Promise<void>; onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null), sending = useRef(false), retry = useRef<HTMLButtonElement>(null);
+  const [pending, setPending] = useState(false), [error, setError] = useState('');
+  useEffect(() => { const d = ref.current; if (d && !d.open) d.showModal(); return () => d?.close(); }, []);
+  useEffect(() => { if (error) retry.current?.focus(); }, [error]);
+  const submit = async () => {
+    if (sending.current) return;
+    sending.current = true; setPending(true); setError('');
+    try { await onArchive(); } catch (e) { setError(e instanceof Error ? e.message : 'Nothing changed. Please try again.'); sending.current = false; setPending(false); }
+  };
+  const closed = () => { const d = ref.current; if (!d || d.open) return; if (sending.current) d.showModal(); else onClose(); };
+  return <dialog ref={ref} className="workspace-dialog hub-delete-dialog" aria-busy={pending} aria-labelledby="archive-course-title" aria-describedby="archive-course-summary" aria-modal="true" onCancel={e => { e.preventDefault(); if (!sending.current) onClose(); }} onClose={closed}>
+    <form onSubmit={e => { e.preventDefault(); void submit(); }}>
+      <header><h2 id="archive-course-title">Archive {course.name}?</h2></header>
+      <div id="archive-course-summary">
+        <p className="hub-archive-lead">The course leaves your active lists: All courses, the course sidebar, Dashboard, Calendar and chat course lists.</p>
+        <ul className="hub-delete-effects">
+          <li>Nothing is deleted. Its sections, files and chats are kept.</li>
+          <li>Its chats stay in your chat history.</li>
+          <li>You can restore it any time from Archived courses at the bottom of All courses.</li>
+        </ul>
+      </div>
+      {pending && <p role="status" className="hub-delete-status"><span className="hub-spinner" />Archiving course…</p>}
+      {error && <p role="alert" className="workspace-alert">{error}</p>}
+      <footer><span className="hub-grow" /><button type="button" className="hub-button" disabled={pending} onClick={onClose}>Cancel</button><button ref={retry} type="submit" className="hub-primary" disabled={pending} autoFocus>{pending ? 'Archiving…' : error ? 'Try again' : 'Archive course'}</button></footer>
+    </form>
+  </dialog>;
+}
+
+/** Restore button for an archived course, with its own progress and error state. */
+function RestoreCourse({ course, label, disabled, onRestore }: { course: Course; label: string; disabled: boolean; onRestore: () => Promise<void> }) {
+  const [pending, setPending] = useState(false), [error, setError] = useState('');
+  const sending = useRef(false), button = useRef<HTMLButtonElement>(null);
+  // The button is disabled while restoring, so put focus back on it after a failure.
+  useEffect(() => { if (error) button.current?.focus(); }, [error]);
+  const run = async () => {
+    if (sending.current) return;
+    sending.current = true; setPending(true); setError('');
+    try { await onRestore(); } catch (e) { setError(e instanceof Error ? e.message : 'Nothing changed. Please try again.'); } finally { sending.current = false; setPending(false); }
+  };
+  return <div className="hub-restore">
+    <button ref={button} type="button" className="hub-button" aria-label={error ? `Try again: restore ${course.name}` : `${pending ? 'Restoring…' : label} ${course.name}`} disabled={disabled || pending} onClick={() => void run()}>{pending ? 'Restoring…' : error ? 'Try again' : label}</button>
+    <span role="status" className="hub-restore-status">{pending ? 'Restoring…' : ''}</span>
+    {error && <p role="alert" className="workspace-alert">{error}</p>}
+  </div>;
+}
+
+const archivedOn = (at?: string | null) => at ? `Archived ${new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(at))}` : 'Archived';
+
 /** "Course options" menu on the course page header, following the chat row menu pattern. */
-function CourseOptions({ course, disabled, onDelete }: { course: Course; disabled: boolean; onDelete: () => Promise<void> }) {
-  const [open, setOpen] = useState(false), [confirming, setConfirming] = useState(false);
-  const root = useRef<HTMLDivElement>(null), trigger = useRef<HTMLButtonElement>(null), wasConfirming = useRef(false);
+function CourseOptions({ course, disabled, onDelete, onArchive }: { course: Course; disabled: boolean; onDelete: () => Promise<void>; onArchive?: () => Promise<void> }) {
+  const [open, setOpen] = useState(false), [confirming, setConfirming] = useState<'archive' | 'delete' | null>(null);
+  const root = useRef<HTMLDivElement>(null), trigger = useRef<HTMLButtonElement>(null), wasConfirming = useRef<typeof confirming>(null);
   // Return focus once the modal has closed and the page is no longer inert.
   useEffect(() => { if (wasConfirming.current && !confirming) trigger.current?.focus(); wasConfirming.current = confirming; }, [confirming]);
   useEffect(() => {
@@ -88,9 +138,11 @@ function CourseOptions({ course, disabled, onDelete }: { course: Course; disable
       <svg viewBox="0 0 16 16" width="18" height="18" aria-hidden><circle cx="3.5" cy="8" r="1.3" fill="currentColor" /><circle cx="8" cy="8" r="1.3" fill="currentColor" /><circle cx="12.5" cy="8" r="1.3" fill="currentColor" /></svg>
     </button>
     {open && <div role="menu" aria-label="Course options" className="hub-course-menu">
-      <button type="button" role="menuitem" className="hub-course-menu-danger" onClick={() => { setOpen(false); setConfirming(true); }}><HubIcon name="trash" size={16} />Delete course</button>
+      {onArchive && <button type="button" role="menuitem" onClick={() => { setOpen(false); setConfirming('archive'); }}><HubIcon name="book" size={16} />Archive course</button>}
+      <button type="button" role="menuitem" className="hub-course-menu-danger" onClick={() => { setOpen(false); setConfirming('delete'); }}><HubIcon name="trash" size={16} />Delete course</button>
     </div>}
-    {confirming && <DeleteCourseDialog course={course} onDelete={onDelete} onClose={() => setConfirming(false)} />}
+    {confirming === 'archive' && onArchive && <ArchiveCourseDialog course={course} onArchive={onArchive} onClose={() => setConfirming(null)} />}
+    {confirming === 'delete' && <DeleteCourseDialog course={course} onDelete={onDelete} onClose={() => setConfirming(null)} />}
   </div>;
 }
 
@@ -103,6 +155,10 @@ type HubProps = {
   onChatsChanged:()=>void; onStatus: (item: CourseItem, status: CourseItem['status']) => void; onCourse: (course: Course) => void; onRetryDetails: () => void;
   /** Permanently deletes the course; rejects with a message to show when it fails. */
   onDeleteCourse: (course: Course) => Promise<void>;
+  /** The student's archived courses, newest archive first. */
+  archived: Course[];
+  /** Archives (true) or restores (false) the course; rejects with a message to show when it fails. */
+  onArchiveCourse: (course: Course, archived: boolean) => Promise<void>;
   /** Starting view; only used by tests. Students always start on the Dashboard. */
   initialView?: 'home' | 'week' | 'library';
 };
@@ -112,9 +168,11 @@ export function CourseHub(p: HubProps) {
   const courses = p.courses.filter(c => Boolean(c.course_data));
   const [view, setView] = useState<'home' | 'week' | 'library'>(p.initialView ?? 'home'), [layout, setLayout] = useState<'grid' | 'list'>('grid');
   const [query, setQuery] = useState(''), [menu, setMenu] = useState(false);
-  // After a course is deleted, focus the All courses heading instead of leaving it on the removed dialog.
-  const focusHeading = useRef(false), heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => { if (focusHeading.current && !course && heading.current) { focusHeading.current = false; heading.current.focus(); } });
+  const archived = p.archived.filter(c => Boolean(c.course_data));
+  // After a course is deleted, archived or restored, focus the page heading instead of leaving focus on removed controls.
+  const focusHeading = useRef(false), heading = useRef<HTMLHeadingElement>(null), courseHeading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { const el = course ? courseHeading.current : heading.current; if (focusHeading.current && el) { focusHeading.current = false; el.focus(); } });
+  const restore = (c: Course) => async () => { await p.onArchiveCourse(c, false); focusHeading.current = true; };
   const [taskQuery, setTaskQuery] = useState(''), [status, setStatus] = useState('all');
   const items = course?.course_data?.items ?? [];
   const work = courses.flatMap(c => (c.course_data?.items ?? []).filter(i => i.kind !== 'topic' && i.status !== 'done').map(i => ({ c, i }))).sort((a, b) => (a.i.due ?? '9999').localeCompare(b.i.due ?? '9999'));
@@ -154,18 +212,28 @@ export function CourseHub(p: HubProps) {
           </> : <>
             <div className="hub-section-heading"><h2>{view === 'home' ? 'Your courses' : 'Course library'}</h2>{courses.length > 0 && <ViewToggle value={layout} onChange={setLayout} />}</div>
             {courses.length > 0 && <div className="hub-toolbar"><Search value={query} onChange={setQuery} label="Search courses" /><span className="hub-sort-label">Name · A–Z</span></div>}
-            {visibleCourses.length ? cards(visibleCourses) : <HubEmpty icon={courses.length ? 'search' : 'book'} title={courses.length ? 'No matching courses' : 'Your semester starts here'} action={<button className="hub-primary" onClick={() => courses.length ? setQuery('') : p.onImport()}>{courses.length ? 'Clear filters' : 'Create your first course'}</button>}>{courses.length ? 'Try a different course name.' : 'Create your first course to keep assignments, materials, and AI conversations together.'}</HubEmpty>}
+            {visibleCourses.length ? cards(visibleCourses) : !courses.length && archived.length ? <HubEmpty icon="book" title="No active courses" action={view === 'home' ? <button className="hub-primary" onClick={() => home('library')}>View archived courses</button> : <button className="hub-primary" disabled={busy} onClick={() => p.onImport()}>Create a course</button>}>{view === 'home' ? 'Your archived courses are in All courses, where you can restore them. You can also create a new course.' : 'Your archived courses are listed below. Restore one, or create a new course.'}</HubEmpty> : <HubEmpty icon={courses.length ? 'search' : 'book'} title={courses.length ? 'No matching courses' : 'Your semester starts here'} action={<button className="hub-primary" onClick={() => courses.length ? setQuery('') : p.onImport()}>{courses.length ? 'Clear filters' : 'Create your first course'}</button>}>{courses.length ? 'Try a different course name.' : 'Create your first course to keep assignments, materials, and AI conversations together.'}</HubEmpty>}
+            {view === 'library' && archived.length > 0 && <section className="hub-panel hub-archived" aria-labelledby="archived-courses-title">
+              <div className="hub-section-heading"><div><h2 id="archived-courses-title">Archived courses</h2><p>Hidden from your active lists. Nothing in them was deleted.</p></div><span className="hub-count">{archived.length}</span></div>
+              <ul className="hub-archived-list">{archived.map(c => <li key={c.id} className="hub-archived-row">
+                <CourseBadge course={c} size={32} />
+                <div className="hub-grow"><button type="button" className="hub-archived-name" disabled={busy} onClick={() => pick(c.id)}>{c.name}</button><small>{[c.course_data?.term, archivedOn(c.archived_at)].filter(Boolean).join(' · ')}</small></div>
+                <RestoreCourse course={c} label="Restore" disabled={busy} onRestore={restore(c)} />
+              </li>)}</ul>
+            </section>}
             {view === 'home' && work.length > 0 && <section className="hub-panel hub-agenda"><div className="hub-section-heading"><div><h2>On your horizon</h2><p>Your next assignments and exams across courses.</p></div></div>{work.slice(0, 4).map(w => task(w.c, w.i, true))}</section>}
           </>}
         </> : <>
           <div className="hub-breadcrumb"><button onClick={() => home('library')}>All courses</button><span>/</span><span>{course.course_data?.term || 'Course workspace'}</span></div>
-          <div className="hub-page-heading hub-course-heading"><CourseBadge course={course} size={56} /><div className="hub-grow"><h1>{course.name}</h1>{(course.course_data?.instructor || course.course_data?.schedule) && <p>{[course.course_data?.instructor, course.course_data?.schedule].filter(Boolean).join(' · ')}</p>}</div><CourseOptions key={course.id} course={course} disabled={busy} onDelete={async () => { await p.onDeleteCourse(course); focusHeading.current = true; setView('library'); setMenu(false); }} /></div>
+          <div className="hub-page-heading hub-course-heading"><CourseBadge course={course} size={56} /><div className="hub-grow"><h1 ref={courseHeading} tabIndex={-1}>{course.name}</h1>{(course.course_data?.instructor || course.course_data?.schedule) && <p>{[course.course_data?.instructor, course.course_data?.schedule].filter(Boolean).join(' · ')}</p>}</div><CourseOptions key={course.id} course={course} disabled={busy} onDelete={async () => { await p.onDeleteCourse(course); focusHeading.current = true; setView('library'); setMenu(false); }}
+            onArchive={course.archived_at ? undefined : async () => { await p.onArchiveCourse(course, true); focusHeading.current = true; setView('library'); setMenu(false); }} /></div>
+          {course.archived_at && <div className="hub-archived-banner" role="note"><p>This course is archived ({archivedOn(course.archived_at).toLowerCase()}). It’s hidden from your active lists; nothing in it was deleted.</p><RestoreCourse course={course} label="Restore course" disabled={busy} onRestore={restore(course)} /></div>}
           <nav className="hub-tabs" aria-label="Course sections">{tabs.map(t => <button key={t.label} aria-current={tab === t.label ? 'page' : undefined} onClick={() => { p.onTab(t.label); p.onItem(null); }}><HubIcon name={t.icon} size={17} />{t.label}</button>)}<span className="hub-grow"/>{['Syllabus'].map(label=><button key={label} aria-current={tab===label?'page':undefined} onClick={()=>{p.onTab(label);p.onItem(null);}}>{label==='Syllabus'?'Course details':label}</button>)}</nav>
           <div className="hub-content" key={`${course.id}-${tab}`}>
           {tab === 'Dashboard' && <>
             <div className="hub-overview-grid"><section className="hub-panel"><div className="hub-section-heading"><h2>Key tasks</h2><button className="hub-link" onClick={() => p.onTab('Graded Sections')}>View all →</button></div>{groupByDue(work.filter(w=>w.c.id===course.id),w=>w.i.due).map(group=><div key={group.label}><h3 className="workspace-task-group">{group.label}</h3>{group.rows.slice(0,3).map(w=>task(course,w.i))}</div>)}{!work.some(w => w.c.id === course.id) && <HubEmpty icon="check" title="Nothing outstanding">Add assignments or review your syllabus to plan what comes next.</HubEmpty>}</section>
             <section className="hub-panel hub-course-info"><h2>Course at a glance</h2><ProgressBar course={course} /><dl>{(['instructor', 'schedule', 'officeHours'] as const).map(k => <div key={k}><dt>{k === 'officeHours' ? 'Office hours' : k === 'instructor' ? 'Instructor' : 'Class schedule'}</dt><dd>{course.course_data?.[k] || 'Not added yet'}</dd></div>)}</dl><button className="hub-button" disabled={busy} onClick={() => p.onEdit(course)}>Edit course details</button></section></div>
-            <CourseCalendar courses={courses} courseId={course.id} onSection={openItem} active={p.active}/>
+            <CourseCalendar courses={course.archived_at ? [...courses, course] : courses} courseId={course.id} onSection={openItem} active={p.active}/>
           </>}
           {tab === 'Graded Sections' && (item ? <>
             <button className="hub-link" onClick={() => p.onItem(null)}>← Graded Sections</button><div className="hub-assignment-header"><div><span className="hub-label">{item.kind === 'exam' ? 'Exam workspace' : 'Assignment workspace'}</span><h2>{item.title}</h2><p>{item.due ? `Due ${item.due}` : 'Date unconfirmed'}{item.weight ? ` · ${item.weight} of grade` : ''}</p></div><label className="hub-status-label" data-status={item.status}><span>Progress</span><select className="hub-select" disabled={busy} aria-label="Assignment progress" value={item.status} onChange={e => p.onStatus(item, e.target.value as CourseItem['status'])}><option value="todo">Not started</option><option value="doing">In progress</option><option value="done">Completed</option></select></label></div>
