@@ -18,14 +18,18 @@ export async function courseEvidenceFiles(
   return ids;
 }
 
-/** Placement can change; reviewed references belong to courses, not to a file's current folder. */
-export async function ownedCourseEvidenceFiles(db: SupabaseClient, userId: string) {
-  const courses = await db.from('projects').select('syllabus_id,course_data', { count: 'exact' }).eq('user_id', userId);
+/**
+ * Placement can change; reviewed references belong to courses, not to a file's current folder.
+ * `exceptProjectIds` leaves out projects that are being deleted, so their own evidence is not retained.
+ */
+export async function ownedCourseEvidenceFiles(db: SupabaseClient, userId: string, exceptProjectIds: string[] = []) {
+  const courses = await db.from('projects').select('id,syllabus_id,course_data', { count: 'exact' }).eq('user_id', userId);
   if (courses.error) throw courses.error;
   // Supabase caps result sets. Never authorize a destructive action from a partial inventory.
   if (courses.count != null && courses.count > (courses.data?.length ?? 0)) throw new Error('Incomplete course inventory');
   const retained = new Set<string>();
   for (const course of courses.data ?? []) {
+    if (exceptProjectIds.includes(course.id as string)) continue;
     for (const id of await courseEvidenceFiles(db, userId, course)) retained.add(id);
   }
   return retained;

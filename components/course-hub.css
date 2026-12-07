@@ -221,3 +221,25 @@
 }
 
 .hub-sort-label { color: var(--ink-muted); font-size: 12px; white-space: nowrap; padding: 10px 0; }
+/* Course options menu and delete confirmation (existing tokens only). */
+.hub-course-options { position: relative; align-self: flex-start; flex-shrink: 0; }
+.hub-course-options .hub-icon-button { width: 44px; height: 44px; border-radius: 12px; color: var(--ink); }
+.hub-course-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 40; width: 208px; padding: 4px; border: 1px solid var(--line); border-radius: 12px; background: var(--composer); box-shadow: var(--elev-menu); }
+.hub-course-menu button { display: flex; width: 100%; align-items: center; gap: 10px; min-height: 40px; padding: 8px 10px; border-radius: 8px; font-size: 14px; text-align: left; color: var(--ink); }
+.hub-course-menu .hub-course-menu-danger { color: var(--danger); }
+.hub-course-menu .hub-course-menu-danger:hover, .hub-course-menu .hub-course-menu-danger:focus-visible { background: var(--danger-surface); }
+.hub-course-menu button:focus-visible, .hub-course-options .hub-icon-button:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.hub-delete-dialog h2 { overflow-wrap: anywhere; }
+.hub-delete-dialog .hub-delete-warning { margin-top: 12px; font-size: 14px; font-weight: 600; color: var(--danger); }
+.hub-delete-effects { margin: 12px 0 0; padding-left: 20px; list-style: disc; font-size: 14px; line-height: 1.6; color: var(--ink); }
+.hub-delete-dialog label strong { overflow-wrap: anywhere; }
+.hub-delete-status { display: flex; align-items: center; font-size: 13px; color: var(--ink); }
+.hub-button.hub-danger-button { color: var(--danger); border-color: var(--danger); font-weight: 600; }
+.hub-button.hub-danger-button:hover:not(:disabled) { background: var(--danger-surface); border-color: var(--danger); }
+.courses-hub .hub-delete-dialog:not([aria-busy=true]) button:disabled { cursor: not-allowed; }
+/* The dialog renders inside .hub-page-heading, whose paragraph rule would otherwise win. */
+.courses-hub .hub-delete-dialog p.hub-delete-warning { color: var(--danger); margin-top: 12px; font-size: 14px; font-weight: 600; }
+.courses-hub .hub-delete-dialog p.hub-delete-status { color: var(--ink); margin-top: 12px; font-size: 13px; }
+.hub-page-heading h1:focus { outline: none; }
+.hub-page-heading h1:focus-visible { outline: 2px solid var(--brand); outline-offset: 4px; }
+.courses-hub .hub-delete-dialog p.workspace-alert { color: var(--ink); }
