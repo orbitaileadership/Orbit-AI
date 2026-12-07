@@ -32,10 +32,12 @@ export function courseNameMatches(typed: string, name: string) { const t = confi
 
 /** Typed-name confirmation for permanently deleting a course. Uses the native modal dialog, like the calendar event editor. */
 export function DeleteCourseDialog({ course, onDelete, onClose }: { course: Course; onDelete: () => Promise<void>; onClose: () => void }) {
-  const ref = useRef<HTMLDialogElement>(null), sending = useRef(false);
+  const ref = useRef<HTMLDialogElement>(null), sending = useRef(false), retry = useRef<HTMLButtonElement>(null);
   const [typed, setTyped] = useState(''), [pending, setPending] = useState(false), [error, setError] = useState('');
   useEffect(() => { const d = ref.current; if (d && !d.open) d.showModal(); return () => d?.close(); }, []);
   const matches = courseNameMatches(typed, course.name);
+  // The input and buttons were disabled during the request, so focus fell to the page; put it on Try again so Enter retries.
+  useEffect(() => { if (error) retry.current?.focus(); }, [error]);
   const submit = async () => {
     if (!matches || sending.current) return;
     sending.current = true; setPending(true); setError('');
@@ -62,7 +64,7 @@ export function DeleteCourseDialog({ course, onDelete, onClose }: { course: Cour
       </label>
       {pending && <p role="status" className="hub-delete-status"><span className="hub-spinner" />Deleting course…</p>}
       {error && <p role="alert" className="workspace-alert">{error}</p>}
-      <footer><span className="hub-grow" /><button type="button" className="hub-button" disabled={pending} onClick={onClose}>Cancel</button><button type="submit" className="hub-button hub-danger-button" disabled={!matches || pending}>{pending ? 'Deleting…' : error ? 'Try again' : 'Delete course'}</button></footer>
+      <footer><span className="hub-grow" /><button type="button" className="hub-button" disabled={pending} onClick={onClose}>Cancel</button><button ref={retry} type="submit" className="hub-button hub-danger-button" disabled={!matches || pending}>{pending ? 'Deleting…' : error ? 'Try again' : 'Delete course'}</button></footer>
     </form>
   </dialog>;
 }
