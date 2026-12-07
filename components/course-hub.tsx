@@ -30,12 +30,14 @@ type HubProps = {
   onChat: () => void; onLaunch: (launch: CourseLaunch) => void; onCreate: () => void; onImport: (course?: Course) => void; onEdit: (course: Course) => void;
   onUpload: (files: File[]) => void; onOpenFile: (id: string) => void; onRemoveFile: (file: CourseFile) => void; onSource: (id: string) => void;
   onChatsChanged:()=>void; onStatus: (item: CourseItem, status: CourseItem['status']) => void; onCourse: (course: Course) => void; onRetryDetails: () => void;
+  /** Starting view; only used by tests. Students always start on the Dashboard. */
+  initialView?: 'home' | 'week' | 'library';
 };
 
 export function CourseHub(p: HubProps) {
   const { course, files, item, tab, ai, busy } = p;
   const courses = p.courses.filter(c => Boolean(c.course_data));
-  const [view, setView] = useState<'home' | 'week' | 'library'>('home'), [layout, setLayout] = useState<'grid' | 'list'>('grid');
+  const [view, setView] = useState<'home' | 'week' | 'library'>(p.initialView ?? 'home'), [layout, setLayout] = useState<'grid' | 'list'>('grid');
   const [query, setQuery] = useState(''), [menu, setMenu] = useState(false);
   const [taskQuery, setTaskQuery] = useState(''), [status, setStatus] = useState('all');
   const items = course?.course_data?.items ?? [];
@@ -66,7 +68,7 @@ export function CourseHub(p: HubProps) {
       </aside>
       <main className="hub-main" aria-busy={p.loading}>
         {p.loading ? <div className="hub-loading" role="status"><span className="hub-spinner" />Loading your workspace…<div className="hub-skeleton-grid">{[0, 1, 2].map(n => <div key={n} className="pending-line" />)}</div></div> : !course ? <>
-          <div className="hub-page-heading"><div><h1>{view === 'home' ? 'Dashboard' : view === 'week' ? 'Your calendar' : 'All courses'}</h1>{view !== 'home' && <p>{view === 'week' ? 'See what’s coming up and pick your next step.' : 'Everything you need for each class, in one place.'}</p>}</div>{view !== 'home' && <button className="hub-primary" disabled={busy} onClick={p.onCreate}><HubIcon name="plus" size={18} />Create course</button>}</div>
+          <div className="hub-page-heading"><div><h1>{view === 'home' ? 'Dashboard' : view === 'week' ? 'Your calendar' : 'All courses'}</h1>{view !== 'home' && <p>{view === 'week' ? 'See what’s coming up and pick your next step.' : 'Everything you need for each class, in one place.'}</p>}</div>{view !== 'home' && !(view === 'library' && !courses.length) && <button className="hub-primary" disabled={busy} onClick={p.onCreate}><HubIcon name="plus" size={18} />Create course</button>}</div>
           {view==='home'&&work.length>0&&<div className="workspace-dashboard-priorities">{[{label:'Overdue',rows:work.filter(w=>w.i.due&&daysUntil(w.i.due)<0)},{label:'Today',rows:work.filter(w=>w.i.due&&daysUntil(w.i.due)===0)},{label:'Coming up',rows:work.filter(w=>w.i.due&&daysUntil(w.i.due)>0)}].map(group=><section className="hub-panel" data-priority={group.label} key={group.label}><div className="hub-section-heading"><h2>{group.label}</h2><span className="hub-count">{group.rows.length}</span></div>{group.rows.slice(0,3).map(w=>task(w.c,w.i,true))}{!group.rows.length&&<p className="hub-muted">Nothing here right now.</p>}</section>)}</div>}
           {view === 'home' && <div className="hub-quick-actions"><button className="hub-quick-action hub-quick-featured" disabled={busy} onClick={() => p.onImport()}><span className="hub-action-icon"><HubIcon name="upload" size={23} /></span><span><strong>Start with a syllabus</strong><small>Upload, review, and organize your course.</small></span><HubIcon name="arrow" size={18} /></button><button className="hub-quick-action" disabled={busy} onClick={p.onCreate}><span className="hub-action-icon"><HubIcon name="plus" size={23} /></span><span><strong>Create a course</strong><small>Build your workspace as you go.</small></span></button></div>}
           {view === 'week' ? <>
@@ -74,9 +76,9 @@ export function CourseHub(p: HubProps) {
             <div className="hub-stats">{[{ title: 'Due in the next 7 days', n: work.filter(w => w.i.due && daysUntil(w.i.due) >= 0 && daysUntil(w.i.due) < 7).length }, { title: 'Overdue', n: work.filter(w => w.i.due && daysUntil(w.i.due) < 0).length }, { title: 'Needs a date', n: work.filter(w => !w.i.due).length }].map(s => <div className="hub-panel" key={s.title}><span>{s.title}</span><strong>{s.n}</strong></div>)}</div>
             {work.length ? groupByDue(work, w => w.i.due).map(g => <section className="hub-panel hub-agenda" key={g.label}><div className="hub-section-heading"><h2>{g.label}</h2><span className="hub-count">{g.rows.length}</span></div>{g.rows.map(w => task(w.c, w.i, true))}</section>) : <HubEmpty icon="check" title="Room to breathe" action={<button className="hub-button" onClick={() => home('library')}>Browse courses</button>}>There are no unfinished assignments or exams. Add or review deadlines inside a course.</HubEmpty>}
           </> : <>
-            <div className="hub-section-heading"><h2>{view === 'home' ? 'Your courses' : 'Course library'}</h2><ViewToggle value={layout} onChange={setLayout} /></div>
-            <div className="hub-toolbar"><Search value={query} onChange={setQuery} label="Search courses" /><span className="hub-sort-label">Name · A–Z</span></div>
-            {visibleCourses.length ? cards(visibleCourses) : <HubEmpty icon={courses.length ? 'search' : 'book'} title={courses.length ? 'No matching courses' : 'Your semester starts here'} action={<button className="hub-primary" onClick={() => courses.length ? setQuery('') : p.onImport()}>{courses.length ? 'Clear filters' : 'Upload a syllabus'}</button>}>{courses.length ? 'Try a different course name.' : 'Create your first course to keep assignments, materials, and AI conversations together.'}</HubEmpty>}
+            <div className="hub-section-heading"><h2>{view === 'home' ? 'Your courses' : 'Course library'}</h2>{courses.length > 0 && <ViewToggle value={layout} onChange={setLayout} />}</div>
+            {courses.length > 0 && <div className="hub-toolbar"><Search value={query} onChange={setQuery} label="Search courses" /><span className="hub-sort-label">Name · A–Z</span></div>}
+            {visibleCourses.length ? cards(visibleCourses) : <HubEmpty icon={courses.length ? 'search' : 'book'} title={courses.length ? 'No matching courses' : 'Your semester starts here'} action={<button className="hub-primary" onClick={() => courses.length ? setQuery('') : p.onImport()}>{courses.length ? 'Clear filters' : 'Create your first course'}</button>}>{courses.length ? 'Try a different course name.' : 'Create your first course to keep assignments, materials, and AI conversations together.'}</HubEmpty>}
             {view === 'home' && work.length > 0 && <section className="hub-panel hub-agenda"><div className="hub-section-heading"><div><h2>On your horizon</h2><p>Your next assignments and exams across courses.</p></div></div>{work.slice(0, 4).map(w => task(w.c, w.i, true))}</section>}
           </>}
         </> : <>

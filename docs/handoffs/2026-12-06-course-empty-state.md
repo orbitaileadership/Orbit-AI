@@ -1,0 +1,21 @@
+# Task handoff — course list empty state shows one clear action (#131)
+
+- Date / owner: 2026-12-06 / Noah (feature #131, Slack channel `course-empty-state`)
+- Status: PR 1 awaiting merge (reviewer PASS, auto-merge requested once required checks pass)
+- Task and acceptance criteria: When a student has no courses, the Courses Dashboard ("Your courses") and All courses views show one clear "Create your first course" action, with no search box, sort label, grid/list toggle or duplicate "Create course" heading button. With courses, search, sort, toggle and the heading button stay as before. Loading and no-match states unchanged. Full checklist: `docs/reviews/feature-131-course-empty-state-1.md`.
+- Repository / branch / exact commit or PR: orbitaileadership/Orbit-AI, `feature/131-course-empty-state-1`; code at `b0dde5a`, review PASS at `2ad6c51`; PR link in `docs/reviews/feature-131-course-empty-state-1-pr.md` once opened.
+- Working tree: clean after the docs commit.
+- What changed and why (brief): `components/course-hub.tsx` hides the search toolbar and layout toggle when there are zero courses, hides the "Create course" heading button on All courses when there are zero courses, and relabels the empty-state button from "Upload a syllabus" to "Create your first course" (it still opens the existing syllabus/manual-create dialog). Adds a test-only `initialView?` prop (defaults to `'home'`). New `components/course-hub.test.tsx` (5 tests).
+- Important decisions and their approval source: Button keeps calling `onImport()` (existing dialog offers syllabus upload and manual entry), so no new flow. Test-only `initialView` prop allowed by checklist item 13. Decided by the feature session under AGENTS.md "Features" step 7.
+- Relevant source files / documents / service records: `components/course-hub.tsx`, `components/course-hub.test.tsx`, `docs/reviews/feature-131-course-empty-state-1.md`, `docs/reviews/feature-131-course-empty-state-1-tester.md`.
+- Checks actually run and results; distinguish synthetic/local from live: Local only, on this worktree (Windows). `npm run lint` exit 0; `npm run typecheck` exit 0; `env -u TAVILY_API_KEY npm test` 1365/1365 passed, exit 0 (with `TAVILY_API_KEY` set, 4 pre-existing failures in `app/api/chat/route.test.ts`, untouched by this diff); `npm run build` exit 0. Student-tester: phone 375×812 and desktop 1280×800, light and dark, signed-in screens via a fake-fetch harness outside the repo with synthetic accounts; signed-out API checks on the real dev server (401s). No live model calls.
+- Database state: no migration, no database change.
+- Release state: not deployed. Vercel deploys `main` after auto-merge.
+- Known risks or unverified behavior: Signed-in flows were tested with a fake-fetch harness, not a real Supabase session; no real two-account RLS check (the diff touches no API, query or auth code). Not checked in staging.
+- Rollback/recovery: Revert the squash-merge commit on `main` (UI-only change, no data impact).
+- Next action and owner:
+  - Follow-up PR (pre-existing on `main`, found by tester and reviewer): when the course load fails, `components/course-workspace.tsx` leaves `courses` empty, so `CourseHub` shows the zero-course empty state (now "Create your first course") under the error banner, with raw "Failed to fetch" text. Suggest a separate PR that passes a load-error flag to `CourseHub` and shows a retry state with student-friendly text. Owner: feature session / Noah.
+  - Non-blocking test tightening: `components/course-hub.test.tsx:41` home view could check `buttonLabels(html)` instead of `toContain("Create your first course")`, which also matches body copy. Owner: next PR touching this file.
+  - Check the empty state in staging with a fresh synthetic account. Owner: Noah.
+  - No change needed to `docs/CURRENT_STATE.md` or `docs/DECISIONS.md`.
+- Authorization still needed: none (safe change; no Needs-a-human areas).
