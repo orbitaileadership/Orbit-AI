@@ -96,3 +96,83 @@ Note for the human owners (not blocking): this is a permanent, user-initiated de
 ### Round 0 — 2026-12-07
 
 Checklist written on `feature/133-course-archive-1` before any application code. Classification: safe. Implementation, tester report and checks pending.
+
+### Round 1 — 2026-12-07 — commit `509565d` (implementation `46747c3`, tester report `509565d`)
+
+**Verdict: CHANGES_REQUESTED**
+
+No HUMAN REVIEW REQUIRED paths are touched: no `lib/auth`, `proxy.ts`, `app/login`, `app/signup`, `lib/billing`, `config/economics.ts`, reserve/settle code, `supabase/migrations` or live paid model calls. The PR stays on the safe path.
+
+#### Checks run by the reviewer (on `509565d`, with the tester's 3 uncommitted failing tests in the worktree)
+
+- `npm run lint`: pass (exit 0).
+- `npm run typecheck`: pass (`next typegen && tsc --noEmit`, exit 0).
+- `env -u TAVILY_API_KEY npm test`: 1379 passed, 3 failed (138 files, 2 failing). The 3 failures are exactly the tester's new tests for bugs 1 and 4: `app/api/courses/[id]/route.test.ts` "keeps a plain folder the student linked to the course", and `components/course-hub.test.tsx` "accepts a straight apostrophe for a curly one" and "accepts the same accented name in either Unicode form". The 4 known `app/api/chat/route.test.ts` failures do not appear with `TAVILY_API_KEY` unset.
+- `npm run build`: pass (exit 0).
+
+#### Scope
+
+`git diff --stat origin/main...HEAD`: 11 files. All are the change, its tests, the review file or the tester report, except two outside the checklist's file list, both accepted by the feature session and both confirmed correct:
+
+- `lib/courses/evidence.ts`: optional `exceptProjectIds` (default `[]`) on `ownedCourseEvidenceFiles`, plus `id` in the select. The three existing callers (`app/api/projects/[id]/route.ts`, `app/api/files/[id]/route.ts`, `app/api/conversations/[id]/route.ts`) pass no third argument, so their behaviour is unchanged; the incomplete-inventory throw still runs before the exclusion. Needed for item 2.
+- `app/chat/chat-app.tsx:432`: drops the deleted course from `courseProjects` on `orbit:folders-changed` `deletedId`. The same listener already refetches `/api/projects`, so deleted section folders also leave the sidebar. For a folder delete (the existing caller) the id is not a course, so the filter is a no-op. Needed for item 20.
+
+No harnesses, screenshots, logs, configs or dependencies committed. No raw colours.
+
+#### Required changes (most serious first)
+
+1. `app/api/courses/[id]/route.ts:45` — **Data loss (tester bug 1, major).** The route treats every `is_folder` row with `parent_course_id = id` as a graded section, so a folder the student made and linked to the course (chat sidebar → New folder with a Course, or `PATCH /api/projects/:id` with `courseId`) is permanently deleted with its files. This contradicts the dialog text and the previous documented behaviour (detach). Done looks like: only folders whose id appears in this course's `course_data.items[].folderId` (and that are owned, `is_folder = true`, `parent_course_id = id`) are deleted with their files; every other linked folder and its files are left untouched (the existing `on delete set null` on `parent_course_id` detaches them, or the route detaches them explicitly before deleting the course); they are not in the file inventory or `exceptProjectIds`. The tester's route test "deletes the graded section but keeps a plain folder the student linked to the course, and its files" passes. Update `docs/COURSE_WORKSPACE.md:69` to say graded-section folders are deleted and other linked folders are detached, and add one line to the dialog list at `components/course-hub.tsx:47`–`49` that the student's own folders linked to the course are kept.
+2. `components/course-hub.tsx:41` — **Dialog can close mid-delete and the feature becomes stuck (tester bug 3).** A second Escape (or likely an Android back gesture) closes the native `<dialog>` despite `preventDefault`, so the progress status and any error alert are never seen, and `confirming` stays `true`, so Course options → Delete course does nothing until the student leaves the page. Done looks like: the dialog's `close` event is synced to React state (or the dialog is reopened with `showModal()` while a request is in flight), so the student always sees the progress and the result/Try again, and the menu item always reopens the dialog. Checklist items 18 and 19.
+3. `components/course-hub.tsx:81` (and `:33`) — **Focus is not returned (tester bug 2).** `trigger.current?.focus()` runs while the modal dialog is still open and the page is inert, then the cleanup `d.close()` restores focus to the removed menu item, leaving focus on `<body>` after Cancel and Escape. Done looks like: after Cancel or Escape, `document.activeElement` is the Course options button (for example close the dialog first, then focus the trigger after the unmount, such as in an effect on `confirming` becoming false); after a successful delete, focus lands on a sensible element on All courses (for example the page heading or the first course), not `<body>`. Checklist items 17 and 22.
+4. `components/course-hub.tsx:27` — **Name match fails for curly apostrophes and decomposed accents (tester bug 4).** Done looks like: both sides are normalized to NFC and `’‘` fold to `'`, `“”` to `"`, before the trimmed comparison; letter case still counts and the rule in the doc comment and PR description says so. The tester's two `components/course-hub.test.tsx` tests pass.
+5. `components/course-hub.tsx:52` and `components/course-hub.css:233` — **Label wraps into three lines and the warning is not in the danger colour (tester bug 5).** `.workspace-dialog label` is a flex column, so the label renders as "Type the course name," / name / ", to confirm"; an existing dialog paragraph rule overrides `color: var(--danger)` on `.hub-delete-warning`. Done looks like: the label reads as one sentence (for example "Type **<name>** to confirm", with the text in one inline element so the flex column does not split it), and the warning's computed colour is `--danger` in light and dark with contrast at least 4.5:1 (raise specificity using existing tokens only; no raw colours).
+
+#### Suggestions (not blocking)
+
+- `app/api/courses/[id]/route.ts:66`–`73`: `files.project_id` is `on delete cascade` (`0002_files_courses.sql:36`), so a file uploaded to the course between the inventory and the final row delete would lose its row without its storage object being removed. The folder delete has the same window, so this is not a regression; mention it in the PR description's known limits.
+- The PR description must state the state left on a storage failure (item 11): kept files are already detached before storage removal, matching folder delete ordering.
+
+#### Checklist status
+
+| # | Status | Evidence |
+|---|---|---|
+| 1 | Met | Route test "deletes the course, its section folders and their files, storage first". |
+| 2 | Met | `exceptProjectIds` in `lib/courses/evidence.ts`; covered in the success route test. Must stay met after fix 1. |
+| 3 | Met | Route test "keeps chat attachments and other courses' evidence, detached from the course". |
+| 4 | Met | Same route test. |
+| 5 | Partly | Route does not touch `conversations`/`messages` (diff; route test "does not touch chats or messages"); FKs `0001` and `0024` are `on delete set null`. Tester saw former chats open only against a stub; a further turn in a former section chat is not verified. Not verifiable here without a database: needs staging. |
+| 6 | Met by diff | Route does not touch calendar events; `0022` is `on delete set null`. UI display after delete not verified (stub limitation). |
+| 7 | Met | Route test "returns 404 and changes nothing for another student's course". |
+| 8 | Met | Route test "returns 404 for a malformed id". |
+| 9 | Met | Route test "refuses a folder id". |
+| 10 | Met | Route tests for incomplete file and evidence inventories. |
+| 11 | Met | Route test "keeps the course and section rows when storage removal fails"; PR description still to state the detach-first state. |
+| 12 | Met | `requireAppUser` first line; tester got 401 signed out on the real server. |
+| 13 | Met | Only `not_found`, `load_failed`, `delete_failed` via `json`/`dbError`; no logging added. |
+| 14 | Met | Tester: menu attributes, Escape and outside click at both sizes. |
+| 15 | Not met | Content is present, but the list misdescribes what happens to student-made linked folders (fix 1). |
+| 16 | Not met | Fix 4. |
+| 17 | Not met | Fix 3. |
+| 18 | Not met | Fix 2 (status hidden after double Escape); otherwise met with single click/double click. |
+| 19 | Not met | Fix 2 (error can be silent); otherwise met for offline and 500. |
+| 20 | Met (stub-backed) | Tester saw the course leave every list without reload; `chat-app.tsx` and `orbit-chat.tsx` listeners confirmed by code. |
+| 21 | Met | Tester: no overflow at 375×812 or 1280×800, both themes. |
+| 22 | Not met | Fix 3 (focus lost). |
+| 23 | Not met | Tokens only and contrast passes, but the warning does not render in the danger token (fix 5). |
+| 24 | Partly | Route test for item 7; no live two-account RLS check (production database in `.env.local`, no local Supabase). Needs staging. |
+| 25 | Met | See Scope. |
+| 26 | Not met | 3 failing tests on real bugs. |
+| 27 | Not met | 5 open tester bugs. |
+| 28 | Pending | After PASS. |
+
+#### Safeguards
+
+- Server-side secrets: met (no client secrets; storage removal in the route).
+- No student message content in logs: met (no logging added).
+- Ownership and RLS: met in the route (every query and mutation scoped by `user_id` and `is_folder`); live RLS not verifiable here.
+- Destructive-action safety: inventory and storage-first ordering met; **not met** for which folders are deleted (fix 1).
+- Reserve → call → reconcile: not applicable (no billable call).
+- No dropped history: met by diff (chats not touched).
+- Truthful citations: met (other courses' evidence retained).
+- Payments disabled, config in `config/`: untouched.
+- Design tokens: met (existing tokens only); fix 5 for the intended colour.
