@@ -117,7 +117,7 @@ function RestoreCourse({ course, label, disabled, onRestore }: { course: Course;
   </div>;
 }
 
-const archivedOn = (at?: string | null) => at ? `Archived ${new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(at))}` : 'Archived';
+const archivedOn = (at?: string | null, word = 'Archived') => at ? `${word} ${new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(at))}` : word;
 
 /** "Course options" menu on the course page header, following the chat row menu pattern. */
 function CourseOptions({ course, disabled, onDelete, onArchive }: { course: Course; disabled: boolean; onDelete: () => Promise<void>; onArchive?: () => Promise<void> }) {
@@ -175,7 +175,9 @@ export function CourseHub(p: HubProps) {
   const restore = (c: Course) => async () => { await p.onArchiveCourse(c, false); focusHeading.current = true; };
   const [taskQuery, setTaskQuery] = useState(''), [status, setStatus] = useState('all');
   const items = course?.course_data?.items ?? [];
-  const work = courses.flatMap(c => (c.course_data?.items ?? []).filter(i => i.kind !== 'topic' && i.status !== 'done').map(i => ({ c, i }))).sort((a, b) => (a.i.due ?? '9999').localeCompare(b.i.due ?? '9999'));
+  const unfinished = (list: Course[]) => list.flatMap(c => (c.course_data?.items ?? []).filter(i => i.kind !== 'topic' && i.status !== 'done').map(i => ({ c, i }))).sort((a, b) => (a.i.due ?? '9999').localeCompare(b.i.due ?? '9999'));
+  // Cross-course views (Dashboard, Calendar, On your horizon) use active courses only; a course page uses its own items, archived or not.
+  const work = unfinished(courses), courseWork = course ? unfinished([course]) : [];
   const visibleCourses = courses.filter(c => c.name.toLowerCase().includes(query.toLowerCase())).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
   const home = (next: typeof view) => { p.onPick(null); setView(next); setMenu(false); };
   const pick = (id: string) => { p.onPick(id); setMenu(false); setTaskQuery(''); setStatus('all'); };
@@ -227,11 +229,11 @@ export function CourseHub(p: HubProps) {
           <div className="hub-breadcrumb"><button onClick={() => home('library')}>All courses</button><span>/</span><span>{course.course_data?.term || 'Course workspace'}</span></div>
           <div className="hub-page-heading hub-course-heading"><CourseBadge course={course} size={56} /><div className="hub-grow"><h1 ref={courseHeading} tabIndex={-1}>{course.name}</h1>{(course.course_data?.instructor || course.course_data?.schedule) && <p>{[course.course_data?.instructor, course.course_data?.schedule].filter(Boolean).join(' · ')}</p>}</div><CourseOptions key={course.id} course={course} disabled={busy} onDelete={async () => { await p.onDeleteCourse(course); focusHeading.current = true; setView('library'); setMenu(false); }}
             onArchive={course.archived_at ? undefined : async () => { await p.onArchiveCourse(course, true); focusHeading.current = true; setView('library'); setMenu(false); }} /></div>
-          {course.archived_at && <div className="hub-archived-banner" role="note"><p>This course is archived ({archivedOn(course.archived_at).toLowerCase()}). It’s hidden from your active lists; nothing in it was deleted.</p><RestoreCourse course={course} label="Restore course" disabled={busy} onRestore={restore(course)} /></div>}
+          {course.archived_at && <div className="hub-archived-banner" role="note"><p>This course is archived ({archivedOn(course.archived_at, 'archived')}). It’s hidden from your active lists; nothing in it was deleted.</p><RestoreCourse course={course} label="Restore course" disabled={busy} onRestore={restore(course)} /></div>}
           <nav className="hub-tabs" aria-label="Course sections">{tabs.map(t => <button key={t.label} aria-current={tab === t.label ? 'page' : undefined} onClick={() => { p.onTab(t.label); p.onItem(null); }}><HubIcon name={t.icon} size={17} />{t.label}</button>)}<span className="hub-grow"/>{['Syllabus'].map(label=><button key={label} aria-current={tab===label?'page':undefined} onClick={()=>{p.onTab(label);p.onItem(null);}}>{label==='Syllabus'?'Course details':label}</button>)}</nav>
           <div className="hub-content" key={`${course.id}-${tab}`}>
           {tab === 'Dashboard' && <>
-            <div className="hub-overview-grid"><section className="hub-panel"><div className="hub-section-heading"><h2>Key tasks</h2><button className="hub-link" onClick={() => p.onTab('Graded Sections')}>View all →</button></div>{groupByDue(work.filter(w=>w.c.id===course.id),w=>w.i.due).map(group=><div key={group.label}><h3 className="workspace-task-group">{group.label}</h3>{group.rows.slice(0,3).map(w=>task(course,w.i))}</div>)}{!work.some(w => w.c.id === course.id) && <HubEmpty icon="check" title="Nothing outstanding">Add assignments or review your syllabus to plan what comes next.</HubEmpty>}</section>
+            <div className="hub-overview-grid"><section className="hub-panel"><div className="hub-section-heading"><h2>Key tasks</h2><button className="hub-link" onClick={() => p.onTab('Graded Sections')}>View all →</button></div>{groupByDue(courseWork,w=>w.i.due).map(group=><div key={group.label}><h3 className="workspace-task-group">{group.label}</h3>{group.rows.slice(0,3).map(w=>task(course,w.i))}</div>)}{!courseWork.length && <HubEmpty icon="check" title="Nothing outstanding">Add assignments or review your syllabus to plan what comes next.</HubEmpty>}</section>
             <section className="hub-panel hub-course-info"><h2>Course at a glance</h2><ProgressBar course={course} /><dl>{(['instructor', 'schedule', 'officeHours'] as const).map(k => <div key={k}><dt>{k === 'officeHours' ? 'Office hours' : k === 'instructor' ? 'Instructor' : 'Class schedule'}</dt><dd>{course.course_data?.[k] || 'Not added yet'}</dd></div>)}</dl><button className="hub-button" disabled={busy} onClick={() => p.onEdit(course)}>Edit course details</button></section></div>
             <CourseCalendar courses={course.archived_at ? [...courses, course] : courses} courseId={course.id} onSection={openItem} active={p.active}/>
           </>}

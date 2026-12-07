@@ -207,3 +207,27 @@ describe("Archived courses elsewhere", () => {
     expect(linked).toContain('<option value="archived">Synthetic Old Term (archived)</option>');
   });
 });
+
+// Student-tester (#133 PR 2): the archived course page.
+describe("Archived course page (student-tester)", () => {
+  const archivedWithWork = (): Course => ({
+    ...course("a9", "Synthetic Archived Biology 1001"), archived_at: "2026-12-07T12:00:00Z",
+    course_data: { name: "Synthetic Archived Biology 1001", term: "Fall 2026", instructor: "", schedule: "", officeHours: "",
+      items: [{ id: "i1", title: "Synthetic Lab Report 1", kind: "assignment", due: "2026-12-10", weight: "10%", details: "", sourceId: null, status: "todo" }] },
+  });
+
+  it("keeps the month name capitalised in the archived banner", () => {
+    const a = archivedWithWork();
+    const html = main(render([], { selected: a, archived: [a] }));
+    expect(html).toContain("This course is archived");
+    expect(html).not.toMatch(/archived (jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec) \d/);
+  });
+
+  it("lists the archived course's own unfinished work in Key tasks instead of 'Nothing outstanding'", () => {
+    const a = archivedWithWork();
+    const html = main(render([], { selected: a, archived: [a] }));
+    const keyTasks = html.slice(html.indexOf("Key tasks"), html.indexOf("Course at a glance"));
+    expect(keyTasks).toContain("Synthetic Lab Report 1");
+    expect(keyTasks).not.toContain("Nothing outstanding");
+  });
+});
