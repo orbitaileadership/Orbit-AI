@@ -176,3 +176,40 @@ No harnesses, screenshots, logs, configs or dependencies committed. No raw colou
 - Truthful citations: met (other courses' evidence retained).
 - Payments disabled, config in `config/`: untouched.
 - Design tokens: met (existing tokens only); fix 5 for the intended colour.
+
+### Round 2 — 2026-12-07 — commit `a370795` (fixes `306d6cc`, tester round 2 `867465d`, bug 6 fix `a370795`)
+
+**Verdict: PASS**
+
+No HUMAN REVIEW REQUIRED paths are touched (no `lib/auth`, `proxy.ts`, `app/login`, `app/signup`, `lib/billing`, `config/economics.ts`, reserve/settle code, `supabase/migrations` or live paid model calls). Safe path: auto-merge after the updater's post-PASS checks.
+
+#### Checks run by the reviewer (on `a370795`, clean worktree)
+
+- `npm run lint`: pass (exit 0).
+- `npm run typecheck`: pass (exit 0).
+- `env -u TAVILY_API_KEY npm test`: 138 files, 1382 tests passed, 0 failed (includes the tester's round 1 tests, now committed in `306d6cc`).
+- `npm run build`: pass (exit 0).
+
+#### Scope
+
+`git diff --stat origin/main...HEAD`: the same 11 files as round 1. Nothing new outside the checklist except the two files accepted in round 1. No harnesses, screenshots, logs, configs or dependencies.
+
+#### Round 1 required changes
+
+1. Met. `app/api/courses/[id]/route.ts` builds the section set only from UUID `course_data.items[].folderId` values, then filters them with `parent_course_id = id`, `user_id` and `is_folder = true`, with the complete-count check. Only those sections and their files are inventoried and deleted. Other linked folders are left to the existing `on delete set null` on `parent_course_id` (`0018`). Tester route test passes; docs line and dialog line updated. Side effect (safe direction): a section folder whose assignment was removed from the course is kept and detached rather than deleted.
+2. Met. The `onClose` handler on the dialog reopens it with `showModal()` while a request is in flight and otherwise treats the close as Cancel, so the menu can reopen it. Tester round 2 confirmed with a double Escape during a slow 500.
+3. Met. Focus returns to Course options via an effect after `confirming` becomes false (after the modal is gone); after success, the All courses `h1` (`tabIndex=-1`, `:focus-visible` outline with `--brand`) is focused. Tester confirmed at both sizes.
+4. Met. `courseNameMatches` normalizes to NFC and folds curly quotes on both sides; case still counts. Tester unit tests pass.
+5. Met. Label is one sentence in a `<span>`; warning computed colour is `--danger` (6.41:1 light, 7.68:1 dark per tester).
+
+#### Tester round 2 bug 6 (focus to body after a failed delete)
+
+Met by code inspection (`a370795`): an effect focuses the submit button when `error` is set; `submit` clears `error` first, so a repeated identical error still re-fires it, and `pending` is false in the same render, so the button is enabled when focused. This 4-line change came after tester round 2 and was not re-tested in a browser; the updater's post-PASS run or a quick tester keyboard check can confirm, but it does not block.
+
+#### Checklist status
+
+Items 1–4, 7–23 and 25–26 met (round 1 evidence plus the fixes above). Item 27 met: tester round 2 found all round 1 bugs fixed and its one new bug (6) is fixed in `a370795`. Item 28 pending (updater). Items 5, 6 and 24 remain **awaiting staging validation**: real Supabase delete (storage objects removed, `on delete set null` for chats, calendar events and plain folders), a further turn in a former section chat, and a live two-account RLS check could not be run locally (worktree env points at production; no local Supabase). The route tests and migration FKs cover them as far as possible here. The PR description must list these as awaiting staging validation, state that kept files are detached before storage removal (item 11), and note the shared folder-delete race where a file uploaded mid-delete loses its row via `files.project_id on delete cascade` without its storage object being removed.
+
+#### Safeguards
+
+All met or not applicable as in round 1; the destructive-action safeguard on which folders are deleted is now met.
