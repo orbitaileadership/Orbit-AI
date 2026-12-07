@@ -1,7 +1,7 @@
 import { dbError,isUuid,json,requireAppUser } from '@/lib/api';
 import { validateDraft } from '@/lib/courses/parse';
 import { keepOwnedFolders } from '@/lib/courses/assignment-folders';
-import { courseEvidenceFiles } from '@/lib/courses/evidence';
+import { courseEvidenceFiles,ownedCourseEvidenceFiles } from '@/lib/courses/evidence';
 export async function GET(_:Request,ctx:RouteContext<'/api/courses/[id]'>){
  const auth=await requireAppUser();if('error'in auth)return auth.error;const{id}=await ctx.params;if(!isUuid(id))return json({error:'bad_request'},400);
  const {supabase,user}=auth;
@@ -32,4 +32,44 @@ export async function PATCH(request:Request,ctx:RouteContext<'/api/courses/[id]'
   const {data,error}=await auth.supabase.from('projects').update({name:draft.name,course_data:draft,updated_at:new Date().toISOString()}).eq('id',id).eq('user_id',auth.user.id).eq('updated_at',body.version).select('id,name,instructions,course_data,syllabus_id,updated_at').maybeSingle();
   if(error)return dbError(error,'save_failed');if(!data)return json({error:'course_changed'},409);return json({course:data});
  }catch{return json({error:'invalid_draft'},400);}
+}
+// DELETE /api/courses/:id permanently deletes one owned course and its graded-section folders.
+// Chats stay (on delete set null moves them out of the course); files are deleted, except chat attachments
+// and files that are reviewed evidence for another course, which are kept and detached. Same safeguards as
+// folder delete: complete inventory before any change, storage removed before rows.
+export async function DELETE(_:Request,ctx:RouteContext<'/api/courses/[id]'>){
+ const auth=await requireAppUser();if('error'in auth)return auth.error;const{id}=await ctx.params;if(!isUuid(id))return json({error:'not_found'},404);
+ const {supabase,user}=auth;
+ const course=await supabase.from('projects').select('id').eq('id',id).eq('user_id',user.id).eq('is_folder',false).maybeSingle();
+ if(course.error)return dbError(course.error,'load_failed');if(!course.data)return json({error:'not_found'},404);
+ const folders=await supabase.from('projects').select('id',{count:'exact'}).eq('parent_course_id',id).eq('user_id',user.id).eq('is_folder',true);
+ if(folders.error)return dbError(folders.error,'load_failed');
+ if(folders.count!=null&&folders.count>(folders.data?.length??0))return json({error:'load_failed'},500);
+ const projectIds=[id,...(folders.data??[]).map(f=>f.id as string)];
+ const {data:files,error:filesError,count}=await supabase.from('files').select('id,storage_path,conversation_id',{count:'exact'}).in('project_id',projectIds).eq('user_id',user.id);
+ if(filesError)return dbError(filesError,'load_failed');
+ if(count!=null&&count>(files?.length??0))return json({error:'load_failed'},500);
+ // Only other courses' evidence is retained; this course's own syllabus and evidence go with it.
+ let evidence:Set<string>;
+ try{evidence=files?.length?await ownedCourseEvidenceFiles(supabase,user.id,projectIds):new Set();}
+ catch{return json({error:'load_failed'},500);}
+ const keep=(files??[]).filter(f=>f.conversation_id||evidence.has(f.id));
+ const drop=(files??[]).filter(f=>!f.conversation_id&&!evidence.has(f.id));
+ if(keep.length){
+  const detached=await supabase.from('files').update({project_id:null}).in('id',keep.map(f=>f.id as string)).eq('user_id',user.id);
+  if(detached.error)return dbError(detached.error,'delete_failed');
+ }
+ if(drop.length){
+  const removed=await supabase.storage.from('uploads').remove(drop.map(f=>f.storage_path as string));
+  if(removed.error)return json({error:'delete_failed'},500);
+  const rows=await supabase.from('files').delete().in('id',drop.map(f=>f.id as string)).eq('user_id',user.id);
+  if(rows.error)return dbError(rows.error,'delete_failed');
+ }
+ if(projectIds.length>1){
+  const sections=await supabase.from('projects').delete().in('id',projectIds.slice(1)).eq('parent_course_id',id).eq('user_id',user.id).eq('is_folder',true);
+  if(sections.error)return dbError(sections.error,'delete_failed');
+ }
+ const {error}=await supabase.from('projects').delete().eq('id',id).eq('user_id',user.id).eq('is_folder',false);
+ if(error)return dbError(error,'delete_failed');
+ return json({ok:true});
 }

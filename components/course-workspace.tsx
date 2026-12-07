@@ -10,6 +10,7 @@ const button='rounded-full border border-line px-3.5 py-2 text-sm transition hov
 const field='mt-1 w-full rounded-xl border border-line bg-surface-100 px-3 py-2 text-sm text-ink outline-none focus:border-line-strong';
 const empty=():CourseDraft=>({name:'',term:'',instructor:'',schedule:'',officeHours:'',items:[]});
 const errors:Record<string,string>={extraction_busy:'This syllabus is already being processed. Wait a moment and try again; another extraction has not been started.',confirm_failed:'The course could not be confirmed. It may have changed in another window. Reload courses and review again.',draft_target_changed:'This upload belongs to a different import. Choose the file again.',db_setup:'Courses needs a database update. Ask the team to apply migration 0015.',course_changed:'This course changed in another window. Reload it before saving again.',text_syllabus_required:'This file could not be read. Upload a PDF, DOCX, or TXT syllabus, or create the course manually.',syllabus_pdf_unreadable:'Some syllabus pages could not be read clearly. Try a clearer PDF or an unlocked copy. No course was created.',syllabus_pdf_too_large:'This PDF exceeds the 20 MB or 20 visual-page limit. Upload a smaller syllabus PDF, or create the course manually.',syllabus_too_large:'This syllabus is too long for one extraction. Upload a shorter syllabus or create the course manually.',extraction_not_enabled:'AI extraction is not enabled in this environment. You can create a course manually.',budget:'Your allowance cannot cover this extraction.',rate_limited:'Please wait a minute before trying again.',provider_unavailable:'The syllabus model is unavailable. Please try later.',extraction_incomplete:'The extraction did not finish. No course was created. The attempted call may use allowance.',extraction_failed:'The syllabus could not be extracted. The attempted call may use allowance. Try later or create the course manually.',invalid_draft:'Please check the course fields and dates before saving.',invalid_source:'An extracted source could not be verified. No course was created.'};
+const deleteErrors:Record<string,string>={not_found:'This course could not be found. It may already have been deleted. Close this and reload your courses.',load_failed:'Nothing was deleted: Orbit could not check all of this course’s files. Please try again.',delete_failed:'The course was not deleted. Some of its files may already have been removed or kept for chats. Try again to finish deleting it.',db_setup:errors.db_setup};
 async function api(path:string,body?:object,method='POST'){
  const r=await fetch(path,body?{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:undefined);
  const data=await r.json().catch(()=>({}));if(!r.ok)throw new Error(errors[data.error]??data.message??'Could not complete that action. Please try again.');return data;
@@ -62,6 +63,19 @@ export function CourseWorkspace({userId,onChat,onLaunch,active=true}:{active?:bo
   if(failures.length)setError(failures.join(' • '));
  });};
  const removeFile=(file:CourseFile)=>{if(!course||operation.current)return;if(file.id===course.syllabus_id){setError('This is the original syllabus. Use Syllabus → Upload revision to replace it while retaining reviewed evidence.');return;}if(!window.confirm(`Delete ${file.name} from this course? It will no longer be available to its chats.`))return;void act(async()=>{await api(`/api/files/${file.id}`,{},'DELETE');setDetails(old=>old?{...old,files:old.files.filter(f=>f.id!==file.id)}:old);window.dispatchEvent(new CustomEvent('orbit:folders-changed',{detail:{filesFor:file.project_id}}));});};
+ // Permanent course delete. Rejects with a message for the confirmation dialog; on success the course leaves every list.
+ const deleteCourse=async(c:Course)=>{
+  if(operation.current)throw new Error('Another change is still saving, so the course was not deleted. Wait a moment, then try again.');
+  operation.current=true;setBusy(true);
+  try{
+   let r:Response;
+   try{r=await fetch(`/api/courses/${c.id}`,{method:'DELETE'});}
+   catch{throw new Error(typeof navigator!=='undefined'&&!navigator.onLine?'You’re offline, so the course was not deleted. Reconnect, then try again.':'Orbit couldn’t be reached. Check your connection, then try again.');}
+   if(!r.ok){const d=await r.json().catch(()=>({}));throw new Error(deleteErrors[d.error]??'The course was not deleted. Please try again.');}
+   setCourses(old=>old.filter(x=>x.id!==c.id));setSelected(null);setItem(null);setDetails(null);setSource(null);setTab('Dashboard');setError('');
+   window.dispatchEvent(new CustomEvent('orbit:folders-changed',{detail:{deletedId:c.id}}));
+  }finally{operation.current=false;setBusy(false);}
+ };
  const currentItem=item?(course?.course_data?.items.find(i=>i.id===item.id)??null):null;
  return <div className="font-ui text-ink">
   <div inert={modalOpen}>
@@ -69,7 +83,7 @@ export function CourseWorkspace({userId,onChat,onLaunch,active=true}:{active?:bo
    <CourseHub courses={courses} course={course} files={files} chats={chats} item={currentItem} tab={tab} ai={ai} loading={loading} detailLoading={Boolean(selected&&details?.id!==selected)} detailError={Boolean(details&&details.id===selected&&details.error)} busy={busy} active={active} userId={userId} uploading={uploading}
     onChatsChanged={()=>setRefresh(v=>v+1)} onPick={pick} onTab={t=>{setTab(t);setSource(null);}} onItem={setItem} onAi={setAi} onChat={onChat} onLaunch={onLaunch}
     onCreate={()=>{closeReview();setDraft(empty());}} onImport={c=>{closeReview();if(c)setRevision(c);setImporting(true);}}
-    onEdit={c=>{closeReview();setEditing(c);setDraft(c.course_data??{...empty(),name:c.name});}} onUpload={uploadMaterials} onOpenFile={openFile} onRemoveFile={removeFile} onSource={showSource} onCourse={updateCourse}
+    onEdit={c=>{closeReview();setEditing(c);setDraft(c.course_data??{...empty(),name:c.name});}} onUpload={uploadMaterials} onOpenFile={openFile} onRemoveFile={removeFile} onSource={showSource} onCourse={updateCourse} onDeleteCourse={deleteCourse}
     onRetryDetails={()=>{setDetails(null);setRefresh(v=>v+1);}}
     onStatus={(i,status)=>{if(!course?.course_data)return;void act(async()=>{await saveCourse(course,{...course.course_data!,items:course.course_data!.items.map(x=>x.id===i.id?{...x,status}:x)});});}} />
    {source&&!modalOpen&&<section className="hub-source-panel" aria-label="Source passage"><div className="hub-section-heading"><h2>Source passage {source.page?`· page ${source.page}`:''}</h2><button className={button} onClick={()=>setSource(null)}>Close source</button></div><p className="my-4 whitespace-pre-wrap text-sm">{source.content}</p><button className={button} onClick={()=>openFile(source.file_id)}>Open document ↗</button></section>}

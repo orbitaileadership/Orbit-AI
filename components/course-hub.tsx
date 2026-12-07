@@ -1,5 +1,5 @@
 'use client';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Course, CourseChat, CourseFile, CourseItem, CourseLaunch } from '@/lib/courses/types';
 import { CourseBadge, DateTile, ProgressBar, StatusPill, courseColor, courseProgress, daysUntil, dueLabel, groupByDue } from './course-ui';
 import { AssignmentWorkspace } from './assignment-workspace';
@@ -23,6 +23,65 @@ function TaskRow({ course, item, showCourse, onOpen }: { course: Course; item: C
   return <button type="button" className="hub-task" onClick={onOpen}><DateTile due={item.due} urgent={item.status !== 'done' && !!item.due && daysUntil(item.due) <= 1} /><span className="hub-grow"><strong>{item.title}</strong><small><span className="section-type-badge" data-kind={item.eventType ?? item.kind}>{item.eventType ?? item.kind}</span>{showCourse ? course.name : item.kind === 'exam' ? 'Exam' : 'Assignment'}{item.weight ? ` · ${item.weight}` : ''}</small></span><span className="hub-task-meta"><StatusPill status={item.status} /><small>{item.status === 'done' ? 'Completed' : dueLabel(item)}</small></span><HubIcon name="arrow" size={16} /></button>;
 }
 
+/** The typed name must match the course name exactly, ignoring spaces at either end; letter case counts. */
+export function courseNameMatches(typed: string, name: string) { return typed.trim() !== '' && typed.trim() === name.trim(); }
+
+/** Typed-name confirmation for permanently deleting a course. Uses the native modal dialog, like the calendar event editor. */
+export function DeleteCourseDialog({ course, onDelete, onClose }: { course: Course; onDelete: () => Promise<void>; onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null), sending = useRef(false);
+  const [typed, setTyped] = useState(''), [pending, setPending] = useState(false), [error, setError] = useState('');
+  useEffect(() => { const d = ref.current; if (d && !d.open) d.showModal(); return () => d?.close(); }, []);
+  const matches = courseNameMatches(typed, course.name);
+  const submit = async () => {
+    if (!matches || sending.current) return;
+    sending.current = true; setPending(true); setError('');
+    // On success the course page unmounts this dialog, so state is only updated on failure.
+    try { await onDelete(); } catch (e) { setError(e instanceof Error ? e.message : 'The course was not deleted. Please try again.'); sending.current = false; setPending(false); }
+  };
+  return <dialog ref={ref} className="workspace-dialog hub-delete-dialog" aria-busy={pending} aria-labelledby="delete-course-title" aria-describedby="delete-course-summary" aria-modal="true" onCancel={e => { e.preventDefault(); if (!sending.current) onClose(); }}>
+    <form onSubmit={e => { e.preventDefault(); void submit(); }}>
+      <header><h2 id="delete-course-title">Delete {course.name}?</h2></header>
+      <div id="delete-course-summary">
+        <p className="hub-delete-warning">This permanently deletes the course. It can’t be undone.</p>
+        <ul className="hub-delete-effects">
+          <li>The course, its graded sections and the files uploaded to them are removed.</li>
+          <li>Its chats are kept and stay in your chat history.</li>
+          <li>Files attached to a chat, or used by another course, are kept.</li>
+        </ul>
+      </div>
+      <label>Type the course name, <strong>{course.name}</strong>, to confirm
+        <input value={typed} onChange={e => setTyped(e.target.value)} disabled={pending} autoComplete="off" autoCapitalize="off" spellCheck={false} autoFocus />
+      </label>
+      {pending && <p role="status" className="hub-delete-status"><span className="hub-spinner" />Deleting course…</p>}
+      {error && <p role="alert" className="workspace-alert">{error}</p>}
+      <footer><span className="hub-grow" /><button type="button" className="hub-button" disabled={pending} onClick={onClose}>Cancel</button><button type="submit" className="hub-button hub-danger-button" disabled={!matches || pending}>{pending ? 'Deleting…' : error ? 'Try again' : 'Delete course'}</button></footer>
+    </form>
+  </dialog>;
+}
+
+/** "Course options" menu on the course page header, following the chat row menu pattern. */
+function CourseOptions({ course, disabled, onDelete }: { course: Course; disabled: boolean; onDelete: () => Promise<void> }) {
+  const [open, setOpen] = useState(false), [confirming, setConfirming] = useState(false);
+  const root = useRef<HTMLDivElement>(null), trigger = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    root.current?.querySelector<HTMLElement>('[role=menuitem]')?.focus();
+    const onDown = (e: PointerEvent) => { if (!root.current?.contains(e.target as Node)) setOpen(false); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { setOpen(false); trigger.current?.focus(); } };
+    document.addEventListener('pointerdown', onDown); document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('pointerdown', onDown); document.removeEventListener('keydown', onKey); };
+  }, [open]);
+  return <div ref={root} className="hub-course-options">
+    <button ref={trigger} type="button" className="hub-icon-button" aria-haspopup="menu" aria-expanded={open} aria-label="Course options" title="Course options" disabled={disabled} onClick={() => setOpen(o => !o)}>
+      <svg viewBox="0 0 16 16" width="18" height="18" aria-hidden><circle cx="3.5" cy="8" r="1.3" fill="currentColor" /><circle cx="8" cy="8" r="1.3" fill="currentColor" /><circle cx="12.5" cy="8" r="1.3" fill="currentColor" /></svg>
+    </button>
+    {open && <div role="menu" aria-label="Course options" className="hub-course-menu">
+      <button type="button" role="menuitem" className="hub-course-menu-danger" onClick={() => { setOpen(false); setConfirming(true); }}><HubIcon name="trash" size={16} />Delete course</button>
+    </div>}
+    {confirming && <DeleteCourseDialog course={course} onDelete={onDelete} onClose={() => { setConfirming(false); trigger.current?.focus(); }} />}
+  </div>;
+}
+
 type HubProps = {
   courses: Course[]; course: Course | null; files: CourseFile[]; chats: CourseChat[]; item: CourseItem | null;
   tab: string; ai: string; loading: boolean; detailLoading: boolean; detailError: boolean; busy: boolean; active: boolean; userId: string; uploading: string[];
@@ -30,6 +89,8 @@ type HubProps = {
   onChat: () => void; onLaunch: (launch: CourseLaunch) => void; onCreate: () => void; onImport: (course?: Course) => void; onEdit: (course: Course) => void;
   onUpload: (files: File[]) => void; onOpenFile: (id: string) => void; onRemoveFile: (file: CourseFile) => void; onSource: (id: string) => void;
   onChatsChanged:()=>void; onStatus: (item: CourseItem, status: CourseItem['status']) => void; onCourse: (course: Course) => void; onRetryDetails: () => void;
+  /** Permanently deletes the course; rejects with a message to show when it fails. */
+  onDeleteCourse: (course: Course) => Promise<void>;
   /** Starting view; only used by tests. Students always start on the Dashboard. */
   initialView?: 'home' | 'week' | 'library';
 };
@@ -83,7 +144,7 @@ export function CourseHub(p: HubProps) {
           </>}
         </> : <>
           <div className="hub-breadcrumb"><button onClick={() => home('library')}>All courses</button><span>/</span><span>{course.course_data?.term || 'Course workspace'}</span></div>
-          <div className="hub-page-heading hub-course-heading"><CourseBadge course={course} size={56} /><div className="hub-grow"><h1>{course.name}</h1>{(course.course_data?.instructor || course.course_data?.schedule) && <p>{[course.course_data?.instructor, course.course_data?.schedule].filter(Boolean).join(' · ')}</p>}</div></div>
+          <div className="hub-page-heading hub-course-heading"><CourseBadge course={course} size={56} /><div className="hub-grow"><h1>{course.name}</h1>{(course.course_data?.instructor || course.course_data?.schedule) && <p>{[course.course_data?.instructor, course.course_data?.schedule].filter(Boolean).join(' · ')}</p>}</div><CourseOptions key={course.id} course={course} disabled={busy} onDelete={async () => { await p.onDeleteCourse(course); setView('library'); setMenu(false); }} /></div>
           <nav className="hub-tabs" aria-label="Course sections">{tabs.map(t => <button key={t.label} aria-current={tab === t.label ? 'page' : undefined} onClick={() => { p.onTab(t.label); p.onItem(null); }}><HubIcon name={t.icon} size={17} />{t.label}</button>)}<span className="hub-grow"/>{['Syllabus'].map(label=><button key={label} aria-current={tab===label?'page':undefined} onClick={()=>{p.onTab(label);p.onItem(null);}}>{label==='Syllabus'?'Course details':label}</button>)}</nav>
           <div className="hub-content" key={`${course.id}-${tab}`}>
           {tab === 'Dashboard' && <>

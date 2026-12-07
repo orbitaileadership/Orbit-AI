@@ -429,6 +429,7 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
       const detail = (event as CustomEvent<{ deletedId?: string; filesFor?: string }>).detail;
       if (detail?.deletedId) {
         const id = detail.deletedId;
+        setCourseProjects(prev => prev.filter(c => c.id !== id));
         setProjectFilter(prev => Object.fromEntries(PROVIDERS.map(p => [p, prev[p] === id ? null : prev[p]])) as Record<ProviderId, string | null>);
         setConvs(prev => Object.fromEntries(PROVIDERS.map(p => [p, prev[p]?.map(c => c.projectId === id ? { ...c, projectId: null } : c) ?? null])) as Record<ProviderId, ConvSummary[] | null>);
       }
