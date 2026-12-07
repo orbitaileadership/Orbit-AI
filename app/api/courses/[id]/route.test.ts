@@ -55,7 +55,7 @@ describe('DELETE /api/courses/:id', () => {
  };
  const seed = (rowCaps: Record<string, number> = {}) => installFake(fakeSupabase({
   projects: [
-   { id: course, user_id: 'u', is_folder: false, syllabus_id: ids.syllabus, course_data: { items: [{ id: item, sourceId: ids.evidence }, { id: 'i2', sourceId: 'chunk-1' }] } },
+   { id: course, user_id: 'u', is_folder: false, syllabus_id: ids.syllabus, course_data: { items: [{ id: item, sourceId: ids.evidence }, { id: 'i2', sourceId: 'chunk-1' }, { id: 'i3', sourceId: null, folderId: section }] } },
    { id: section, user_id: 'u', is_folder: true, parent_course_id: course, course_data: null, syllabus_id: null },
    { id: other, user_id: 'u', is_folder: false, syllabus_id: null, course_data: { items: [{ id: 'i3', sourceId: ids.shared }] } },
   ],
@@ -155,5 +155,40 @@ describe('DELETE /api/courses/:id', () => {
   expect((await del()).status).toBe(200);
   expect(s.fake!.db.projects).toEqual([]);
   expect(removed).toEqual([]);
+ });
+});
+
+// Student-tester (#133 PR 1): a student can create a plain folder with "Course (optional)" set, or move an existing
+// folder into a course (POST/PATCH /api/projects with courseId). That folder is not a graded section, and the delete
+// dialog only promises to remove "the course, its graded sections and the files uploaded to them".
+describe('DELETE /api/courses/:id with a student-made folder linked to the course', () => {
+ const section = '77777777-7777-4777-8777-777777777777';
+ const notes = '88888888-8888-4888-8888-888888888888';
+ let removed: string[][];
+ beforeEach(() => {
+  s.fake = fakeSupabase({
+   projects: [
+    { id: course, user_id: 'u', is_folder: false, syllabus_id: null, course_data: { items: [{ id: 'i1', title: 'Lab report 1', sourceId: null, folderId: section }] } },
+    { id: section, user_id: 'u', is_folder: true, parent_course_id: course, course_data: null, syllabus_id: null },
+    { id: notes, user_id: 'u', is_folder: true, parent_course_id: course, course_data: null, syllabus_id: null, name: 'My own notes' },
+   ],
+   files: [
+    { id: 'f-section', project_id: section, user_id: 'u', storage_path: 'u/f-section', conversation_id: null },
+    { id: 'f-notes', project_id: notes, user_id: 'u', storage_path: 'u/f-notes', conversation_id: null },
+   ],
+  });
+  removed = [];
+  s.fake.client.storage.from = (() => ({ remove: async (paths: string[]) => { removed.push(paths); return { data: null, error: null }; } })) as never;
+ });
+
+ it('deletes the graded section but keeps a plain folder the student linked to the course, and its files', async () => {
+  const res = await DELETE(new Request('http://localhost/api/courses/' + course, { method: 'DELETE' }), { params: Promise.resolve({ id: course }) });
+  expect(res.status).toBe(200);
+  expect(s.fake!.db.projects.some(p => p.id === section)).toBe(false);
+  expect(removed.flat()).toContain('u/f-section');
+  // Expected: the student's own folder survives (detached, as before this PR) and its file is not removed from storage.
+  expect(s.fake!.db.projects.some(p => p.id === notes)).toBe(true);
+  expect(removed.flat()).not.toContain('u/f-notes');
+  expect(s.fake!.db.files.some(f => f.id === 'f-notes')).toBe(true);
  });
 });

@@ -23,8 +23,12 @@ function TaskRow({ course, item, showCourse, onOpen }: { course: Course; item: C
   return <button type="button" className="hub-task" onClick={onOpen}><DateTile due={item.due} urgent={item.status !== 'done' && !!item.due && daysUntil(item.due) <= 1} /><span className="hub-grow"><strong>{item.title}</strong><small><span className="section-type-badge" data-kind={item.eventType ?? item.kind}>{item.eventType ?? item.kind}</span>{showCourse ? course.name : item.kind === 'exam' ? 'Exam' : 'Assignment'}{item.weight ? ` · ${item.weight}` : ''}</small></span><span className="hub-task-meta"><StatusPill status={item.status} /><small>{item.status === 'done' ? 'Completed' : dueLabel(item)}</small></span><HubIcon name="arrow" size={16} /></button>;
 }
 
-/** The typed name must match the course name exactly, ignoring spaces at either end; letter case counts. */
-export function courseNameMatches(typed: string, name: string) { return typed.trim() !== '' && typed.trim() === name.trim(); }
+/**
+ * The typed name must match the course name, ignoring spaces at either end. Both sides are compared in Unicode NFC
+ * with curly quotes (‘ ’ “ ”) read as straight ones, so phone and desktop keyboards both work. Letter case counts.
+ */
+const confirmText = (s: string) => s.normalize('NFC').replace(/[‘’]/g, "'").replace(/[“”]/g, '"').trim();
+export function courseNameMatches(typed: string, name: string) { const t = confirmText(typed); return t !== '' && t === confirmText(name); }
 
 /** Typed-name confirmation for permanently deleting a course. Uses the native modal dialog, like the calendar event editor. */
 export function DeleteCourseDialog({ course, onDelete, onClose }: { course: Course; onDelete: () => Promise<void>; onClose: () => void }) {
@@ -38,7 +42,10 @@ export function DeleteCourseDialog({ course, onDelete, onClose }: { course: Cour
     // On success the course page unmounts this dialog, so state is only updated on failure.
     try { await onDelete(); } catch (e) { setError(e instanceof Error ? e.message : 'The course was not deleted. Please try again.'); sending.current = false; setPending(false); }
   };
-  return <dialog ref={ref} className="workspace-dialog hub-delete-dialog" aria-busy={pending} aria-labelledby="delete-course-title" aria-describedby="delete-course-summary" aria-modal="true" onCancel={e => { e.preventDefault(); if (!sending.current) onClose(); }}>
+  // The browser can close a modal without a cancellable event (a repeated Escape or a back gesture). Keep it open while
+  // a delete is in flight so the student sees the result; otherwise treat it as Cancel so the menu can reopen it.
+  const closed = () => { const d = ref.current; if (!d || d.open) return; if (sending.current) d.showModal(); else onClose(); };
+  return <dialog ref={ref} className="workspace-dialog hub-delete-dialog" aria-busy={pending} aria-labelledby="delete-course-title" aria-describedby="delete-course-summary" aria-modal="true" onCancel={e => { e.preventDefault(); if (!sending.current) onClose(); }} onClose={closed}>
     <form onSubmit={e => { e.preventDefault(); void submit(); }}>
       <header><h2 id="delete-course-title">Delete {course.name}?</h2></header>
       <div id="delete-course-summary">
@@ -46,10 +53,11 @@ export function DeleteCourseDialog({ course, onDelete, onClose }: { course: Cour
         <ul className="hub-delete-effects">
           <li>The course, its graded sections and the files uploaded to them are removed.</li>
           <li>Its chats are kept and stay in your chat history.</li>
+          <li>Folders you made yourself and linked to this course are kept, with their files.</li>
           <li>Files attached to a chat, or used by another course, are kept.</li>
         </ul>
       </div>
-      <label>Type the course name, <strong>{course.name}</strong>, to confirm
+      <label><span>Type <strong>{course.name}</strong> to confirm</span>
         <input value={typed} onChange={e => setTyped(e.target.value)} disabled={pending} autoComplete="off" autoCapitalize="off" spellCheck={false} autoFocus />
       </label>
       {pending && <p role="status" className="hub-delete-status"><span className="hub-spinner" />Deleting course…</p>}
@@ -62,7 +70,9 @@ export function DeleteCourseDialog({ course, onDelete, onClose }: { course: Cour
 /** "Course options" menu on the course page header, following the chat row menu pattern. */
 function CourseOptions({ course, disabled, onDelete }: { course: Course; disabled: boolean; onDelete: () => Promise<void> }) {
   const [open, setOpen] = useState(false), [confirming, setConfirming] = useState(false);
-  const root = useRef<HTMLDivElement>(null), trigger = useRef<HTMLButtonElement>(null);
+  const root = useRef<HTMLDivElement>(null), trigger = useRef<HTMLButtonElement>(null), wasConfirming = useRef(false);
+  // Return focus once the modal has closed and the page is no longer inert.
+  useEffect(() => { if (wasConfirming.current && !confirming) trigger.current?.focus(); wasConfirming.current = confirming; }, [confirming]);
   useEffect(() => {
     if (!open) return;
     root.current?.querySelector<HTMLElement>('[role=menuitem]')?.focus();
@@ -78,7 +88,7 @@ function CourseOptions({ course, disabled, onDelete }: { course: Course; disable
     {open && <div role="menu" aria-label="Course options" className="hub-course-menu">
       <button type="button" role="menuitem" className="hub-course-menu-danger" onClick={() => { setOpen(false); setConfirming(true); }}><HubIcon name="trash" size={16} />Delete course</button>
     </div>}
-    {confirming && <DeleteCourseDialog course={course} onDelete={onDelete} onClose={() => { setConfirming(false); trigger.current?.focus(); }} />}
+    {confirming && <DeleteCourseDialog course={course} onDelete={onDelete} onClose={() => setConfirming(false)} />}
   </div>;
 }
 
@@ -100,6 +110,9 @@ export function CourseHub(p: HubProps) {
   const courses = p.courses.filter(c => Boolean(c.course_data));
   const [view, setView] = useState<'home' | 'week' | 'library'>(p.initialView ?? 'home'), [layout, setLayout] = useState<'grid' | 'list'>('grid');
   const [query, setQuery] = useState(''), [menu, setMenu] = useState(false);
+  // After a course is deleted, focus the All courses heading instead of leaving it on the removed dialog.
+  const focusHeading = useRef(false), heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { if (focusHeading.current && !course && heading.current) { focusHeading.current = false; heading.current.focus(); } });
   const [taskQuery, setTaskQuery] = useState(''), [status, setStatus] = useState('all');
   const items = course?.course_data?.items ?? [];
   const work = courses.flatMap(c => (c.course_data?.items ?? []).filter(i => i.kind !== 'topic' && i.status !== 'done').map(i => ({ c, i }))).sort((a, b) => (a.i.due ?? '9999').localeCompare(b.i.due ?? '9999'));
@@ -129,7 +142,7 @@ export function CourseHub(p: HubProps) {
       </aside>
       <main className="hub-main" aria-busy={p.loading}>
         {p.loading ? <div className="hub-loading" role="status"><span className="hub-spinner" />Loading your workspace…<div className="hub-skeleton-grid">{[0, 1, 2].map(n => <div key={n} className="pending-line" />)}</div></div> : !course ? <>
-          <div className="hub-page-heading"><div><h1>{view === 'home' ? 'Dashboard' : view === 'week' ? 'Your calendar' : 'All courses'}</h1>{view !== 'home' && <p>{view === 'week' ? 'See what’s coming up and pick your next step.' : 'Everything you need for each class, in one place.'}</p>}</div>{view !== 'home' && !(view === 'library' && !courses.length) && <button className="hub-primary" disabled={busy} onClick={p.onCreate}><HubIcon name="plus" size={18} />Create course</button>}</div>
+          <div className="hub-page-heading"><div><h1 ref={heading} tabIndex={-1}>{view === 'home' ? 'Dashboard' : view === 'week' ? 'Your calendar' : 'All courses'}</h1>{view !== 'home' && <p>{view === 'week' ? 'See what’s coming up and pick your next step.' : 'Everything you need for each class, in one place.'}</p>}</div>{view !== 'home' && !(view === 'library' && !courses.length) && <button className="hub-primary" disabled={busy} onClick={p.onCreate}><HubIcon name="plus" size={18} />Create course</button>}</div>
           {view==='home'&&work.length>0&&<div className="workspace-dashboard-priorities">{[{label:'Overdue',rows:work.filter(w=>w.i.due&&daysUntil(w.i.due)<0)},{label:'Today',rows:work.filter(w=>w.i.due&&daysUntil(w.i.due)===0)},{label:'Coming up',rows:work.filter(w=>w.i.due&&daysUntil(w.i.due)>0)}].map(group=><section className="hub-panel" data-priority={group.label} key={group.label}><div className="hub-section-heading"><h2>{group.label}</h2><span className="hub-count">{group.rows.length}</span></div>{group.rows.slice(0,3).map(w=>task(w.c,w.i,true))}{!group.rows.length&&<p className="hub-muted">Nothing here right now.</p>}</section>)}</div>}
           {view === 'home' && <div className="hub-quick-actions"><button className="hub-quick-action hub-quick-featured" disabled={busy} onClick={() => p.onImport()}><span className="hub-action-icon"><HubIcon name="upload" size={23} /></span><span><strong>Start with a syllabus</strong><small>Upload, review, and organize your course.</small></span><HubIcon name="arrow" size={18} /></button><button className="hub-quick-action" disabled={busy} onClick={p.onCreate}><span className="hub-action-icon"><HubIcon name="plus" size={23} /></span><span><strong>Create a course</strong><small>Build your workspace as you go.</small></span></button></div>}
           {view === 'week' ? <>
@@ -144,7 +157,7 @@ export function CourseHub(p: HubProps) {
           </>}
         </> : <>
           <div className="hub-breadcrumb"><button onClick={() => home('library')}>All courses</button><span>/</span><span>{course.course_data?.term || 'Course workspace'}</span></div>
-          <div className="hub-page-heading hub-course-heading"><CourseBadge course={course} size={56} /><div className="hub-grow"><h1>{course.name}</h1>{(course.course_data?.instructor || course.course_data?.schedule) && <p>{[course.course_data?.instructor, course.course_data?.schedule].filter(Boolean).join(' · ')}</p>}</div><CourseOptions key={course.id} course={course} disabled={busy} onDelete={async () => { await p.onDeleteCourse(course); setView('library'); setMenu(false); }} /></div>
+          <div className="hub-page-heading hub-course-heading"><CourseBadge course={course} size={56} /><div className="hub-grow"><h1>{course.name}</h1>{(course.course_data?.instructor || course.course_data?.schedule) && <p>{[course.course_data?.instructor, course.course_data?.schedule].filter(Boolean).join(' · ')}</p>}</div><CourseOptions key={course.id} course={course} disabled={busy} onDelete={async () => { await p.onDeleteCourse(course); focusHeading.current = true; setView('library'); setMenu(false); }} /></div>
           <nav className="hub-tabs" aria-label="Course sections">{tabs.map(t => <button key={t.label} aria-current={tab === t.label ? 'page' : undefined} onClick={() => { p.onTab(t.label); p.onItem(null); }}><HubIcon name={t.icon} size={17} />{t.label}</button>)}<span className="hub-grow"/>{['Syllabus'].map(label=><button key={label} aria-current={tab===label?'page':undefined} onClick={()=>{p.onTab(label);p.onItem(null);}}>{label==='Syllabus'?'Course details':label}</button>)}</nav>
           <div className="hub-content" key={`${course.id}-${tab}`}>
           {tab === 'Dashboard' && <>

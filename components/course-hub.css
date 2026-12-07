@@ -237,3 +237,9 @@
 .hub-button.hub-danger-button { color: var(--danger); border-color: var(--danger); font-weight: 600; }
 .hub-button.hub-danger-button:hover:not(:disabled) { background: var(--danger-surface); border-color: var(--danger); }
 .courses-hub .hub-delete-dialog:not([aria-busy=true]) button:disabled { cursor: not-allowed; }
+/* The dialog renders inside .hub-page-heading, whose paragraph rule would otherwise win. */
+.courses-hub .hub-delete-dialog p.hub-delete-warning { color: var(--danger); margin-top: 12px; font-size: 14px; font-weight: 600; }
+.courses-hub .hub-delete-dialog p.hub-delete-status { color: var(--ink); margin-top: 12px; font-size: 13px; }
+.hub-page-heading h1:focus { outline: none; }
+.hub-page-heading h1:focus-visible { outline: 2px solid var(--brand); outline-offset: 4px; }
+.courses-hub .hub-delete-dialog p.workspace-alert { color: var(--ink); }

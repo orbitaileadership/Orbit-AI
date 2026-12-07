@@ -33,19 +33,27 @@ export async function PATCH(request:Request,ctx:RouteContext<'/api/courses/[id]'
   if(error)return dbError(error,'save_failed');if(!data)return json({error:'course_changed'},409);return json({course:data});
  }catch{return json({error:'invalid_draft'},400);}
 }
-// DELETE /api/courses/:id permanently deletes one owned course and its graded-section folders.
+// DELETE /api/courses/:id permanently deletes one owned course and its graded-section folders (folders linked from
+// the course's own assignments). Other folders the student linked to the course are left alone and detached by the
+// existing on delete set null on parent_course_id.
 // Chats stay (on delete set null moves them out of the course); files are deleted, except chat attachments
 // and files that are reviewed evidence for another course, which are kept and detached. Same safeguards as
 // folder delete: complete inventory before any change, storage removed before rows.
 export async function DELETE(_:Request,ctx:RouteContext<'/api/courses/[id]'>){
  const auth=await requireAppUser();if('error'in auth)return auth.error;const{id}=await ctx.params;if(!isUuid(id))return json({error:'not_found'},404);
  const {supabase,user}=auth;
- const course=await supabase.from('projects').select('id').eq('id',id).eq('user_id',user.id).eq('is_folder',false).maybeSingle();
+ const course=await supabase.from('projects').select('id,course_data').eq('id',id).eq('user_id',user.id).eq('is_folder',false).maybeSingle();
  if(course.error)return dbError(course.error,'load_failed');if(!course.data)return json({error:'not_found'},404);
- const folders=await supabase.from('projects').select('id',{count:'exact'}).eq('parent_course_id',id).eq('user_id',user.id).eq('is_folder',true);
- if(folders.error)return dbError(folders.error,'load_failed');
- if(folders.count!=null&&folders.count>(folders.data?.length??0))return json({error:'load_failed'},500);
- const projectIds=[id,...(folders.data??[]).map(f=>f.id as string)];
+ const items=(course.data.course_data as {items?:{folderId?:unknown}[]}|null)?.items;
+ const linked=[...new Set((Array.isArray(items)?items:[]).flatMap(i=>isUuid(i?.folderId)?[i.folderId]:[]))];
+ let sectionIds:string[]=[];
+ if(linked.length){
+  const folders=await supabase.from('projects').select('id',{count:'exact'}).in('id',linked).eq('parent_course_id',id).eq('user_id',user.id).eq('is_folder',true);
+  if(folders.error)return dbError(folders.error,'load_failed');
+  if(folders.count!=null&&folders.count>(folders.data?.length??0))return json({error:'load_failed'},500);
+  sectionIds=(folders.data??[]).map(f=>f.id as string);
+ }
+ const projectIds=[id,...sectionIds];
  const {data:files,error:filesError,count}=await supabase.from('files').select('id,storage_path,conversation_id',{count:'exact'}).in('project_id',projectIds).eq('user_id',user.id);
  if(filesError)return dbError(filesError,'load_failed');
  if(count!=null&&count>(files?.length??0))return json({error:'load_failed'},500);
@@ -65,8 +73,8 @@ export async function DELETE(_:Request,ctx:RouteContext<'/api/courses/[id]'>){
   const rows=await supabase.from('files').delete().in('id',drop.map(f=>f.id as string)).eq('user_id',user.id);
   if(rows.error)return dbError(rows.error,'delete_failed');
  }
- if(projectIds.length>1){
-  const sections=await supabase.from('projects').delete().in('id',projectIds.slice(1)).eq('parent_course_id',id).eq('user_id',user.id).eq('is_folder',true);
+ if(sectionIds.length){
+  const sections=await supabase.from('projects').delete().in('id',sectionIds).eq('parent_course_id',id).eq('user_id',user.id).eq('is_folder',true);
   if(sections.error)return dbError(sections.error,'delete_failed');
  }
  const {error}=await supabase.from('projects').delete().eq('id',id).eq('user_id',user.id).eq('is_folder',false);

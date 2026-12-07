@@ -84,7 +84,9 @@ describe("Delete course", () => {
     expect(html).toContain("It can’t be undone.");
     expect(html).toContain("The course, its graded sections and the files uploaded to them are removed.");
     expect(html).toContain("Its chats are kept and stay in your chat history.");
-    expect(html).toContain("Type the course name, <strong>Synthetic Biology 1001</strong>, to confirm");
+    expect(html).toContain("Folders you made yourself and linked to this course are kept, with their files.");
+    // One inline element, so the flex-column label does not split the sentence.
+    expect(html).toContain("<span>Type <strong>Synthetic Biology 1001</strong> to confirm</span>");
     // Nothing typed yet, so Delete is disabled; Cancel is not.
     expect(html).toMatch(/<button type="submit"[^>]*disabled=""[^>]*>Delete course<\/button>/);
     expect(html).toMatch(/<button type="button" class="hub-button">Cancel<\/button>/);
@@ -99,5 +101,18 @@ describe("Delete course", () => {
     expect(courseNameMatches("synthetic biology 1001", "Synthetic Biology 1001")).toBe(false);
     expect(courseNameMatches("Synthetic Chemistry 1001", "Synthetic Biology 1001")).toBe(false);
     expect(courseNameMatches("   ", "   ")).toBe(false);
+  });
+});
+
+// Student-tester (#133 PR 1): extracted course names often contain typographic apostrophes, and phone keyboards
+// (iOS smart punctuation) produce them while desktop keyboards produce a straight one. Either way the student is
+// typing the name they see, so the confirmation should not depend on which apostrophe or Unicode form was used.
+describe("Delete course name match with apostrophes and accents", () => {
+  it("accepts a straight apostrophe for a curly one, and the reverse", () => {
+    expect(courseNameMatches("Children's Literature 1020", "Children’s Literature 1020")).toBe(true);
+    expect(courseNameMatches("Children’s Literature 1020", "Children's Literature 1020")).toBe(true);
+  });
+  it("accepts the same accented name in either Unicode form", () => {
+    expect(courseNameMatches("Chimie Générale 1301".normalize("NFC"), "Chimie Générale 1301".normalize("NFD"))).toBe(true);
   });
 });
