@@ -95,3 +95,82 @@ P1: a student can archive a finished course from its Course options menu so it l
 ### Round 0 — 2026-12-07
 
 Checklist written on `feature/133-course-archive-2` at `944fffd`, before any application code. Classification: risky (migration) → HUMAN REVIEW REQUIRED, `needs-human`.
+
+### Round 1 — 2026-12-07 — commit `9cb78ea` (implementation `c1a3475`, tester report `9cb78ea`)
+
+**Verdict: CHANGES_REQUESTED** · **HUMAN REVIEW REQUIRED:** `supabase/migrations/0029_course_archive.sql` (migration). A future PASS does not replace this: `needs-human`, no auto-merge, and Noah or Jake applies 0029 to production before merging. No other "Needs a human" path is touched (no `lib/auth`, `proxy.ts`, `app/login`, `app/signup`, `lib/billing`, `config/economics.ts`, reserve/settle code or paid model calls).
+
+#### Checks run by the reviewer (on `9cb78ea`, with the tester's 2 uncommitted failing tests in `components/course-hub.test.tsx`)
+
+- `npm run lint`: pass (exit 0).
+- `npm run typecheck`: pass (exit 0).
+- `env -u TAVILY_API_KEY npm test`: 1403 passed, 2 failed (140 files, 1 failing). The 2 failures are exactly the tester's tests for bugs 1 and 2 ("Archived course page (student-tester)").
+- `npm run build`: pass (exit 0).
+
+#### Scope
+
+20 files. All are the change, its tests, the handoff, the review or the tester report. Two are outside the round 0 list; both are accepted by the feature session and both are correct:
+
+- `test/fake-supabase.ts`: an optional `missingColumns` option makes any `select`/`update`/`eq`/`is` that names the column fail with `42703`, as Postgres does. Existing callers pass no option, so their behaviour is unchanged. It is test infrastructure imported by tests, not a harness.
+- `lib/courses/types.ts`: optional `archived_at` on `Course`. Type only.
+
+No harnesses, screenshots, logs, configs, dependencies or raw colours.
+
+#### Focus areas
+
+- **Migration (items 1–3): met.** `0029_course_archive.sql` only runs `add column if not exists archived_at timestamptz`: no default, backfill, policy, trigger or grant. The rollback is in the file header. The existing triggers allow an archive update on a course row: `folder_course_owner` (`0018`) only rejects changes to `is_folder`/`user_id` or a bad `parent_course_id`, `course_syllabus_owner` fires only on `syllabus_id`/`user_id`, and `rehome_folder_conversations_update` fires only on `parent_course_id`. Checked by reading the triggers; no local Postgres run.
+- **Before the migration (items 4–5): met.**
+  - `GET /api/courses` retries without `archived_at` on `42703`/`PGRST204` naming that column, returning every course as active and `archived: []`. The `is_folder` fallback is kept, and both fallbacks combine.
+  - The archive route's first select fails, so `dbError` answers `503 db_setup` before any update.
+  - The UI shows an archive-specific message naming 0029.
+  - Covered by route tests in `archive-list.test.ts` and `archive/route.test.ts`.
+  - No other changed server query reads `archived_at`; the course detail and other single-course routes are unchanged.
+- **Ownership (items 9, 11, 25): met in routes.**
+  - Load and update are scoped by `id`, `user_id` and `is_folder = false`.
+  - Another student's id, a folder id or a malformed id returns 404 with nothing changed. Signed out returns 401. The `archived` field must be a boolean.
+  - The list is scoped by `user_id`.
+  - All covered by route tests. Two-account RLS against a real database is awaiting staging.
+- **No context rules changed (item 15): met.** The diff does not touch `lib/courses/context.ts`, `app/api/chat/route.ts`, `app/api/orbit/route.ts`, `lib/courses/conversation-scope.ts` or any single-course lookup. Archive only sets `archived_at` with server time; `updated_at` and the draft `PATCH` version check are untouched. Chats of archived courses move to the plain chat lists on the client only.
+- **Course listings (items 12–13): met.** `course-workspace.tsx`, `chat-app.tsx`, `orbit-chat.tsx`, `folder-browser.tsx`, `project-dialog.tsx` and `course-calendar.tsx` all use `courses` (active) for trees, pickers and calendar. Folders of an archived course show ungrouped, and its custom events are hidden. The decisions are recorded in the handoff.
+
+#### Required changes (most serious first)
+
+1. `components/course-hub.tsx` (Dashboard tab, Key tasks: `work` is built only from active `courses`) — **tester bug 1.** On an archived course's page, Key tasks says "Nothing outstanding" and tells the student to add work that exists, which suggests data loss. Done looks like: Key tasks on a course page is built from that course's own items whether it is active or archived (for example, compute the course's outstanding work from `course` itself), while Dashboard/"On your horizon" across courses stays active-only. The tester's test "lists the archived course's own unfinished work in Key tasks" passes.
+2. `components/course-hub.tsx` (archived banner, `archivedOn(course.archived_at).toLowerCase()`) — **tester bug 2.** The month is lower-cased ("archived dec 7, 2026"). Done looks like: only the word changes case (for example a separate formatter for the date, with "archived" written in the sentence), so the month keeps the locale's own capitalisation. The tester's test "keeps the month name capitalised in the archived banner" passes.
+
+#### Suggestions (not blocking)
+
+- `components/project-dialog.tsx`: when a new folder is created from an archived course's own page (`defaultCourseId` is archived), the select offers "<name> (archived)" and allows a new link to it. This is harmless (nothing breaks and the link is to the student's own course), but if it is kept, say so in the handoff.
+- The PR description must list the checks that are awaiting staging after 0029 is applied there: real archive and restore, two-account RLS, the signed-in pre-migration responses, and a new message in a former course chat. It must also give the order: apply 0029 to production, then merge.
+
+#### Checklist status
+
+| # | Status | Evidence |
+|---|---|---|
+| 1–3 | Met | Migration file and triggers read; rollback in header (also needed in PR description). |
+| 4–5 | Met | Route tests with `missingColumns`; code read. |
+| 6–8 | Met | Route tests: server time, only `archived_at` changes, restore, idempotent keeps the original time. |
+| 9–11 | Met | Route tests. |
+| 12–13 | Met | Diff and handoff; tester (stub-backed) checked each place at both sizes. |
+| 14 | Partly | Archived course page opens with banner and Restore, but Key tasks is wrong (fix 1). |
+| 15 | Met by diff | Chats open (stub-backed); a further turn awaits staging. |
+| 16 | Met | Only generic codes; no logging. |
+| 17–18 | Met | Tester: menu, confirmation, focus to heading, lists update without reload. |
+| 19–21 | Met | Tester and component tests (archived section, empty states, restore, slow/500/offline/db_setup, one request per click burst). |
+| 22–24 | Met | Tester: layout at 375×812 and 1280×800, keyboard and focus, contrast in both themes, tokens only. |
+| 25 | Partly | Route tests; real two-account check awaits staging. |
+| 26 | Met | See Scope. |
+| 27 | Not met | 2 failing tests on real bugs. |
+| 28 | Not met | 2 open tester bugs. |
+| 29 | Pending | After PASS: `needs-human`, no auto-merge. |
+
+#### Safeguards
+
+- Secrets: no keys or tokens in client code.
+- Logs: no logging added, so no student content.
+- Ownership: every query and update is scoped by user, and RLS is unchanged.
+- No data loss: archive changes only `archived_at`.
+- No dropped history: chats are kept and their context is unchanged.
+- Not applicable or untouched: reserve → call → reconcile (no billable call), payments, config.
+- Design tokens: met.
+- Deploy safety before the migration: met.
