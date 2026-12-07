@@ -142,6 +142,8 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
   const [convs, setConvs] = useState<Record<ProviderId, ConvSummary[] | null>>(() => perProvider<ConvSummary[] | null>(() => null));
   const [projects, setProjects] = useState<Record<ProviderId, Project[]>>(() => perProvider<Project[]>(() => []));
   const [courseProjects, setCourseProjects] = useState<Project[]>([]);
+  // Archived courses are hidden from the course tree; their chats stay in the plain chat list.
+  const [archivedCourseIds, setArchivedCourseIds] = useState<Set<string>>(new Set());
   const [quizReadyIds, setQuizReadyIds] = useState<Set<string>>(() => new Set());
   const launchOwner = useRef({});
   const launchView = useRef(0);
@@ -419,14 +421,19 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
     if (!ready) return;
     let cancelled = false;
     void fetch('/api/courses').then(async response => {
-      if (response.ok && !cancelled) { const data = await response.json(); if (!cancelled) setCourseProjects(data.courses); }
+      if (response.ok && !cancelled) { const data = await response.json(); if (!cancelled) { setCourseProjects(data.courses); setArchivedCourseIds(new Set((data.archived ?? []).map((c: Project) => c.id))); } }
     }).catch(() => {});
     return () => { cancelled = true; };
   }, [ready, courseLaunch]);
 
   useEffect(() => {
     const refresh = (event: Event) => {
-      const detail = (event as CustomEvent<{ deletedId?: string; filesFor?: string }>).detail;
+      const detail = (event as CustomEvent<{ deletedId?: string; filesFor?: string; coursesChanged?: boolean }>).detail;
+      if (detail?.coursesChanged) {
+        void fetch('/api/courses').then(async response => {
+          if (response.ok) { const data = await response.json(); setCourseProjects(data.courses); setArchivedCourseIds(new Set((data.archived ?? []).map((c: Project) => c.id))); }
+        }).catch(() => {});
+      }
       if (detail?.deletedId) {
         const id = detail.deletedId;
         setCourseProjects(prev => prev.filter(c => c.id !== id));
@@ -1474,7 +1481,7 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-2">
-          <CourseChatTree storageKey="provider-course-tree" courses={courseProjects} folders={projects[provider]} chats={appConvs ?? []} activeId={activeId}
+          <CourseChatTree storageKey="provider-course-tree" courses={courseProjects} folders={projects[provider]} chats={(appConvs ?? []).filter(c => !archivedCourseIds.has(c.projectId ?? ''))} activeId={activeId}
             onCourse={c => selectCourse(c.id)} onSection={f => selectCourse(f.id)} onChat={c => { setProjectFilter(prev => ({ ...prev, [provider]: c.sectionFolderId ?? c.projectId })); setInput(""); setActive(c.id); setPage("chat"); setSidebarOpen(false); }}
             renamingId={renaming} onRenameCommit={renameChat} renderChatAction={c => <ChatRowMenu title={c.title || "chat"} folders={projects[provider]} folderId={c.sectionFolderId ?? c.projectId}
               onRename={() => setRenaming(c.id)} onMove={id => moveToProject(c.id, id)} onArchive={run !== null || archiving !== null ? undefined : () => archiveChat(c.id)} onDelete={() => deleteChat(c.id)} />} />

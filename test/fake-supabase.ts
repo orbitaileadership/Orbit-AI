@@ -2,7 +2,7 @@
 // it holds one user's rows, which is what RLS would expose.
 type Row = Record<string, unknown>;
 
-export function fakeSupabase(tables: Record<string, Row[]> = {}, rowCaps: Record<string, number> = {}, options: { groupCourseChats?: boolean } = {}) {
+export function fakeSupabase(tables: Record<string, Row[]> = {}, rowCaps: Record<string, number> = {}, options: { groupCourseChats?: boolean; missingColumns?: string[] } = {}) {
   let seq = 0;
   const db: Record<string, Row[]> = { conversations: [], messages: [], projects: [], files: [], file_chunks: [], ...tables };
   const storage: Record<string, { bytes: Uint8Array; type: string; sizeOverride?: number }> = {};
@@ -17,8 +17,12 @@ export function fakeSupabase(tables: Record<string, Row[]> = {}, rowCaps: Record
     private returning = false;
     private exactCount = false;
     private bounds: [number, number] | null = null;
+    // Simulates a column whose migration has not been applied: any query that names it fails like Postgres (42703).
+    private missing: string | null = null;
+    private uses(columns: string[]) { this.missing ??= options.missingColumns?.find((c) => columns.includes(c)) ?? null; }
+    private get missingError() { return { code: "42703", message: `column ${this.table}.${this.missing} does not exist` }; }
     constructor(private table: string) {}
-    select(_columns?: string, options?: { count?: string }) { if (this.op !== "select") this.returning = true; this.exactCount = options?.count === "exact"; return this; }
+    select(_columns?: string, options?: { count?: string }) { if (this.op !== "select") this.returning = true; this.exactCount = options?.count === "exact"; this.uses((_columns ?? "").split(",").map((c) => c.trim())); return this; }
     insert(p: Row | Row[]) { this.op = "insert"; this.payload = p; return this; }
     // upsert with ignoreDuplicates: rows matching an existing row on the onConflict columns are skipped
     upsert(p: Row | Row[], o: { onConflict?: string; ignoreDuplicates?: boolean } = {}) {
@@ -27,13 +31,13 @@ export function fakeSupabase(tables: Record<string, Row[]> = {}, rowCaps: Record
       const rows = (Array.isArray(p) ? p : [p]).filter((r) => !t.some((x) => cols.every((c) => x[c] === r[c] && r[c] != null)));
       this.op = "insert"; this.payload = rows; return this;
     }
-    update(p: Row) { this.op = "update"; this.payload = p; return this; }
+    update(p: Row) { this.op = "update"; this.payload = p; this.uses(Object.keys(p)); return this; }
     delete() { this.op = "delete"; return this; }
-    eq(c: string, v: unknown) { this.filters.push((r) => (c.includes("->>") ? (r[c.split("->>")[0]] as Record<string,unknown>|undefined)?.[c.split("->>")[1]] : r[c]) === v); return this; }
+    eq(c: string, v: unknown) { this.uses([c]); this.filters.push((r) => (c.includes("->>") ? (r[c.split("->>")[0]] as Record<string,unknown>|undefined)?.[c.split("->>")[1]] : r[c]) === v); return this; }
     lt(c:string,v:string){this.filters.push(r=>String(r[c])<v);return this;}
     gt(c: string, v: number) { this.filters.push((r) => (r[c] as number) > v); return this; }
     in(c: string, vs: unknown[]) { this.filters.push((r) => vs.includes(r[c])); return this; }
-    is(c: string, v: null) { this.filters.push((r) => (r[c] ?? null) === v); return this; }
+    is(c: string, v: null) { this.uses([c]); this.filters.push((r) => (r[c] ?? null) === v); return this; }
     or(expr: string) {
       // supports "a.eq.x,b.eq.y" and "a.is.null"
       const parts = expr.split(",").map((p) => p.split("."));
@@ -66,9 +70,10 @@ export function fakeSupabase(tables: Record<string, Row[]> = {}, rowCaps: Record
       if (this.ordering.length) hit.sort((a,b)=>{ for (const {column,descending} of this.ordering) { const x=a[column] as string|number,y=b[column] as string|number; const n=x===y?0:x<y?-1:1; if(n)return descending?-n:n; } return 0; });
       return this.bounds ? hit.slice(this.bounds[0], this.bounds[1] + 1) : hit;
     }
-    async single() { const r = this.run(); return { data: r[0] ?? null, error: r[0] ? null : { message: "none" } }; }
-    async maybeSingle() { return { data: this.run()[0] ?? null, error: null }; }
+    async single() { if (this.missing) return { data: null, error: this.missingError }; const r = this.run(); return { data: r[0] ?? null, error: r[0] ? null : { message: "none" } }; }
+    async maybeSingle() { if (this.missing) return { data: null, error: this.missingError }; return { data: this.run()[0] ?? null, error: null }; }
     then(ok?: (v: { data: Row[]; error: null; count: number | null }) => unknown, bad?: (e: unknown) => unknown) {
+      if (this.missing) return Promise.resolve({ data: null, error: this.missingError, count: null } as unknown as { data: Row[]; error: null; count: number | null }).then(ok, bad);
       const rows = this.run();
       return Promise.resolve({ data: this.op === "select" ? rows.slice(0, rowCaps[this.table] ?? rows.length) : rows, error: null as null, count: this.exactCount ? rows.length : null }).then(ok, bad);
     }

@@ -243,3 +243,22 @@
 .hub-page-heading h1:focus { outline: none; }
 .hub-page-heading h1:focus-visible { outline: 2px solid var(--brand); outline-offset: 4px; }
 .courses-hub .hub-delete-dialog p.workspace-alert { color: var(--ink); }
+/* Archive and restore (existing tokens only). */
+.courses-hub .hub-delete-dialog p.hub-archive-lead { margin-top: 12px; font-size: 14px; line-height: 1.6; color: var(--ink); }
+.hub-course-menu button:hover { background: var(--surface-200); }
+.hub-archived { margin-top: 28px; }
+.hub-archived-list { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
+.hub-archived-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-100); }
+.hub-archived-row .hub-grow { display: flex; flex-direction: column; gap: 4px; min-width: 160px; }
+.hub-archived-row small { font-size: 12px; color: var(--ink-muted); overflow-wrap: anywhere; }
+.hub-archived-name { align-self: flex-start; min-height: 40px; text-align: left; font-size: 14px; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--line-strong); }
+.hub-archived-name:hover { text-decoration-color: var(--ink); }
+.hub-restore { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; max-width: 100%; }
+.hub-restore .hub-button { min-height: 40px; }
+.hub-restore .workspace-alert { margin: 0; max-width: 360px; color: var(--ink); }
+.hub-restore-status:empty { display: none; }
+.hub-restore-status { font-size: 12px; color: var(--ink); }
+.hub-archived-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: -14px 0 24px; padding: 14px 16px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface-200); color: var(--ink); font-size: 14px; line-height: 1.6; }
+.hub-archived-banner p { flex: 1 1 240px; overflow-wrap: anywhere; }
+.hub-archived-name:focus-visible, .hub-restore .hub-button:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+@media (max-width: 520px) { .hub-restore { align-items: stretch; width: 100%; } .hub-restore .hub-button { width: 100%; } }

@@ -1,7 +1,7 @@
 # Task handoff — delete or archive a course (#133)
 
 - Date / owner: 2026-12-07 / Noah (feature #133, Slack channel `course-archive`)
-- Status: PR 1 (delete a course) awaiting merge (reviewer PASS, auto-merge requested once required checks pass) and awaiting staging validation. PR 2 (archive) not started.
+- Status: PR 1 (delete a course) merged as #134, awaiting staging validation. PR 2 (archive) not started.
 - Task and acceptance criteria: A student can permanently delete a course they own from its page after typing its name; it disappears from the library, sidebar, Dashboard, Calendar and chat pickers; its files leave storage; its chats stay in history. Malformed, folder or another student's ids return 404 and change nothing; incomplete inventory or storage failure leaves the course in place with an error and Try again. Full checklist: `docs/reviews/feature-133-course-archive-1.md`.
 - Repository / branch / exact commit or PR: orbitaileadership/Orbit-AI, `feature/133-course-archive-1`; code at `a370795`, review PASS at `2d0836c`; PR body `docs/reviews/feature-133-course-archive-1-pr.md`.
 - Working tree: clean after the docs commit.
@@ -24,3 +24,32 @@
   - Possible follow-up: 4 tests in `app/api/chat/route.test.ts` fail locally when `TAVILY_API_KEY` is set in `.env.local` (CI unaffected); make them independent of that variable. Owner: unassigned.
   - No edit to `docs/CURRENT_STATE.md` or `docs/DECISIONS.md` in this PR; after the feature finishes, CURRENT_STATE could note that courses can be deleted.
 - Authorization still needed: none for PR 1 (safe). PR 2 needs Noah or Jake (migration).
+
+## PR 2 — archive and restore a course
+
+- Status: reviewer PASS (round 2, `60b7f62`) with HUMAN REVIEW REQUIRED for migration `0029`. PR opened with `needs-human`, auto-merge off. Migration not applied anywhere by an agent. PR body: `docs/reviews/feature-133-course-archive-2-pr.md`; tester report `docs/reviews/feature-133-course-archive-2-tester.md`; review `docs/reviews/feature-133-course-archive-2.md`.
+- What changed: `supabase/migrations/0029_course_archive.sql` adds nullable `projects.archived_at` (no default, backfill, RLS, trigger or grant change). `POST /api/courses/[id]/archive` `{ archived: boolean }` sets or clears it with server time. `GET /api/courses` returns active courses in `courses` and archived ones (newest archive first) in `archived`. Course options gets Archive course with a short confirmation; All courses gets an Archived courses section with Restore; an archived course's page shows a banner with Restore.
+- Decisions (feature session under AGENTS.md "Features" step 7; reviewer to confirm):
+  - Separate `POST /api/courses/[id]/archive` instead of reusing `PATCH`: the draft `PATCH` and its `updated_at` version check stay untouched, so archiving cannot change course details and edits cannot change `archived_at`. Malformed id → 404.
+  - Idempotent: archiving an archived course keeps its original `archived_at`.
+  - Archived courses come back in the same `GET /api/courses` call (`archived` field) rather than a second endpoint; consumers that only read `courses` are unchanged.
+  - Before migration 0029: `GET /api/courses` treats every course as active with `archived: []`; archive/restore answer `503 db_setup` via `dbError` and change nothing; the UI says "Archiving needs a database update (migration 0029)… Nothing changed." (an archive-specific message, so other course actions keep their existing `db_setup` text).
+  - Folders linked to an archived course stay visible in the chat sidebar Folders list, ungrouped (`standaloneFolders` in `components/folder-browser.tsx`), not grouped under the hidden course. A folder already linked to an archived course keeps that link in the folder dialog ("<name> (archived)"); archived courses are not offered for new links.
+  - Custom calendar events linked to an archived course are hidden from Calendar (`shownCourseEvents` in `components/course-calendar.tsx`); they show on the archived course's own page. Dashboard shows only active courses' work. Nothing is deleted or unlinked.
+  - Chats of an archived course leave the course tree and appear in the plain Chats list (chat app and Orbit), so they still open; no context rule changed.
+  - Views refresh through `orbit:folders-changed` with a new `coursesChanged` detail (not `deletedId`, since nothing was deleted).
+- Course-listing places: `components/course-workspace.tsx` (library cards, hub sidebar, Dashboard, Calendar: active only; archived section on All courses), `app/chat/chat-app.tsx` (course tree: active only; archived courses' chats in Chats), `components/orbit-chat.tsx` (same), `components/folder-browser.tsx` (course options for folders: active only; archived courses' folders ungrouped), `components/project-dialog.tsx` (Course select: active only, plus the current archived link). Single-course lookups (`GET /api/courses/[id]`, chat, quiz, calendar, assignment routes, `lib/courses/context.ts`) are unchanged and work for archived courses.
+- Test infrastructure: `test/fake-supabase.ts` gains a `missingColumns` option to simulate an unapplied migration.
+- Known and kept (reviewer round 1, non-blocking): a new folder created from an archived course's own page can still be linked to that course (the Course select keeps the current archived course). This is harmless: nothing is lost, the folder shows ungrouped, and it regroups if the course is restored.
+- Round 1 fixes: an archived course's page shows its own unfinished work in Key tasks (cross-course Dashboard, Calendar and On your horizon stay active-only); the banner keeps the locale's month capitalisation.
+- Checks actually run (local, Windows worktree, on `60b7f62`): `npm run lint` pass; `npm run typecheck` pass; `env -u TAVILY_API_KEY npm test` 140 files / 1405 tests passed; `npm run build` pass. Student-tester: phone 375×812 and desktop 1280×800, light and dark, synthetic data against a stubbed API for signed-in screens (the local database has no 0029). No live model calls.
+- Database state: `supabase/migrations/0029_course_archive.sql` written, not applied to any database.
+- Release state: not deployed; PR waits for Noah or Jake.
+- Known risks or unverified behaviour (awaiting staging): real archive and restore against Supabase with 0029; a two-account RLS check (student B gets 404 and never sees A's archived courses); signed-in responses before 0029 is applied (all courses active, archive/restore 503 `db_setup`, nothing changed); a new message in a chat of an archived course and of one of its sections.
+- Rollback: revert the app code first, then `alter table public.projects drop column if exists archived_at;` (drops archive state; no other data).
+- Next action and owner:
+  - Noah or Jake: review `0029_course_archive.sql`, apply it to production, then reply `approve` in the Slack thread for the PR (`#orbit-releases` / `course-archive`). Merge only after 0029 is applied.
+  - Noah: staging checks listed above with synthetic accounts.
+  - Follow-up (unassigned): 4 tests in `app/api/chat/route.test.ts` fail locally when `TAVILY_API_KEY` is set in `.env.local`; CI is unaffected. Make them independent of that variable.
+  - After merge: tick PR 2 in #133, close the feature. CURRENT_STATE could then note that courses can be deleted and archived (not edited here).
+- Authorization still needed: Noah or Jake for migration 0029 and the merge.

@@ -1,16 +1,29 @@
 import {validateDraft} from '@/lib/courses/parse';
 import { dbError,json,requireAppUser } from '@/lib/api';
+const COURSE_COLUMNS='id,name,instructions,course_data,syllabus_id,updated_at';
+type DbErr={code?:string;message?:string}|null;
+const missing=(error:DbErr,column:string)=>Boolean(error&&(error.code==='42703'||error.code==='PGRST204')&&error.message?.includes(column));
+type CourseRow={course_data?:unknown;archived_at?:string|null};
+// GET /api/courses lists the student's active courses (archived_at is null) in `courses`, and archived ones,
+// newest archive first, in `archived`. Before migration 0029 every course is active and `archived` is empty.
 export async function GET(){
  const auth=await requireAppUser();if('error'in auth)return auth.error;
- let {data,error}=await auth.supabase.from('projects').select('id,name,instructions,course_data,syllabus_id,updated_at').eq('user_id',auth.user.id).eq('is_folder',false).order('name');
- // A main-branch deployment may arrive before the separately approved folder migration.
- // Without the folder column there cannot yet be folder rows; preserve existing courses.
- if(error?.code==='42703' && error.message?.includes('is_folder')){
-  const legacy=await auth.supabase.from('projects').select('id,name,instructions,course_data,syllabus_id,updated_at').eq('user_id',auth.user.id).order('name');
-  data=legacy.data;error=legacy.error;
+ let archive=true,folder=true,data:CourseRow[]|null=null,error:DbErr=null;
+ for(;;){
+  let query=auth.supabase.from('projects').select(archive?`${COURSE_COLUMNS},archived_at`:COURSE_COLUMNS).eq('user_id',auth.user.id);
+  if(folder)query=query.eq('is_folder',false);
+  ({data,error}=await query.order('name') as unknown as {data:CourseRow[]|null;error:DbErr});
+  // A main-branch deployment may arrive before a separately approved migration: without archived_at (0029) every
+  // course is active; without is_folder (0018) there cannot yet be folder rows. Preserve existing courses either way.
+  if(archive&&missing(error,'archived_at')){archive=false;continue;}
+  if(folder&&error?.code==='42703'&&error.message?.includes('is_folder')){folder=false;continue;}
+  break;
  }
+ if(error)return dbError(error,'load_failed');
  // Older chat projects can predate is_folder; only reviewed/manual course metadata identifies a course.
- if(error)return dbError(error,'load_failed');return json({courses:(data??[]).filter(course=>Boolean(course.course_data))});
+ const all=(data??[]).filter(course=>Boolean(course.course_data));
+ const archived=(c:CourseRow)=>archive&&Boolean(c.archived_at);
+ return json({courses:all.filter(c=>!archived(c)),archived:all.filter(archived).sort((a,b)=>String(b.archived_at).localeCompare(String(a.archived_at)))});
 }
 
 export async function POST(request:Request){
