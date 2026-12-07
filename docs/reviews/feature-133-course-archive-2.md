@@ -174,3 +174,33 @@ No harnesses, screenshots, logs, configs, dependencies or raw colours.
 - Not applicable or untouched: reserve → call → reconcile (no billable call), payments, config.
 - Design tokens: met.
 - Deploy safety before the migration: met.
+
+### Round 2 — 2026-12-07 — commit `2b87c72`
+
+**Verdict: PASS** · **HUMAN REVIEW REQUIRED:** `supabase/migrations/0029_course_archive.sql` (migration). This PASS does not replace human review: the updater adds `needs-human`, does not enable auto-merge, and Noah or Jake applies 0029 to production before merging and approves in Slack. No other "Needs a human" path is touched.
+
+#### Checks run by the reviewer (on `2b87c72`, clean worktree)
+
+- `npm run lint`: pass (exit 0).
+- `npm run typecheck`: pass (exit 0).
+- `env -u TAVILY_API_KEY npm test`: 140 files, 1405 tests passed, 0 failed. This includes the tester's 2 regression tests, now committed.
+- `npm run build`: pass (exit 0).
+
+#### Round 1 required changes
+
+1. Met. `components/course-hub.tsx`: Key tasks uses `courseWork = unfinished([course])`, built from the open course's own items whether it is active or archived. The cross-course `work` (Dashboard, On your horizon) still comes from active `courses` only. The tester's Key tasks test passes.
+2. Met. `archivedOn(at, word)`: the banner passes `'archived'` as the word, so the formatted date keeps the locale's capitalisation. The tester's banner test passes.
+
+The suggestion about linking a new folder to an archived course is recorded in the handoff as known and kept. Scope: `2b87c72` touches only `components/course-hub.tsx`, its test and the handoff.
+
+The tester has not re-run these two small fixes in a browser. Their committed regression tests cover the behaviour, so this does not block.
+
+#### Checklist status
+
+Items 1–28 are met, except items 15 and 25, which are met here as far as local checks allow and await staging (below). Item 29 is pending with the updater: the PR description says `Part of #133`, includes the migration and its rollback, describes the behaviour before 0029 is applied, and gives the order "apply 0029 to production, then merge"; the PR gets `needs-human` with no auto-merge.
+
+**Awaiting staging validation (after 0029 is applied there), listed in the PR description:**
+- a real archive and restore against Supabase;
+- a two-account RLS check;
+- the signed-in responses before the migration;
+- a new message in a chat of an archived course.
