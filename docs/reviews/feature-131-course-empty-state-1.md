@@ -66,3 +66,44 @@ None expected. The approved change is UI-only in `components/course-hub.tsx` plu
 ### Round 0 — 2026-12-06
 
 Checklist written on `feature/131-course-empty-state-1` before any application code. Classification: safe. Implementation, tester report and checks pending.
+
+### Round 1 — 2026-12-06 — commit 46977ec (code at b0dde5a)
+
+**Verdict: PASS**
+
+Scope (`git diff --stat main...HEAD`): `components/course-hub.tsx` (+7/−5), `components/course-hub.test.tsx` (new, 63 lines), this review file, and the tester report. No CSS, API, route, auth, config, dependency or throwaway files.
+
+Checklist:
+
+1. Met. Library zero-course: heading "Create course" gated by `!(view === 'library' && !courses.length)`; toggle and toolbar gated by `courses.length > 0`. Test asserts the only `<main>` button is "Create your first course"; tester confirms at 375×812 and 1280×800.
+2. Met. Home view test asserts the label, no "Upload a syllabus", no search, sort label, toolbar or "View layout"; tester confirms both sizes. Quick-action cards unchanged.
+3. Met. `onClick` still calls `p.onImport()` with no argument; tester opened the dialog by click, Enter and Space.
+4. Met. Non-empty test (home and library) asserts cards, search, sort label, toggle and heading "Create course"; tester created a course manually.
+5. Met. Loading test for both views; tester with a delayed fetch.
+6. Met (no change from main). On load error the empty state still shows under the error banner, as on main; the diff does not cause it. Follow-up suggested below.
+7. Met. No-match branch unchanged apart from the label ternary; tester checked "Clear filters".
+8. Met. `courses` filter unchanged; zero-course tests use a `course_data: null` row.
+9. Met. Real `<button>`; hidden controls are not rendered; tester keyboard pass with visible focus ring.
+10. Met. No new colour values; tester measured ≥4.5:1 in light and dark (lowest 4.79:1, dark hover/focus).
+11. Met. Tester: no horizontal overflow, no stray gap, phone sidebar works.
+12. Met by diff inspection; partly not verifiable live. No API, query, route or auth change; tester saw 401s signed out. Two-account RLS was not run against a real database (no shared-DB accounts created); the diff cannot affect it.
+13. Met. Production change is a few lines. The test-only `initialView?` prop defaults to `'home'` and does not change runtime behaviour, which the checklist allows.
+14. Met. See checks below.
+15. Met. Tester report: no open bugs caused by this PR.
+16. Pending by design (post-PASS updater step): handoff `docs/handoffs/2026-12-06-course-empty-state.md`, PR description `docs/reviews/feature-131-course-empty-state-1-pr.md` with `Part of #131`, then auto-merge.
+
+Safeguards: no secrets, logging, provider calls, billing, data-access, model or config changes; tokens and `hub-*` classes only; synthetic data only; tester fixture and screenshots kept outside the repo. All met by diff inspection.
+
+Problems: none blocking.
+
+Suggestions (non-blocking, separate follow-up):
+- `components/course-workspace.tsx` — a failed course load leaves `courses` empty, so `CourseHub` shows "Your semester starts here" / "Create your first course" under the error banner (also on main). Pass a load-error flag to `CourseHub` and show a retry state instead; replace raw "Failed to fetch" with student-friendly text.
+- `components/course-hub.test.tsx:41` — on home, `toContain("Create your first course")` also matches the body copy; a `buttonLabels(html)` check would make the home assertion as strict as the library one.
+
+Checks run by reviewer on b0dde5a (worktree, Windows):
+- `npm run lint`: passed (exit 0).
+- `npm run typecheck`: passed (exit 0).
+- `npm test` with `TAVILY_API_KEY` unset (`env -u TAVILY_API_KEY`): 1365/1365 passed, exit 0. Not re-run with the key set; the reported 4 failures are in `app/api/chat/route.test.ts`, which this diff does not touch.
+- `npm run build`: passed (exit 0).
+
+Human review: not required. The diff touches nothing under "Needs a human" (no `lib/auth`, `proxy.ts`, login/signup, `lib/billing`, `config/economics.ts`, `supabase/migrations` or paid live calls). Safe path: auto-merge after the updater's post-PASS checks.
