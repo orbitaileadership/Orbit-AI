@@ -6,7 +6,7 @@ export const ORBIT = {
   // Cost-selected voting models, not a claim of benchmarked quality parity.
   voters: { openai: "openai-luna", anthropic: "anthropic-haiku-5-5", google: "google-3-1-flash-lite", xai: "xai-grok-4-3" } satisfies Record<ProviderId, string>,
   // Select an available model before voting; never substitute a failed lead at runtime.
-  candidates: { openai: "openai-default", anthropic: "anthropic-default", google: "google-default", xai: "xai-default" } satisfies Record<ProviderId, string>,
+  candidates: { openai: "openai-default", anthropic: "anthropic-default", google: "google-3-6-flash", xai: "xai-default" } satisfies Record<ProviderId, string>,
   ballotOutput: 256,
   specialistOutput: 900,
   answerOutput: 4_000,
@@ -42,7 +42,7 @@ export const ADAPTIVE_MODEL_POLICY = Object.freeze([
   { modelId: "anthropic-haiku-5-5", floor: "basic", qualityPrior: 1, latencyPrior: 1 },
   { modelId: "openai-default", floor: "advanced", qualityPrior: 2, latencyPrior: 2 },
   { modelId: "anthropic-default", floor: "advanced", qualityPrior: 2, latencyPrior: 2 },
-  { modelId: "google-default", floor: "advanced", qualityPrior: 2, latencyPrior: 1 },
+  { modelId: "google-3-6-flash", floor: "advanced", qualityPrior: 2, latencyPrior: 1 },
   { modelId: "xai-default", floor: "advanced", qualityPrior: 2, latencyPrior: 2 },
 ] as const);
 

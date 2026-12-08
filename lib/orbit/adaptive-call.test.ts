@@ -41,7 +41,7 @@ describe("accounted adaptive stage boundary", () => {
     await expect(orbitCall({ ...o, adaptive: { ...adaptive, stage: "planner" } })).rejects.toThrow("orbit_admission_required");
     expect(state.reserve).not.toHaveBeenCalled();
   });
-  it.each(["openai-default", "anthropic-default", "google-default", "xai-default"])("forwards supported explicit effort for %s without optional retries", async modelId => {
+  it.each(["openai-default", "anthropic-default", "google-3-6-flash", "xai-default"])("forwards supported explicit effort for %s without optional retries", async modelId => {
     const o = { ...args("task", modelId), thinkingLevel: "high" as const }; await orbitCall(o);
     expect(state.stream).toHaveBeenCalledWith(expect.objectContaining({ model: expect.objectContaining({ id: modelId }), thinkingLevel: "high", maxOutput: 100 }));
     expect(state.stream.mock.calls[0][0]).not.toHaveProperty("cacheKey"); expect(state.stream.mock.calls[0][0]).not.toHaveProperty("fast");

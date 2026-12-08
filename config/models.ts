@@ -211,8 +211,17 @@ export const MODELS: ModelOption[] = [
   },
 
   {
+    // Gemini app default (first Google entry = modelsFor("google")[0]) and Orbit's Google answer model since Dec 7 2026 (#136).
+    // Doubles on Jan 1 2027 with 3.8 Flash — update then.
+    id: "google-3-6-flash", label: "Gemini 3.6 Flash", short: "3.6 Flash", description: "Fast all-round help",
+    provider: "google", providerLabel: "Google", enabled: true,
+    apiModel: "gemini-3.6-flash", inputPrice: 0.75, outputPrice: 3.75, cachedInputPrice: 0.075, contextTokens: 60_000, maxOutputTokens: 8_000,
+  },
+  {
     // Google doubles Flash prices on Jan 1 2027 ($1.50 / $7.50) — update then.
-    id: "google-default", label: "Gemini 3.8 Flash", short: "3.8 Flash", description: "Fast all-round help",
+    // No longer the Gemini default (#136): on our key it went 8 ok / 20 failed from Nov 1 to Dec 7 2026, median 82 s
+    // when it worked. Stays enabled under "More models"; chats saved with it keep it.
+    id: "google-default", label: "Gemini 3.8 Flash", short: "3.8 Flash", description: "",
     provider: "google", providerLabel: "Google", enabled: true,
     apiModel: "gemini-3.8-flash", inputPrice: 0.75, outputPrice: 3.75, cachedInputPrice: 0.075, contextTokens: 60_000, maxOutputTokens: 8_000,
   },
@@ -234,12 +243,6 @@ export const MODELS: ModelOption[] = [
     id: "google-3-5-flash-lite", label: "Gemini 3.5 Flash-Lite", short: "3.5 Flash-Lite", description: "",
     provider: "google", providerLabel: "Google", enabled: true,
     apiModel: "gemini-3.5-flash-lite", inputPrice: 0.3, outputPrice: 2.5, cachedInputPrice: 0.03, contextTokens: 60_000, maxOutputTokens: 8_000,
-  },
-  {
-    // Doubles on Jan 1 2027 with 3.8 Flash — update then.
-    id: "google-3-6-flash", label: "Gemini 3.6 Flash", short: "3.6 Flash", description: "",
-    provider: "google", providerLabel: "Google", enabled: true,
-    apiModel: "gemini-3.6-flash", inputPrice: 0.75, outputPrice: 3.75, cachedInputPrice: 0.075, contextTokens: 60_000, maxOutputTokens: 8_000,
   },
   {
     id: "google-3-1-flash-lite", label: "Gemini 3.1 Flash-Lite", short: "3.1 Flash-Lite", description: "",
@@ -337,14 +340,14 @@ export const FOLDER_ACCESS: Record<ProviderId, boolean> = { openai: true, anthro
 export const MENU_MAIN: Record<ProviderId, string[]> = {
   openai: ["openai-default", "openai-astra", "openai-luna"],
   anthropic: ["anthropic-opus", "anthropic-default", "anthropic-fable-5-1", "anthropic-haiku-5-5"],
-  google: ["google-default", "google-pro", "google-3-5-flash-lite"],
+  google: ["google-3-6-flash", "google-pro", "google-3-5-flash-lite"],
   xai: ["xai-default", "xai-grok-4-6", "xai-grok-4-3"],
 };
 /** Model that writes each app's conversation summaries (pinned so new cheap models don't change it silently). */
 export const SUMMARY_MODEL: Record<ProviderId, string> = {
   openai: "openai-luna",
   anthropic: "anthropic-haiku-5-5",
-  google: "google-default",
+  google: "google-3-6-flash",
   xai: "xai-default",
 };
 /** Models that cost far more per answer; the menu marks them so students know before choosing. */
