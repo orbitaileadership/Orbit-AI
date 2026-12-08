@@ -84,3 +84,53 @@ P0: Orbit Mode answers students again. The diagnosis on the issue found that Orb
 ## Rounds
 
 <!-- Append each review round: date, commit SHA, verdict, problems, checks run. -->
+
+### Round 1 — 2026-12-07 — commit `b7a209b` — PASS
+
+**Verdict: PASS.** No HUMAN REVIEW REQUIRED: the diff touches no `lib/auth`, `proxy.ts`, login/signup, `lib/billing`, `config/economics.ts` or `supabase/migrations`, and no live paid model call was made (tester ran with `LIVE_MODELS=off` overriding `.env.local`; all route tests mock providers). Safe path (auto-merge) once items 21 and 22 are redone by the updater at steps 5–6.
+
+**Scope** (`git diff --stat origin/main...HEAD`, 16 files): `config/{orbit,models,thinking}.ts`, their tests, `lib/orbit/*.test.ts` and `components/orbit-activity-student.test.ts` (id swaps only), `app/api/orbit/{route,adaptive-route,student-access}.test.ts`, `docs/ORBIT_MODE.md`, this review and the tester report. No harnesses, screenshots, logs, `.env*`, dependencies or app-code changes outside `config/`. Met.
+
+**Checklist**
+
+1. Met — `config/orbit.ts:9`; `config/orbit.test.ts` candidates assertion; voters unchanged.
+2. Met — `config/orbit.ts:45`; `lib/orbit/adaptive-policy.test.ts` "sends an advanced turn to Gemini 3.6 Flash" (high by default, medium when explicit).
+3. Met — `config/models.ts` entry moved first among Google, `MENU_MAIN.google`, `SUMMARY_MODEL.google`; `config/models.test.ts` (#136) case also pins other providers' defaults and `DEFAULT_MODEL_ID`; tester saw 3.6 Flash default and 3.8 Flash under More models at both sizes (stub UI).
+4. Met — `config/thinking.ts:6-8` with dated source; route test "does not replace a failed Gemini lead" sends `thinkingLevel: "high"` and asserts no `orbit_thinking_unavailable`; integrity test asserts every candidate supports thinking.
+5. Met — `app/api/orbit/route.test.ts` asserts `google: Gemini 3.6 Flash — Fast all-round help` and no `Gemini 3.8 Flash`. `google-default` description emptied (no longer a candidate, so not shown to voters; the menu does not show descriptions).
+6. Met — reviewer reverted `config/orbit.ts`, `config/models.ts`, `config/thinking.ts` to `origin/main` locally: 4 tests failed (`config/models.test.ts` #136, `config/orbit.test.ts` candidates and "Gemini role holders (#136)", `lib/orbit/adaptive-policy.test.ts` #136); restored afterwards. Handoff note still to be written (item 21).
+7. Met — `config/orbit.test.ts` "Orbit model references (config integrity)". Reviewer mutation: setting `ORBIT.voters.google` to a missing id made the integrity case fail; restored.
+8. Met — existing "makes exactly four votes and one answer for a solo turn" (route.test.ts:226) passes.
+9. Met — existing "continues with three disclosed votes after two Google 503s" (route.test.ts:349) and "retries only Google once" (:336).
+10. Met — existing "continues without Google after a timeout on retry=%s" (route.test.ts:447).
+11. Met — route.test.ts:235 updated to `google-3-6-flash` / `gemini-3.6-flash`, saved `model_id`, `lead: "google"`, `status: "complete"`.
+12. Met — adaptive-route.test.ts "answers an advanced turn with Gemini 3.6 Flash and saves that model (#136)".
+13. Met — route.test.ts:253 (`orbit_call_failed` and `orbit_call_timeout` with partial text: one answer call, no other model, saved `partial`, lease released) and adaptive-route.test.ts "does not replace a failed Gemini 3.6 Flash adaptive answer" (`orbit_call_failed`, `partial`, no third call).
+14. Met — no change to `lib/orbit/call.ts`, `lib/orbit/admission.ts`, `lib/billing`, `config/economics.ts`; `lib/orbit/call.test.ts` asserts `reserve(..., "google-3-6-flash", ...)` before stream and settle; adaptive-route test asserts the adaptive answer reservation uses `google-3-6-flash`. Price for 3.6 Flash unchanged from main.
+15. Met — config-only, disclosed in `docs/ORBIT_MODE.md` and model comments; no runtime fallback added; tester reopened a chat seeded with `google-default` and saw 3.8 Flash selected (stub UI).
+16. Met (stub UI, demo shape) — tester at 1280×800 and 375×812; plus `student-access.test.ts` demo case through the real route.
+17. Met (stub UI) — tester at both sizes; route tests in item 13 are the server proof.
+18. Met for this change — default, keyboard, focus and labels at both sizes. The menu overflowing the left edge at 375 px is pre-existing on main (`components/model-menu.tsx`, same button width), see suggestions.
+19. Met — tester's real-server signed-out 401s; new `app/api/orbit/student-access.test.ts` (401 signed out; 404 for another student's conversation with no call, no write, lease released). Real-DB two-account RLS check awaits staging.
+20. Met — `docs/ORBIT_MODE.md` dated note: diagnosis by state/error code/timings only, change, 3.8 Flash kept, production availability unconfirmed, free-tier as a separate decision.
+21. Not yet — handoff `docs/handoffs/2026-12-07-orbit-gemini-fix.md` and `docs/reviews/feature-136-orbit-gemini-fix-1-pr.md` are written by the updater at loop step 6 (after PASS). They must say `Part of #136`, record the item-6 main-config failure, Noah's production check, and whether `docs/CURRENT_STATE.md` should change. `CURRENT_STATE.md`/`DECISIONS.md` are not edited (met).
+22. Met — see checks below.
+23. Met — see scope.
+
+**Safeguards:** secrets — none in diff (met). Student content in logs/docs — none; synthetic text only (met). Ownership/RLS — unchanged, item 19 (met). Reserve → call → reconcile — item 14 (met). No silent substitution / incomplete shown complete — items 13, 15 (met). Payments — untouched (met). Config in `config/` — met. Live calls — none (met).
+
+**Problems (blocking):** none.
+
+**Suggestions (non-blocking, separate issues):**
+- `components/model-menu.tsx` — the Gemini model menu opens about 72 px off the left edge at 375 px (pre-existing on main). Now slightly more relevant because 3.8 Flash moved under More models. Follow-up issue.
+- `components/orbit-chat.tsx` `send()` catch — offline shows raw "Failed to fetch" (pre-existing). Follow-up issue.
+- `app/api/orbit/student-access.test.ts:56-60` — the demo case loops up to 40 turns waiting for a Google lead (chance of no Google lead about 1 in 100,000). Acceptable; a deterministic seed would be cleaner.
+- `app/api/chat/route.test.ts` — 4 tests fail when `TAVILY_API_KEY` is set in the shell; reviewer confirmed the same 4 fail with main's config, so this is pre-existing test-env leakage, not this PR. Follow-up issue to stub the env in that file.
+
+**Checks run by reviewer (at `b7a209b`, Windows, Git Bash):**
+- `npm run lint` — exit 0.
+- `npm run typecheck` — exit 0 (`next typegen && tsc --noEmit`).
+- `env -u TAVILY_API_KEY npm test` — exit 0, **1432 passed (1432)**. `TAVILY_API_KEY` is unset because it is set in this machine's shell and leaks into `app/api/chat/route.test.ts`.
+- With `TAVILY_API_KEY` set: `npx vitest run app/api/chat/route.test.ts` — 4 failed / 76 passed on this branch and the same 4 with `config/` reverted to `origin/main` (pre-existing).
+- `npm run build` — exit 0.
+- Regression check (item 6) and integrity mutation (item 7) as described above; working tree restored to `b7a209b` both times.
