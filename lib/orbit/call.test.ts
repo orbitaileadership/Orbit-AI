@@ -49,7 +49,7 @@ describe("Orbit paid calls",()=>{
    const model=getModel(ORBIT.candidates.google)!;
    const o={...args(),model,operation:"orbit_answer" as const,thinkingLevel:"medium" as const};
    await orbitCall(o);
-   expect(state.reserve).toHaveBeenCalledWith("u",expect.any(String),"google-default","text",reservationMicros(model,orbitInputTokens(o.system,o.history),o.maxOutput),expect.objectContaining({provider:"google",operation:"orbit_answer"}));
+   expect(state.reserve).toHaveBeenCalledWith("u",expect.any(String),"google-3-6-flash","text",reservationMicros(model,orbitInputTokens(o.system,o.history),o.maxOutput),expect.objectContaining({provider:"google",operation:"orbit_answer"}));
    expect(state.stream).toHaveBeenCalledWith(expect.objectContaining({model,thinkingLevel:"medium"}));
    expect(state.reserve.mock.invocationCallOrder[0]).toBeLessThan(state.stream.mock.invocationCallOrder[0]);
    expect(state.settle).toHaveBeenCalledWith(expect.any(String),"settled",costMicros(model,{input:100,output:20,reasoning:0,cached:0}),expect.any(Object),undefined,{finishReason:"stop"});

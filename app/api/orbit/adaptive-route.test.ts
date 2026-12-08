@@ -134,6 +134,27 @@ describe("adaptive direct Orbit route", () => {
     expect(output.at(-1)).toMatchObject({ t: "error", code: "orbit_incomplete_response" }); expect(s.saveMemories).not.toHaveBeenCalled();
     expect(s.fake!.db.messages.find(row => row.role === "assistant")).toMatchObject({ status: "partial", orbit_details: { status: "partial" } }); expect(s.settle).toHaveBeenCalledTimes(2);
   });
+  it("answers an advanced turn with Gemini 3.6 Flash and saves that model (#136)", async () => {
+    s.planPatch = { assessment: { complexity: "complex", domain: "general", ambiguity: "low", information: "sufficient", capabilities: ["text"] } };
+    const output = await events(await POST(req({ content: "Synthetic advanced question", thinkingLevel: "high" })));
+    expect(output.at(-1)).toMatchObject({ t: "done", content: s.answer });
+    expect(s.reserve.mock.calls.map(call => call[5].operation)).toEqual(["orbit_plan", "orbit_adaptive_answer"]);
+    expect(s.reserve.mock.calls[1][2]).toBe("google-3-6-flash");
+    expect(s.stream.mock.calls[1][0]).toMatchObject({ model: { id: "google-3-6-flash", apiModel: "gemini-3.6-flash" }, thinkingLevel: "high" });
+    expect(s.fake!.db.messages.find(row => row.role === "assistant")).toMatchObject({ status: "complete", model_id: "google-3-6-flash" });
+  });
+  it("does not replace a failed Gemini 3.6 Flash adaptive answer or save it complete (#136)", async () => {
+    s.planPatch = { assessment: { complexity: "complex", domain: "general", ambiguity: "low", information: "sufficient", capabilities: ["text"] } };
+    const normal = s.stream.getMockImplementation()!;
+    s.stream.mockImplementation(async function* (o) { if (o.system === DIRECT_PLANNER_SYSTEM) yield* normal(o); else throw new ProviderError("unavailable", 503, false); });
+    const output = await events(await POST(req({ content: "Synthetic advanced question" })));
+    expect(output.at(-1)).toMatchObject({ t: "error", code: "orbit_call_failed" }); expect(output.some(event => event.t === "done")).toBe(false);
+    expect(s.stream).toHaveBeenCalledTimes(2); expect(s.stream.mock.calls[1][0].model.id).toBe("google-3-6-flash");
+    expect(s.reserve.mock.calls.map(call => call[2])).toEqual([expect.any(String), "google-3-6-flash"]);
+    const replies = s.fake!.db.messages.filter(row => row.role === "assistant");
+    expect(replies).toHaveLength(1); expect(replies[0]).toMatchObject({ status: "partial", model_id: "google-3-6-flash" });
+    expect(s.rpc).toHaveBeenLastCalledWith("release_orbit_turn", expect.any(Object));
+  });
   it("preserves complete answer/activity if ancillary persistence fails", async () => {
     const from = s.fake!.client.from.bind(s.fake!.client);
     vi.spyOn(s.fake!.client, "from").mockImplementation(table => { const q = from(table), update = q.update.bind(q);

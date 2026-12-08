@@ -240,14 +240,30 @@ describe("Orbit endpoint",()=>{
    const events=await(await POST(req({content:"Compare two synthetic investment options",thinkingLevel:"medium"}))).text();
    expect(events).toContain('"t":"done"');
    for(const [vote] of s.call.mock.calls.filter(([o])=>o.operation==="orbit_vote")){
-     expect(vote.system).toContain("google: Gemini 3.8 Flash");
+     expect(vote.system).toContain("google: Gemini 3.6 Flash — Fast all-round help");
+     expect(vote.system).not.toContain("Gemini 3.8 Flash");
      expect(vote.system).not.toContain("Gemini 3.1 Pro");
    }
    const answers=s.call.mock.calls.filter(([o])=>o.operation==="orbit_answer");
    expect(answers).toHaveLength(1);
-   expect(answers[0][0]).toMatchObject({model:{id:"google-default",apiModel:"gemini-3.8-flash"},thinkingLevel:"medium"});
-   expect(events).toContain('"modelId":"google-default"');
-   expect(s.fake!.db.messages.find(m=>m.role==="assistant")).toMatchObject({model_id:"google-default",status:"complete",orbit_details:{lead:"google",thinkingLevel:"medium"}});
+   expect(answers[0][0]).toMatchObject({model:{id:"google-3-6-flash",apiModel:"gemini-3.6-flash"},thinkingLevel:"medium"});
+   expect(events).toContain('"modelId":"google-3-6-flash"');
+   expect(s.fake!.db.messages.find(m=>m.role==="assistant")).toMatchObject({model_id:"google-3-6-flash",status:"complete",orbit_details:{lead:"google",thinkingLevel:"medium"}});
+ });
+ it.each([["orbit_call_failed",false],["orbit_call_timeout",true]] as const)("does not replace a failed Gemini lead (%s) or save it complete",async(code,partial)=>{
+   s.call.mockImplementation(async o=>{
+     if(o.operation==="orbit_vote")return {text:JSON.stringify({nominee:o.model.provider==="google"?"anthropic":"google",collaborate:false,specialist:null}),finish:"stop"};
+     if(partial)o.delta?.("Synthetic partial Gemini answer");
+     throw new OrbitError(code);
+   });
+   const events=await(await POST(req({content:"Synthetic failing Gemini question",thinkingLevel:"high"}))).text();
+   expect(events).not.toContain('"t":"done"');expect(events).not.toContain("orbit_thinking_unavailable");
+   expect(events).toContain(`"code":"${code}"`);
+   const answers=s.call.mock.calls.filter(([o])=>o.operation!=="orbit_vote");
+   expect(answers).toHaveLength(1);expect(answers[0][0]).toMatchObject({operation:"orbit_answer",model:{id:"google-3-6-flash"},thinkingLevel:"high"});
+   const replies=s.fake!.db.messages.filter(m=>m.role==="assistant");
+   expect(replies).toHaveLength(1);expect(replies[0]).toMatchObject({status:"partial",model_id:"google-3-6-flash"});
+   expect(s.rpc).toHaveBeenLastCalledWith("release_orbit_turn",expect.any(Object));
  });
  it("adds only one specialist when three ballots request collaboration",async()=>{
    s.call.mockImplementation(async o=>{

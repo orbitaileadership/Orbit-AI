@@ -21,7 +21,7 @@ courseBlock: "Source: synthetic-course.pdf page 2. COURSE_ONLY_CONTENT", attachm
 const task = (id: string, evidenceIds: string[], contextIds: string[], dependsOn: string[] = [], assessment: Assessment = basic) => ({ id, purpose: `Private synthetic purpose ${id}`, evidenceIds, contextIds, dependsOn, assessment });
 function options(tasks = [task("a", ["course:q"], ["assistant-a"]), task("b", ["files:q"], ["assistant-b"])]) {
   const original = context(), plan = parseAdaptivePlan({ version: ADAPTIVE_ORBIT.version, path: "tasks", objective: "Synthetic combined objective", deliverable: "One table", constraints: [], contextIds: [], evidenceIds: [], assessment: basic, tasks }, contextReferences(original));
-  const admission = new AdaptiveTurnAdmission(identity, ["openai-default", "anthropic-default", "google-default", "xai-default"]);
+  const admission = new AdaptiveTurnAdmission(identity, ["openai-default", "anthropic-default", "google-3-6-flash", "xai-default"]);
   return { plan, context: original, availability: { modelIds: ADAPTIVE_MODEL_POLICY.map(policy => policy.modelId), disabledProviders: [] }, reasoning: "auto" as const,
     admission, signal: new AbortController().signal, lifecycle: vi.fn(), update: vi.fn(), stage: vi.fn() };
 }

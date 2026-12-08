@@ -22,6 +22,12 @@ describe("adaptive server policy", () => {
     const selected = selectAdaptiveModel({ ...simple, ...patch } as Assessment, availability);
     expect(ADAPTIVE_MODEL_POLICY.find(p => p.modelId === selected.model.id)?.floor).toBe("advanced");
   });
+  it("sends an advanced turn to Gemini 3.6 Flash, with effort, when all advanced models are available (#136)", () => {
+    const complex = { ...simple, complexity: "complex" } as Assessment;
+    expect(ADAPTIVE_MODEL_POLICY.map(p => p.modelId)).not.toContain("google-default");
+    expect(selectAdaptiveModel(complex, availability)).toMatchObject({ model: { id: "google-3-6-flash", apiModel: "gemini-3.6-flash" }, thinkingLevel: "high" });
+    expect(selectAdaptiveModel(complex, availability, "medium")).toMatchObject({ model: { id: "google-3-6-flash" }, thinkingLevel: "medium", reasoningReason: "explicit_effort" });
+  });
   it("fails explicitly rather than reducing capability to fit available cheap models", () => {
     expect(() => selectAdaptiveModel({ ...simple, complexity: "complex" }, { modelIds: ["openai-luna"], disabledProviders: [] })).toThrow("orbit_no_capable_model");
   });

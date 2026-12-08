@@ -9,7 +9,7 @@ const sentinel = "PRIVATE_SENTINEL_DO_NOT_RENDER";
 const run = (): AdaptiveRun => ({ version: ADAPTIVE_ORBIT.version, path: "tasks", status: "complete", requestedReasoning: "auto", demo: false, activities: [
   { id: "p", taskId: null, stage: "planner", status: "complete", reason: "configured_policy", modelId: "anthropic-haiku-5-5", provider: "anthropic", effort: "disabled", durationMs: 0 },
   { id: "t1", taskId: sentinel, stage: "task", status: "complete", reason: "deterministic_check_passed", modelId: "openai-default", provider: "openai", effort: "provider_default", durationMs: 12345 },
-  { id: "t2", taskId: "task-2", stage: "task", status: "complete", reason: "deterministic_check_passed", modelId: "google-default", provider: "google", effort: "low", durationMs: 12345 },
+  { id: "t2", taskId: "task-2", stage: "task", status: "complete", reason: "deterministic_check_passed", modelId: "google-3-6-flash", provider: "google", effort: "low", durationMs: 12345 },
   { id: "s", taskId: null, stage: "synthesis", status: "complete", reason: "integration_needed", modelId: "openai-default", provider: "openai", effort: "high", durationMs: 10 },
 ] });
 const render = (decision: unknown, status = "complete", content = "Synthetic safe answer") => renderToStaticMarkup(createElement(LeadChip, { decision: decision as AdaptiveRun, status, content }));
