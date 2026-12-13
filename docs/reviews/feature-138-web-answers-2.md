@@ -1,0 +1,125 @@
+# Feature #138 review: web-search answer page, PR 2 of 2: "Related" follow-up questions
+
+Branch: `feature/138-web-answers-2` · Issue: [#138](https://github.com/orbitaileadership/Orbit-AI/issues/138) · Base: `452f57f` (main, includes PR 1 #139) · Risk: **safe** (prompt text, a pure parser/hider, display, tests), unless the diff touches a "Needs a human" path. Live model tests: **not allowed**.
+
+Note: issue #138 currently shows as CLOSED although the PR 2 box is unticked. The feature session should reopen it (or confirm with Noah) so the PR's `Part of #138` line and the box tick land on an open issue.
+
+## Goal
+
+P1: after a web-search answer, a student sees three short follow-up questions under the answer and can ask one with a single click. The questions come from the same model reply, with no extra call and no new cost logic. The hidden marker that carries them must never reach the student's view, copy, export, read-aloud, voice mode, or the history sent to any model. Engineering acceptance: Noah. Product acceptance: Jake.
+
+## Where the code is today (for the updater)
+
+- **Web system text:** `lib/chat/context.ts` `systemPrompt()` ends with `if (o.web) { … <web_results> … }` (lines ~145-153). `o.web` is `webBlock` from `app/api/chat/route.ts:306-309`. It is set for a fresh search **and** when an earlier search is reused on a follow-up turn (`route.ts:263`, `previousWeb`). `o.voice` is set for voice conversations.
+- **Existing marker pattern:** `lib/chat/quiz.ts` (`MARKER`, `parseQuiz`, `hideQuizMarkers` with its trailing half-marker regex) and `lib/profile/personal.ts:79-99` (`parseRemember`, `hideRememberMarkers`). Tests: `lib/chat/quiz.test.ts:32-33` and `lib/profile/personal.test.ts:37-38`. **Difference:** quiz and remember markers are removed by the server before saving (`route.ts:542-556`). The Related marker is **kept** in the saved `messages.content` (issue assumption: no migration). So every reader of saved content must hide it, not only streaming.
+- **Places that hide the existing markers today (all need the new hider too):**
+  - `components/markdown.tsx:27` `prepareMarkdown()`: the rendered answer, streaming and saved.
+  - `components/answer-text.tsx:34` `AnswerText`: not used by a page, but keep it consistent.
+  - `lib/export/export.ts:30` `cleanAnswer()`: this feeds copy (`chat-app.tsx:1748`), read-aloud (`SpeakButton`, `chat-app.tsx:1749`), single-answer and whole-chat exports (`answerMarkdown`, `chatMarkdown`, `toPlainText`), tables/flashcard extraction (`chat-app.tsx:279-280`) and `lib/export/office.ts`.
+- **Places that read raw content and hide nothing today (must be covered):**
+  - `components/voice-mode.tsx:72-75, 263`: `nextSpeakable(r.content, …)` and `spokenText(reply.content)` speak raw streaming content. `lib/voice/speaker.ts:11` only holds back an unfinished `[[`; a finished marker would be spoken.
+  - `components/web-sources.tsx:120` `WebSourcesRow({ text: m.content })`: card order. Harmless if questions never contain `[W#]`, but pass hidden text or make sure the parser drops citation tags from questions.
+  - `app/api/chat/route.ts:195` `history = rows.map(m => ({ role, content: m.content }))`. This one array feeds the provider turns (`ctx.turns` → `turns`), the long-chat summary (`droppedRows` → `updateSummary`, `route.ts:379-391`), retrieval sources (`route.ts:396-399`), `usageContext`, and `mockStream`. Stripping the marker where `rows`/`history` are built covers all of them. Do **not** edit `lib/chat/summary.ts` billing code; strip before it is called.
+  - Tool runs: `priorText = reply.content` (`route.ts:157`) and `run.steps[].text` (`lib/chat/tool-context.ts`). Only matters if a marker shows up mid-run; the end-of-reply marker is the normal case.
+- **Saving:** `route.ts:546-556` runs `parseStudyCards` → `parseRemember` → `parseQuiz` → `normalizeQuizOutput` → `stripInventedCitations` → `citedSources` on the final text. The Related marker must survive this chain intact (or be re-attached in canonical form). `done` sends `content: savedText` (`route.ts:581`), which the client stores as `m.content` (`chat-app.tsx:896`).
+- **Chat titles:** set from the student's first message (`route.ts:108`, `content.slice(0, 60)`); there is no AI title. A clicked Related question becomes the title only if it starts a chat (it can't, because it is always sent inside an existing chat). The marker can't reach titles today. The checklist still asks for a test that a title is never built from assistant text.
+- **Send path:** `app/chat/chat-app.tsx:776` `send(text, retry, opts)`. It always clears the composer (`setInput("")`, `setMentions([])`), attaches every ready pending upload (`ready.map(...)`), and goes to `sendImage()` when `imageMode` is on (`chat-app.tsx:807`). It returns early while a run is active or the chat is archived. The web flag comes from `chatSettings.web` (`chat-app.tsx:843`), so a clicked question follows the same search rules as a typed one.
+- **Reply render:** `chat-app.tsx:1719-1757`: `WebSourcesRow` → `Markdown` → partial/"Continue reply" → `SourceList` (files) → memory note → action row (copy, speak, export, regenerate). The Related list belongs under the answer, near the action row.
+- **Orbit Mode** (`app/api/orbit/route.ts`, `components/orbit-chat.tsx`) uses separate `orbit_mode` conversations with no web search (`route.ts:101` rejects them). It is out of scope and must stay unchanged.
+- **Tests:** vitest, `node` environment, `renderToStaticMarkup` (see `components/web-sources.test.tsx`). No jsdom or Testing Library, and none may be added. Route tests mock providers in `app/api/chat/route.test.ts` (`describe("web search")` at line 664 stubs `TAVILY_API_KEY` and `fetch`). `npm test` must pass with `TAVILY_API_KEY` **unset** in the shell (see the PR 1 handoff note).
+
+## In scope
+
+- `lib/chat/context.ts`: one added instruction inside the existing `if (o.web)` block (skipped when `o.voice`; see item 2).
+- A pure helper module, for example `lib/chat/related.ts`: marker constant, `parseRelated(text)` → `{ clean, questions }`, `hideRelatedMarkers(text)` (with half-marker handling at the end). Small exported caps (3 questions, max characters per question) live next to it as UI constants, not cost settings.
+- Calls to the hider at every place listed above: `components/markdown.tsx`, `components/answer-text.tsx`, `lib/export/export.ts` (`cleanAnswer`), `components/voice-mode.tsx`, the `WebSourcesRow` text in `chat-app.tsx` if needed, and `app/api/chat/route.ts` history building (plus tool-run text if touched). `route.ts` may also canonicalise the marker in the saved text. It may not touch reservation, settlement, search or model selection lines.
+- A small "Related" component (new file under `components/` or in `components/web-sources.tsx`) and its render in `app/chat/chat-app.tsx`, plus a narrow change to `send()` if one is needed (see items 13-14).
+- `app/globals.css`: existing tokens only, if needed.
+- Tests: `lib/chat/related.test.ts` (or similar), additions to `components/markdown.test.tsx`, `lib/export/export.test.ts`, `lib/voice/*.test.ts`, `lib/chat/context.test.ts`, `app/api/chat/route.test.ts`, and a component markup test. Existing assertions must not change.
+- Optional, demo only: `mockStream` in `route.ts` may append a fixed synthetic marker **only when web results are present**, so the tester can see the list without paid calls. If added, it must be covered by a route test and must not change any non-web demo reply.
+- Docs: this review, tester report `docs/reviews/feature-138-web-answers-2-tester.md`, PR description `docs/reviews/feature-138-web-answers-2-pr.md`, and the existing feature handoff `docs/handoffs/2026-12-12-web-answers.md` (updated, not a new file).
+
+## Out of scope
+
+- `lib/billing/**`, `config/economics.ts`, `config/search.ts`, search limits, Tavily calls, `lib/providers/**`, `config/models.ts`, output caps (`maxOutputFor`), reservation maths. No extra model call of any kind.
+- Course-file `[S#]` chips, the "From your files" list, and PR 1's Sources row and chip behaviour (no visual change).
+- Orbit Mode, voice-mode layout, image generation, page previews, favicons.
+- New dependencies, migrations, new DB columns. `docs/CURRENT_STATE.md`, `docs/DECISIONS.md`.
+- Perplexity's wording, look or layout beyond the plain heading "Related".
+
+## Done checklist
+
+"Tester" means the student-tester's report at 375×812 and 1280×800 with a synthetic account and `LIVE_MODELS` off, using synthetic saved web replies that contain the marker (seeded messages, a harness built from the real components, or the optional demo marker; the report says which). "Unit test" means a vitest case.
+
+### Prompt and cost
+
+1. **Instruction only with web results.** `systemPrompt({ web })` includes one instruction asking for exactly 3 short follow-up questions at the very end, inside the fixed marker, written as the student would ask them, with no citations or links. `systemPrompt()` without `web` contains no mention of the marker. Course material, quiz, explain, hints and plain chat prompts are otherwise byte-for-byte unchanged. Proof: `lib/chat/context.test.ts` cases with and without `web`, and an equality check on a no-web prompt against the current output.
+2. **Not in voice conversations.** With `voice: true` and `web` set, the instruction is left out, so spoken replies stay short. The hider still runs on voice replies (item 9). Proof: unit test. If the updater decides otherwise, the reason goes in the handoff and the item becomes "spoken text never includes questions or marker", proven by test.
+3. **One model call, same accounting.** In mocked `app/api/chat/route.test.ts`, a web-search turn makes exactly one provider `stream` call and one chat `reserve` and one `settle`, the same as before (plus the existing single search reserve). The `maxOutput` passed to the adapter equals what main computes for the same input. `git diff main...HEAD -- lib/billing config/economics.ts config/search.ts lib/providers config/models.ts` is empty. Proof: route test, and diff inspection by the reviewer.
+
+### Parsing
+
+4. **Marker format and parser.** One fixed, documented marker (for example `[[related: Q1 | Q2 | Q3]]`, or a block form, chosen by the updater and named in the handoff). `parseRelated(text)` returns the text without the marker and the list of questions. Proof: unit tests for:
+   - exactly 3 questions → 3, in order;
+   - missing marker → `[]` and the text unchanged;
+   - malformed marker (no closing `]]`, empty body, wrong keyword, nested `[[`) → `[]`, no throw, and the visible text never shows marker syntax;
+   - fewer than 3 (1 or 2) → those questions, valid ones only;
+   - more than 3 → at most the first 3 valid;
+   - blank, duplicate (case-insensitive), over-long (more than the documented cap) or link/HTML-only entries dropped;
+   - `[W#]`/`[S#]` tags, Markdown and surrounding quotes or bullets stripped from questions;
+   - two markers → only one list is used (document which) and both are hidden.
+5. **Hidden while streaming, including split chunks.** `hideRelatedMarkers` removes a complete marker and any unfinished prefix at the end of the text (`[`, `[[`, `[[r`, `[[related`, `[[related: Q1 | Q`…). Feeding a full reply in every possible 1-character and random chunking and checking each accumulated prefix shows **no** marker characters in the rendered/visible text at any step, and the final text matches `parseRelated().clean`. It does not eat ordinary text such as `[[1, 2], [3, 4]]` in a code block or a sentence ending in `[`, except as an unfinished trailing marker while streaming. Proof: unit tests with a chunk-splitting loop.
+6. **Partial and cut-off replies.** A saved reply whose status is `partial` (output limit) and that ends inside an unfinished marker shows no marker text and no Related list. "Continue reply" keeps working. Proof: unit test of the hider on final text, plus the tester checking one partial reply.
+
+### Hidden everywhere
+
+7. **Rendered answer.** `<Markdown text={reply with marker}>` produces markup with none of the marker text or questions inline, for both `final` true and false, with and without sources. `[W#]` chips and `[S#]` chips still render. Proof: `components/markdown.test.tsx` additions.
+8. **Copy and export.** `cleanAnswer()`, `answerMarkdown()`, `chatMarkdown()`, `toPlainText(...)` and the CSV/flashcard extraction from a reply with the marker contain no marker text and no Related questions. Exports match the same reply without the marker. Proof: `lib/export/export.test.ts` additions. Tester copies one web answer and checks the clipboard text.
+9. **Read-aloud and voice mode.** `SpeakButton` input (via `cleanAnswer`) and voice mode (`components/voice-mode.tsx`: the `nextSpeakable` pieces and `spokenText` answer) never contain the marker or the questions, including while streaming with the marker split across chunks. Proof: unit test on whatever pure function voice mode now uses (for example `spokenText(hideRelatedMarkers(...))` or `nextSpeakable` on hidden text). Tester presses Speak on one web answer.
+10. **History sent to any model, summaries, retrieval.** When the conversation holds an earlier assistant reply with the marker, the next `/api/chat` request sends that turn to the provider without the marker or the questions. The same holds for a different provider/model on the next turn, for the text passed to `updateSummary` when old turns are folded, and for retrieval sources. Other history is unchanged (no dropped turns, no other edits). Proof: route test that seeds a reply with the marker and inspects `state.lastArgs.history` on the next turn (same model and a switched model); a test or clear code path showing summary/retrieval inputs come from the stripped rows.
+11. **Saved text and titles.** The saved `messages.content` of a completed web reply keeps one valid marker (so the list survives a reload), after `stripInventedCitations`, `parseRemember` and quiz-mode processing. A `[[remember: …]]` in the same reply is still saved as memory and removed. The conversation title is never derived from assistant text. Proof: route test checking the saved content and parsed questions and the memory still saved; existing title tests pass.
+
+### Related list
+
+12. **Shown under web answers.** A completed text reply whose content holds a valid marker shows a "Related" section under the answer (after the files list/notes, near the action row) with up to 3 questions. It is a labelled region or list (heading "Related" or `aria-label`), and each question is a `<button type="button">` with the full question as its accessible name. Questions render as plain text (React-escaped, no Markdown, no links, no HTML). Proof: component markup test; tester at both sizes.
+13. **Not shown when it shouldn't be.** No Related section for: replies without the marker (old replies, non-web replies), a missing or malformed marker, a `streaming` reply (it appears only after `done`), `error` replies, image replies, the study-widget error text, or Orbit Mode. No errors in the console. Proof: markup tests for each data case; tester checks an old saved web reply from PR 1 and a non-web reply.
+14. **Click sends it immediately, same chat and model.** Clicking (or Enter/Space on) a question sends exactly that text as the next student message in the same conversation, with the current model and the chat's current web/course-only/mode settings, through `send()`. The student's bubble shows the question, and a new reply streams. Proof: tester at both sizes, plus a route or unit test on the request body if `send()` gains a parameter.
+15. **Safe click behaviour.** While a reply is streaming, or the chat is archived, Related buttons are disabled (or clicks do nothing, visibly) and nothing is queued. A click never starts image generation, even with image mode on: it sends a text message, or the buttons are disabled in image mode. It never wipes a draft the student has typed in the composer, and never attaches pending uploads or `@mentions` the student didn't send with it. The chosen behaviour (for example `send(q, false, { related: true })` keeping input, pending files and mentions, and skipping image mode) is in the handoff. Proof: tester (type a draft, attach a file, turn on image mode, then click a question); unit test if the logic is pulled into a pure helper.
+16. **Old web replies.** Questions under an older web reply in the thread still send as a new message at the end of the chat (not a regenerate or edit). Proof: tester.
+
+### Visual and accessibility
+
+17. **Tokens, contrast, layout.** Only `app/globals.css` tokens and existing classes; no hex or arbitrary colour values in the diff. Heading and question text meet 4.5:1 in default light and dark and in each provider theme, light and dark (use `ink`/`ink-muted`, not `ink-subtle`). Buttons have visible focus and are at least 24 px tall. Long questions wrap and don't truncate the meaning. At 375 px there is no horizontal page scroll (`document.documentElement.scrollWidth <= 375`) with 3 long questions. Proof: diff inspection; tester reports measured contrast for at least default light/dark and one provider light theme, plus the scrollWidth check.
+18. **Keyboard.** Tab reaches each question in order after the answer, and Enter/Space sends it. Focus is not lost or trapped after sending (it moves to the new message or stays sensible). Proof: tester, keyboard only on desktop.
+19. **No regressions to PR 1 or the reply chrome.** The Sources row, citation chips and popovers, "From your files", the action row (copy, speak, export, regenerate), "Memory updated", partial/"Continue reply" and error/"Try again" states still render in place at both sizes. Proof: existing tests unchanged and passing; tester.
+
+### Access and data
+
+20. **Signed out and other students.** No route, auth or query changes. Signed-out `/api/chat` still returns 401, and another student's conversation id still can't be loaded or continued. Clicking a question in a chat only posts to that chat's own id. Proof: existing route tests pass; tester makes one signed-out request.
+
+### Docs and checks
+
+21. **Handoff, tester report, PR description.** `docs/handoffs/2026-12-12-web-answers.md` is updated for PR 2 (marker format, voice decision, click behaviour, any demo marker). `docs/reviews/feature-138-web-answers-2-tester.md` and `docs/reviews/feature-138-web-answers-2-pr.md` exist, and the PR says `Part of #138`. Decisions are also posted as an issue comment. `docs/CURRENT_STATE.md` and `docs/DECISIONS.md` are not edited (the handoff's "Next action" may suggest a CURRENT_STATE note). Proof: diff inspection.
+22. **Checks.** `npm run lint`, `npm run typecheck`, `npm test` (with `TAVILY_API_KEY` unset) and `npm run build` pass. Proof: the reviewer re-runs them and pastes the results.
+23. **Scope.** `git diff --stat main...HEAD` shows only files listed under In scope. No dependency or lockfile change, no migration, no screenshots, scripts, harnesses, logs, `.env*` or stray AGENTS.md block. Proof: reviewer.
+
+## Safeguards that apply (AGENTS.md)
+
+- **Server-side secrets:** nothing new on the client. No keys in tests or docs; tests stub `TAVILY_API_KEY` locally only.
+- **No student message content in logs:** no logging of questions, replies or markers is added. Tests and the tester use synthetic text only.
+- **Ownership and RLS:** no route or query changes beyond stripping text in memory. Item 20.
+- **Reserve → call → reconcile:** unchanged; no added billable call; follow-ups fit in the same reply's existing reservation and output cap (item 3).
+- **No silent model substitution or dropped history:** a clicked question uses the current model. Stripping the marker removes only the marker from history, never a turn (item 10).
+- **Truthful citations and complete-response states:** questions carry no citations or links. A partial reply never shows a Related list as if it were complete (items 6, 13). `stripInventedCitations` still runs on the answer.
+- **Prompt-injection hygiene:** questions come from model output shaped by web pages, so they render as plain text only, length-capped, and sent only when the student clicks (item 12, 15).
+- **Payments disabled:** not touched.
+- **Config in `config/`:** no new model, price, limit or flag. The 3-question and length caps are UI parsing constants next to the parser. If the updater adds a flag to turn the feature off, it goes in `config/`.
+- **Live model calls:** not allowed; `LIVE_MODELS` stays off.
+
+## Human review needed
+
+- None expected. The planned diff touches no `lib/auth`, `proxy.ts`, login/signup, `lib/billing`, `config/economics.ts`, `supabase/migrations`, and makes no live paid calls. `app/api/chat/route.ts` is touched only to strip text from history (and optionally to keep the marker on save or add a demo-only marker). If the diff changes any reservation, settlement, search or provider line in that file, or touches any path above: **HUMAN REVIEW REQUIRED**.
+
+## Rounds
+
+<!-- Append one entry per round: date, commit SHA, verdict, problems, checks run. -->
