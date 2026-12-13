@@ -103,3 +103,25 @@ This describes the interval between $20 and $24.`;
     expect(html).not.toContain("<script");
   });
 });
+
+describe("Related follow-up line (#138 PR 2)", () => {
+  const marker = "[[related: What is a red-black tree? | How does a rotation work? | When is a B-tree better?]]";
+  const text = `Balanced [S1] and web [W2].\n\n${marker}`;
+  const leaks = (html: string) => /\[\[|related\s*:|red-black|rotation work|B-tree better/i.test(html);
+
+  it.each([[true, src], [false, src], [true, undefined], [false, undefined]] as const)("is never rendered (final %s, sources %s)", (final, sources) => {
+    const html = renderToStaticMarkup(<Markdown text={text} sources={sources} final={final} />);
+    expect(leaks(html)).toBe(false);
+    expect(html).toContain("Balanced");
+  });
+
+  it("citation chips still render next to it", () => {
+    const html = renderToStaticMarkup(<Markdown text={text} sources={src} />);
+    expect(html).toMatch(/<sup[^>]*class="md-cite"[^>]*>1<\/sup>/);
+    expect(html).toMatch(/<button[^>]*md-cite-web[^>]*>2<\/button>/);
+  });
+
+  it("prepareMarkdown hides a half-written marker while streaming", () => {
+    for (let i = 0; i <= marker.length; i++) expect(leaks(prepareMarkdown(`Answer.\n\n${marker.slice(0, i)}`, undefined, false))).toBe(false);
+  });
+});

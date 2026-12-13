@@ -21,6 +21,7 @@ import { FileChip } from "@/components/file-chip";
 import { DocumentPreview } from "@/components/document-preview";
 import { SourceList, type Source } from "@/components/answer-text";
 import { WebSourcesRow } from "@/components/web-sources";
+import { RelatedQuestions, relatedFor } from "@/components/related-questions";
 import { ACCEPT_ATTR, fileNote, uploadFile, type UploadedFile } from "@/lib/files/upload-client";
 import { FolderDialog } from "@/components/folder-dialog";
 import { ExportMenu, type ExportOption } from "@/components/export-menu";
@@ -773,28 +774,35 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
   }, []);
 
   // ---------------------------------------------------------------- sending
-  async function send(text: string, retry = false, opts: { voice?: boolean; edit?: boolean } = {}) {
+  async function send(text: string, retry = false, opts: { voice?: boolean; edit?: boolean; related?: boolean } = {}) {
+    // A clicked "Related" question is sent as text on its own: the composer draft, pending files, @mentions and image
+    // mode are left exactly as the student set them.
+    const related = Boolean(opts.related && !retry);
+    const image = imageMode && !related;
+    const sentMentions = related ? [] : mentions;
     // A ready quiz has no saved first user turn. Retry the optimistic question as
     // a fresh first turn; the normal regeneration path requires a saved turn.
     const readyQuizRetry = Boolean(retry && active?.id && quizReadyIds.has(active.id));
     const priorQuestion = readyQuizRetry ? [...(messages[msgKey] ?? [])].reverse().find(m => m.role === "user") : null;
     const content = text.trim() || (readyQuizRetry ? priorQuestion?.content?.trim() ?? "" : "");
-    const ready = pending.filter((p) => p.file);
-    if ((!content && (!retry || readyQuizRetry) && !ready.length) || runRef.current || archiveRef.current || pending.some((p) => p.uploading)) return;
+    const ready = related ? [] : pending.filter((p) => p.file);
+    if ((!content && (!retry || readyQuizRetry) && !ready.length) || runRef.current || archiveRef.current || (!related && pending.some((p) => p.uploading))) return;
     if (quizLaunch?.conversationId === active?.id && (!messages[msgKey] || !settings[msgKey])) return;
     cancelLaunch();
     const key = msgKey;
     const label = currentModel?.label ?? theme.appName;
     stick.current = true; // a new question always brings the view to the bottom
 
-    const attachmentIds = readyQuizRetry ? (priorQuestion?.attachments ?? []).map(a => a.id) : retry || imageMode ? [] : ready.map((p) => p.file!.id);
+    const attachmentIds = readyQuizRetry ? (priorQuestion?.attachments ?? []).map(a => a.id) : retry || image ? [] : ready.map((p) => p.file!.id);
     if (!retry) {
-      const attachments = imageMode ? [] : ready.map((p) => ({ id: p.file!.id, name: p.file!.name, kind: p.file!.kind, status: p.file!.status, error: p.file!.error }));
+      const attachments = image ? [] : ready.map((p) => ({ id: p.file!.id, name: p.file!.name, kind: p.file!.kind, status: p.file!.status, error: p.file!.error }));
       patchMessages(key, (m) => [...m, { id: tmpId(), role: "user", kind: "text", content, status: "complete", attachments }]);
-      setInput("");
-      setMentions([]);
-      setMention(null);
-      if (!imageMode) setPending([]);
+      if (!related) {
+        setInput("");
+        setMentions([]);
+        setMention(null);
+        if (!imageMode) setPending([]);
+      }
     } else {
       // Drop the failed reply (or, for an edit, rewrite the question); the server does the same.
       patchMessages(key, (m) => {
@@ -804,7 +812,7 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
       });
     }
 
-    if (imageMode && !retry) return sendImage(content, key);
+    if (image && !retry) return sendImage(content, key);
 
     const replyTmp = tmpId();
     patchMessages(key, (m) => [...m, { id: replyTmp, role: "assistant", kind: "text", content: "", modelId, status: "streaming" }]);
@@ -836,13 +844,13 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
     const code = codeSupported();
     // Installed, switched-on plugins with tools (the AI decides when to use them) and installed skills.
     // An @-mentioned plugin is used for this message even if it's switched off for chats.
-    const plugins = extensions.ext.plugins.filter((p) => (p.enabled || mentions.includes(p.id)) && PLUGIN_BY_ID.get(p.id)?.tools.length && pluginConfigured(PLUGIN_BY_ID.get(p.id)!)).map((p) => p.id);
+    const plugins = extensions.ext.plugins.filter((p) => (p.enabled || sentMentions.includes(p.id)) && PLUGIN_BY_ID.get(p.id)?.tools.length && pluginConfigured(PLUGIN_BY_ID.get(p.id)!)).map((p) => p.id);
     const skills = activeSkills(extensions.ext);
     const firstQuizTurn = Boolean(convId && quizReadyIds.has(convId) && (!retry || readyQuizRetry));
     const quizTurn = firstQuizTurn || chatSettings.mode === "quiz";
     const common = { provider: generationProvider, homeProvider: provider, modelId, mode: quizTurn ? "quiz" : chatSettings.mode, courseOnly: chatSettings.courseOnly, web: quizTurn ? false : Boolean(chatSettings.web), code: quizTurn ? false : code, voice: opts.voice || undefined, folder: link ? { name: link.name } : undefined,
       plugins: !quizTurn && plugins.length ? plugins : undefined, skills: !quizTurn && skills.length ? skills : undefined,
-      mentions: !quizTurn && mentions.filter((m) => plugins.includes(m)).length ? mentions.filter((m) => plugins.includes(m)) : undefined };
+      mentions: !quizTurn && sentMentions.filter((m) => plugins.includes(m)).length ? sentMentions.filter((m) => plugins.includes(m)) : undefined };
     let body: object = { ...common, content, retry: retry && !readyQuizRetry, startQuiz: firstQuizTurn, ...(opts.edit ? { edit: true } : {}), attachmentIds, conversationId: convId, projectId: active ? undefined : filter };
     const steps: Step[] = [];
     const dataCache = new Map<string, RunFile>(); // data files downloaded once per reply
@@ -1761,6 +1769,7 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
                         ) : m.kind === "text" && m.status === "complete" && m.sources && m.sources.length === 0 ? (
                           <p className="mt-3 text-xs text-ink-subtle">Not from your files: this answer didn&apos;t use any passage from them.</p>
                         ) : null}
+                        <RelatedQuestions questions={relatedFor(m)} disabled={run !== null || archiving !== null} onAsk={(q) => void send(q, false, { related: true })} />
                         {m.status === "error" && (
                           <div className="mt-2 rounded-xl border border-danger/30 bg-danger-surface p-3 text-sm text-danger">
                             {m.error ?? (m.content === STUDY_WIDGET_ERROR_TEXT ? STUDY_WIDGET_ERROR_TEXT : `${model?.label ?? "The model"} didn't respond. Your chat is saved.`)}{" "}

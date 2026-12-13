@@ -59,6 +59,7 @@ vi.mock("@/lib/providers", () => ({
 
 import { POST } from "./route";
 import * as budget from "@/lib/billing/budget";
+import * as providers from "@/lib/providers";
 
 const req = (body: object) => new Request("http://x/api/chat", { method: "POST", body: JSON.stringify(body) });
 async function readEvents(res: Response) {
@@ -962,5 +963,111 @@ describe("model-directed public search",()=>{
     vi.mocked(budget.reserve).mockClear();
     const res=await POST(req({provider:"anthropic",modelId:"anthropic-default",...continuation}));
     expect(res.status).toBe(400);expect(budget.reserve).not.toHaveBeenCalled();
+  });
+});
+
+describe("Related follow-up questions (#138 PR 2)", () => {
+  const page = { title: "Bank of Canada rate", url: "https://www.bankofcanada.ca/rates/", content: "The policy rate is 2.25%.", published_date: "2026-10-01" };
+  const usage = { usage: { input: 10, output: 5, reasoning: 0, cached: 0 } };
+  const Q = ["When did the rate last change?", "How does the rate affect mortgages?", "Who sets the policy rate?"];
+  const marker = `[[related: ${Q[0]} [W1] | **${Q[1]}** | ${Q[2]}]]`;
+  const canonical = `[[related: ${Q.join(" | ")}]]`;
+  const leaks = (s: string) => /\[\[\s*related|When did the rate last change/i.test(s);
+  const searchOnce = () => {
+    vi.stubEnv("TAVILY_API_KEY", "tvly-test");
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ results: [page] }), { status: 200 })));
+  };
+  let spy: { mockRestore(): void } | null = null;
+  const spyStream = () => (spy = vi.spyOn(providers.ADAPTERS.anthropic, "stream"));
+  afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); spy?.mockRestore(); spy = null; });
+
+  it("one model call and the same accounting; the saved reply keeps one canonical marker; memories still saved", async () => {
+    state.live = true;
+    searchOnce();
+    state.fake!.db.profiles = [{ user_id: "user-1", memory_enabled: true }];
+    const stream = spyStream();
+    state.events = [{ delta: "It's 2.25% [W1] [W4].\n[[remember: Follows Canadian rates]]\n\n" }, { delta: marker.slice(0, 20) }, { delta: marker.slice(20) }, usage];
+    const events = await readEvents(await POST(req({ provider: "anthropic", modelId: "anthropic-default", content: "What is the Bank of Canada policy rate now?", web: true })));
+    expect(stream).toHaveBeenCalledTimes(1);
+    const reserves = vi.mocked(budget.reserve).mock.calls;
+    expect(reserves.filter((c) => c[5]?.operation === "chat")).toHaveLength(1);
+    expect(reserves.filter((c) => c[5]?.operation === "search")).toHaveLength(1);
+    expect(reserves).toHaveLength(2);
+    expect(vi.mocked(budget.settle).mock.calls.filter((c) => c[1] === "settled")).toHaveLength(2); // the search and the chat
+    expect((stream.mock.calls[0][0] as { maxOutput: number }).maxOutput).toBe(MODELS.find((m) => m.id === "anthropic-default")!.maxOutputTokens);
+    expect(state.lastArgs!.system).toContain("[[related:");
+    const saved = state.fake!.db.messages.find((m) => m.role === "assistant")!.content as string;
+    expect(saved).toBe(`It's 2.25% [W1].\n\n${canonical}`);
+    expect(events.at(-1)).toMatchObject({ t: "done", status: "complete", content: saved });
+    expect(events.at(-1).sources).toHaveLength(1);
+    expect(state.fake!.db.memories).toEqual([expect.objectContaining({ content: "Follows Canadian rates" })]);
+    expect(state.fake!.db.conversations[0].title).toBe("What is the Bank of Canada policy rate now?");
+  });
+
+  it("the next turn sends the earlier reply without the marker, on the same and on a switched model", async () => {
+    state.live = true;
+    searchOnce();
+    state.events = [{ delta: `It's 2.25% [W1].\n\n${marker}` }, usage];
+    const first = await readEvents(await POST(req({ provider: "anthropic", modelId: "anthropic-default", content: "Policy rate?", web: true })));
+    const conversationId = first[0].conversationId;
+    for (const modelId of ["anthropic-default", "anthropic-opus"]) {
+      state.events = [{ delta: "Ok." }, usage];
+      await readEvents(await POST(req({ provider: "anthropic", modelId, content: `next on ${modelId}`, conversationId })));
+      const history = state.lastArgs!.history;
+      expect(history[0]).toMatchObject({ role: "user", content: "Policy rate?" });
+      expect(history[1]).toMatchObject({ role: "assistant", content: "It's 2.25% [W1]." });
+      expect(history.every((t) => !leaks(t.content))).toBe(true);
+    }
+    expect(state.lastArgs!.history.map((t) => t.role)).toEqual(["user", "assistant", "user", "assistant", "user"]);
+  });
+
+  it("old turns folded into the summary never carry the marker", async () => {
+    state.live = true;
+    const conversationId = "33333333-3333-4333-8333-333333333333";
+    state.fake!.db.conversations.push({ id: conversationId, user_id: "user-1", provider: "anthropic", title: "t", project_id: null, mode: "chat", course_only: false, summary: null, summary_upto: null });
+    for (let i = 0; i < 80; i++) {
+      const content = i % 2 ? `answer ${i} ${"z".repeat(3000)}\n\n${canonical}` : `question ${i} ${"z".repeat(3000)}`;
+      state.fake!.db.messages.push({ id: crypto.randomUUID(), seq: i - 1000, conversation_id: conversationId, user_id: "user-1", role: i % 2 ? "assistant" : "user", content, status: "complete", kind: "text", attachment_ids: [], model_id: "anthropic-default" });
+    }
+    const stream = spyStream();
+    state.events = [{ delta: "Goal: summary" }, usage];
+    const events = await readEvents(await POST(req({ provider: "anthropic", modelId: "anthropic-default", content: "and now?", conversationId })));
+    expect(events[0]).toMatchObject({ t: "meta", dropped: true, summarized: true });
+    expect(stream.mock.calls.length).toBeGreaterThanOrEqual(2); // the summary call and the answer
+    for (const [args] of stream.mock.calls) {
+      const a = args as { system: string; history: { content: string }[] };
+      expect(leaks(a.system)).toBe(false);
+      expect(a.history.some((t) => leaks(t.content))).toBe(false);
+    }
+  });
+
+  it("marker text inside code is saved and sent back exactly as written", async () => {
+    state.live = true;
+    const code = "Wiki syntax:\n\n```\n[[related: Page A | Page B]]\n```\n\nUse `[[related: Page C]]` inline.";
+    state.events = [{ delta: code }, usage];
+    const first = await readEvents(await POST(req({ provider: "anthropic", modelId: "anthropic-default", content: "Show wiki syntax" })));
+    expect(state.fake!.db.messages.find((m) => m.role === "assistant")!.content).toBe(code);
+    expect(first.at(-1)).toMatchObject({ content: code });
+    state.events = [{ delta: "Ok." }, usage];
+    await readEvents(await POST(req({ provider: "anthropic", modelId: "anthropic-default", content: "thanks", conversationId: first[0].conversationId })));
+    expect(state.lastArgs!.history[1]).toMatchObject({ role: "assistant", content: code });
+
+    searchOnce();
+    state.events = [{ delta: `${code}\n\n${marker}` }, usage];
+    const web = await readEvents(await POST(req({ provider: "anthropic", modelId: "anthropic-default", content: "Policy rate and wiki?", web: true })));
+    expect(web.at(-1)).toMatchObject({ status: "complete", content: `${code}\n\n${canonical}` });
+  });
+
+  it("no marker is kept on a non-web reply or a cut-off web reply", async () => {
+    state.live = true;
+    state.events = [{ delta: `Plain answer.\n\n${marker}` }, usage];
+    await readEvents(await POST(req({ provider: "anthropic", modelId: "anthropic-default", content: "No search here" })));
+    expect(state.lastArgs!.system).not.toContain("[[related:");
+    expect(state.fake!.db.messages.find((m) => m.role === "assistant")!.content).toBe("Plain answer.");
+
+    searchOnce();
+    state.events = [{ delta: `It's 2.25% [W1].\n\n${marker}` }, usage, { finish: "length" }];
+    const events = await readEvents(await POST(req({ provider: "anthropic", modelId: "anthropic-default", content: "Policy rate?", web: true })));
+    expect(events.at(-1)).toMatchObject({ status: "partial", content: "It's 2.25% [W1]." });
   });
 });

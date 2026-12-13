@@ -99,3 +99,28 @@ describe("fillers", () => {
     expect(pickFiller(["Hmm…", "Okay…"], "Hmm…", () => 0.99)).toBe("Okay…");
   });
 });
+
+import { hideRelatedMarkers } from "@/lib/chat/related";
+
+describe("voice never speaks the Related line (#138 PR 2)", () => {
+  const reply = "Rotations keep AVL trees balanced [W1]. Lookups stay fast.\n\n[[related: How does a left rotation work? | What is a red-black tree? | When is a B-tree better?]]";
+  const leaks = (s: string) => /\[\[|\]\]|related\s*:|left rotation|red-black|B-tree/i.test(s);
+
+  it("streams sentence by sentence (every 1-character chunk) without the marker or questions", () => {
+    let spokenTo = 0;
+    const spoken: string[] = [];
+    for (let i = 1; i <= reply.length; i++) {
+      const final = i === reply.length;
+      const { piece, to } = nextSpeakable(hideRelatedMarkers(reply.slice(0, i), final), spokenTo, final);
+      spokenTo = to;
+      if (piece.trim()) spoken.push(spokenText(piece));
+    }
+    const all = spoken.join(" ");
+    expect(leaks(all)).toBe(false);
+    expect(all).toContain("Lookups stay fast.");
+  });
+
+  it("the on-screen voice answer and read-aloud text have no marker", () => {
+    expect(leaks(spokenText(hideRelatedMarkers(reply, true)))).toBe(false);
+  });
+});

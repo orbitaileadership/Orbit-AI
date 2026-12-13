@@ -9,6 +9,7 @@ import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import { hideQuizMarkers } from "@/lib/chat/quiz";
 import { hideRememberMarkers } from "@/lib/profile/personal";
+import { hideRelatedMarkers } from "@/lib/chat/related";
 import type { Source } from "./answer-text";
 import { WebCitationChip } from "./web-sources";
 import { parseWidget } from "@/lib/widgets/schema";
@@ -24,7 +25,7 @@ const tagOf = (s: Pick<Source, "kind" | "n">) => `${s.kind === "web" ? "W" : "S"
  *  `cite:` links (dropped when final and they point at nothing). Code is left untouched. Pure, for tests. */
 export function prepareMarkdown(text: string, sources: Source[] | undefined, final: boolean): string {
   const tags = new Set((sources ?? []).map(tagOf));
-  const clean = hideRememberMarkers(hideQuizMarkers(text));
+  const clean = hideRelatedMarkers(hideRememberMarkers(hideQuizMarkers(text)), final);
   return clean
     .split(/(```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)|`[^`\n]+`|\\\([\s\S]*?\\\)|\\\[[\s\S]*?\\\]|https?:\/\/[^\s<>]+)/g)
     .map((part, i) => {

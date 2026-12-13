@@ -5,6 +5,7 @@ import { transcribeAudio } from "@/lib/voice/client";
 import { Listener } from "@/lib/voice/listener";
 import { nextSpeakable, pickVoice, saveCloudVoice, savedCloudVoice, Speaker, speechSetup, type SpeechSetup } from "@/lib/voice/speaker";
 import { spokenText } from "@/lib/voice/speech";
+import { hideRelatedMarkers } from "@/lib/chat/related";
 import { fillerAudio, pickFiller, prepareFillers, QUICK_FILLERS, SLOW_AFTER_MS, SLOW_FILLERS } from "@/lib/voice/fillers";
 
 // Voice conversation with the open AI app: listen → transcribe → send as a normal chat message → read the reply
@@ -69,7 +70,9 @@ export function VoiceMode({ open, onClose, appName, modelLabel, reply, onSend, o
     const r = replyRef.current;
     const t = turn.current;
     if (!r || r.id === t.baseline || t.interrupted || !speaker.current) return;
-    const { piece, to } = nextSpeakable(r.content, t.spokenTo, r.status !== "streaming");
+    const final = r.status !== "streaming";
+    // The hidden "Related" line is never spoken (hidden text only grows at the end, so spokenTo offsets still hold).
+    const { piece, to } = nextSpeakable(hideRelatedMarkers(r.content, final), t.spokenTo, final);
     t.spokenTo = to;
     if (piece.trim() && spokenText(piece).trim()) {
       speaker.current.say(piece);
@@ -260,7 +263,7 @@ export function VoiceMode({ open, onClose, appName, modelLabel, reply, onSend, o
   }
 
   if (!open) return null;
-  const answer = reply && reply.id !== baseline ? spokenText(reply.content) : "";
+  const answer = reply && reply.id !== baseline ? spokenText(hideRelatedMarkers(reply.content, reply.status !== "streaming")) : "";
   const busy = phase === "thinking" || phase === "transcribing" || phase === "starting";
 
   return (
