@@ -91,3 +91,67 @@ P1: when a reply used web search, a student can see at a glance where the answer
 ## Rounds
 
 <!-- Append one entry per round: date, commit SHA, verdict, problems, checks run. -->
+
+### Round 1 — 2026-12-12 — commit 9871c9c (updater 3fd814b + tester 9871c9c)
+
+**Verdict: CHANGES_REQUESTED**
+
+Scope: `git diff --stat origin/main...HEAD` lists `app/chat/chat-app.tsx`, `app/globals.css`, `components/answer-text.tsx`, `components/markdown.tsx`, `components/web-sources.tsx`, `components/web-sources.test.tsx`, `components/web-sources-popover.test.ts`, this review and the tester report. All in scope. No dependency, lockfile, migration, `app/api/**`, `lib/**` or Orbit Mode change; no harness, screenshot or log committed. `components/markdown.test.tsx`, `components/answer-text.test.ts` and `lib/export/*` are unchanged.
+
+Problems (most serious first):
+
+1. `app/globals.css:451` + `components/web-sources.tsx:271-272` — the `position: fixed` popover is placed with viewport coordinates, but `.msg-in { animation: msg-in … both }` leaves a transform on every reply `<li>` (`app/chat/chat-app.tsx:1692`), which becomes the containing block. Confirmed: the tester's regression test `components/web-sources-popover.test.ts` fails on this commit. On phone the popover renders off-screen (top about -251 px), on desktop about 256 px to the right and under the next reply, and hover can't reach "Open page". Items 10 and 11 are not met. — Done looks like: the popover renders under (or above) its chip inside the viewport at 375 px and 1280 px, above the next reply, and `web-sources-popover.test.ts` passes unedited. Preferred fix: change the `.msg-in` fill-mode to `backwards` (the end state is the default style, so nothing else changes). If you portal instead, do not portal to `document.body`. The provider theme tokens live on `div[data-theme]` (`app/chat/chat-app.tsx:1436`), and the popover styles are partly scoped under `.md` (`.md .md-cite-pop-link`). A body portal would drop both, so portal into the themed container and unscope those selectors.
+2. `components/web-sources.tsx:265-268` — a pinned popover stays open after keyboard focus moves past the chip and "Open page" (tester bug 2). It ends up covering text the student is reading. — Done looks like: an `onBlur`/focusout on the wrapper closes the popover when `relatedTarget` is outside both the chip and the popover (no refocus). Escape, outside tap and the one-at-a-time rule keep working.
+3. `components/web-sources.tsx:140` — after expanding, the "+N more" button keeps its visible text "+6 more" but its `aria-label` changes to "Hide all sources" (WCAG 2.5.3, label in name; tester bug 3). — Done looks like: the accessible name always contains the visible text, for example `aria-label` "+6 more sources" in both states (or no `aria-label`, relying on the text and `aria-expanded`). Update the markup test.
+4. `components/web-sources.tsx:132` — the "View all sources (N)" / "Hide all sources" button is about 20 px tall at 375 px, below the 24 px minimum target (tester bug 4). — Done looks like: at least 24 px tall (for example `min-h-6` or `py-1`) using existing tokens, with no change to the layout.
+
+Not blocking (for later rounds):
+
+- Item 19: the handoff `docs/handoffs/<date>-web-answers.md` and PR description `docs/reviews/feature-138-web-answers-1-pr.md` don't exist yet. They are expected at Agent loop step 6, after PASS.
+- Suggestion: `orderWebSources` (`components/web-sources.tsx:74`) also counts `[W#]` inside code blocks, which `prepareMarkdown` leaves alone. This is harmless (it only affects card order) and doesn't block.
+- Suggestion: the inline chips are 18 px, which the inline-text exception allows. The tester's note on two "1" chips in mixed answers (file and web) goes to the product owner, not this PR.
+
+Checklist status:
+
+- **Met (unit tests in `components/web-sources.test.tsx`, plus the tester's report via a harness with real components and CSS):**
+  - 1 (row and label)
+  - 2 (badge and title helpers, edge cases)
+  - 3 (order)
+  - 4 (3, 4, 5 and 10 split)
+  - 5 (phone row scroll; `documentElement.scrollWidth` 375)
+  - 6 (card links: `rel`, name)
+  - 7 (all-sources list, `aria-expanded`; except problem 3)
+  - 8 (no row without web sources)
+  - 9 (chip "1" with `aria-label` "Web source 1: site"; proven in `web-sources.test.tsx:139` rather than `markdown.test.tsx`, accepted)
+  - 12 (unmatched dropped, streaming plain `<sup>`, unsafe URL never linked)
+  - 13 (`[S#]` tests unchanged and passing)
+  - 14 (mixed reply)
+  - 15 (no hex colours in the diff; tester measured at least 5.27:1 across 10 theme combinations)
+  - 16 (no change to copy, export or speak code; tests unchanged)
+  - 18 (signed-out 307/401; no route or data changes)
+  - 21 (scope)
+- **Not met:**
+  - 10 and 11 (problem 1: popover position and hover reach; problem 2: closing on focus loss)
+  - 7, partly (problem 3)
+  - Tap-target quality (problem 4)
+  - 20 (`npm test` fails, 1 test)
+- **Not verifiable here:**
+  - 17 in the real signed-in chat. The tester used a harness with the chat's markup, because the only database is the shared Supabase project. Re-check after the fix.
+  - Real `done`-event streaming (simulated).
+  - The two-account other-student check (no route or data change; existing route tests pass).
+
+Safeguards:
+
+- No secrets, logging, routes, billable calls, model selection, payments or `config/` changes.
+- Citations only resolve against saved sources, and unsafe schemes are never linked.
+- No third-party requests (no favicons).
+- All met.
+
+Checks run by the reviewer on 9871c9c:
+
+- `npm run lint`: exit 0.
+- `npm run typecheck`: exit 0.
+- `TAVILY_API_KEY= npm test`: 1 failed, 1453 passed (143 files). The failure is `components/web-sources-popover.test.ts`, which is problem 1.
+- `npm run build`: exit 0.
+
+Human review: none required. The diff touches no auth, signup, billing, `config/economics.ts`, migrations or live paid calls.
