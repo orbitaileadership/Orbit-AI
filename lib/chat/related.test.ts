@@ -179,3 +179,16 @@ describe("round 1 fixes: multi-line markers, code, debris", () => {
     expect(parseRelated(`${MARKER} Trailing sentence.`).clean).toBe("Trailing sentence.");
   });
 });
+
+describe("round 2: one question per line without pipes", () => {
+  it("splits on line breaks when the body has no |, tidying bullets and numbering", () => {
+    expect(parseRelated(`${ANSWER}\n\n[[related:\n- How does a left rotation work?\n2. What is a red-black tree?\n* When is a B-tree better?\n- extra one?\n]]`))
+      .toEqual({ clean: ANSWER, questions: Q3 });
+  });
+  it("still splits on | when present, even over several lines", () => {
+    expect(parseRelated(`${ANSWER}\n[[related:\nHow does a left rotation work? |\nWhat is a red-black tree? | When is a B-tree better?]]`).questions).toEqual(Q3);
+  });
+  it("dedupes and drops blank lines in the line form", () => {
+    expect(parseRelated(`${ANSWER}\n[[related:\n- One?\n\n- one?\n- Two?]]`).questions).toEqual(["One?", "Two?"]);
+  });
+});

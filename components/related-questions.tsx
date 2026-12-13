@@ -24,7 +24,7 @@ export function RelatedQuestions({ questions, disabled = false, onAsk }: { quest
           <li key={q}>
             {/* aria-disabled (not disabled) keeps keyboard focus on the button while the next reply streams. */}
             <button type="button" aria-disabled={disabled || undefined} onClick={() => { if (!disabled) onAsk(q); }}
-              className="flex min-h-9 w-full items-center gap-2 rounded-md px-1.5 py-1.5 text-left text-sm text-ink-muted transition hover:bg-surface-200 hover:text-ink aria-disabled:cursor-not-allowed aria-disabled:opacity-60 aria-disabled:hover:bg-transparent aria-disabled:hover:text-ink-muted">
+              className="flex min-h-9 w-full items-center gap-2 rounded-md px-1.5 py-1.5 text-left text-sm text-ink-muted transition hover:bg-surface-200 hover:text-ink aria-disabled:cursor-not-allowed aria-disabled:opacity-75 aria-disabled:hover:bg-transparent aria-disabled:hover:text-ink-muted">
               <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden className="shrink-0"><path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" /></svg>
               <span className="min-w-0 flex-1 break-words">{q}</span>
             </button>

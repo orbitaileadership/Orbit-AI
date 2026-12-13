@@ -143,7 +143,8 @@ export function parseRelated(text: string): { clean: string; questions: string[]
   const questions: string[] = [];
   if (body !== null && last?.body === body) {
     const seen = new Set<string>();
-    for (const part of body.split("|")) {
+    // Questions are separated by "|"; a body without any "|" lists one question per line (bullets are tidied away).
+    for (const part of body.split(body.includes("|") ? "|" : /\r?\n/)) {
       const q = tidyQuestion(part);
       if (!q || seen.has(q.toLowerCase())) continue;
       seen.add(q.toLowerCase());
