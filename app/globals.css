@@ -406,6 +406,15 @@ option {
 .md .katex-display { margin: 0.4em 0 1em; overflow-x: auto; overflow-y: hidden; padding: 0.2em 0; }
 .md .md-cite { display: inline-grid; place-items: center; min-width: 1.15rem; height: 1.15rem; margin: 0 0.12em; padding: 0 0.3em; border-radius: 999px; background: var(--surface-300); color: var(--ink-muted); font: 600 10px/1 var(--font-ui-family), ui-sans-serif, system-ui; vertical-align: 0.2em; text-decoration: none; }
 a.md-cite:hover { color: var(--ink); }
+/* Web [W#] chip: a button that opens a small source card (components/web-sources.tsx). Fixed, clamped to the viewport. */
+.md button.md-cite { border: 0; cursor: pointer; }
+.md button.md-cite:hover, .md button.md-cite[aria-expanded="true"] { color: var(--ink); background: var(--line-strong); }
+.md-cite-wrap { display: inline; }
+.md-cite-pop { position: fixed; z-index: 50; display: flex; flex-direction: column; gap: 0.35rem; width: min(18rem, calc(100vw - 16px)); padding: 0.65rem 0.75rem; border-radius: 0.75rem; border: 1px solid var(--line); background: var(--surface-100); box-shadow: var(--elev-menu); color: var(--ink); font: 400 0.8rem/1.4 var(--font-ui-family), ui-sans-serif, system-ui, sans-serif; text-align: left; white-space: normal; }
+.md-cite-pop[hidden] { display: none; }
+.md-cite-pop-site { display: flex; align-items: center; gap: 0.4rem; min-width: 0; color: var(--ink-muted); font-size: 0.75rem; }
+.md-cite-pop-title { font-weight: 600; color: var(--ink); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.md .md-cite-pop-link { align-self: flex-start; color: var(--ink); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 .md .hljs-keyword, .md .hljs-selector-tag, .md .hljs-built_in, .md .hljs-literal { color: var(--hl-kw); }
 .md .hljs-string, .md .hljs-regexp, .md .hljs-template-string { color: var(--hl-str); }
 .md .hljs-number, .md .hljs-symbol, .md .hljs-variable.constant_ { color: var(--hl-num); }
@@ -439,7 +448,7 @@ a.md-cite:hover { color: var(--ink); }
 
 /* Message entrance + provider wait-state motion (components/pending-indicator.tsx). */
 @keyframes msg-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
-.msg-in { animation: msg-in 0.28s ease-out both; }
+.msg-in { animation: msg-in 0.28s ease-out backwards; } /* backwards: no transform kept after entry (fixed popovers inside replies) */
 @keyframes pending-spin { to { transform: rotate(360deg); } }
 .pending-spin { animation: pending-spin 2.4s linear infinite; }
 .pending-line { background: linear-gradient(90deg, var(--surface-200) 20%, var(--surface-300) 50%, var(--surface-200) 80%); background-size: 200% 100%; animation: orbit-shimmer 1.4s linear infinite; }

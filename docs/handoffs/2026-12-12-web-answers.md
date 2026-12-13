@@ -1,0 +1,34 @@
+# Task handoff: web-search answer page (feature #138)
+
+- Date / owner: 2026-12-12 / Noah (engineering), Jake (product). Built by the feature session's updater, student-tester and reviewer subagents.
+- Status: PR 1 approved by the reviewer (PASS) and opened with auto-merge. PR 2 (Related follow-up questions) not started.
+- Task and acceptance criteria: issue #138. PR 1 checklist: `docs/reviews/feature-138-web-answers-1.md` (items 1-21).
+- Repository / branch / exact commit or PR: `orbitaileadership/Orbit-AI`, branch `feature/138-web-answers-1`. The reviewer passed commit `48742f7`. The PR is listed on issue #138.
+- Working tree: clean.
+- What changed and why (brief): when a reply used web search, a "Sources" row of cards (letter badge, site, title) now shows above the answer, with up to 4 cards, a "+N more" card and a "View all sources" list. `[W#]` markers are numbered chips that open a small card on hover, tap or keyboard (title, site, "Open page"). Web sources no longer show in the pill list under the answer; "From your files" is unchanged. Also `.msg-in` now uses fill-mode `backwards`, so reply entry animations keep no transform afterwards (otherwise the fixed popover was placed relative to the reply).
+- Important decisions and their approval source (feature session, AGENTS.md "Decide, don't ask"; also posted on issue #138):
+  - Badge letter: drop `www.` and the top-level domain, then a common second-level label (co, gc, ac, gov, edu…). Example: `en.wikipedia.org` → W, `statcan.gc.ca` → S. "?" when the site has no letters or digits. No favicons, so no third-party requests.
+  - Phone and desktop both show 4 cards plus "+N more". The row swipes sideways on phone. "View all sources (N)" is always in the header.
+  - The "+N more" button stays when the list is open. Its accessible name is always "+N more sources", and `aria-expanded` gives the state.
+  - The popover stays in the page as `hidden` rather than being added and removed, so `aria-controls` always points at it. It is not portalled (theme tokens live on `div[data-theme]`).
+  - A web source without an http(s) URL still gets a card and popover, but never a link.
+  - Card order: sources cited in the text first (ignoring `[W#]` inside code), then the rest by number.
+  - New text uses `ink`/`ink-muted` only (no `ink-subtle`).
+  - The pinned popover closes when keyboard focus leaves the chip and card. Clicking plain text in the card keeps it open.
+  - `.msg-in` fill-mode changed from `both` to `backwards`. This also applies to Orbit Mode replies; the animation looks the same.
+- Relevant source files / documents / service records: `components/web-sources.tsx`, `components/markdown.tsx`, `components/answer-text.tsx`, `app/chat/chat-app.tsx`, `app/globals.css`; tests `components/web-sources.test.tsx` and `components/web-sources-popover.test.ts`; review `docs/reviews/feature-138-web-answers-1.md`; tester report `docs/reviews/feature-138-web-answers-1-tester.md`; PR text `docs/reviews/feature-138-web-answers-1-pr.md`.
+- Checks actually run and results (all local and synthetic, with `LIVE_MODELS` off): `npm run lint` passed, `npm run typecheck` passed, `npm test` with `TAVILY_API_KEY` unset passed (143 files, 1454 tests), `npm run build` passed. The tester checked phone (375×812) and desktop (1280×800) in a harness built from the real components, CSS and reply markup. There were 4 bugs in round 1, all fixed, and none in round 2. Contrast was at least 5.27:1 across 10 theme and mode combinations. No live model calls.
+- Database state: no migration and no database change.
+- Release state: not deployed. GitHub auto-merges after required checks pass, and Vercel then deploys `main`.
+- Known risks or unverified behavior:
+  - Not checked inside the signed-in chat with seeded messages. The only configured database is the shared Supabase project, so the tester used a harness.
+  - Real `done`-event streaming was simulated, not run.
+  - Not tried on real touch devices or non-Chromium browsers.
+- Rollback/recovery: revert the squash commit of the PR. Display only, no data or config to undo.
+- Next action and owner:
+  - After deploy, Noah: check one real web-search reply on staging or production, on phone and desktop. Look at the Sources row, the chip popover position near the right edge, and "View all sources".
+  - Noah: `npm test` fails 4 cases in `app/api/chat/route.test.ts` when `TAVILY_API_KEY` is exported in the shell (they expect no `web_search` tool). Run tests with it unset, or make those tests clear the key. A separate small fix, not part of this feature.
+  - Jake (product): the tester noticed that a mixed answer can show two "1" chips (file `[S1]` and web `[W1]`), told apart only by style. Decide whether that needs a change.
+  - Feature session: build PR 2 (Related follow-up questions) once PR 1 merges.
+  - No change is needed to `docs/CURRENT_STATE.md` or `docs/DECISIONS.md` for PR 1. After PR 2, CURRENT_STATE could note the new web answer layout.
+- Authorization still needed: none for PR 1 (safe change, auto-merge). PR 2 is also listed as safe.

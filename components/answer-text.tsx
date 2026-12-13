@@ -52,15 +52,10 @@ export function AnswerText({ text, sources, final = true }: { text: string; sour
   );
 }
 
+/** Course-file sources under the answer. Web sources are shown in the Sources row above it (web-sources.tsx). */
 export function SourceList({ sources }: { sources: Source[] }) {
   const files = sources.filter((s) => s.kind !== "web");
-  const web = sources.filter((s) => s.kind === "web");
-  return (
-    <>
-      {files.length > 0 && <SourceGroup title="From your files · tap a source to check the passage" sources={files} />}
-      {web.length > 0 && <SourceGroup title="From the web · check the page before relying on it" sources={web} />}
-    </>
-  );
+  return files.length > 0 ? <SourceGroup title="From your files · tap a source to check the passage" sources={files} /> : null;
 }
 
 function SourceGroup({ title, sources }: { title: string; sources: Source[] }) {
