@@ -17,6 +17,15 @@ describe("Related marker written over several lines", () => {
   });
 });
 
+describe("Related marker with one bulleted question per line and no pipes (round 2)", () => {
+  it("never merges the lines into one long question", () => {
+    const text = `${ANSWER}\n\n[[related:\n- What is chlorophyll?\n- Where does the Calvin cycle happen?\n- Why are leaves green?\n]]`;
+    const { clean, questions } = parseRelated(text);
+    expect(clean).toBe(ANSWER);
+    for (const q of questions) expect(q).not.toMatch(/\?.+\?/); // one question per entry, never "A? - B? - C?"
+  });
+});
+
 describe("Related marker text inside code", () => {
   it("is left alone in a fenced code block (the student's code example is not deleted)", () => {
     const text = "MediaWiki-style syntax:\n\n```\n[[related: Page A | Page B]]\n```\n\nDone.";

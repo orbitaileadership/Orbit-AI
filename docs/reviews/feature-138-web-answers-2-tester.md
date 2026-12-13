@@ -150,3 +150,82 @@ Bug 1 (multi-line markers) is the more likely real-world leak and deserves prior
 ## Test files added
 
 - `lib/chat/related-tester.test.ts`: 3 failing tests that show bugs 1 and 2. They are kept failing on purpose.
+
+## Round 2: re-test of updater commit `6159e24` (2026-12-12)
+
+**1 bug found** (minor, new). Round 1 bugs 1–3 are fixed. Bug 4 was accepted as designed, as was the `[[relatd: …]]` decision.
+
+Same rules and setup as round 1: the scratchpad harness `harness138/`, the in-app browser at 375×812 and 1280×800, `LIVE_MODELS=off`, `TAVILY_API_KEY` unset, no shared-DB seeding and no live calls.
+- The harness stream now ends with a label line plus a marker split over lines: `**Related questions:**\n[[related:\nQ1 |\nQ2 |\nQ3]]`.
+- A code-example reply was added, with a fenced block and inline code that both contain `[[related: …]]`.
+- `parseRelated`, `hideRelatedMarkers`, `prepareMarkdown` and `cleanAnswer` were probed directly with variants, and with every 1- and 2-character prefix while streaming.
+
+### New bug 5: one bulleted question per line (no pipes) becomes a single merged question (minor)
+
+- **Where:** `lib/chat/related.ts`, `parseRelated`. A multi-line body is split only on `|`.
+- **Steps:** a web reply ends with:
+  ```
+  [[related:
+  - What is chlorophyll?
+  - Where does the Calvin cycle happen?
+  - Why are leaves green?
+  ]]
+  ```
+- **Expected:** three questions, or none, but never a merged one.
+- **Actual:** the marker is hidden correctly, but the Related list shows one entry: "What is chlorophyll? - Where does the Calvin cycle happen? - Why are leaves green?". Clicking it sends that whole string as the next question. A model that ignores the pipe format and writes a list is plausible now that multi-line bodies are accepted.
+- **Test:** `lib/chat/related-tester.test.ts`, "Related marker with one bulleted question per line and no pipes (round 2)". It fails, and I kept it that way.
+
+### Round 1 bugs re-checked
+
+- **Bug 1 (multi-line marker leak): fixed.**
+  - The multi-line marker is hidden and parsed into 3 questions. In the harness, the "multi-line marker" reply shows "What is chlorophyll?", "Where?" and "Why?". Copy is "Answer." and read-aloud is "Answer [W1]." with no `|` or `]]`.
+  - The smaller variants are removed with their whole line:
+    - text after `]]` (`]].`)
+    - a `- [[related: …]]` bullet
+    - `**Related:** [[related: …]]` on the same line
+    - a `**Related questions:**` label line above the marker
+  - A `## Related reading` heading with real content above the marker is kept.
+  - My round 1 test now passes.
+- **Bug 2 (markers in code): fixed.**
+  - Fenced and inline code keep `[[related: …]]` exactly in the rendered answer, the copy text and the read-aloud text.
+  - Code produces no Related questions (`relcode` shows no list), and both round 1 code tests pass.
+  - Note: a `[[related: Topic]]` written in plain prose (not in code) is still removed. If one is unclosed within 600 characters of the end of a final reply, everything after it is hidden (`"Some markup like [[related: is not closed here, then …"` shows only "Some markup like"). That's rare and in line with the design, but it does lose text.
+- **Bug 3 (disabled look): fixed.**
+  - While a reply streams, the Related buttons have `aria-disabled="true"` and opacity 0.6, so they visibly dim on phone and desktop. Clicking, tapping or pressing Enter records nothing.
+  - Afterwards they return to normal (`aria-disabled` removed) and a click sends `{ q: "Where?", retry: false, opts: { related: true } }`.
+  - Measured contrast of the dimmed text (blended at 0.6 opacity over the background):
+
+    | Mode | Default (Orbit) | OpenAI | Anthropic | Google | xAI |
+    |---|---|---|---|---|---|
+    | Dark | 3.80 | 3.71 | 3.95 | 4.61 | 3.39 |
+    | Light | 2.79 | 2.69 | 2.63 | 3.12 | 2.68 |
+
+  - Normal (enabled) contrast is unchanged at 6.26–10.9.
+  - WCAG 1.4.3 exempts inactive controls, and the state lasts only while a reply runs, so I don't count it as a bug.
+  - In light themes (about 2.6–2.8) the questions get hard to read for a few seconds. If you want to keep them readable, opacity-75 or switching to `text-ink-subtle` would stay closer to 3:1. That's optional.
+- **Bug 4 (non-web reply with a marker shows Related):** accepted as designed. Not re-tested.
+
+### Streaming with multi-line markers
+
+- Streaming 1 and 2 characters at a time through a label line plus a multi-line marker, no `[[`, `]]`, `|`, trailing `[` or question text appeared in the rendered answer at any step.
+- No Related list appeared while streaming. When the reply finished, the answer was "…and an unmatched end." and 3 questions appeared.
+- The fenced-code and inline-code streams showed nothing disappearing and no leaks.
+- Cosmetic note: if the model writes a label line such as `**Related questions:**` before the marker, that label is visible while streaming and disappears once `[[` arrives. It's harmless and only happens when the model adds a label against the instruction.
+
+### Regression checks (all pass)
+
+- **Related list:** 3 questions on a complete web reply. No list for the reply without a marker, the malformed marker, the partial reply cut inside a marker, or the typo keyword (still shown as written, as decided). Long, French and emoji questions wrap.
+- **Phone layout:** at 375 px, `document.documentElement.scrollWidth` and the chat scroller are both 375. Related buttons are at least 36 px tall.
+- **Desktop layout:** the list spans 264.5–1000.5 at 1280 px.
+- **PR 1:**
+  - Popover at 79–367 on phone, drawn on top.
+  - 10 sources show 4 + "+6 more" and 5 sources show 4 + "+1 more".
+  - "View all sources" opens the list and is 24 px tall.
+- **Signed out (real dev server, port 3038):** `/chat` returns 307 to `/login`, `/api/conversations` returns 401, and `POST /api/chat` with `web: true` returns 401 `{"error":"not_signed_in"}`.
+- **Unit tests:** `npx vitest run` with `TAVILY_API_KEY` unset gave 145 files passing and 1522 tests passing. The only failure is my new bug-5 test.
+
+### Not checked in round 2
+
+Same as round 1: the real `send()` inside a signed-in `ChatApp`, the real demo stream, reload, another student's data, voice mode and exports in the UI, how often live models use each marker format, and real devices or non-Chromium browsers.
+
+Both servers were stopped and the viewport was reset.
