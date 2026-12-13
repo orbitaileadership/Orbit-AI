@@ -155,3 +155,48 @@ Checks run by the reviewer on 9871c9c:
 - `npm run build`: exit 0.
 
 Human review: none required. The diff touches no auth, signup, billing, `config/economics.ts`, migrations or live paid calls.
+
+### Round 2 — 2026-12-12 — commit 43ccd11 (updater 37a825d + tester 43ccd11)
+
+**Verdict: PASS**
+
+Round 1 fix list:
+
+1. **Popover position: fixed.** `app/globals.css:451` now uses fill-mode `backwards` on `.msg-in`, so replies keep no transform after their entry animation.
+   - `components/web-sources-popover.test.ts` passes unedited.
+   - The tester measured the popover at the chip and inside the viewport: a right-edge chip on phone flips above (left 79, right 367 of 375); on desktop it sits at the chip's position and is drawn above the next reply. Hover reaches "Open page".
+   - The body-portal trap was avoided.
+   - Side effect: Orbit Mode replies (`components/orbit-chat.tsx:435-436`) share `.msg-in`. Their entrance animation looks the same; it just doesn't keep a transform after it ends. Accepted.
+2. **Focus close: fixed.** `components/web-sources.tsx` now has an `onBlur` on the wrapper that closes the popover when `relatedTarget` is outside both the chip and the popover.
+   - Tester: Tab past "Open page" closes it.
+   - Clicking text inside the card keeps it open.
+   - Escape still returns focus to the chip.
+3. **"+N more" label: fixed.** `aria-label` is "+N more sources" in both states, and the markup test was updated (`web-sources.test.tsx`).
+4. **Tap target: fixed.** The "View all sources" button has `min-h-6` (24 px, measured by the tester at both sizes).
+- **Suggestion taken:** `orderWebSources` now ignores `[W#]` inside inline code and fenced code. A unit test covers it.
+
+Scope:
+
+- The diff from round 1 is limited to `app/globals.css` (1 line), `components/web-sources.tsx`, `components/web-sources.test.tsx` and the tester report.
+- The overall diff is still only in-scope files: no dependency, migration, harness, screenshot or log.
+
+Checklist:
+
+- **Met:** items 1–16, 18, 20 and 21. For 10 and 11, round 2 measurements are in the tester report; 20 is the checks below.
+- **Item 17:** met in the harness that uses the chat's real markup and CSS (partial reply / "Continue reply" in place, scrollWidth 375 with 10 sources). It was not re-checked in the signed-in chat, because the only database is the shared Supabase project.
+- **Item 19 (handoff, PR description, issue comment):** due at Agent loop step 6. The updater must write `docs/handoffs/2026-12-12-web-answers.md` and `docs/reviews/feature-138-web-answers-1-pr.md` (with `Part of #138`) before opening the PR.
+- **Not verifiable here:**
+  - The real `done` event streaming (simulated).
+  - The two-account check on another student's data (no route or data changes; route tests pass).
+  - Real touch devices and non-Chromium browsers.
+
+Safeguards: all still met. There are no secrets, logging, route, billing, model, payment or `config/` changes. Unsafe URLs are never linked, and there are no third-party requests.
+
+Checks run by the reviewer on 43ccd11:
+
+- `npm run lint`: exit 0.
+- `npm run typecheck`: exit 0.
+- `TAVILY_API_KEY= npm test`: 143 files, 1454 tests passed.
+- `npm run build`: exit 0.
+
+Human review: none required. No auth, sign-up, billing, `config/economics.ts`, migrations or live paid calls are in the diff. This is a safe change, so the updater turns on auto-merge after step 6.
