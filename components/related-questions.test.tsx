@@ -51,6 +51,8 @@ describe("RelatedQuestions", () => {
   it("is marked unavailable while a reply is running (focus stays, nothing is sent)", () => {
     const html = renderToStaticMarkup(<RelatedQuestions questions={Q} disabled onAsk={noop} />);
     expect(html.match(/aria-disabled="true"/g)).toHaveLength(3);
+    // Visibly unavailable (existing opacity utility), still focusable (no disabled attribute).
+    expect(html.match(/<button type="button" aria-disabled="true" class="[^"]*aria-disabled:opacity-60/g)).toHaveLength(3);
     expect(html).not.toContain(" disabled=");
   });
 

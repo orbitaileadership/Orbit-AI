@@ -1041,6 +1041,23 @@ describe("Related follow-up questions (#138 PR 2)", () => {
     }
   });
 
+  it("marker text inside code is saved and sent back exactly as written", async () => {
+    state.live = true;
+    const code = "Wiki syntax:\n\n```\n[[related: Page A | Page B]]\n```\n\nUse `[[related: Page C]]` inline.";
+    state.events = [{ delta: code }, usage];
+    const first = await readEvents(await POST(req({ provider: "anthropic", modelId: "anthropic-default", content: "Show wiki syntax" })));
+    expect(state.fake!.db.messages.find((m) => m.role === "assistant")!.content).toBe(code);
+    expect(first.at(-1)).toMatchObject({ content: code });
+    state.events = [{ delta: "Ok." }, usage];
+    await readEvents(await POST(req({ provider: "anthropic", modelId: "anthropic-default", content: "thanks", conversationId: first[0].conversationId })));
+    expect(state.lastArgs!.history[1]).toMatchObject({ role: "assistant", content: code });
+
+    searchOnce();
+    state.events = [{ delta: `${code}\n\n${marker}` }, usage];
+    const web = await readEvents(await POST(req({ provider: "anthropic", modelId: "anthropic-default", content: "Policy rate and wiki?", web: true })));
+    expect(web.at(-1)).toMatchObject({ status: "complete", content: `${code}\n\n${canonical}` });
+  });
+
   it("no marker is kept on a non-web reply or a cut-off web reply", async () => {
     state.live = true;
     state.events = [{ delta: `Plain answer.\n\n${marker}` }, usage];

@@ -122,3 +122,60 @@ describe("hideRelatedMarkers", () => {
     expect(hideRelatedMarkers(`${ANSWER}\n\n[[rel`, true).trim()).toBe(ANSWER);
   });
 });
+
+describe("round 1 fixes: multi-line markers, code, debris", () => {
+  const ML = `${ANSWER}\n\n[[related:\nHow does a left rotation work? |\nWhat is a red-black tree? |\nWhen is a B-tree better?]]`;
+
+  it("a marker over several lines is hidden and parsed as one", () => {
+    expect(parseRelated(ML)).toEqual({ clean: ANSWER, questions: Q3 });
+    expect(hideRelatedMarkers(ML, true).trim()).toBe(ANSWER);
+  });
+
+  it("a multi-line marker never leaks at any 1-character split while streaming", () => {
+    for (let i = 0; i <= ML.length; i++) {
+      const shown = hideRelatedMarkers(ML.slice(0, i));
+      expect(leaks(shown), `prefix ${i}: ${JSON.stringify(shown)}`).toBe(false);
+    }
+  });
+
+  it("an unclosed multi-line marker at the end of a final reply is hidden to the end", () => {
+    const cut = `${ANSWER}\n\n[[related:\nHow does a left rotation work? |\nWhat is a red`;
+    expect(parseRelated(cut)).toEqual({ clean: ANSWER, questions: [] });
+  });
+
+  it("a marker body longer than the limit is not hunted for a far-away ]]", () => {
+    const far = `${ANSWER}\n[[related: open\n${"text ".repeat(200)}\nlater ]] end`;
+    const r = parseRelated(far);
+    expect(r.questions).toEqual([]);
+    expect(r.clean).toContain("later ]] end"); // ordinary text after the unclosed line stays
+    expect(r.clean).not.toContain("[[related");
+  });
+
+  it("markers inside fenced or inline code stay as written and give no questions", () => {
+    const fenced = "Wiki syntax:\n\n```\n[[related: Page A | Page B]]\n```\n\nDone.";
+    expect(hideRelatedMarkers(fenced, true)).toBe(fenced);
+    expect(hideRelatedMarkers(fenced)).toBe(fenced);
+    expect(parseRelated(fenced)).toEqual({ clean: fenced, questions: [] });
+    const inline = "Write `[[related: Page A]]` on the page.";
+    expect(hideRelatedMarkers(inline, true)).toBe(inline);
+    expect(parseRelated(inline).questions).toEqual([]);
+    // A real marker after the code is still found.
+    expect(parseRelated(`${fenced}\n\n${MARKER}`)).toEqual({ clean: fenced, questions: Q3 });
+  });
+
+  it.each([
+    ["trailing punctuation", `${ANSWER}\n\n${MARKER}.`],
+    ["a bullet", `${ANSWER}\n\n- ${MARKER}`],
+    ["a bold label", `${ANSWER}\n\n**Related:** ${MARKER}`],
+    ["a heading label", `${ANSWER}\n\n### Follow-up questions: ${MARKER}`],
+    ["a label line above", `${ANSWER}\n\n**Related:**\n${MARKER}`],
+    ["a numbered bullet and emphasis", `${ANSWER}\n\n1. *${MARKER}*`],
+  ])("removes the whole marker line with %s", (_, text) => {
+    expect(parseRelated(text)).toEqual({ clean: ANSWER, questions: Q3 });
+  });
+
+  it("keeps real text that shares the marker's line", () => {
+    expect(parseRelated(`Intro ${MARKER} and more text.`)).toEqual({ clean: "Intro and more text.", questions: Q3 });
+    expect(parseRelated(`${MARKER} Trailing sentence.`).clean).toBe("Trailing sentence.");
+  });
+});
