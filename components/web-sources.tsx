@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent as ReactFocusEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { domainOf } from "@/lib/search/web";
 import type { Source } from "./answer-text";
 
@@ -71,7 +71,8 @@ export function badgeLetter(site: string): string {
 export function orderWebSources(sources: Source[], text: string): Source[] {
   const byN = new Map(sources.map((s) => [s.n, s]));
   const out: Source[] = [];
-  for (const m of text.matchAll(/\[W(\d+)\]/g)) {
+  const prose = text.replace(/```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)|`[^`\n]+`/g, "");
+  for (const m of prose.matchAll(/\[W(\d+)\]/g)) {
     const s = byN.get(Number(m[1]));
     if (s && !out.includes(s)) out.push(s);
   }
@@ -129,7 +130,7 @@ export function WebSourcesRow({ sources, text }: { sources: Source[] | undefined
       <div className="mb-1.5 flex items-center justify-between gap-2">
         <h3 className="text-xs font-semibold text-ink">Sources</h3>
         <button type="button" onClick={toggle} aria-expanded={expanded} aria-controls={listId}
-          className="rounded-md px-1.5 py-0.5 text-xs font-medium text-ink-muted transition hover:bg-surface-200 hover:text-ink">
+          className="min-h-6 rounded-md px-1.5 py-0.5 text-xs font-medium text-ink-muted transition hover:bg-surface-200 hover:text-ink">
           {expanded ? "Hide all sources" : `View all sources (${web.length})`}
         </button>
       </div>
@@ -137,7 +138,7 @@ export function WebSourcesRow({ sources, text }: { sources: Source[] | undefined
         {visible.map((s) => <SourceCard key={s.n} source={s} />)}
         {more > 0 && (
           <button type="button" onClick={toggle} aria-expanded={expanded} aria-controls={listId}
-            aria-label={expanded ? "Hide all sources" : `${more} more sources, show all`}
+            aria-label={`+${more} more sources`}
             className="grid w-24 shrink-0 place-items-center rounded-xl border border-line bg-surface-200 px-2.5 py-2 text-xs font-medium text-ink-muted transition hover:border-line-strong hover:bg-surface-300 hover:text-ink sm:w-auto">
             +{more} more
           </button>
@@ -262,8 +263,15 @@ export function WebCitationChip({ n, source }: { n: number; source?: Source }): 
     closeTimer.current = setTimeout(() => close(), 200);
   };
 
+  // Keyboard focus moved past the chip and its card: close it (focus stays where the student moved it).
+  const leaveFocus = (e: ReactFocusEvent) => {
+    const next = e.relatedTarget as Node | null;
+    // No relatedTarget = a click on non-focusable text (e.g. inside the card); outside taps are handled by pointerdown.
+    if (open && next && !chipRef.current?.contains(next) && !popRef.current?.contains(next)) close();
+  };
+
   return (
-    <span className="md-cite-wrap" onPointerEnter={hoverOpen} onPointerLeave={hoverClose}>
+    <span className="md-cite-wrap" onPointerEnter={hoverOpen} onPointerLeave={hoverClose} onBlur={leaveFocus}>
       <button ref={chipRef} type="button" className="md-cite md-cite-web" aria-label={`Web source ${n}: ${site}`} aria-expanded={open} aria-controls={popId}
         onClick={() => (open && pinned ? close() : show(true))}>
         {n}

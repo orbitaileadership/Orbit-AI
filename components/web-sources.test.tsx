@@ -56,6 +56,7 @@ describe("web source helpers", () => {
     const s = many(5);
     expect(orderWebSources(s, "A [W3] b [W1] c [W3] d [W9] e [S2]").map((x) => x.n)).toEqual([3, 1, 2, 4, 5]);
     expect(orderWebSources([s[4], s[1], s[0]], "no citations").map((x) => x.n)).toEqual([1, 2, 5]);
+    expect(orderWebSources(s, "Code `[W5]`\n```\nx[W4]\n```\nthen [W2]").map((x) => x.n)).toEqual([2, 1, 3, 4, 5]);
   });
 
   it("shows at most 4 cards and counts the rest", () => {
@@ -107,6 +108,9 @@ describe("Sources row", () => {
     expect(id).toBeTruthy();
     expect(html.match(new RegExp(`aria-expanded="false" aria-controls="${id}"`, "g"))?.length).toBe(2);
     expect(html).toContain("View all sources (6)");
+    // Accessible name contains the visible "+N more" text (WCAG 2.5.3) whether expanded or not.
+    expect(html).toContain('aria-label="+2 more sources"');
+    expect(html).toContain(">+2 more</button>");
   });
 
   it("never links an unsafe URL", () => {
