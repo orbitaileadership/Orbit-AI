@@ -211,3 +211,72 @@ Checks run by the reviewer on 377cf31:
 - `npm run build`: exit 0.
 
 Human review: none required. No auth, signup, billing, `config/economics.ts`, migration or live paid call. The `route.ts` changes are text-only, as shown above.
+
+### Round 2 — 2026-12-12 — commit 872e601 (updater 6159e24 and 872e601, tester b65f3ce)
+
+**Verdict: PASS**
+
+Round 1 fix list:
+
+1. **Multi-line marker: fixed.** `lib/chat/related.ts` now uses `findMarkers`, which looks for a closing `]]` within `RELATED_MAX_BODY` (600 characters).
+   - A marker that is still open at the end of the text is hidden to the end. An open marker in the middle of a long reply hides only the rest of its line.
+   - The tester's "several lines" test passes unedited.
+   - The tester streamed 1 and 2 characters at a time through a label line plus a multi-line marker, and no marker text leaked at any step.
+2. **Markers inside code: fixed.** `maskCode` masks the same fenced and inline code spans that `prepareMarkdown` leaves alone.
+   - Both "inside code" tester tests pass.
+   - The new route test (`route.test.ts`, "marker text inside code…") shows the code saved and sent back to the model exactly as written. On a web reply, only the real marker is made canonical.
+3. **Leftover text around the marker: fixed.** `widen` removes the marker's whole line when the rest of it is only a bullet, a heading mark, a short Related/Follow-up label, emphasis or punctuation. It also removes a label line directly above the marker.
+   - Unit tests in `lib/chat/related.test.ts` cover these cases.
+   - The tester confirmed that `## Related reading` with real content above the marker is kept.
+4. **Disabled style: fixed.** `aria-disabled:opacity-75` is set and checked in `components/related-questions.test.tsx`.
+   - The tester's 0.6-opacity measurements (about 2.6:1 in light themes) are now stale. WCAG 1.4.3 exempts inactive controls, and at 0.75 the dimmed text is more readable than what was measured.
+- **Tester bug 5 (one bulleted question per line, no `|`): fixed in 872e601.** A body without any `|` is split on line breaks.
+  - The tester's test passes unedited, and an updater unit test covers it.
+
+Session decisions accepted. Each must be recorded in the handoff, and Noah may overrule:
+- **`[[relatd: …]]` is shown as written.** This deliberately departs from item 4 ("visible text never shows marker syntax"). Hiding near-miss keywords would risk hiding real text.
+- **`relatedFor` doesn't require web sources.** The server keeps a marker only when `webBlock` is set and the reply is complete and not a voice turn, which the route test "no marker is kept on a non-web reply…" proves.
+- **Tool-round text isn't stripped** (`priorText`, `run.steps[].text`). Tool rounds are saved as partial and never keep a marker.
+
+Not blocking, for the handoff's "Next action":
+- **A literal `[[related:` in plain prose is still removed.** If it never closes within 600 characters of the end of a final reply, the text after it is hidden. This is rare, and code is safe. Consider limiting "hide to the end" to the trailing marker position if a real reply ever hits it.
+- **A label line before the marker can flash during streaming.** If the model writes one (against the instruction), it shows while streaming and disappears when `[[` arrives. In voice mode it could already have been spoken. This is cosmetic.
+
+Scope and risk:
+- The round 2 diff touches only `lib/chat/related.ts`, `components/related-questions.tsx` and tests, plus `route.test.ts` (one new test) and the tester report.
+- `app/api/chat/route.ts` is unchanged since round 1, and its round 1 changes are text handling only.
+- `git diff origin/main...HEAD -- lib/billing config lib/providers lib/chat/summary.ts supabase lib/auth proxy.ts package.json package-lock.json` is empty.
+- The change is safe.
+
+Checklist:
+- **Met:**
+  - Items 1–3 (prompt only with web, not in voice, one call with unchanged accounting).
+  - Items 4–5 (parser and streaming hider, including multi-line, code and per-line variants).
+  - Item 6 (partial reply).
+  - Items 7–11 (hidden in render, copy, export, read-aloud and voice, history, summary and retrieval; canonical marker saved and memory still saved).
+  - Items 12–16 (list, when it shows, click sends, safe click with a visible disabled state, old replies).
+  - Item 17 (contrast of at least 6.26 when enabled, buttons at least 36 px, `scrollWidth` 375).
+  - Items 18–20, 22 and 23.
+  - Item 4 has the wrong-keyword deviation noted above.
+- **Pending:** item 21 (handoff update with the decisions above, PR description saying `Part of #138`, issue comment). The updater does this at Agent loop step 6. Also reopen issue #138 before the PR, as noted at the top of this file.
+- **Not verifiable here:**
+  - The real `send()` round trip in a signed-in `ChatApp`, and reloading a saved reply (only the shared database is available).
+  - Voice mode and exports in the UI (covered by code and unit tests).
+  - How often live models use each marker format (live tests not allowed).
+
+Safeguards: all met.
+- No secrets or logging added.
+- Ownership is unchanged.
+- Reserve → call → reconcile is unchanged.
+- History drops only the marker, never turns or code.
+- Partial replies show no list.
+- Questions are plain text and capped.
+- Payments and `config/` are not touched, and no live calls were made.
+
+Checks run by the reviewer on 872e601:
+- `npm run lint`: exit 0.
+- `npm run typecheck`: exit 0.
+- `TAVILY_API_KEY= npm test`: 146 files and 1526 tests passed.
+- `npm run build`: exit 0.
+
+Human review: none required. The diff has no auth, sign-up, billing, `config/economics.ts`, migrations or live paid calls. This is a safe change, so the updater turns on auto-merge after step 6.
