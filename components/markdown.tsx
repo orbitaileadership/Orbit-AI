@@ -10,6 +10,7 @@ import remarkMath from "remark-math";
 import { hideQuizMarkers } from "@/lib/chat/quiz";
 import { hideRememberMarkers } from "@/lib/profile/personal";
 import type { Source } from "./answer-text";
+import { WebCitationChip } from "./web-sources";
 import { parseWidget } from "@/lib/widgets/schema";
 import { prepareDollars } from "@/lib/widgets/math-text";
 import { MultipleChoiceContext, type MultipleChoiceInteraction } from "./multiple-choice";
@@ -82,13 +83,8 @@ function makeComponents(sources: Source[] | undefined, final: boolean): Componen
       if (href?.startsWith("cite:")) {
         const tag = href.slice(5);
         const s = byTag.get(tag);
-        const web = tag.startsWith("W");
-        const label = web ? tag : tag.slice(1);
-        return web && s?.url ? (
-          <a href={s.url} target="_blank" rel="noreferrer" title={s.label} className="md-cite">{label}</a>
-        ) : (
-          <sup title={s?.label} className="md-cite">{label}</sup>
-        );
+        if (tag.startsWith("W")) return <WebCitationChip n={Number(tag.slice(1))} source={s} />;
+        return <sup title={s?.label} className="md-cite">{tag.slice(1)}</sup>;
       }
       return <a href={href} target="_blank" rel="noreferrer">{children}</a>;
     },

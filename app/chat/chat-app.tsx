@@ -20,6 +20,7 @@ import { ProjectDialog } from "@/components/project-dialog";
 import { FileChip } from "@/components/file-chip";
 import { DocumentPreview } from "@/components/document-preview";
 import { SourceList, type Source } from "@/components/answer-text";
+import { WebSourcesRow } from "@/components/web-sources";
 import { ACCEPT_ATTR, fileNote, uploadFile, type UploadedFile } from "@/lib/files/upload-client";
 import { FolderDialog } from "@/components/folder-dialog";
 import { ExportMenu, type ExportOption } from "@/components/export-menu";
@@ -1716,6 +1717,8 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
                             <p className="text-sm text-ink-subtle">Image unavailable.</p>
                           )
                         ) : (
+                          <>
+                          <WebSourcesRow sources={m.sources} text={m.content} />
                           <div className={`${theme.replyClass} ${m.status === "streaming" ? "md-streaming" : ""}`} aria-busy={m.status === "streaming"}>
                             {m.content && !(m.status === "error" && m.content === STUDY_WIDGET_ERROR_TEXT) ? <Markdown text={m.content} sources={m.sources} final={m.status !== "streaming"} interaction={{
                               storageScope: `${userId}:${activeId ?? "draft"}:${m.serverReplyId ?? m.id}`,
@@ -1723,6 +1726,7 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
                             }} /> : m.status === "streaming" && <PendingIndicator provider={provider} />}
                             {m.status === "partial" && <span className="ml-1 text-xs text-ink-subtle">{m.finishReason==="length"?"[Reply reached its output limit]":"[Incomplete reply]"}</span>}
                           </div>
+                          </>
                         )}
                         {m.kind==="text" && m.status==="partial" && m.finishReason==="length" && idx===thread.length-1 && (
                           <button onClick={()=>send("Continue your previous reply from where it stopped, without repeating the completed parts.")} disabled={busy} className="mt-2 text-sm font-medium text-ink-muted underline underline-offset-[3px]">Continue reply</button>
