@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent as ReactFocusEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { hideRelatedMarkers } from "@/lib/chat/related";
 import { domainOf } from "@/lib/search/web";
 import type { Source } from "./answer-text";
 
@@ -122,7 +123,7 @@ export function WebSourcesRow({ sources, text }: { sources: Source[] | undefined
   const listId = useId();
   const web = webSourcesOf(sources);
   if (web.length === 0) return null;
-  const ordered = orderWebSources(web, text);
+  const ordered = orderWebSources(web, hideRelatedMarkers(text, true)); // a [W#] inside the Related line never reorders cards
   const { visible, more } = splitVisible(ordered);
   const toggle = () => setExpanded((v) => !v);
   return (

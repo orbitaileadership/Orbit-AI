@@ -1,5 +1,6 @@
 import { RESPONSE_QUALITY_CORE_PROMPT, RESPONSE_QUALITY_PROMPT, quizResponsePrompt } from "@/config/quality";
 import { CONTEXT } from "@/config/context";
+import { RELATED_INSTRUCTION } from "@/lib/chat/related";
 import type { QuizFormat } from "@/config/course-workspace";
 import type { ModelOption } from "@/config/models";
 import type { ChatTurn, Usage } from "@/lib/providers/types";
@@ -151,6 +152,8 @@ export function systemPrompt(o: {
         "and mention when information may be out of date.",
     );
     parts.push(`<web_results>\n${o.web}\n</web_results>`);
+    // Follow-up questions for the "Related" list (not in voice: spoken replies stay short). See lib/chat/related.ts.
+    if (!o.voice) parts.push(RELATED_INSTRUCTION);
   }
   return parts.join("\n\n");
 }

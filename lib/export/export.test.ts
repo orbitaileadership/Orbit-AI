@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Source } from "@/components/answer-text";
-import { answerMarkdown, chatMarkdown, fileSlug, markdownTables, normalizeMath, toCsv, toPlainText } from "./export";
+import { answerMarkdown, chatMarkdown, cleanAnswer, fileSlug, markdownTables, normalizeMath, toCsv, toPlainText, type ExportMessage } from "./export";
 
 const src: Source[] = [
   { n: 1, fileId: "f", fileName: "lec3.pdf", page: 4, label: "lec3.pdf, p. 4", excerpt: "x" },
@@ -56,5 +56,27 @@ describe("tables to CSV", () => {
   it("names files", () => {
     expect(fileSlug("What is variance? (Ch. 3)")).toBe("what-is-variance-ch-3");
     expect(fileSlug("!!!")).toBe("orbit-answer");
+  });
+});
+
+describe("Related follow-up line (#138 PR 2) is never exported or copied", () => {
+  const body = "Variance is spread [W1].\n\n| Front | Back |\n|---|---|\n| Variance | Spread |";
+  const withMarker = `${body}\n\n[[related: What is standard deviation? | How is variance computed? | Why square the differences?]]`;
+  const leaks = (s: string) => /\[\[|related\s*:|standard deviation|square the differences/i.test(s);
+  const msg = (content: string): ExportMessage => ({ role: "assistant", content, sources: src });
+
+  it("cleanAnswer, answer and chat Markdown, plain text and tables match the reply without the marker", () => {
+    expect(cleanAnswer(withMarker, src)).toBe(cleanAnswer(body, src));
+    expect(leaks(cleanAnswer(withMarker, src))).toBe(false);
+    expect(answerMarkdown(msg(withMarker))).toBe(answerMarkdown(msg(body)));
+    const date = new Date("2026-12-12T12:00:00Z");
+    const chat = (c: string) => chatMarkdown("Rates", [{ role: "user", content: "What is variance?" }, msg(c)], date);
+    expect(chat(withMarker)).toBe(chat(body));
+    expect(leaks(toPlainText(answerMarkdown(msg(withMarker))))).toBe(false);
+    expect(markdownTables(cleanAnswer(withMarker, src))).toEqual(markdownTables(cleanAnswer(body, src)));
+  });
+
+  it("a cut-off marker in a partial reply is hidden too", () => {
+    expect(cleanAnswer(`${body}\n\n[[related: What is stan`, src)).toBe(cleanAnswer(body, src));
   });
 });

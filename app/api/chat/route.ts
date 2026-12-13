@@ -22,6 +22,7 @@ import { SEARCH_TOOLS, SEARCH_PROMPT, requestedSearch } from "@/lib/search/tools
 import { WEB_SEARCH } from "@/config/search";
 import { domainOf, searchKey, searchQuery, webSearch, type WebResult } from "@/lib/search/web";
 import { applyResults, mergeQuiz, parseQuiz, quizContext, type QuizState } from "@/lib/chat/quiz";
+import { hideRelatedMarkers, parseRelated, relatedMarker } from "@/lib/chat/related";
 import { ADAPTERS, apiKeyFor, liveFor } from "@/lib/providers";
 import { ProviderError, type ChatTurn, type StreamEvent, type ToolCall, type Usage, type FinishReason } from "@/lib/providers/types";
 import { FOLDER_TOOLS, folderPrompt, MAX_CALLS_PER_STEP, MAX_TOOL_STEPS } from "@/lib/folder/tools";
@@ -189,7 +190,9 @@ export async function POST(request: Request): Promise<Response> {
     .select("id, seq, role, content, status, kind, attachment_ids, model_id")
     .eq("conversation_id", conversation.id)
     .order("seq");
-  const rows = ((rawRows ?? []) as Row[]).filter(
+  // Saved replies keep their hidden "Related" line (lib/chat/related.ts); it never goes back to a model, a summary or
+  // retrieval, all of which read these rows.
+  const rows = ((rawRows ?? []) as Row[]).map(withoutRelated).filter(
     (m) => m.kind === "text" && m.status !== "error" && m.id !== run?.replyId && (m.content || m.attachment_ids?.length),
   );
   const history: ChatTurn[] = rows.map((m) => ({ role: m.role, content: m.content }));
@@ -542,8 +545,11 @@ export async function POST(request: Request): Promise<Response> {
       // References only point at passages that were really sent: made-up [S#] markers are removed from the saved text.
       // Quiz results: the server keeps the score; the marker lines are removed from the saved answer.
       // Memories: [[remember: …]] lines are saved (only when the student turned memory on) and removed from the answer.
-      const study = conversation.mode === "quiz" ? parseStudyCards(finalText) : null;
-      const remember = parseRemember(study?.clean ?? finalText);
+      // Related follow-ups: read from the reply, then re-attached in one canonical line to a complete web answer only.
+      const related = parseRelated(finalText);
+      const replyText = hideRelatedMarkers(finalText, true);
+      const study = conversation.mode === "quiz" ? parseStudyCards(replyText) : null;
+      const remember = parseRemember(study?.clean ?? replyText);
       const quiz = conversation.mode === "quiz" ? parseQuiz(remember.clean) : null;
       const cleanedReply = quiz ? quiz.clean : remember.clean;
       let savedText = stripInventedCitations(status === "complete" ? normalizeQuizOutput(cleanedReply) : cleanedReply, allSources);
@@ -551,6 +557,7 @@ export async function POST(request: Request): Promise<Response> {
         status="error";
         savedText=STUDY_WIDGET_ERROR_TEXT; // A plain front is not a usable flashcard; the student can retry the same turn.
       }
+      if (status === "complete" && webBlock && !voice && related.questions.length) savedText = `${savedText}\n\n${relatedMarker(related.questions)}`;
       const sources = citedSources(savedText, allSources);
       const ground = grounding(allSources, sources);
       await supabase.from("messages").update({ content: savedText, status, ...(study?.cards.length && status==="complete" ? {study_cards:study.cards}:{}), sources: ground === "none" ? null : sources }).eq("id", replyId);
@@ -588,6 +595,12 @@ export async function POST(request: Request): Promise<Response> {
   return new Response(stream, {
     headers: { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store" },
   });
+}
+
+function withoutRelated(m: Row): Row {
+  if (m.role !== "assistant" || !m.content) return m;
+  const content = hideRelatedMarkers(m.content, true);
+  return content === m.content ? m : { ...m, content: content.trimEnd() };
 }
 
 // Demo mode (LIVE_MODELS not "on"): a fake streamed reply, no provider call, no cost.
