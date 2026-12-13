@@ -98,3 +98,56 @@ Branch `feature/138-web-answers-1`, commit `3fd814b`. Date 2026-12-12. `LIVE_MOD
 - `components/web-sources-popover.test.ts`: regression test for bug 1. It currently fails, on purpose.
 
 The temporary harness (Vite config, `index.html`, `main.tsx`, `app.css`) was in the session scratchpad `harness138/` and was not committed.
+
+## Round 2: re-test of updater commit `37a825d` (2026-12-12)
+
+**No bugs found.** All four round 1 bugs are fixed. The things that passed in round 1 still pass.
+
+Same setup and rules as round 1: the scratchpad harness `harness138/` with the real components, `app/globals.css` and `li.msg-in.relative` reply markup, the in-app browser at 375×812 and 1280×800, `LIVE_MODELS=off`, `TAVILY_API_KEY` unset, and no shared-DB seeding. I added replies to the harness with one chip at increasing line lengths, to put a chip at the right edge on phone (rightmost chip edge at x=349.7 of 375).
+
+Testing note: while the browser pane was hidden, Chrome paused CSS animations at 0 ms. So the `<li>` reported `matrix(1, 0, 0, 1, 0, 6)` until a frame was painted. After a frame, every `li.msg-in` reports `transform: none` and no running animations. This is an artifact of the hidden pane, not an app issue. Screenshots taken while the pane was hidden were also unreliable, so positions below are measured with `getBoundingClientRect` and `elementFromPoint`.
+
+### Bug 1 (popover position): fixed
+
+- `.msg-in` now computes as `msg-in backwards`, and replies keep no transform after their entry animation.
+- **Phone, right-edge chip** (left 331, top 668): the popover is at left 79, right 367, top 544, bottom 662. It flips above because there's no room below and stays inside 375 px. `document.documentElement.scrollWidth` is 375 and the chat scroller's `scrollWidth` is 375 (was 383). `elementFromPoint` inside the card hits the card.
+- **Phone, long 10-source reply:** chips 1, 10 and the trailing 10 each open directly under the chip (top 449, chip bottom 443) at left 79–367 or 48–336. The card is on top in every case.
+- **Desktop:** chip "1" at left 604 opens its popover at left 604, top 432 (chip bottom about 426), not offset any more. `elementFromPoint` at both corners hits the popover, so it is drawn above the next reply.
+- **Hover:** moving the real pointer in 4 steps from the chip to "Open page" keeps it open, and the link is hovered (`a:hover` matched).
+- `components/web-sources-popover.test.ts` now passes.
+
+### Bug 2 (pinned popover after keyboard focus leaves): fixed
+
+- Enter on chip 1 opens the popover and Tab moves to "Open page" (still 1 open). The next Tab goes to chip 2 and the popover closes (0 open).
+- Shift+Tab back to chip 1, Space, then Tab Tab: focus is on chip 2 and nothing is open.
+- Clicking the popover's title text, then its site text, keeps it open (1 open; focus goes to body). Escape then closes it and returns focus to chip 1.
+
+### Bug 3 ("+N more" name): fixed
+
+- `aria-label` is "+6 more sources" with text "+6 more" both before and after expanding (`aria-expanded` changes false to true). The list shows all 10 sources.
+
+### Bug 4 (tap target): fixed for the button
+
+- "View all sources (10)" / "Hide all sources" is 24 px tall at both sizes.
+- Inline chips are still 18.4 px. That is accepted under the WCAG inline-text exception and was not part of the fix.
+
+### Regression checks (all pass)
+
+- **New replies still slide in:** a new streaming reply's `<li>` runs the `msg-in` animation with fill `backwards`.
+- **Streaming:** 0 to 3 plain `<sup>` chips with no row while streaming. Once sources arrive, 2 chip buttons, the row appears, and the unmatched `[W7]` is dropped.
+- **Cards:** 3, 5 and 10 sources give 3 cards, 4 + "+1 more", and 4 + "+6 more". The "cites W5 first" reply lists openstax first.
+- **Unsafe URLs:** the `javascript:`/`ftp:` reply has only https hrefs.
+- **No row:** an unmatched `[W9]` is dropped. File-only, `[]` and undefined sources show no row.
+- **Mixed reply:** 2 web cards, `[S#]` as `<sup>` with the file title, 2 web chip buttons, "From your files" present, and no "From the web" group.
+- **Partial reply:** still shows "Continue reply".
+- **Phone layout:** the 10-source row scrolls inside itself (840/351), and with the full list open `document.documentElement.scrollWidth` and the scroller are both 375.
+- **Contrast:** colour tokens and text classes are unchanged in this diff, so round 1's measurements still hold (minimum 5.27).
+- **Signed out, real dev server on port 3038:** `/chat` returns 307 to `/login`. `/api/conversations` and `/api/conversations/<uuid>` return 401, and `POST /api/chat` returns 401.
+- **Unit tests:** see the result line below.
+
+### Still not checked in round 2
+
+Same as round 1: the signed-in chat page with seeded replies, the real `done` event, another student's data, Orbit Mode in the UI, real touch devices and non-Chromium browsers.
+
+Both servers were stopped at the end.
+- **Unit tests:** `npx vitest run` with `TAVILY_API_KEY` unset gave 143 files and 1454 tests passing, including `components/web-sources-popover.test.ts`.
