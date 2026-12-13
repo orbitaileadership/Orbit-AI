@@ -123,3 +123,91 @@ P1: after a web-search answer, a student sees three short follow-up questions un
 ## Rounds
 
 <!-- Append one entry per round: date, commit SHA, verdict, problems, checks run. -->
+
+### Round 1 — 2026-12-12 — commit 377cf31 (updater 6dd2fa3 + tester 377cf31)
+
+**Verdict: CHANGES_REQUESTED**
+
+**Risk stays safe.** The `app/api/chat/route.ts` diff has three parts:
+- the rows used for history, summary and retrieval now go through `withoutRelated`;
+- the save step parses and hides the marker before the existing study/remember/quiz/citation chain, then adds the canonical line again only when `status === "complete" && webBlock && !voice`;
+- a `withoutRelated` helper.
+
+No line that reserves, settles, searches, picks a provider or model, or sets output caps changed. `git diff origin/main...HEAD -- lib/billing config lib/providers lib/chat/summary.ts supabase lib/auth proxy.ts package.json package-lock.json` is empty. The route test proves one `stream` call, one chat reserve plus one search reserve, two settles, and the same `maxOutput` as before.
+
+**Scope:** every file is in scope. Existing test files changed only their import lines; no assertion was removed. No harness, screenshot, log or dependency was committed. `lib/chat/related-tester.test.ts` (from the tester) stays and must pass.
+
+Problems (most serious first):
+
+1. **`lib/chat/related.ts:20-22` — a marker split over several lines leaks into the answer and into saved history.** Only the `[[related:` line is hidden. The student sees `What is chlorophyll? | … | Why?]]` in the answer, copy, export and read-aloud. `route.ts:550` saves it, so it also goes back to the next model. No Related list shows. Breaks items 4, 5, 7–10.
+   - **Done looks like:**
+     - a complete marker whose body runs over lines (up to a closing `]]`, with a sensible bound such as the end of the reply or a few hundred characters) is hidden and parsed as one;
+     - an unclosed marker at the end of a final reply is hidden to the end of the text;
+     - streaming still hides an open marker that has no `]]` yet;
+     - `lib/chat/related-tester.test.ts` "several lines" passes unedited;
+     - the chunk-splitting test covers a multi-line marker.
+2. **`lib/chat/related.ts` with `components/markdown.tsx:28`, `lib/export/export.ts:32`, `app/api/chat/route.ts:550` and `route.ts` `withoutRelated` — `[[related: …]]` inside inline or fenced code is deleted.** This happens on render, copy and export, in history, and in the **saved text of every reply, web or not**. It is a silent change to answer content, and `parseRelated` also turns it into Related questions.
+   - **Done looks like:**
+     - `hideRelatedMarkers` and `parseRelated` skip code spans and fences, the same way `prepareMarkdown` already does for `[S#]`/`[W#]` (or only act on a marker outside code);
+     - non-web replies' saved text is unchanged apart from real markers;
+     - both "inside code" tests in `lib/chat/related-tester.test.ts` pass unedited;
+     - a route test shows a code-block `[[related: …]]` saved unchanged.
+3. **`lib/chat/related.ts` — lead-in and trailing debris around the marker is left behind.** With a marker on its own line:
+   - `]].` leaves a stray `.`;
+   - `- [[related: …]]` leaves an empty bullet;
+   - `**Related:** [[related: …]]` leaves a bold "Related:" above the real heading.
+
+   All of these show in the answer, copy and saved text.
+   - **Done looks like:** a whole line holding only the marker plus a bullet, a short "Related"/"Follow-up" label and/or trailing punctuation is removed. A unit test covers each of the three forms.
+4. **`components/related-questions.tsx:109-110` — `aria-disabled` questions look exactly like active ones while a reply streams.** On a phone, a tap looks broken (item 15 asks for a visible disabled state).
+   - **Done looks like:**
+     - a visible disabled style from existing tokens (for example `aria-disabled:opacity-60`, or a short "Available when the reply finishes" hint);
+     - focus behaviour stays as it is;
+     - the markup test asserts the disabled attribute and style class.
+
+Suggestions (not blocking):
+
+- **`components/related-questions.tsx:95` `relatedFor` (tester bug 4):** the server already drops markers from non-web replies, so this needs rows saved some other way. Adding `m.sources?.some(s => s.kind === "web")` would make the rule hold on the client too, but it would hide the list on follow-up turns that reuse an earlier search and cite nothing new. Only add it if it matches what `webBlock` saves, and say which in the handoff.
+- **Wrong keyword `[[relatd: …]]` shown as written:** checklist item 4 says the visible text never shows marker syntax for a wrong keyword. Showing it is an honest failure mode, and hiding every `[[word: …]]` would eat real content. Either:
+  - add the narrow rule the tester suggests (only on the last non-empty line, a keyword within edit distance 2 of `related`, at least one `|`, closing `]]`, outside code); or
+  - keep the current behaviour and record it in the handoff as a deliberate deviation from item 4, for Noah to overrule.
+
+  Either is acceptable.
+- Tool-run text (`priorText`, `run.steps[].text`) isn't stripped. This is acceptable because the marker is end-of-reply only; mention it in the handoff.
+
+Checklist status:
+
+- **Met:**
+  - Item 1: `context.test.ts` with and without web; a no-web prompt is unchanged.
+  - Items 2, 3 and 11: route tests (canonical marker saved, memory still saved, nothing kept on non-web or cut-off replies).
+  - Item 6: partial reply.
+  - Items 12, 14, 16 and 18: markup test, plus the tester's click, tap, Enter and Space on old replies.
+  - Item 15: no image mode, draft kept, no files or mentions, verified by reading the code. The visible part is problem 4.
+  - Item 17: tester measured at least 6.26:1 in 10 theme combinations, buttons at least 36 px, scrollWidth 375.
+  - Items 19, 20 and 23.
+- **Not met:**
+  - Items 4, 5, 7, 8, 9 and 10, for multi-line and code markers (problems 1–3).
+  - Item 15's visible disabled state (problem 4).
+  - Item 22: `npm test` fails 3 tests.
+- **Pending:** item 21 (handoff update, PR description, issue comment) comes after PASS.
+- **Not verifiable here:**
+  - the real `send()` round trip and a reload in the signed-in chat (only the shared DB is available);
+  - voice mode in the UI (covered by code and `lib/voice` tests);
+  - how often live models split the marker over several lines (live tests not allowed).
+
+Safeguards:
+
+- **Not met yet:**
+  - "no dropped or misrepresented history": problem 2 changes saved answer text inside code, and problem 1 sends junk back to the model.
+  - "complete-response states": met.
+- **Met:** secrets, logging, ownership, reserve → call → reconcile (unchanged), payments, `config/` and live calls.
+- **Prompt-injection hygiene met:** questions are plain text, capped at 150 characters and 3 questions, links and HTML are dropped, and they are sent only on click.
+
+Checks run by the reviewer on 377cf31:
+
+- `npm run lint`: exit 0.
+- `npm run typecheck`: exit 0.
+- `TAVILY_API_KEY= npm test`: 3 failed, 1506 passed (146 files). All 3 failures are in `lib/chat/related-tester.test.ts` (problems 1 and 2).
+- `npm run build`: exit 0.
+
+Human review: none required. No auth, signup, billing, `config/economics.ts`, migration or live paid call. The `route.ts` changes are text-only, as shown above.
