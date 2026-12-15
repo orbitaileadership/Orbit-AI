@@ -58,3 +58,46 @@ Out of scope: any change to app code, `config/` (economics, models, orbit, orbit
 ## Rounds
 
 Round 0 — 2026-12-14: checklist written on `feature/143-orbit-quality-1` (base `735f441`) before any fixtures, rubric or live run. Implementation and validation pending.
+
+Round 1 — 2026-12-14, commit `61d9748` (diff `735f441..61d9748`): **CHANGES_REQUESTED**
+
+Problems (most serious first; both are small doc fixes, nothing in app code):
+
+1. `docs/ORBIT_EVALUATION.md:132` — the "questions that fit" counts use `floor((limit − 28,242) / cost) + 1`, but the rubric committed before the run (`docs/ORBIT_QUALITY_RUBRIC.md:116`, `1852cca`) defines it as `floor(window limit / cost per question)`. The report doesn't say it departs from the fixed rubric. This is the student-tester's open bug. The report's formula is the more accurate one. — Done looks like: one sentence in the allowance section saying the table uses the headroom-adjusted formula on purpose, plus the rubric-formula figures next to it so later rounds can compare on either basis (avg/worst: daily 44/17, weekly 313/121, monthly 1,342/521, trial 277/107; reviewer recomputed these). Leave `docs/ORBIT_QUALITY_RUBRIC.md` unchanged, because it is fixed for the feature.
+2. `docs/ORBIT_EVALUATION.md:104` — "Reserved avg" for All (25) says 28,166, but 704,137 / 25 = 28,165.48, which rounds to **28,165**. (Round 1 28,147 and held-out 28,178 are right.) — Done looks like: 28,165.
+
+Suggestions (non-blocking):
+- `docs/ORBIT_EVALUATION.md:47` — the heading date 2026-12-15 is the UTC date of the run (02:54 UTC), and the commits are dated 2026-12-14 local. Add "(UTC)" or use one convention.
+- Define µ$ (1,000,000 µ$ = $1) and p50 once near the top of the section (tester readability note).
+- The r1-09 answer row settled 139 µ$ above its reservation, because Grok returned 4,166 output tokens against the 4,000 `answerOutput` cap. It's correctly reported as out of scope here. But an actual cost above the reservation at row level is a reserve → reconcile concern. Put it under "Next action" in the handoff as a candidate separate issue (output cap not enforced for Grok reasoning tokens, or the reservation estimate is too low), not as part of PR 2's quality change.
+
+Checklist status:
+1. Scope — met. `git diff --stat 735f441..HEAD`: the two fixture JSONs, `docs/ORBIT_EVALUATION.md`, `docs/ORBIT_QUALITY_RUBRIC.md`, this review and the tester report. No scripts, logs, screenshots, `.env*` or AGENTS.md churn. Raw run files stay outside the repo.
+2. Rubric — met. Anchors 1/3/5 for all 6 criteria, N/A rules and how N/A is left out of means, 4 critical-failure types, web-sourced fact checks with URLs recorded, and the grader named (a Claude subagent, not an Orbit model, blind).
+3. Order — met. `git log --reverse`: fixtures `9e78b69` (21:50:16) → rubric `1852cca` (21:50:48) → results `20b8908`. The first ledger row is 02:54 UTC = 21:54 local, after both commits. The section quotes `1852cca` and `9e78b69`.
+4. Fixture shape — met. Both files parse. Ids are unique (10 and 15). No id or question-text overlap. Each set covers all 7 categories, and every item has id/category/question/expected (+checkSources). The false-premise items (r1-06, ho-08, ho-09) name the premise in `expected` rather than in a separate `premise` field. The rubric's N/A rule says so, and I accept it. All questions are synthetic. The only real names are public figures/laureates relevant to the facts. No test file was added, and no code imports the files (grep).
+5. Held-out isolation — met. The worst 3 and the next-change candidate are round-1 only (r1-07, r1-05, r1-08). Held-out lows (ho-10, ho-11) are labelled "reported only".
+6. Per-question table — met. All 25 rows match `results.json`/`grades.json` field by field (scores, means, critical flag, actual, reserved, calls, per-model tokens incl. reasoning, TTFT, total, outcome). I checked this with a script outside the repo: 0 mismatches. Ledger rows sum to each row's actual/reserved, and all 50 rows settled.
+7. Aggregates — met except problem 2. I recomputed every cell. Means, criterion means with n, cost avg/p50/worst, totals and ratios, latency p50/max and token totals all match.
+8. Cost by stage — met. Plan 4,999 + answer 264,902 = 269,901 (R1 1,934/107,828; HO 3,065/157,074). Nothing is unattributed.
+9. Allowance — met except problem 1. Limits 14,492,753 / 3,381,642 / 483,091 recomputed from `config/economics.ts` (20,000,000 CAD micros) at 1.38, and they match `windows-before.json`. The rate source is disclosed (settings/budget row/usage_windows all 1.38; pinned rate not read separately, which is acceptable as stated). The trial is 3,000,000 = `trialAllowanceUsdMicros`. There is a note for Jake.
+10. Single-model estimate — met. I recomputed from answer-stage ledger tokens (cached 39,296) with `config/models.ts` prices: Grok 4.7 10,596, GPT-6.1 Sol 15,695, Sonnet 5.5 15,852, Gemini 3.6 Flash 5,945. All match. It is labelled an estimate, and no extra live sends were made.
+11. Worst 3 — met. Ids, scores, the specific failure, a source URL and short attributed excerpts.
+12. Live-use bookkeeping — met. 25 lines, running total 269,901 µ$ matches `run.log`/`summary.md` (25 messages, 50 settled rows). Within the step cap (25 / $1.25) and the feature cap (100 / $3). 75 messages / $2.73 remain.
+13. Environment disclosure — met. App `735f441`, adaptive on, medium effort, Haiku 5.5 planner → Grok 4.7 Medium answer (ledger `apiModel` grok-4.7, effort medium). No email, user id or tokens.
+14. LIVE_MODELS off — met. The worktree `.env.local` has `LIVE_MODELS=off`, and `.env.local` is git-ignored (`.gitignore:34`). The tester also confirms the inherited-env override was neutralised for the dev server. The main checkout's `.env.local` has `LIVE_MODELS=on` from before this feature (tester note). That is outside this PR, but Noah should know.
+15. No secrets/student content — met. I grepped `git diff 735f441..HEAD` for `sk-`, `eyJ`, uuid, `@name`, `api_key` and `secret`. The only hits are the checklist/tester text describing the grep itself.
+16. Checks — met (see below).
+17. Phone/desktop — not applicable (no UI change). The tester report records no failed or incomplete turns (25/25 complete, HTTP 200).
+18. Release path — not verifiable yet. The handoff and PR description come after PASS (Agent loop step 6).
+
+Safeguards: secrets server-side (met; no keys committed), no student content in logs (met; synthetic only), ownership/RLS/eligibility untouched (met), reserve → call → reconcile (met: every turn went through the route, all rows settled, and the one row-level overrun is disclosed), no silent substitution (met: the ledger shows the models used, no fallback), truthful citations (graded against web sources), payments disabled (`paymentsEnabled: false` unchanged), config unchanged (met).
+
+Checks run by the reviewer at `61d9748`:
+- `npm run lint`: exit 0.
+- `npm run typecheck`: exit 0.
+- `npm test` (inherited shell env): exit 1. 4 failed / 1526 passed (1530), all in `app/api/chat/route.test.ts`, caused by the exported `TAVILY_API_KEY`. That is an environment issue: this diff touches no code.
+- `env -u TAVILY_API_KEY npm test`: exit 0. 146 files, 1530/1530 passed.
+- `npm run build`: exit 0.
+
+HUMAN REVIEW: none required for the committed diff. It touches no `lib/auth`, `proxy.ts`, login/signup, `lib/billing`, `config/economics.ts` or `supabase/migrations`, and makes no paid calls. The 25-message live run was already authorized by issue #143 ("Live model tests: Allowed") and stayed within its caps. The classification stays **safe** (auto-merge after PASS).
