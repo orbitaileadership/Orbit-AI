@@ -71,3 +71,39 @@ P0: students who send a Medium-effort or advanced message in adaptive Orbit Mode
 ## Rounds
 
 <!-- Append each round: date, commit SHA, verdict, problems, checks run. -->
+
+### Round 1 — 2026-12-14 — HEAD `feedc8e` (updater `70d9b05`, tester report `feedc8e`) vs `origin/main` `4ff0992`
+
+**Verdict: PASS.** Risk: **safe**. Nothing under "Needs a human" in `docs/code_review.md` is touched: no `lib/auth`, `proxy.ts`, login/signup, `lib/billing`, `config/economics.ts` or `supabase/migrations` files, and no live paid calls. Auto-merge is allowed after the required checks pass. Noah still checks a real Orbit turn in production after deploy. That check is not claimed here.
+
+Checks I ran in this worktree:
+- `npm run lint`: exit 0.
+- `npm run typecheck` (`next typegen && tsc --noEmit`): exit 0.
+- `env -u TAVILY_API_KEY npm test`: 146 files and 1530 tests passed, exit 0. This was one full run with no failing file, so I could not reproduce the updater's single-file failure.
+- `npm run build`: exit 0.
+- Regression check: I temporarily put `origin/main`'s `config/orbit.ts` in place and ran `vitest run lib/orbit/adaptive-policy.test.ts app/api/orbit/adaptive-route.test.ts`. 4 tests failed, all the new #141 Grok cases, with expected `xai-default` and received `google-3-6-flash`. The other 43 passed. I restored the file with `git checkout -- config/orbit.ts`, and `git status` is clean. Nothing was committed.
+
+Scope (`git diff --stat origin/main...HEAD`): `config/orbit.ts`, `lib/orbit/adaptive-policy.test.ts`, `app/api/orbit/adaptive-route.test.ts`, `docs/ORBIT_MODE.md`, and this review plus the tester report. No harnesses, screenshots, scripts, logs or dependencies. The tester's capture script and fixture stay in the scratchpad outside the repo.
+
+Checklist:
+1. Met. The `config/` diff is only `google-3-6-flash` `qualityPrior` 2 → 1 plus a one-line #141 comment.
+2. Met. The policy test covers simple+medium, complex+auto (`high`, `auto_effort`) and complex+medium (`explicit_effort`). All three go to `xai-default` / `grok-4.7`, and all fail on main's config (verified above).
+3. Met. Two cases keep Gemini selectable: a Gemini-only model list, and `disabledProviders` set to `openai`, `anthropic` and `xai`. In both, complex auto, complex medium and simple medium select `google-3-6-flash`. Simple auto selects `anthropic-haiku-5-5`.
+4. Met. The route test reproduces the production failure: one answer stream on `google-3-6-flash` with no retry or other model, reserve `orbit_plan` then `orbit_adaptive_answer`, answer settle `uncertain` / `orbit_call_failed` / `dispatched: true`, saved `partial` with empty content and the Gemini `model_id`, activity reason `provider_failed`, last event `error orbit_call_failed` and no `done`, and `release_orbit_turn` called. **Updater deviation accepted:** the route tests use `googleOnly()`. It disables `xai` and temporarily sets `enabled=false` on `openai-default` and `anthropic-default`, then restores them in `finally`, because putting openai or anthropic in `disabledProviders` would also remove the Haiku and Luna planners. That is a faithful route-level stand-in for "Gemini is the only advanced model". The policy test covers the literal `disabledProviders` form. Suggestion only, not blocking: mutating the shared `getModel` objects is safe only because each vitest file is isolated and `finally` restores them, so a mock-based availability override would be cleaner later.
+5. Met. Three route cases (simple Medium, advanced Medium, advanced Auto) cover the normal adaptive flow. In each, the answer is reserved and streamed on `xai-default` / `grok-4.7` with the expected effort, `settle` is called twice and the answer settles `settled`, the last event is `done`, and the reply is saved `complete` with `xai-default`.
+6. Met. With `googleOnly()` and Medium effort, the answer streams on `google-3-6-flash`, the reply is saved `complete`, and there are two settles.
+7. Met. The diff for `app/api/orbit/route.test.ts` and `student-access.test.ts` is empty, and both pass in the full run.
+8. Met. No `lib/` or `app/` source changes, only `*.test.ts`. Completion tests show one reserve and one settle per call, and the failure test settles the answer reserve as `uncertain`. I checked the cost line against `config/models.ts`. At 1.5k input / 400 output tokens, Gemini 3.6 Flash ($0.75/$3.75 per million) is about $0.0026 and Grok 4.7 ($2/$6) is about $0.0054. Both are far below `ADAPTIVE_ORBIT.reservationBudgetMicros` (150,000 micros, $0.15).
+9. Met. The model is selected before dispatch, the saved `model_id` and streamed `modelId` name the model that answered, and a failed answer is neither retried nor saved `complete` (items 4–6, plus the tester's real-route capture).
+10. Met, based on the tester report (fixture replaying captured real-route streams, `LIVE_MODELS` off) at 1280×800 and 375×812. Failed replies show "[Incomplete answer]" and the `role="alert"` box, with no spinner, an enabled composer, and a retry that completes. The normal turn completes with the Grok 4.7 label.
+11. Met. A signed-out POST or GET to `/api/orbit` returns 401 on the real dev server. A second synthetic student gets 404 on the first student's conversation (real route, fake Supabase), and the existing ownership tests pass unchanged. A real two-account RLS check is **not verifiable here**: the only database is the shared production project, and this diff changes no query or route.
+12. Met. No `components/` or `.tsx` changes. The tester measured contrast in light (18.96:1 and 5.20:1) and dark (17.94:1 and 6.61:1), and the alert keeps `role="alert"`.
+13. Partly due later, not blocking. The `docs/ORBIT_MODE.md` Dec 14 note has the ledger evidence (operation, model, state, code and timings only), the root cause, the decision, the cost, the revert step, the voting path still on Gemini 3.6 Flash, and Noah's two open questions. The handoff `docs/handoffs/2026-12-14-orbit-still-down.md` does not exist yet. Under AGENTS.md step 6 the updater writes it, with the same two open questions, before opening the PR.
+14. Met. See the checks above.
+15. Met for this round. The handoff and the PR description file `docs/reviews/feature-141-orbit-still-down-1-pr.md` are the only files still to add.
+
+Safeguards: no secrets in the diff (the only key-like string is the existing test placeholder `synthetic-key`). No student message content: the docs use ledger metadata only, and the tests and tester report use synthetic text and `@example.test` accounts. Ownership and RLS are unchanged. Reserve → call → reconcile is untouched (no billing, reserve, settle or stage source changes). There is no silent substitution. Citations and payments are not touched. The config value lives in `config/orbit.ts`.
+
+Open bugs from the tester: none from this change. The raw "Failed to fetch" text shown offline in `components/orbit-chat.tsx` is pre-existing (reported in #136) and out of scope.
+
+Problems: none blocking.
