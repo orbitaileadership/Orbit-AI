@@ -44,9 +44,9 @@ Generated JSON/CSV/Markdown result artifacts stay in temporary/ignored output ou
 
 Next sequence: owners accept/freeze the policy; separately authorize a synthetic environment, models/prices, message/dollar caps and live collection; collect all comparable traces; score blindly and reconcile uncertain outcomes; owners accept evidence; only then explicitly approve activation. Rollback is to stop using the additive offline postprocessor; runtime behavior, data/schema, disabled adaptive policy and payments remain unchanged.
 
-## Orbit quality rounds (#143) — Round 1 baseline, 2026-12-15
+## Orbit quality rounds (#143) — Round 1 baseline, 2026-12-15 (UTC)
 
-Feature #143 measures how well Orbit Mode answers hard, messy first-year questions and how fast it uses a student's allowance. This is the baseline. It is not the orbit-evaluation-v1 protocol above, it changes no flag or rollout report, and it is one run of 25 messages, so treat small differences as noise.
+Feature #143 measures how well Orbit Mode answers hard, messy first-year questions and how fast it uses a student's allowance. This is the baseline. It is not the orbit-evaluation-v1 protocol above, it changes no flag or rollout report, and it is one run of 25 messages, so treat small differences as noise. Throughout, µ$ means USD micros (millionths of a US dollar, so 10,000 µ$ = $0.01) and p50 means the median.
 
 **Environment.** Local dev server on this branch (app code = `735f441`, main including #142), against the existing Supabase project, with a fresh synthetic trial account made through normal sign-up (no identifiers recorded here). Each question was a new chat: `POST /api/orbit` with `{content, thinkingLevel: "medium", startQuiz: false}`, the composer default (`DEFAULT_THINKING_LEVEL` in `config/thinking.ts`). `ORBIT_ADAPTIVE_ENABLED=on`, so every turn took the adaptive path: Haiku 5.5 planner, then Grok 4.7 answer at Medium effort (the #142 route). `LIVE_MODELS` was on only for the run and is off again in the worktree `.env.local`. Vercel, CI and production settings were not touched.
 
@@ -101,7 +101,7 @@ No turn failed or was incomplete, so all denominators are 25 / 10 / 15.
 | First-year clarity | 5.00 (10) | 4.87 (15) | 4.92 (25) |
 | Critical failures | 0 | 0 | 0 |
 | Actual cost avg / p50 / worst (µ$) | 10,976 / 8,791 / 27,804 | 10,676 / 9,702 / 24,640 | 10,796 / 9,702 / 27,804 |
-| Reserved avg (µ$) | 28,147 | 28,178 | 28,166 |
+| Reserved avg (µ$) | 28,147 | 28,178 | 28,165 |
 | Total actual / reserved (µ$) | 109,762 / 281,466 (0.39) | 160,139 / 422,671 (0.38) | 269,901 / 704,137 (0.38) |
 | TTFT p50 / max (s) | 11.6 / 41.6 | 13.3 / 35.8 | 13.2 / 41.6 |
 | Total latency p50 / max (s) | 14.7 / 49.5 | 17.1 / 41.6 | 16.5 / 49.5 |
@@ -129,14 +129,14 @@ Limits, as enforced by `usage_windows` (`supabase/migrations/0023_usage_windows.
 - Monthly = floor(20,000,000 CAD micros / 1.38) = **14,492,753** (`monthly_allowance_cad_micros`, matching `ECONOMICS.monthlyAllowanceCadMicros` in `config/economics.ts`).
 - Weekly = floor(monthly × 7 / 30) = **3,381,642**. Daily = floor(monthly / 30) = **483,091**. These match the limits the database reported for the account before and after the run.
 - Trial: 3,000,000 (`trial_allowance_usd_micros` = `ECONOMICS.trialAllowanceUsdMicros`) over 7 days, on top of the windows.
-- A turn is admitted only if every window still has headroom ≥ its reservation (about 28.2k here; max 28,242). So questions that fit = floor((limit − 28,242) / cost) + 1.
+- A turn is admitted only if every window still has headroom ≥ its reservation (about 28.2k here; max 28,242). So questions that fit = floor((limit − 28,242) / cost) + 1. This deliberately accounts for that reservation headroom (the last question needs 28,242 µ$ of room even if it then costs less), so it differs from the rubric's simpler floor(limit / cost); both are shown below (headroom formula / rubric formula).
 
-| Window | Limit (µ$) | At avg 10,796 | At worst 27,804 |
+| Window | Limit (µ$) | At avg 10,796 (headroom / rubric) | At worst 27,804 (headroom / rubric) |
 |---|---|---|---|
-| Daily | 483,091 | 43 | 17 |
-| Weekly | 3,381,642 | 311 | 121 |
-| Monthly | 14,492,753 | 1,340 | 521 |
-| Trial ($3, 7 days) | 3,000,000 | 276 | 107 |
+| Daily | 483,091 | 43 / 44 | 17 / 17 |
+| Weekly | 3,381,642 | 311 / 313 | 121 / 121 |
+| Monthly | 14,492,753 | 1,340 / 1,342 | 521 / 521 |
+| Trial ($3, 7 days) | 3,000,000 | 276 / 277 | 107 / 107 |
 
 For a trial account the $3 balance (276 questions at average cost) binds before the weekly window (311).
 
