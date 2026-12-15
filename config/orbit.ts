@@ -42,7 +42,8 @@ export const ADAPTIVE_MODEL_POLICY = Object.freeze([
   { modelId: "anthropic-haiku-5-5", floor: "basic", qualityPrior: 1, latencyPrior: 1 },
   { modelId: "openai-default", floor: "advanced", qualityPrior: 2, latencyPrior: 2 },
   { modelId: "anthropic-default", floor: "advanced", qualityPrior: 2, latencyPrior: 2 },
-  { modelId: "google-3-6-flash", floor: "advanced", qualityPrior: 2, latencyPrior: 1 },
+  // #141: fails pre-stream on our Google key since Dec 13, so it ranks after the other advanced models; still eligible pre-dispatch.
+  { modelId: "google-3-6-flash", floor: "advanced", qualityPrior: 1, latencyPrior: 1 },
   { modelId: "xai-default", floor: "advanced", qualityPrior: 2, latencyPrior: 2 },
 ] as const);
 

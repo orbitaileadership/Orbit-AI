@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeSupabase } from "@/test/fake-supabase";
 import { ADAPTIVE_ORBIT } from "@/config/orbit";
+import { getModel } from "@/config/models";
 import { DIRECT_PLANNER_SYSTEM } from "@/lib/orbit/direct-context";
 import { WORKER_SYSTEM, VERIFIER_SYSTEM, ESCALATION_SYSTEM } from "@/lib/orbit/execution-context";
 import { ProviderError } from "@/lib/providers/types";
@@ -31,6 +32,12 @@ beforeEach(() => {
   });
 });
 afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
+const advanced = { complexity: "complex", domain: "general", ambiguity: "low", information: "sufficient", capabilities: ["text"] };
+/** Leaves Gemini 3.6 Flash as the only advanced model while Haiku/Luna can still plan (disabling openai/anthropic outright would remove the planners). */
+async function googleOnly<T>(run: () => Promise<T>): Promise<T> {
+  const models = ["openai-default", "anthropic-default"].map(id => getModel(id)!), previous = models.map(model => model.enabled); s.disabled = ["xai"];
+  try { for (const model of models) model.enabled = false; return await run(); } finally { models.forEach((model, i) => { model.enabled = previous[i]; }); }
+}
 describe("adaptive direct Orbit route", () => {
   it("plans once and answers once with no votes, persisting actual model/activity; reopen never runs", async () => {
     const output = await events(await POST(req({ content: "Explain a synthetic concept", thinkingLevel: "high" })));
@@ -134,25 +141,40 @@ describe("adaptive direct Orbit route", () => {
     expect(output.at(-1)).toMatchObject({ t: "error", code: "orbit_incomplete_response" }); expect(s.saveMemories).not.toHaveBeenCalled();
     expect(s.fake!.db.messages.find(row => row.role === "assistant")).toMatchObject({ status: "partial", orbit_details: { status: "partial" } }); expect(s.settle).toHaveBeenCalledTimes(2);
   });
-  it("answers an advanced turn with Gemini 3.6 Flash and saves that model (#136)", async () => {
-    s.planPatch = { assessment: { complexity: "complex", domain: "general", ambiguity: "low", information: "sufficient", capabilities: ["text"] } };
-    const output = await events(await POST(req({ content: "Synthetic advanced question", thinkingLevel: "high" })));
+  it.each([{ label: "a Medium-effort simple turn", assessment: plan().assessment, effort: "medium" }, { label: "an advanced Medium-effort turn", assessment: advanced, effort: "medium" },
+    { label: "an advanced Auto turn", assessment: advanced, effort: undefined }])("answers $label on Grok 4.7 when all providers are available (#141)", async ({ assessment, effort }) => {
+    s.planPatch = { assessment };
+    const output = await events(await POST(req({ content: "Synthetic question", ...(effort ? { thinkingLevel: effort } : {}) })));
     expect(output.at(-1)).toMatchObject({ t: "done", content: s.answer });
     expect(s.reserve.mock.calls.map(call => call[5].operation)).toEqual(["orbit_plan", "orbit_adaptive_answer"]);
-    expect(s.reserve.mock.calls[1][2]).toBe("google-3-6-flash");
-    expect(s.stream.mock.calls[1][0]).toMatchObject({ model: { id: "google-3-6-flash", apiModel: "gemini-3.6-flash" }, thinkingLevel: "high" });
+    expect(s.reserve.mock.calls[1][2]).toBe("xai-default"); expect(s.settle).toHaveBeenCalledTimes(2);
+    expect(s.settle.mock.calls[1]).toMatchObject([expect.any(String), "settled", expect.any(Number), expect.any(Object), undefined, { operation: "orbit_adaptive_answer" }]);
+    expect(s.stream).toHaveBeenCalledTimes(2); expect(s.stream.mock.calls[1][0]).toMatchObject({ model: { id: "xai-default", apiModel: "grok-4.7" }, thinkingLevel: effort ?? "high" });
+    expect(s.fake!.db.messages.find(row => row.role === "assistant")).toMatchObject({ status: "complete", model_id: "xai-default" });
+  });
+  it("answers on Gemini 3.6 Flash when it is the only advanced model available, and saves that model (#136, #141)", async () => {
+    s.planPatch = { assessment: advanced };
+    const output = await googleOnly(async () => events(await POST(req({ content: "Synthetic advanced question", thinkingLevel: "medium" }))));
+    expect(output.at(-1)).toMatchObject({ t: "done", content: s.answer });
+    expect(s.reserve.mock.calls.map(call => call[5].operation)).toEqual(["orbit_plan", "orbit_adaptive_answer"]);
+    expect(s.reserve.mock.calls[1][2]).toBe("google-3-6-flash"); expect(s.settle).toHaveBeenCalledTimes(2);
+    expect(s.stream.mock.calls[1][0]).toMatchObject({ model: { id: "google-3-6-flash", apiModel: "gemini-3.6-flash" }, thinkingLevel: "medium" });
     expect(s.fake!.db.messages.find(row => row.role === "assistant")).toMatchObject({ status: "complete", model_id: "google-3-6-flash" });
   });
-  it("does not replace a failed Gemini 3.6 Flash adaptive answer or save it complete (#136)", async () => {
-    s.planPatch = { assessment: { complexity: "complex", domain: "general", ambiguity: "low", information: "sufficient", capabilities: ["text"] } };
+  it("reproduces the production failure offline: a pre-stream Google 503 leaves an empty partial reply, with no retry or other model (#136, #141)", async () => {
+    s.planPatch = { assessment: advanced };
     const normal = s.stream.getMockImplementation()!;
     s.stream.mockImplementation(async function* (o) { if (o.system === DIRECT_PLANNER_SYSTEM) yield* normal(o); else throw new ProviderError("unavailable", 503, false); });
-    const output = await events(await POST(req({ content: "Synthetic advanced question" })));
+    const output = await googleOnly(async () => events(await POST(req({ content: "Synthetic advanced question", thinkingLevel: "medium" }))));
     expect(output.at(-1)).toMatchObject({ t: "error", code: "orbit_call_failed" }); expect(output.some(event => event.t === "done")).toBe(false);
     expect(s.stream).toHaveBeenCalledTimes(2); expect(s.stream.mock.calls[1][0].model.id).toBe("google-3-6-flash");
-    expect(s.reserve.mock.calls.map(call => call[2])).toEqual([expect.any(String), "google-3-6-flash"]);
+    expect(s.reserve.mock.calls.map(call => [call[2], call[5].operation])).toEqual([[expect.any(String), "orbit_plan"], ["google-3-6-flash", "orbit_adaptive_answer"]]);
+    // Same ledger outcome as Dec 13/15: uncertain (not released, so not 401/403/404/429), orbit_call_failed, dispatched, no usage.
+    expect(s.settle).toHaveBeenCalledTimes(2);
+    expect(s.settle.mock.calls[1]).toMatchObject([expect.any(String), "uncertain", 0, undefined, "orbit_call_failed", { operation: "orbit_adaptive_answer", dispatched: true }]);
     const replies = s.fake!.db.messages.filter(row => row.role === "assistant");
-    expect(replies).toHaveLength(1); expect(replies[0]).toMatchObject({ status: "partial", model_id: "google-3-6-flash" });
+    expect(replies).toHaveLength(1); expect(replies[0]).toMatchObject({ status: "partial", content: "", model_id: "google-3-6-flash" });
+    expect((replies[0].orbit_details as { activities: object[] }).activities).toContainEqual(expect.objectContaining({ stage: "answer", status: "failed", reason: "provider_failed", modelId: "google-3-6-flash" }));
     expect(s.rpc).toHaveBeenLastCalledWith("release_orbit_turn", expect.any(Object));
   });
   it("preserves complete answer/activity if ancillary persistence fails", async () => {
