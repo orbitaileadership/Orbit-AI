@@ -101,3 +101,21 @@ Checks run by the reviewer at `61d9748`:
 - `npm run build`: exit 0.
 
 HUMAN REVIEW: none required for the committed diff. It touches no `lib/auth`, `proxy.ts`, login/signup, `lib/billing`, `config/economics.ts` or `supabase/migrations`, and makes no paid calls. The 25-message live run was already authorized by issue #143 ("Live model tests: Allowed") and stayed within its caps. The classification stays **safe** (auto-merge after PASS).
+
+Round 2 — 2026-12-14, commit `81f8907` (diff `b64d02c..81f8907`, full PR diff `735f441..81f8907`): **PASS**
+
+Both round-1 problems are fixed:
+1. Allowance formula (`docs/ORBIT_EVALUATION.md`, allowance section): the report now says on purpose that it uses the headroom-adjusted formula and how that differs from the rubric's `floor(limit / cost)`. Both columns are shown: 43/44, 311/313, 1,340/1,342, 276/277 at average cost, and 17, 121, 521, 107 at worst cost. These match my recompute. This closes the student-tester's open bug. `git diff 1852cca..HEAD -- docs/ORBIT_QUALITY_RUBRIC.md benchmarks/fixtures` is empty, so the rubric and fixtures are unchanged.
+2. Reserved avg for All (25) now reads 28,165. Correct.
+
+The suggestions are also taken up: the heading has "(UTC)", and µ$ and p50 are defined. The r1-09 overrun follow-up still belongs under "Next action" in the handoff, which the updater writes at step 6.
+
+Re-check: I re-ran the table verification script (outside the repo) against `results.json` and `grades.json`, with 0 mismatches. The delta adds no secrets or identifiers (grepped for `sk-`, `eyJ` and uuid). Scope is unchanged: the two fixtures, two docs, the review and the tester report. All checklist items 1–17 are met as recorded in Round 1. Item 18 (handoff and PR description saying `Part of #143`, with the remaining cap and next action) is due at Agent loop step 6.
+
+Checks run by the reviewer at `81f8907`:
+- `npm run lint`: exit 0.
+- `npm run typecheck`: exit 0.
+- `env -u TAVILY_API_KEY npm test`: exit 0, 146 files, 1530/1530 passed. With the inherited shell env, 4 tests in `app/api/chat/route.test.ts` fail because `TAVILY_API_KEY` is exported (seen in Round 1 at `61d9748`; not re-run at `81f8907`). That is an environment issue: the diff touches no code.
+- `npm run build`: exit 0.
+
+HUMAN REVIEW: none required for the committed diff (docs and fixtures only; no auth, billing, `config/economics.ts` or migrations; no paid calls). The live run was authorized by issue #143 and stayed within its caps. Classification: **safe**, so this PR auto-merges once required checks pass.
