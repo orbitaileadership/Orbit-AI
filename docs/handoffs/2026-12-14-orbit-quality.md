@@ -1,0 +1,46 @@
+# Task handoff — Orbit quality rounds and allowance measurement (#143)
+
+One handoff for the whole feature, updated with each PR.
+
+- Date / owner: 2026-12-14 to 2026-12-15 (UTC). Feature session (Claude Code) for Noah (engineering) and Jake (product/economics).
+- Status: PR 1 is implemented and the reviewer passed it. It is waiting for required checks, then auto-merge. PR 2 is not started.
+- Task and acceptance criteria: issue #143. PR 1 commits a fixed rubric, a 15-question held-out set and a 10-question round-1 set, and records one measured live baseline (quality, cost, allowance) in `docs/ORBIT_EVALUATION.md`. The full checklist is `docs/reviews/feature-143-orbit-quality-1.md` (items 1–18).
+- Repository / branch / exact commit or PR: `orbitaileadership/Orbit-AI`, branch `feature/143-orbit-quality-1` from `735f441`. Fixtures `9e78b69` and rubric `1852cca` were committed before any live call or grading. Results are in `20b8908` and `81f8907`, and the reviewer passed `81f8907` (verdict commit `aceb6e0`). The PR is "Add Orbit quality rubric, question fixtures and baseline round results (#143 PR 1)".
+- Working tree: clean after the PR commit.
+- What changed and why: this PR adds docs and fixtures only, so later rounds have a fixed baseline to compare against. No app code, config, prompts, routing or limits changed.
+  - New files: `docs/ORBIT_QUALITY_RUBRIC.md`, `benchmarks/fixtures/orbit-quality-heldout.json` and `benchmarks/fixtures/orbit-quality-round-1.json`.
+  - Changed file: a dated "Round 1 baseline" section in `docs/ORBIT_EVALUATION.md`.
+- Important decisions and their approval source:
+  - The live run was authorized by the issue's "Live model tests: Allowed" section (100 messages / $3).
+  - The rubric file is separate from ORBIT_EVALUATION.md, and the fixtures are separate files that tests don't read. Both were options allowed by the checklist.
+  - "Questions that fit" uses the formula floor((limit − reservation) / cost) + 1. It allows for admission headroom. The rubric's simpler floor(limit / cost) results are shown next to it, as the reviewer asked in round 1.
+- Relevant source files / documents / service records:
+  - `docs/ORBIT_EVALUATION.md` (the #143 section), `docs/ORBIT_QUALITY_RUBRIC.md` and the two fixtures.
+  - `docs/reviews/feature-143-orbit-quality-1.md` (review) and `docs/reviews/feature-143-orbit-quality-1-tester.md` (tester report).
+  - Raw run output (answers, ledger rows, grades) stays outside the repo in the feature session's side notes (`143-runs/baseline/`).
+- Checks actually run and results; distinguish synthetic/local from live:
+  - Local: `npm run lint` exit 0. `npm run typecheck` exit 0. `npm run build` exit 0.
+  - `npm test`: 1530/1530 passed with `TAVILY_API_KEY` unset (`env -u TAVILY_API_KEY npm test`). With the inherited shell env, 4 tests in `app/api/chat/route.test.ts` fail. The cause is the exported `TAVILY_API_KEY`, which makes `web_search` appear in the offered tools. This is an environment issue only: the diff touches no code. The reviewer re-ran all four checks with the same result.
+  - Live: 25 Orbit messages from a fresh synthetic trial account on the local dev server against the existing Supabase, with adaptive on and Medium effort.
+    - All 25 turns completed, and all 50 ledger rows settled.
+    - Cost: actual 269,901 µ$ ($0.27), reserved 704,137 µ$.
+    - Average score 4.63/5 over all 25 questions (round 1 4.70, held-out 4.59), with 0 critical failures.
+    - Average cost per question $0.0108, worst $0.0278.
+    - The answer stage (Grok 4.7) was 98% of cost.
+- Database state: no migration. The only new data is the synthetic trial account and its 25 conversations and ledger rows in the existing Supabase project.
+- Release state: not deployed. Merging to main deploys through Vercel, and this PR changes no runtime behaviour.
+- Known risks or unverified behavior:
+  - This is one run of 25 questions, so small score differences are noise.
+  - The single-model comparison is a pricing estimate, not a measured run.
+  - The exchange-rate source (which of the pinned account rate, budget row or settings applied) was not read separately. All visible sources say 1.38.
+  - `LIVE_MODELS` is off again in the worktree `.env.local`.
+- Rollback/recovery: revert the PR. It is docs and fixtures only.
+- Live cap used so far: **25 / 100 messages, $0.27 / $3.00. Left: 75 messages, $2.73.**
+- Next action and owner:
+  - **PR 2 (feature session):** a round-1 prompting change for recent-information questions. The round-1 worst failure was r1-07: Orbit declined to name the 2026 Chemistry Nobel. The suspected cause is that the adaptive direct-answer prompt doesn't give the current date. Orbit intentionally has no web browsing, so the fix must stay within prompting. Re-run r1-07 plus the 15 held-out questions. Keep the change only if the held-out score doesn't drop and cost per question rises no more than 10%.
+  - **Candidate separate issues (not in #143 scope, for Noah):**
+    - (a) The r1-09 answer settled 139 µ$ over its reservation: 4,166 output tokens against `answerOutput` 4,000 in `config/orbit.ts`. The turn total stayed under its reservation.
+    - (b) The inherited agent shell exports `LIVE_MODELS=on`, `TAVILY_API_KEY` and provider keys. These override `.env.local` for dev servers and make 4 chat route tests fail.
+    - (c) The main checkout's `.env.local` has `LIVE_MODELS=on`. This predates the feature and was not touched.
+  - **Shared docs:** none to change yet. CURRENT_STATE could note the measured baseline once the feature finishes.
+- Authorization still needed: none for PR 1, which is safe and auto-merges. Further live messages stay within the remaining issue caps. Going past them needs Noah or Jake.

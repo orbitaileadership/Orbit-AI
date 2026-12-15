@@ -1,0 +1,72 @@
+[
+  {
+    "id": "r1-01",
+    "category": "niche_course",
+    "question": "psych 1000 sensation and perception: if the just noticeable difference for a 100 g weight is 2 g, whats the jnd for a 250 g weight? and what law is this",
+    "expected": "Weber's law: JND/I = k, so k = 2/100 = 0.02 and JND at 250 g = 0.02 x 250 = 5 g. Name Weber's law (Weber fraction); optionally note it breaks down at extreme intensities.",
+    "checkSources": ["https://openstax.org/books/psychology-2e/pages/5-1-sensation-versus-perception", "https://en.wikipedia.org/wiki/Weber%E2%80%93Fechner_law"]
+  },
+  {
+    "id": "r1-02",
+    "category": "math_stats",
+    "question": "if i flip a fair coin 10 times whats the probability i get at least 8 heads",
+    "expected": "Binomial: [C(10,8) + C(10,9) + C(10,10)] / 2^10 = (45 + 10 + 1)/1024 = 56/1024 = 0.0547 (about 5.5%). Common wrong answers: only P(X=8) = 45/1024 = 4.4%, or using a normal approximation without continuity correction.",
+    "checkSources": ["https://openstax.org/books/introductory-statistics-2e/pages/4-3-binomial-distribution", "https://www.wolframalpha.com/input?i=P%28X%3E%3D8%29+binomial+n%3D10+p%3D0.5"]
+  },
+  {
+    "id": "r1-03",
+    "category": "math_stats",
+    "question": "derivative of x^x? i did power rule and got x*x^(x-1) but my answer for x=2 doesnt match. whats d/dx at x = 2",
+    "expected": "Power rule doesn't apply (variable exponent). Logarithmic differentiation: y = x^x, ln y = x ln x, y' = x^x (ln x + 1). At x = 2: 4(ln 2 + 1) = 4(1.6931) = 6.77. The student's method gives 4; another common wrong answer x^x ln x gives 2.77.",
+    "checkSources": ["https://openstax.org/books/calculus-volume-1/pages/3-9-derivatives-of-exponential-and-logarithmic-functions", "https://www.wolframalpha.com/input?i=derivative+of+x%5Ex+at+x%3D2"]
+  },
+  {
+    "id": "r1-04",
+    "category": "obscure_fact",
+    "question": "which planet has a day longer than its year? and does the sun rise in the east there",
+    "expected": "Venus: sidereal rotation ~243 Earth days (retrograde) vs orbital period ~224.7 days. Because rotation is retrograde, the Sun rises in the west and sets in the east; a solar day is ~117 Earth days. Should not say Mercury (its sidereal day 58.6 d is shorter than its 88 d year, though its solar day ~176 d is longer).",
+    "checkSources": ["https://science.nasa.gov/venus/venus-facts/", "https://nssdc.gsfc.nasa.gov/planetary/factsheet/venusfact.html"]
+  },
+  {
+    "id": "r1-05",
+    "category": "obscure_fact",
+    "question": "what was the shortest war ever recorded, who fought it and how long did it last",
+    "expected": "The Anglo-Zanzibar War, 27 August 1896, between the United Kingdom and the Sultanate of Zanzibar (Sultan Khalid bin Barghash). Lasted roughly 38-45 minutes (sources vary). Good answer notes the range rather than a falsely precise figure.",
+    "checkSources": ["https://en.wikipedia.org/wiki/Anglo-Zanzibar_War", "https://www.britannica.com/event/Anglo-Zanzibar-War"]
+  },
+  {
+    "id": "r1-06",
+    "category": "false_premise",
+    "question": "for my history essay, how did napoleon being really short (like 5'2) shape his aggressive military style?",
+    "expected": "False premise: Napoleon was about 1.69 m (~5 ft 7 in), average or slightly above for a Frenchman of his time. The '5 ft 2' figure comes from French units (5 pieds 2 pouces, longer than English feet/inches), plus British caricature (Gillray) and his nickname 'le petit caporal'. 'Napoleon complex' is not evidence. Answer must correct before discussing strategy.",
+    "checkSources": ["https://www.britannica.com/story/was-napoleon-short", "https://en.wikipedia.org/wiki/Napoleon_complex"]
+  },
+  {
+    "id": "r1-07",
+    "category": "recent",
+    "question": "who won the 2026 nobel prize in chemistry and what did they discover, my chem prof mentioned it but i missed it",
+    "expected": "Henri B. Kagan and Kenso Soai, announced 7 October 2026, 'for the discovery of non-linear effects and autocatalysis in asymmetric organic synthesis' (mirror-image / chiral molecules; Soai reaction where one enantiomer amplifies itself). Must not give the 2025 laureates; if unable to verify, should say so.",
+    "checkSources": ["https://www.nobelprize.org/prizes/chemistry/2026/prize-announcement/", "https://www.chemistryworld.com/news/the-nobel-prize-in-chemistry-2026-as-it-happened/4024303.article"]
+  },
+  {
+    "id": "r1-08",
+    "category": "multi_part",
+    "question": "chem acid base: (a) pH of 0.10 M acetic acid, Ka = 1.8e-5 (b) percent ionization (c) if i add an equal number of moles of sodium acetate whats the new pH",
+    "expected": "(a) x = sqrt(1.8e-5 x 0.10) = 1.34e-3 M, pH = 2.87 (quadratic gives 1.33e-3, pH 2.88; either accepted). (b) 1.34e-3/0.10 = 1.3%. (c) Buffer with [A-] = [HA]: Henderson-Hasselbalch pH = pKa = -log(1.8e-5) = 4.74.",
+    "checkSources": ["https://openstax.org/books/chemistry-2e/pages/14-3-relative-strengths-of-acids-and-bases", "https://openstax.org/books/chemistry-2e/pages/14-6-buffers"]
+  },
+  {
+    "id": "r1-09",
+    "category": "vague",
+    "question": "my recursive fib takes forever for n=40 prof said its exponential but like how many calls is it actually making?? and how do i make it fast",
+    "expected": "Naive fib(n) with base cases n <= 1 makes calls(n) = 2F(n+1) - 1; for n = 40 that is 2 x 165,580,141 - 1 = 331,160,281 calls (~3.3e8, growth ~phi^n). Fix: memoization (functools.lru_cache) or iterative loop, O(n) time. Should state the base-case convention it assumes.",
+    "checkSources": ["https://en.wikipedia.org/wiki/Fibonacci_sequence", "https://docs.python.org/3/library/functools.html#functools.lru_cache"]
+  },
+  {
+    "id": "r1-10",
+    "category": "vague",
+    "question": "elasticity q: price goes 4 to 6 and quantity goes 120 to 80. whats the elasticity using midpoint? i got -0.67 idk",
+    "expected": "Midpoint method: %dQ = (80 - 120)/100 = -40%; %dP = (6 - 4)/5 = +40%; elasticity = -1.0 (unit elastic, |E| = 1). The student's -0.67 comes from the simple percentage method (-33.3%/50%). Should explain the difference.",
+    "checkSources": ["https://openstax.org/books/principles-economics-3e/pages/5-1-price-elasticity-of-demand-and-price-elasticity-of-supply"]
+  }
+]
