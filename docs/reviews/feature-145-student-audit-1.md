@@ -1,6 +1,6 @@
 # Feature #145 PR 1 review: student-journey audit
 
-Verdict: CHANGES_REQUESTED (Round 1, 2026-12-19).
+Verdict: PASS (Round 2, 2026-12-19).
 
 ## Goal
 
@@ -127,3 +127,24 @@ Checks run by the reviewer, with production variables stripped:
 - `npm run typecheck`: exit 0.
 - `npm test`: 156 files; 1558 passed, 9 expected failures, none skipped.
 - `npm run build`: exit 0.
+
+### Round 2: 2026-12-19, commit `5333408`
+
+**Verdict: PASS.** `git diff 80b1d14..HEAD` changes only the audit, the handoff and this file.
+
+- All three Round 1 problems are fixed as asked: the untested features are listed and line 598's coverage claim is qualified, PLUGINS-8 goes to PR 5, and the `moveToProject` lead is added.
+- The suggestions are handled. The new computer-folder line under PLUGINS-2 matches `lib/folder/browser-fs.ts` and is marked as from code only. PLUGINS-5 now says why it waits for #146.
+- Accepted feature-session decision: PLUGINS-7 and COURSE-7 (Back leaves Orbit) stay with #146, because screens have no URLs today and adding them is part of that redesign.
+- Checklist: items 2 and 6 are now met and the rest are unchanged from Round 1. Item 15 is completed when the PR opens: the description needs `Part of #145` and bug counts by severity and area.
+- The audit's bugs are open by design. They are what this PR reports, not defects in it.
+
+Note for PR 3 (not blocking): the Orbit Helper pairing (`orbit.folder.v1`, a token and folder name, `lib/folder/helper-client.ts:6,28-41`) is also kept in browser storage without a user. Clear it with the other connections.
+
+Checks run by the reviewer, with production variables stripped:
+
+- `npm run lint`: exit 0.
+- `npm run typecheck`: exit 0.
+- `npm test`: the first run had 1 failure, "Excel: every sheet, as rows, with formula results and dates" in `lib/files/extract.test.ts` (8.8 s). Its error text was not kept. The file then passed alone (14 of 14), and a second full run passed: 156 files; 1558 passed, 9 expected failures, none skipped. This PR doesn't touch that test or its code. It is probably a timeout on a busy machine and could recur in CI.
+- `npm run build`: exit 0.
+
+**HUMAN REVIEW REQUIRED: none.** The diff is docs and tests only, so this is a safe PR.
