@@ -3,14 +3,14 @@
 One handoff for the whole feature, updated with each PR.
 
 - Date / owner: 2026-12-19. Feature session (Claude Code) for Noah (engineering) and Jake (product).
-- Status: PR 1 (audit) is awaiting review. No PR is open yet. The fix PRs are not done.
+- Status: PR 1 (audit): the reviewer asked for documentation changes in round 1. They are made and await round 2. No PR is open yet. The fix PRs are not done.
 - Task and acceptance criteria: issue #145. PR 1 records every student journey on phone and desktop in `docs/STUDENT_FEATURE_AUDIT.md` and adds cheap tests. Checklist: `docs/reviews/feature-145-student-audit-1.md`.
 - Repository / branch / exact commit or PR: `orbitaileadership/Orbit-AI`, branch `feature/145-student-audit-1` from `eec22b8`, which is also the app commit audited.
 - Working tree: `.agents/` and `.codex/` are untracked, not part of this work, and were left alone.
 - What changed and why (brief): the audit doc, ten test files, the review checklist and this handoff. No app code changed. The audit found 53 unique bugs: 3 P0, 25 P1 and 25 P2.
 - Important decisions and their approval source (feature session, AGENTS.md "Features" step 7; the first two are also comments on #145):
   - CHAT-1 (a blank chat ignores the first message) ships first as a hotfix on `feature/145-student-audit-5a`.
-  - PR 3 (plugins) goes before PRs 2, 4 and 5, because #146 waits for its privacy fix. Cosmetic P2 bugs on screens #146 replaces are listed, not fixed.
+  - PR 3 (plugins) goes before PRs 2, 4 and 5, because #146 waits for its privacy fix. Cosmetic P2 bugs on screens #146 replaces are listed, not fixed. PLUGINS-5 is functional but also waits, because #146 replaces that menu. PLUGINS-8 is functional and is fixed in PR 5.
   - CHAT-1, FILES-1, COURSE-1 and TOOLS-1 count as one bug, and so do CHAT-2 and FILES-2.
   - TOOLS-6 is P1, because no data is exposed or changed.
   - CHAT-7 needs its own `needs-human` PR, because it touches login and sign-up.
@@ -25,7 +25,7 @@ One handoff for the whole feature, updated with each PR.
 - Synthetic accounts: `{chat,files,course,plugins,tools}-{a,b}@example.test`. They exist only in that local database, so nothing needs removing from production.
 - Release state: not deployed.
 - Known risks or unverified behavior:
-  - Many clicks were scripted, layout was mostly measured, and failed networks were simulated. The audit doc lists everything not checked.
+  - Many clicks were scripted, layout was mostly measured, and failed networks were simulated. The audit doc lists everything not checked, including study modes, "Only use my course material" and the connected computer folder, which no tester was assigned.
   - PLUGINS-1 and PLUGINS-2 were confirmed in code, not by switching accounts in a browser.
   - PLUGINS-3 was seen in the browser, but the reported cause doesn't match the code. Reproduce it in a visible browser before fixing.
 - Rollback/recovery: revert the PR. It is docs and tests only.

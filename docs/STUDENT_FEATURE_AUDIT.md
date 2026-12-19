@@ -244,6 +244,7 @@ Screen readers and contrast were not checked. The small targets without a bug id
 1. As A, connect Zotero. Sign out.
 2. Sign in as B in the same browser and open Plugins > Zotero.
 - Expected: not connected. Actual, from code: sign-ins are stored without a user and never cleared, so B could use A's Zotero, GitHub, Notion, Google or Microsoft connection. When the shared test session changed account, Zotero still showed the first connection (a stubbed one). A deliberate sign-out and sign-in was not run.
+- Also, from code only and not reproduced: the connected computer folder and its auto-approve setting ("Don't ask for edits") are kept in the browser the same way (`lib/folder/browser-fs.ts:59-101`). The browser itself may still ask before it allows folder access again.
 - Test: none (DOM). Fix: PR 3.
 
 ### P1
@@ -482,7 +483,7 @@ Screen readers and contrast were not checked. The small targets without a bug id
 1. Press Add.
 2. Press Escape or tap elsewhere.
 - Expected: it closes. Actual: it stays open.
-- Test: none (DOM). Fix: listed for #146.
+- Test: none (DOM). Fix: listed for #146. It is functional, not cosmetic, but it waits because the Plugins page's Add menu is on a screen #146 replaces.
 
 **PLUGINS-6. A malformed file name crashes `/api/plugins/read`.** API. `app/api/plugins/read/route.ts:13`.
 1. Send `x-file-name: %E0%A4%A` with a text body.
@@ -498,7 +499,7 @@ Screen readers and contrast were not checked. The small targets without a bug id
 **PLUGINS-8. Nothing says "Always search first" didn't search.** Found through the API in demo mode. `components/tools-menu.tsx:182-190`, `app/api/chat/route.ts:269-272`.
 1. Send a message with web search on while search isn't set up.
 - Expected: a visible notice. Actual: an ordinary demo reply with no sources and no notice. In live mode only a note to the model covers this; not checked.
-- Test: none (the notice doesn't exist yet). Fix: listed for #146.
+- Test: none (the notice doesn't exist yet). Fix: PR 5.
 
 **PLUGINS-9. GitHub's sheet says "Public repositories already work" twice.** Desktop. `components/plugin-connect.tsx:62`, `components/plugins-page.tsx:394`.
 1. Open GitHub when sign-in isn't set up.
@@ -546,6 +547,7 @@ These come from reading code and are not in the totals.
 - The Notion window says "Notion connected." before the sign-in is verified (`app/auth/notion/page.tsx:15`).
 - If a student closes the Notion window, the button may stay on "Waiting for sign-in…" for up to 5 minutes (`lib/connectors/notion-client.ts:37-58`).
 - Plugin Disconnect and Uninstall don't handle a failed Microsoft sign-out (`components/plugins-page.tsx:407,431,528`).
+- Moving a chat to a folder doesn't handle a lost connection, so nothing is shown. If the server refuses the move, the student sees "Couldn't move the chat. Make sure migration 0002 has been run." (`app/chat/chat-app.tsx:606-608`). Check and fix in PR 5.
 
 ## Tests added
 
@@ -586,13 +588,14 @@ When a bug is fixed, its `it.fails` test starts failing and must be changed to `
 | Google and Outlook calendar; .ics export | Not configured; not tried | Test client ids; a manual run |
 | Real offline mode, resuming a large upload, a really expired session, two tabs on one course | Simulated or not tried | A manual run |
 | Import profile text, and other cells marked "not checked" | Time | A manual run |
+| Study modes (Explain, Quiz me from chat, Hints only), "Only use my course material", and working in a folder on the student's computer | Not assigned to a tester, so there is no result at either size | A manual run in PR 5; the computer folder in PR 3 |
 | Screen readers, contrast, real devices | Not tried | A manual run |
 
 ## "Done when" status
 
 | Condition in #145 | Status |
 |---|---|
-| Results table covers every journey | **Done, with gaps.** Every journey has a row; some cells are "not checked". |
+| Results table covers every journey | **Done, with gaps.** Every journey named in #145 has a row; some cells are "not checked". Some other features a student can reach were not tested and are listed under [Not checked](#not-checked). |
 | Every P0 and P1 fixed, or written up for Noah | **Not yet.** None is fixed in this PR. |
 | Text and scanned PDFs upload, reach ready, can be asked about, and cite the right passage | **Partly.** Upload, ready, asking (after New chat) and demo `[S1]` citations work. CHAT-1 blocks the first message. |
 | A plugin can be enabled and its connect flow reaches the provider | **Partly.** Enabling works. The hand-off was not checked because no client ids were set. |

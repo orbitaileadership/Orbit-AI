@@ -1,6 +1,6 @@
 # Feature #145 PR 1 review: student-journey audit
 
-Verdict: pending (Round 0 checklist only).
+Verdict: CHANGES_REQUESTED (Round 1, 2026-12-19).
 
 ## Goal
 
@@ -78,3 +78,52 @@ Most of the proof for an audit PR is in the audit doc. A "not checked" entry is 
 ## Rounds
 
 Round 0 — 2026-12-15: checklist written on `feature/145-student-audit-1` (base `eec22b8`) before any audit, tests or code. Implementation and validation pending.
+
+### Round 1: 2026-12-19, commit `80b1d14`
+
+**Verdict: CHANGES_REQUESTED.** Three documentation edits. No problem was found in the tests, and no app code is in the diff.
+
+Problems:
+
+1. `docs/STUDENT_FEATURE_AUDIT.md:568` and `:595`: several features a signed-in student can reach were never tested and aren't mentioned: the study modes (Explain, Quiz me from chat, Hints only), "Only use my course material", and working in a folder on the student's computer. #145 defines "all student features" as everything a signed-in student can reach, so "Every journey has a row" reads as fuller coverage than there was. Done when:
+   - "Not checked" has this row: `| Study modes (Explain, Quiz me from chat, Hints only), "Only use my course material", and working in a folder on the student's computer | Not assigned to a tester, so there is no result at either size | A manual run in PR 5; the computer folder in PR 3 |`
+   - The status at line 595 reads: `**Done, with gaps.** Every journey named in #145 has a row; some cells are "not checked". Some other features a student can reach were not tested and are listed under [Not checked](#not-checked).`
+2. `docs/STUDENT_FEATURE_AUDIT.md:501`: PLUGINS-8 is functional, so it isn't covered by the "cosmetic P2" decision. Done when the line reads: `- Test: none (the notice doesn't exist yet). Fix: PR 5.`
+3. `docs/STUDENT_FEATURE_AUDIT.md:548`: the `moveToProject` lead is missing. The reviewer confirmed it in code. Done when this bullet follows line 548: `- Moving a chat to a folder doesn't handle a lost connection, so nothing is shown. If the server refuses the move, the student sees "Couldn't move the chat. Make sure migration 0002 has been run." (`app/chat/chat-app.tsx:606-608`). Check and fix in PR 5.`
+
+Suggestions (not blocking):
+
+- PLUGINS-2 (`:243-247`) could add the connected computer folder and its auto-approve setting. The PR 3 decision comment on #145 says they have the same leak.
+- PLUGINS-5 (`:485`, the Add menu ignores Escape and outside taps) is also functional. Either move it to PR 3 or record why it waits for #146.
+- PR 3 should check the connect hand-off with placeholder client ids and mocked callbacks, because #145's "Done when" needs it.
+
+Checklist:
+
+| Item | Result |
+|---|---|
+| 1 Scope | Met. 13 files: the audit, handoff, review and 10 test files. The app, config, migration and package diff is empty apart from tests. |
+| 2 Journey coverage | Every In-scope bullet has a row. Not met for other reachable features (problem 1). |
+| 3 Phone and desktop | Met. Each row has both, or a reason. |
+| 4 Failure cases | Met. Gaps are marked. |
+| 5 Another student's data | Met. Results match the raw reports. Ownership filters confirmed in `files/[id]`, `files/[id]/preview` and `courses/[id]`. Some methods are "not recorded", as in the raw reports. |
+| 6 Bug write-ups | Met, except the fix PR for PLUGINS-8 (problem 2). Totals recounted: 57 reported, 53 unique (3 P0, 25 P1, 25 P2). |
+| 7 Honest "not checked" | Met for the listed journeys. No "works" was found without matching tester evidence. PLUGINS-1 and PLUGINS-2 are stated as found in code, not reproduced by switching accounts. |
+| 8 Demo limits | Met. |
+| 9 Accessibility | Met. Gaps are stated. |
+| 10 Added tests | Met. With `it.fails` changed to `it` in temporary copies (since removed), all 9 failed for the stated reason. |
+| 11 No-test reasons | Met. |
+| 12 Checks | Met, see below. |
+| 13 Environment | Met in the audit and handoff. That no request reached production or a provider rests on the testers' setup, and was not checked independently. |
+| 14 Synthetic data | Met. No passwords, keys or tokens. The only UUIDs are made-up test constants. |
+| 15 Release path | Not due yet. The PR description is written after PASS. |
+
+Accepted deviation: no tester report is committed, because the raw reports contain local test passwords. The reviewer read all five.
+
+Safeguards: no app, auth, billing, config or migration change, and no live model call reported. Payments stay disabled. **HUMAN REVIEW REQUIRED: none for this diff.** The later CHAT-7 and CHAT-9 fix touches login and sign-up and will need it.
+
+Checks run by the reviewer, with production variables stripped:
+
+- `npm run lint`: exit 0.
+- `npm run typecheck`: exit 0.
+- `npm test`: 156 files; 1558 passed, 9 expected failures, none skipped.
+- `npm run build`: exit 0.
