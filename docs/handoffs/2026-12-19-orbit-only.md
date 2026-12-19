@@ -15,8 +15,8 @@
 - Rollback/recovery: revert the PR
 - Next action and owner:
   - Feature session: post the four items in section 9 of the plan as comments on #146
-  - Reviewer and student-tester: check the plan against the code
-  - Noah: answer section 14 of the plan. PR 10 waits for those answers
+  - Reviewer and student-tester: recheck the fixed plan
+  - Noah: answer section 14 of the plan. Item 5 is needed before PR 6 is approved, the rest before PR 10
   - Later, outside feature PRs: add the approved plan to `docs/CURRENT_STATE.md` and `docs/DECISIONS.md`
 - Authorization still needed: Noah or Jake approval for PRs 6–11
 
@@ -29,4 +29,5 @@ Run locally on December 19, 2026, with live models off:
 - `npm test`: 146 files, 1,530 tests passed
 - `npm run build`: passed
 - Every file and line the plan cites was opened and exists, except files marked as new
-- Not run: the reviewer's and tester's fact checks of the plan
+- These four ran on the first version of the plan. Only documents changed since
+- Tester's fact check: 15 problems found, all confirmed in the code and fixed ([report](../reviews/feature-146-orbit-only-1-tester.md)). The fixes haven't been rechecked by the tester or reviewer
