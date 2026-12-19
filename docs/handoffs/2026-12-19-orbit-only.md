@@ -1,0 +1,32 @@
+# Task handoff — Orbit-only app (#146)
+
+- Date / owner: December 19, 2026 / Noah (feature session builds it)
+- Status: PR 1 (written plan) awaiting review. PRs 2–11 not started
+- Task and acceptance criteria: issue #146. PR 1's checklist is in [docs/reviews/feature-146-orbit-only-1.md](../reviews/feature-146-orbit-only-1.md)
+- Repository / branch / exact commit or PR: `feature/146-orbit-only-1`, from main at `eec22b8`. PR not opened yet
+- Working tree: clean after this commit
+- What changed and why (brief): added [docs/ORBIT_TOOLS_PLAN.md](../ORBIT_TOOLS_PLAN.md), the plan for moving every tool into Orbit before the four AIs are removed. Documentation only
+- Important decisions and their approval source: the plan recommends (1) one AI per tool question, (2) sharing the existing chat engine through `lib/chat/turn.ts`, (3) no change to any limit, price or model ID, and (4) no migrations. These are recommendations until the plan PR merges
+- Relevant source files / documents / service records: the plan cites them by file and line
+- Checks actually run and results; distinguish synthetic/local from live: see "Checks" below. No live model calls
+- Database state: no migration, and none needed for PRs 6–10
+- Release state: not deployed. No change to the app
+- Known risks or unverified behavior: costs are estimates. Answer quality with tools, real costs, the Google key and the Wolfram price are untested. Line numbers match `eec22b8` and will drift
+- Rollback/recovery: revert the PR
+- Next action and owner:
+  - Feature session: post the four items in section 9 of the plan as comments on #146
+  - Reviewer and student-tester: check the plan against the code
+  - Noah: answer section 14 of the plan. PR 10 waits for those answers
+  - Later, outside feature PRs: add the approved plan to `docs/CURRENT_STATE.md` and `docs/DECISIONS.md`
+- Authorization still needed: Noah or Jake approval for PRs 6–11
+
+## Checks
+
+Run locally on December 19, 2026, with live models off:
+
+- `npm run lint`: passed
+- `npm run typecheck`: passed
+- `npm test`: 146 files, 1,530 tests passed
+- `npm run build`: passed
+- Every file and line the plan cites was opened and exists, except files marked as new
+- Not run: the reviewer's and tester's fact checks of the plan
