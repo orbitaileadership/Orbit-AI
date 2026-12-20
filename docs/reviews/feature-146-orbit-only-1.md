@@ -1,6 +1,6 @@
 # Feature #146 PR 1 review: written plan for moving every tool into Orbit
 
-Verdict: CHANGES_REQUESTED (round 1, `e3e171e`).
+Verdict: PASS (round 2, `666df2a`).
 
 ## Goal
 
@@ -147,5 +147,38 @@ I recomputed the reservation, worst-case and main question costs in sections 6�
 Safeguards: the diff changes no app code, so nothing is broken today. Problems 1 and 3 (cost control), 4 (student isolation) and 5 (privacy) would carry into the tool PRs if built as written.
 
 **Checks run by the reviewer:** `git diff --stat` and `git diff --check` against `origin/main`, plus the cost arithmetic. Lint, typecheck, 1,530 tests and build were reported as passing on `409eb96`. I didn't rerun them; only documents have changed since.
+
+**Human review:** none needed for this documentation PR. PRs 6–11 stay HUMAN REVIEW REQUIRED.
+
+### Round 2: December 19, 2026, commit `666df2a`
+
+**Verdict: PASS.** All 8 problems and 4 suggestions from round 1 are fixed. Nothing left is a defect the tool PRs would copy.
+
+| Round 1 problem | Result |
+|---|---|
+| 1. Money for the final answer | Fixed. It is priced at the request's real size plus the most its tools can return, before every round. I recomputed the size limits and worst cases, and all stay under $0.15 (see suggestion 1) |
+| 2. Round check | Fixed. Rounds come from ledger IDs, which refuse repeats (`supabase/migrations/0025_trial_usd_budget.sql:13-15`). The reply must be waiting for those exact calls |
+| 3. Wolfram | Fixed. It needs a reply ID, and in Orbit also the lease, the $0.15 check and a call the server is waiting for |
+| 4. Folder on a shared computer | Fixed. Tied to the student, cleared on sign-out, with a two-student test |
+| 5. Memory | Fixed for folders and plugins. Uploaded files are disclosed, and memory stays opt-in |
+| 6. Mixed turns | Fixed. One ordered table, and nothing is sent if no AI can read everything |
+| 7. Time limit | Fixed. One shared 240-second deadline, with 60 seconds left to save and settle |
+| 8. Reply ID and retry | Fixed. Only the ID is early. The move and the two behaviour changes are separate commits |
+
+**The author's choices**
+
+- **Pending calls saved on the reply:** sound. Students can edit their own saved replies, but cost and rounds come from the ledger, which they can only read. No migration is needed, because `orbit_details` exists.
+- **Both screens send the reply ID for Wolfram:** sound. It closes the way around the limit. The four chats already have the ID at that point.
+- **No memory saving after a folder or plugin is used:** sound. It is the safe choice, and the student is told.
+- **Cut older messages, then skip the summary, then withhold tools:** follows AGENTS.md, because the student is told at each step. Nothing is dropped silently.
+
+**Suggestions for the tool PRs (not blocking)**
+
+1. `docs/ORBIT_TOOLS_PLAN.md`, section 8: the "any tool" sizes (17,170 and 7,170) leave out the $0.008 search. With search offered too, those turns reserve about $0.158. The written rule counts search, so PR 6 will still be right. Label the column "without search".
+2. PR 6: test that cutting older messages or skipping a summary shows the notice, and tell the AI as well, so it doesn't claim to remember them.
+
+**Checklist:** items 1–12 and 14–17 are met. In item 13, section 9 is done and the issue comments are pending with the feature session. Item 18 is pending until the PR is open.
+
+**Checks run by the reviewer:** scope (4 documentation files), `git diff --check` (clean), the cited code for each fix, and the cost arithmetic. I didn't rerun lint, typecheck, tests or build. They were reported as passing on `409eb96`, and only documents have changed since. The required PR checks must still pass before merge.
 
 **Human review:** none needed for this documentation PR. PRs 6–11 stay HUMAN REVIEW REQUIRED.

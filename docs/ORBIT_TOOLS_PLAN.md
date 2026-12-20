@@ -318,16 +318,18 @@ Before each paid call, `tool-budget.ts` adds up the ledger rows for this student
 
 If that is over $0.15, the server does these in order, until it fits:
 
-1. Send fewer older messages, and tell the student.
-2. Skip a summary that is due, and say older messages were left out.
+1. Send fewer older messages. Tell the student and the AI.
+2. Skip a summary that is due. Tell both that older messages were left out, so the AI doesn't claim to remember them.
 3. Don't offer tools. The AI answers directly, and the student sees "There wasn't room to use tools on this question."
 
 So no one pays for a first call whose answer can't finish. If even one answer doesn't fit, the question is refused before any charge. Search results must be sent once, not twice as today (`chat:312-317`, `chat:341`).
 
-| AI | Biggest first request that can use any tool | Biggest that can use search only |
+| AI | Biggest first request that can use other tools, without search | Biggest that can use search only |
 |---|---|---|
 | Grok 4.7 | 17,170 tokens | 18,180 tokens |
 | Claude Sonnet 5.5, GPT-6.1 Sol | 7,170 tokens | 8,530 tokens |
+
+With search offered alongside other tools, the sizes drop to 15,430 and 5,780 tokens.
 
 Worst cases, with $0.15 to spend:
 
@@ -473,6 +475,7 @@ All tests use fake AI replies. "Allowance" means the server refuses before any p
 | Tool | File | Success | Failure | Allowance |
 |---|---|---|---|---|
 | Engine move, early reply ID, retry | `app/api/chat/route.test.ts` | Existing tests pass unchanged after the move. Then every paid call carries the reply ID | A refused turn leaves no empty reply | Retry refused, old reply kept |
+| Older messages cut, summary skipped (PR 6) | `lib/orbit/tool-budget.test.ts` (new), `app/api/orbit/tools-route.test.ts` (new) | The student sees a notice in each case, and the AI is told older messages are missing | Still no room: tools withheld, with a notice | Answer refused |
 | $0.15 limit and answer cap | `lib/orbit/tool-budget.test.ts` (new), `app/api/orbit/tools-route.test.ts` (new) | Engine gets 4,000, or 1,200 for voice. Round 1 counts search, summary, lookup and answer. Rounds add up. Overruns and pending calls count | Ninth call refused. Ledger can't be read: refused. Large first request (Claude at 16,000, Grok at 30,000): no tools offered, and the answer finishes. Cut-off answer shows as incomplete | Over $0.15 refused |
 | Rounds and browser loop | `lib/chat/tool-loop.test.ts` (new), `app/api/orbit/tools-route.test.ts` (new) | A search the AI asked for goes back and finishes. Continue starts a new turn | Refused: a replayed round, a finished or stopped reply, calls the AI never asked for. One deadline covers slow search, summary and answer, and the cost is still settled | Second round refused |
 | The free rule and AI choice, YouTube included | `lib/orbit/tool-route.test.ts` (new), `app/api/orbit/tools-route.test.ts` (new) | Search, Python and plugins offered when they match. Each tool gets the right AI, adaptive on and off. Mixed turns follow the order. YouTube goes to Gemini only | Plain question stays plain. Switched-off plugin not offered. AI unavailable: refused, no other AI called | Answer refused |
