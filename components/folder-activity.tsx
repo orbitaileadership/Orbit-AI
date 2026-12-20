@@ -235,7 +235,7 @@ function ActionCard({ a, onDecide }: { a: Activity & { action: ActionDraft }; on
         </label>
       ))}
       <div className="flex items-center gap-2 px-3 py-2.5">
-        <button type="button" disabled={empty} onClick={() => onDecide(a.id, true, edited ? vals : undefined)} className={`rounded-full px-4 py-1.5 text-sm font-medium disabled:opacity-50 ${a.action.danger ? "bg-danger text-white" : "bg-brand text-on-brand"}`}>{a.action.confirm}</button>
+        <button type="button" disabled={empty} onClick={() => onDecide(a.id, true, edited ? vals : undefined)} className={`rounded-full px-4 py-1.5 text-sm font-medium disabled:opacity-50 ${a.action.danger ? "bg-danger text-surface-000" : "bg-brand text-on-brand"}`}>{a.action.confirm}</button>
         <button type="button" onClick={() => onDecide(a.id, false)} className="rounded-full border border-line-strong px-4 py-1.5 text-sm font-medium hover:bg-surface-300">Cancel</button>
       </div>
     </li>

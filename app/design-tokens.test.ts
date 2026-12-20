@@ -66,10 +66,11 @@ function smallText(source: string): string[] {
   const size = String.raw`(\d*\.?\d+)(px|rem|em|pt|%)`;
   const px = (n: string, unit: string) => Number(n) * ({ px: 1, pt: 4 / 3, rem: 16, em: 16, "%": 0.16 }[unit] ?? 1);
   const found: string[] = [];
-  for (const pattern of [String.raw`text-\[(?:length:)?(?:clamp\()?${size}`, String.raw`font-size:\s*(?:clamp\(|min\(|max\()?${size}`, String.raw`font:[^;}]*?\s${size}`]) {
+  for (const pattern of [String.raw`text-\[(?:length:)?(?:clamp\()?${size}`, String.raw`font-size:\s*(?:clamp\(|min\(|max\()?${size}`, String.raw`font:(?:[^;}]*?\s)?${size}`]) {
     for (const m of source.matchAll(new RegExp(pattern, "g"))) if (px(m[1], m[2]) < 16) found.push(m[0]);
   }
   for (const m of source.matchAll(/fontSize(?:=|:\s*)["'{]*(\d*\.?\d+)(px|rem|em)?/g)) if (px(m[1], m[2] ?? "px") < 16) found.push(m[0]);
+  for (const m of source.matchAll(/(?:font-size|font):[^;}]*?\b(?:xx-small|x-small|small|smaller)\b|fontSize(?:=|:\s*)["'{]*(?:xx-small|x-small|small|smaller)\b|zoom:\s*["']?(?:0?\.\d+|[1-9]?\d(?:\.\d+)?%)/g)) found.push(m[0]);
   // A size computed from a prop must prove its floor with Math.max(16, ...).
   for (const m of source.matchAll(/fontSize(?:=\{|:\s*)(?=[A-Za-z(])(?!Math\.max\((?:1[6-9]|[2-9]\d),)[^,}]*/g)) found.push(m[0]);
   return found;
@@ -117,10 +118,10 @@ describe("16px minimum text", () => {
   });
 
   it("catches the usual ways small text comes back", () => {
-    for (const bad of ['className="text-[11px]"', "text-[0.8rem]", ".a { font: 600 10px/1 sans-serif; }", ".a{font-size:0.8rem}", ".a { font-size: 0.87em }", "style={{ fontSize: 12 }}", "style={{ fontSize: size * 0.38 }}", "style={{ fontSize: Math.max(9, size * 0.24) }}", '<text fontSize="13">']) {
+    for (const bad of ['className="text-[11px]"', "text-[0.8rem]", ".a { font: 600 10px/1 sans-serif; }", ".a{font-size:0.8rem}", ".a{font:10px/1 x}", ".a{font-size:small}", ".a { font: smaller x; }", ".a{zoom:.9}", "style={{ zoom: 0.92 }}", ".a{zoom:90%}", ".a { font-size: 0.87em }", "style={{ fontSize: 12 }}", "style={{ fontSize: size * 0.38 }}", "style={{ fontSize: Math.max(9, size * 0.24) }}", '<text fontSize="13">']) {
       expect(smallText(bad), bad).toHaveLength(1);
     }
-    for (const fine of ["text-[16px]", "font-size: 1rem", "text-[clamp(2.5rem,6vw,4.5rem)]", "font: 600 1rem/1 x", "style={{ fontSize: Math.max(16, size * 0.38) }}"]) expect(smallText(fine), fine).toEqual([]);
+    for (const fine of ["text-[16px]", "font-size: 1rem", "text-[clamp(2.5rem,6vw,4.5rem)]", "font: 600 1rem/1 x", ".a{font:1rem/1 x}", "zoom: 1.1", "zoom: 110%", "style={{ fontSize: Math.max(16, size * 0.38) }}"]) expect(smallText(fine), fine).toEqual([]);
   });
 });
 

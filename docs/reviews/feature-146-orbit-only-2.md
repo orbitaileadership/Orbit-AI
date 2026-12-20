@@ -104,4 +104,49 @@ None planned, so this PR is safe. Login and signup change only through shared to
 
 ## Rounds
 
-_None yet._
+### Round 1: 2026-12-19, `198543d`
+
+**Verdict: CHANGES_REQUESTED.** Two small fixes, then the tester's retest.
+
+Checklist item 8 is amended by the feature session: course badge letters are no longer exempt and must be 16px or more. They now are.
+
+Problems:
+
+1. `components/folder-activity.tsx:238` — the confirm button for dangerous folder actions (such as delete) is still `bg-danger text-white`, which is 2.52:1 in dark mode (item 4). `main` has the same problem, but this PR fixed the other three buttons of this kind and missed this one. Done when it uses `text-surface-000` like them.
+2. `components/sidebar-section.tsx:41` — `has-[[role=menu]]:overflow-visible` fixes the clipped chat menu, which the tester marked as not caused by this PR. It is #145's finding CHAT-3, and `components/sidebar-section.chat-audit.test.tsx` still lists it as an open bug with `it.fails`, so that test would now be wrong. Done when the class is removed and the bug is left to #145 (`min-w-0` may stay if the bigger text needs it).
+
+Suggestions, not blocking:
+
+- `app/design-tokens.test.ts:84` — the guard misses `font:10px/1 x` (no space after the colon), `font-size:small` and `zoom:.9`. The course stylesheets are minified, so the first is a realistic slip. None is in the source today.
+
+Items:
+
+| Items | Result |
+|---|---|
+| 1, 2, 3 | Met: token diff read, light blocks identical, no new hex in course styles |
+| 4 | Not met: problem 1. All token pairs pass |
+| 5 | Met by tokens and by source for the two fixed fields; retest to confirm in the browser |
+| 6, 7, 9, 10 | Met: guard test and tester measurements |
+| 8 | Met as amended; retest to confirm badges and file tiles in the browser |
+| 11, 12, 13 | Met: tester measurements and component tests. Cause was a shrinkable flex child; now `shrink-0` with logos inside the box |
+| 14, 15 | Waiting for the retest (Gemini message box, saved quizzes, "Archive" on phone). "Failed to fetch" and the off-screen error are deferred to PR 3; phone month view and green course colours to PR 4 |
+| 16, 17 | Met: admin usable; per-AI colour values unchanged |
+| 18, 19 | Met: no route, auth or data code changed; labels and roles kept |
+| 20 | Met: temporary `text-[11px]`, `font:600 10px/1`, `0.8rem` and a lighter `--ink-subtle` each failed the test (run on a copy) |
+| 21 | Met: `sidebar-contrast.test.ts` unchanged and passing |
+| 22 | Lint and tests pass. Typecheck and build: see below |
+| 23 | Not met: problem 2. No throwaway files or dependencies |
+| 24 | Due after PASS |
+
+Overlap with #145: local branches `feature/145-student-audit-3` and `-5a` both merge with this one without conflicts. The only functional overlap is problem 2.
+
+Safeguards: met. No secrets, logging, billing, model, config limit, auth or migration change.
+
+Checks run by the reviewer:
+
+- `npm run lint`: pass.
+- `npm test`: pass, 158 files, 1575 passed, 9 expected failures.
+- `npm run typecheck`: failed only in `.next/dev/types/routes.d.ts`, a generated file garbled while the tester's dev server was running. `tsc` without `.next/dev` passes.
+- `npm run build`: compiled, then stopped on the same generated file. Not verified here; rerun both with the dev server stopped.
+
+Human review: none needed. No "Needs a human" file is touched.
