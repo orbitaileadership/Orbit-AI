@@ -66,7 +66,7 @@ export function FolderBrowser({ userId, courseId, standaloneOnly = false, active
   const row = (folder: Folder) => {
     const pinned = Boolean(folder.pinned_at);
     return <div key={folder.id} className="group/row flex items-center rounded-xl transition-colors hover:bg-surface-200">
-      <button disabled={busy || disabled} className="flex min-w-0 flex-1 items-center gap-3 px-3 py-2 text-left text-[15px]" onClick={() => open(folder)}>
+      <button disabled={busy || disabled} className="flex min-w-0 flex-1 items-center gap-3 px-3 py-2 text-left text-[16px]" onClick={() => open(folder)}>
         <span className={pinned ? 'text-brand' : 'text-ink-muted'}><FolderIcon filled={pinned} /></span>
         <span className="truncate">{folder.name}</span>
       </button>
@@ -90,8 +90,8 @@ export function FolderBrowser({ userId, courseId, standaloneOnly = false, active
       {sections.pinned.map(row)}
       {sections.pinned.length > 0 && sections.recent.length > 0 && <div className="mx-3 my-1.5 border-t border-line" />}
       {sections.recent.map(row)}
-      {!shownFolders.length && !loading && <button disabled={busy || disabled} className="group/new flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-[15px] text-ink-muted transition hover:bg-surface-200 hover:text-ink" onClick={create}>
-        <span className="relative"><FolderIcon /><span className="absolute -bottom-1 -right-1 grid h-2.5 w-2.5 place-items-center rounded-full bg-surface-100 text-[10px] leading-none">+</span></span>
+      {!shownFolders.length && !loading && <button disabled={busy || disabled} className="group/new flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-[16px] text-ink-muted transition hover:bg-surface-200 hover:text-ink" onClick={create}>
+        <span className="relative"><FolderIcon /><span className="absolute -bottom-1 -right-1 grid h-3.5 w-3.5 place-items-center rounded-full bg-surface-100 text-xs leading-none">+</span></span>
         New folder
       </button>}
     </div>

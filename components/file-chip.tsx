@@ -23,17 +23,17 @@ export function FileChip({ name, kind, state, detail, onOpen, onRemove, wide }: 
   return (
     <div title={detail ?? name}
       className={`flex min-w-0 items-center gap-2.5 rounded-xl border px-2.5 py-1.5 text-left ${bad ? "border-danger/40 bg-danger-surface" : "border-line bg-surface-200"} ${wide ? "w-full" : "max-w-64"}`}>
-      <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg text-[10px] font-bold ${kind === "image" ? "bg-surface-300 text-ink-muted" : "bg-brand text-on-brand"}`}>
+      <span className={`grid h-8 min-w-8 shrink-0 place-items-center rounded-lg px-1.5 text-xs font-bold ${kind === "image" ? "bg-surface-300 text-ink-muted" : "bg-brand text-on-brand"}`}>
         {state === "uploading" ? <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" /> : kind === "image" ? "IMG" : ext}
       </span>
       {onOpen ? <button type="button" onClick={onOpen} aria-label={`Preview ${name}`} aria-describedby={statusId} className="min-w-0 flex-1 text-left hover:underline">
         <span className="block truncate text-xs font-medium text-ink">{name}</span>
-        <span aria-hidden="true" className={`block truncate text-[11px] ${bad ? "text-danger" : "text-ink-subtle"}`}>
+        <span aria-hidden="true" className={`block truncate text-xs ${bad ? "text-danger" : "text-ink-subtle"}`}>
           {statusText}
         </span>
       </button> : <span className="min-w-0 flex-1">
         <span className="block truncate text-xs font-medium text-ink">{name}</span>
-        <span aria-hidden="true" className={`block truncate text-[11px] ${bad ? "text-danger" : "text-ink-subtle"}`}>{statusText}</span>
+        <span aria-hidden="true" className={`block truncate text-xs ${bad ? "text-danger" : "text-ink-subtle"}`}>{statusText}</span>
       </span>}
       <span id={statusId} role="status" aria-live="polite" aria-atomic="true" className="sr-only">{name}: {statusText}</span>
       {onRemove && (

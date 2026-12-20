@@ -14,7 +14,7 @@ export function ProviderLogo({ provider, size = 24 }: { provider: ProviderId; si
   }
   return (
     <span aria-hidden className={`tile-${provider} grid place-items-center rounded-md font-semibold`}
-      style={{ width: size, height: size, fontSize: size * 0.55 }}>
+      style={{ width: size, height: size, fontSize: Math.max(16, size * 0.55) }}>
       {t.monogram}
     </span>
   );

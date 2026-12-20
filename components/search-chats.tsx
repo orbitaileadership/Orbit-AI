@@ -51,7 +51,7 @@ export function SearchChats({ open, onClose, chats, onOpen, onNew, appName }: {
             if (e.key === "ArrowUp") { e.preventDefault(); setAt((a) => Math.max(a - 1, 0)); }
             if (e.key === "Enter") { e.preventDefault(); pick(at); }
           }}
-          className="min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-ink-subtle" />
+          className="min-w-0 flex-1 bg-transparent text-[16px] outline-none placeholder:text-ink-subtle" />
         <button type="button" onClick={onClose} aria-label="Close" className="rounded-full px-2 py-0.5 text-ink-muted hover:bg-surface-300">✕</button>
       </div>
       <ul className="max-h-[60vh] overflow-y-auto p-2" role="listbox" aria-label="Matching chats">

@@ -153,7 +153,7 @@ export function GitHubDialog({ open, onClose, onPicked }: { open: boolean; onClo
                           <button type="button" onClick={() => void load(r.fullName)} disabled={busy}
                             className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-surface-200">
                             <span className="min-w-0 flex-1 truncate">{r.fullName}</span>
-                            {r.private && <span className="rounded-full bg-surface-300 px-2 text-[10px] text-ink-muted">private</span>}
+                            {r.private && <span className="rounded-full bg-surface-300 px-2 text-xs text-ink-muted">private</span>}
                           </button>
                         </li>
                       ))}

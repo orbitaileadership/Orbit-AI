@@ -103,7 +103,7 @@ export function VoiceButton({ onText, onError, hint, disabled, className = "" }:
           {Math.floor(secs / 60)}:{String(secs % 60).padStart(2, "0")}
         </span>
         <button type="button" onClick={() => stop()} aria-label="Stop recording and transcribe" title="Done"
-          className={`${base} bg-danger text-white hover:opacity-90`}>
+          className={`${base} bg-danger text-surface-000 hover:opacity-90`}>
           <span className="h-3 w-3 rounded-[2px] bg-current" />
         </button>
       </div>

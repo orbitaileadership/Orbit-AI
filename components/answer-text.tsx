@@ -38,12 +38,12 @@ export function AnswerText({ text, sources, final = true }: { text: string; sour
         ) : (
           p.web && p.source?.url ? (
             <a key={i} href={p.source.url} target="_blank" rel="noreferrer" title={p.source.label}
-              className="mx-0.5 inline-grid h-4 min-w-4 place-items-center rounded-full border border-line-strong px-1 align-[2px] font-sans text-[10px] font-semibold text-ink-muted no-underline hover:text-ink">
+              className="mx-0.5 inline-grid h-6 min-w-6 place-items-center rounded-full border border-line-strong px-1 font-sans text-xs font-semibold text-ink-muted no-underline hover:text-ink">
               W{p.n}
             </a>
           ) : (
             <sup key={i} title={p.source?.label}
-              className="mx-0.5 inline-grid h-4 min-w-4 place-items-center rounded-full bg-surface-300 px-1 align-[2px] font-sans text-[10px] font-semibold text-ink-muted">
+              className="mx-0.5 inline-grid h-6 min-w-6 place-items-center rounded-full bg-surface-300 px-1 font-sans text-xs font-semibold text-ink-muted">
               {p.web ? `W${p.n}` : p.n}
             </sup>
           )
@@ -69,7 +69,7 @@ function SourceGroup({ title, sources }: { title: string; sources: Source[] }) {
         {sources.map((s) => (
           <button key={tagOf(s)} type="button" onClick={() => setOpen(open === tagOf(s) ? null : tagOf(s))} aria-expanded={open === tagOf(s)}
             className={`flex max-w-full items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition ${open === tagOf(s) ? "border-line-strong bg-surface-300" : "border-line bg-surface-200 hover:bg-surface-300"}`}>
-            <span className="grid h-4 min-w-4 place-items-center rounded-full bg-surface-000 px-1 text-[10px] font-semibold">{s.kind === "web" ? `W${s.n}` : s.n}</span>
+            <span className="grid h-6 min-w-6 place-items-center rounded-full bg-surface-000 px-1 text-xs font-semibold">{s.kind === "web" ? `W${s.n}` : s.n}</span>
             <span className="truncate">{s.label}</span>
           </button>
         ))}

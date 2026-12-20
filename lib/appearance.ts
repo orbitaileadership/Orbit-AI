@@ -1,10 +1,10 @@
 // Appearance preferences (Settings → General). Saved on this device only, like the apps' own display settings,
 // and applied as attributes on <html> that app/globals.css reads:
-//   data-color  light | dark (absent = follow the system)     data-text  small | large (absent = medium)
+//   data-color  light | dark (absent = follow the system)     data-text  large (absent = medium)
 //   data-width  narrow | wide (absent = medium)                 data-motion reduced (absent = follow the system)
 export type Appearance = {
   theme: "system" | "light" | "dark";
-  text: "small" | "medium" | "large";
+  text: "medium" | "large"; // "small" was removed (16px minimum text); a saved "small" loads as medium
   width: "narrow" | "medium" | "wide";
   motion: "system" | "reduced";
 };
@@ -12,7 +12,7 @@ export const DEFAULT_APPEARANCE: Appearance = { theme: "system", text: "medium",
 const KEY = "orbit.appearance";
 
 const OPTIONS: { [K in keyof Appearance]: readonly Appearance[K][] } = {
-  theme: ["system", "light", "dark"], text: ["small", "medium", "large"], width: ["narrow", "medium", "wide"], motion: ["system", "reduced"],
+  theme: ["system", "light", "dark"], text: ["medium", "large"], width: ["narrow", "medium", "wide"], motion: ["system", "reduced"],
 };
 
 export function loadAppearance(): Appearance {
@@ -41,6 +41,6 @@ export function saveAppearance(a: Appearance) {
 /** Runs in <head> before the page paints, so a saved theme never flashes the system one first. */
 export const APPEARANCE_BOOT_SCRIPT = `try{var a=JSON.parse(localStorage.getItem(${JSON.stringify(KEY)})||"{}"),r=document.documentElement;`
   + `if(a.theme==="light"||a.theme==="dark")r.setAttribute("data-color",a.theme);`
-  + `if(a.text==="small"||a.text==="large")r.setAttribute("data-text",a.text);`
+  + `if(a.text==="large")r.setAttribute("data-text","large");`
   + `if(a.width==="narrow"||a.width==="wide")r.setAttribute("data-width",a.width);`
   + `if(a.motion==="reduced")r.setAttribute("data-motion","reduced");}catch(e){}`;

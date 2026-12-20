@@ -297,7 +297,7 @@ export function VoiceMode({ open, onClose, appName, modelLabel, reply, onSend, o
         <div className="w-full space-y-3 text-center">
           {heard && <p className="text-sm text-ink-muted"><span className="text-ink-subtle">You: </span>{heard}</p>}
           {answer && (phase === "thinking" || phase === "speaking") && (
-            <p className="mx-auto line-clamp-4 max-w-lg text-[15px] leading-relaxed">{answer.length > 400 ? `…${answer.slice(-400)}` : answer}</p>
+            <p className="mx-auto line-clamp-4 max-w-lg text-[16px] leading-relaxed">{answer.length > 400 ? `…${answer.slice(-400)}` : answer}</p>
           )}
         </div>
       </div>
@@ -313,7 +313,7 @@ export function VoiceMode({ open, onClose, appName, modelLabel, reply, onSend, o
           )}
         </button>
         <button type="button" onClick={end} aria-label="End voice conversation" title="End"
-          className="grid h-14 w-14 place-items-center rounded-full bg-danger text-white hover:opacity-90">
+          className="grid h-14 w-14 place-items-center rounded-full bg-danger text-surface-000 hover:opacity-90">
           <svg viewBox="0 0 16 16" width="18" height="18" aria-hidden><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>
         </button>
       </div>

@@ -15,8 +15,8 @@ export function CourseChatTree({ courses, folders, chats, activeId, disabled, on
 }) {
   const courseIds = new Set(courses.map(c => c.id));
   const chatRow = (chat: TreeChat) => <div key={chat.id} className="group flex min-w-0 items-center rounded-lg hover:bg-surface-200 aria-[current=page]:bg-surface-300">
-    {renamingId === chat.id && onRenameCommit ? <input autoFocus defaultValue={chat.title} aria-label="Chat name" className="min-w-0 flex-1 rounded-lg bg-surface-000 px-2 py-1.5 text-[13px] outline-none ring-1 ring-brand" onBlur={e => onRenameCommit(chat.id, e.target.value)} onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }} /> :
-      <button disabled={disabled} type="button" aria-current={activeId === chat.id ? 'page' : undefined} onClick={() => onChat(chat)} title={chat.title} className="min-w-0 flex-1 truncate rounded-lg px-2 py-1.5 text-left text-[13px] aria-[current=page]:bg-surface-300">{chat.title || 'Untitled chat'}</button>}
+    {renamingId === chat.id && onRenameCommit ? <input autoFocus defaultValue={chat.title} aria-label="Chat name" className="min-w-0 flex-1 rounded-lg bg-surface-000 px-2 py-1.5 text-xs outline-none ring-1 ring-brand" onBlur={e => onRenameCommit(chat.id, e.target.value)} onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }} /> :
+      <button disabled={disabled} type="button" aria-current={activeId === chat.id ? 'page' : undefined} onClick={() => onChat(chat)} title={chat.title} className="min-w-0 flex-1 truncate rounded-lg px-2 py-1.5 text-left text-xs aria-[current=page]:bg-surface-300">{chat.title || 'Untitled chat'}</button>}
     {renderChatAction?.(chat)}
   </div>;
   return <SidebarSection storageKey={storageKey} title="Courses">
@@ -33,7 +33,7 @@ export function CourseChatTree({ courses, folders, chats, activeId, disabled, on
             {sections.map(section => {
               const sectionChats = chats.filter(c => c.projectId === course.id && c.sectionFolderId === section.id);
               return <details key={section.id} className="group/section-tree" open>
-                <summary className="flex cursor-pointer list-none items-center gap-1 rounded-lg px-2 py-1.5 text-[13px] hover:bg-surface-200 [&::-webkit-details-marker]:hidden">
+                <summary className="flex cursor-pointer list-none items-center gap-1 rounded-lg px-2 py-1.5 text-xs hover:bg-surface-200 [&::-webkit-details-marker]:hidden">
                   <span aria-hidden className="text-ink-subtle transition group-open/section-tree:rotate-90">›</span>
                   <FolderIcon /><button type="button" disabled={disabled} title={section.name} onClick={e => { e.preventDefault(); onSection(section, course); }} className="min-w-0 flex-1 truncate text-left">{section.name}</button>
                   {sectionChats.length > 0 && <small className="text-ink-subtle">{sectionChats.length}</small>}

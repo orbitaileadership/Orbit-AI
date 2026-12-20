@@ -99,11 +99,11 @@ export function LandingPage() {
               {INSTITUTIONS.map((s) => (
                 <li key={s.id} className="flex flex-col items-center gap-2.5">
                   <SchoolLogo school={s} size={80} className="shadow-card" />
-                  <span className="max-w-[9rem] text-xs leading-4 text-ink-muted">{s.name}</span>
+                  <span className="max-w-[9rem] text-xs leading-5 text-ink-muted">{s.name}</span>
                 </li>
               ))}
             </ul>
-            <p className="mt-6 text-[11px] text-ink-subtle">Any other email works too. Orbit AI isn&apos;t affiliated with or endorsed by these schools.</p>
+            <p className="mt-6 text-xs text-ink-subtle">Any other email works too. Orbit AI isn&apos;t affiliated with or endorsed by these schools.</p>
           </div>
         </section>
         <section aria-label="Why Orbit AI" className="mx-auto max-w-6xl px-5 py-16 sm:px-8">

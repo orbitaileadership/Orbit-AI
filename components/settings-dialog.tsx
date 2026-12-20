@@ -41,7 +41,7 @@ function Row({ title, description, children }: { title: string; description?: Re
   return (
     <div className="flex flex-col gap-3 border-b border-line py-5 last:border-b-0 sm:flex-row sm:items-center sm:justify-between sm:gap-8">
       <div className="min-w-0">
-        <p className="text-[15px]">{title}</p>
+        <p className="text-[16px]">{title}</p>
         {description && <p className="mt-1 text-sm leading-5 text-ink-muted">{description}</p>}
       </div>
       <div className="shrink-0">{children}</div>
@@ -244,7 +244,7 @@ export function SettingsDialog({ open, tab: initialTab, onClose, email, appName,
               <span className="sr-only">Search settings</span>
               <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-subtle"><circle cx="9" cy="9" r="5.5" fill="none" stroke="currentColor" strokeWidth="1.5" /><path d="M13 13l4 4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>
               <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search"
-                className="w-full rounded-xl border border-line bg-surface-000 py-2 pl-9 pr-3 text-sm outline-none focus:border-line-strong" />
+                className="w-full rounded-xl border border-line bg-surface-000 py-2 pl-9 pr-3 text-sm outline-none focus:border-brand focus:ring-1 focus:ring-brand" />
             </label>
             <button type="button" onClick={onClose} aria-label="Close settings" className="grid h-9 w-9 place-items-center rounded-xl text-ink-muted hover:bg-surface-200 sm:hidden">
               <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>
@@ -255,7 +255,7 @@ export function SettingsDialog({ open, tab: initialTab, onClose, email, appName,
               <div key={g.group} className="flex gap-1 sm:mb-5 sm:block">
                 <p className="hidden px-3 pb-1.5 text-xs font-medium text-ink-subtle sm:block">{g.group}</p>
                 {g.items.map((i) => {
-                  const cls = `flex shrink-0 items-center gap-3 whitespace-nowrap rounded-xl px-3 py-2 text-left text-[15px] transition sm:w-full ${tab === i.key ? "bg-surface-300 font-medium text-ink" : "text-ink-muted hover:bg-surface-200 hover:text-ink"}`;
+                  const cls = `flex shrink-0 items-center gap-3 whitespace-nowrap rounded-xl px-3 py-2 text-left text-[16px] transition sm:w-full ${tab === i.key ? "bg-surface-300 font-medium text-ink" : "text-ink-muted hover:bg-surface-200 hover:text-ink"}`;
                   if (i.key === "analytics") return <a key={i.key} href="/admin/analytics" className={cls}>{i.icon}{i.label}</a>;
                   if (i.key === "plugins") return <button key={i.key} type="button" onClick={() => { onClose(); onPlugins?.(); }} className={cls}>{i.icon}{i.label}<span aria-hidden className="ml-auto hidden text-ink-subtle sm:inline">↗</span></button>;
                   const key = i.key;
@@ -287,7 +287,7 @@ export function SettingsDialog({ open, tab: initialTab, onClose, email, appName,
                 </Row>
                 <Row title="Chat text size">
                   <Segmented label="Chat text size" value={look.text} onChange={(v) => setAppearance("text", v)}
-                    options={[{ value: "small", label: "Small" }, { value: "medium", label: "Medium" }, { value: "large", label: "Large" }]} />
+                    options={[{ value: "medium", label: "Medium" }, { value: "large", label: "Large" }]} />
                 </Row>
                 <Row title="Chat width" description="Maximum width of the conversation and the message box.">
                   <Segmented label="Chat width" value={look.width} onChange={(v) => setAppearance("width", v)}
@@ -482,7 +482,7 @@ export function SettingsDialog({ open, tab: initialTab, onClose, email, appName,
                       <>
                         <span className="self-center text-sm text-ink-muted">Delete all {memories.length}?</span>
                         <button type="button" onClick={() => setConfirmClear(false)} className={secondary}>Cancel</button>
-                        <button type="button" onClick={forgetAll} className="rounded-full bg-danger px-4 py-2 text-sm font-medium text-white">Delete all</button>
+                        <button type="button" onClick={forgetAll} className="rounded-full bg-danger px-4 py-2 text-sm font-medium text-surface-000">Delete all</button>
                       </>
                     ) : (
                       <button type="button" onClick={() => setConfirmClear(true)} className="text-sm text-ink-muted underline underline-offset-[3px] hover:text-danger">Delete all memories</button>

@@ -199,7 +199,7 @@ export function CourseHub(p: HubProps) {
       <aside id="hub-navigation" className={`hub-sidebar ${menu ? 'is-open' : ''}`}>
         <button className="hub-new" disabled={busy} onClick={() => { setMenu(false); p.onImport(); }}><HubIcon name="plus" size={23} />New course</button>
         <nav aria-label="Academic hub">{([{ id: 'home', label: 'Dashboard', icon: 'home' }, { id: 'week', label: 'Calendar', icon: 'calendar' }, { id: 'library', label: 'All courses', icon: 'book' }] as const).map(n => <button key={n.id} disabled={busy} aria-current={!course && view === n.id ? 'page' : undefined} onClick={() => home(n.id)}><HubIcon name={n.icon} size={19} />{n.label}{n.id === 'library' && <span className="hub-count">{courses.length}</span>}</button>)}</nav>
-        <div className="hub-sidebar-title">Your courses</div><nav aria-label="Your courses">{courses.map(c => <button key={c.id} disabled={busy} aria-current={course?.id === c.id ? 'page' : undefined} onClick={() => pick(c.id)} title={c.name}><CourseBadge course={c} size={24} /><span className="hub-grow">{c.name}</span></button>)}</nav>
+        <div className="hub-sidebar-title">Your courses</div><nav aria-label="Your courses">{courses.map(c => <button key={c.id} disabled={busy} aria-current={course?.id === c.id ? 'page' : undefined} onClick={() => pick(c.id)} title={c.name}><CourseBadge course={c} size={32} /><span className="hub-grow">{c.name}</span></button>)}</nav>
         {!courses.length && !p.loading && <p className="hub-sidebar-empty">Your courses will appear here.</p>}
       </aside>
       <main className="hub-main" aria-busy={p.loading}>
@@ -218,7 +218,7 @@ export function CourseHub(p: HubProps) {
             {view === 'library' && archived.length > 0 && <section className="hub-panel hub-archived" aria-labelledby="archived-courses-title">
               <div className="hub-section-heading"><div><h2 id="archived-courses-title">Archived courses</h2><p>Hidden from your active lists. Nothing in them was deleted.</p></div><span className="hub-count">{archived.length}</span></div>
               <ul className="hub-archived-list">{archived.map(c => <li key={c.id} className="hub-archived-row">
-                <CourseBadge course={c} size={32} />
+                <CourseBadge course={c} size={36} />
                 <div className="hub-grow"><button type="button" className="hub-archived-name" disabled={busy} onClick={() => pick(c.id)}>{c.name}</button><small>{[c.course_data?.term, archivedOn(c.archived_at)].filter(Boolean).join(' · ')}</small></div>
                 <RestoreCourse course={c} label="Restore" disabled={busy} onRestore={restore(c)} />
               </li>)}</ul>

@@ -74,7 +74,7 @@ function PreviewContent({ fileId, onClose }: { fileId: string; onClose: () => vo
       className="flex h-[calc(100dvh-1rem)] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-line bg-surface-100 text-ink shadow-menu sm:h-[min(92dvh,1040px)]">
       <header className="flex min-h-16 items-center gap-3 border-b border-line px-3 sm:px-5">
         <div className="min-w-0 flex-1">
-          <p className="text-[11px] font-medium uppercase tracking-wide text-ink-subtle">Document preview</p>
+          <p className="text-xs font-medium uppercase tracking-wide text-ink-subtle">Document preview</p>
           <h2 className="truncate text-sm font-semibold sm:text-base">{preview?.name ?? "Opening file…"}</h2>
         </div>
         <button type="button" className="rounded-full border border-line px-3 py-1.5 text-sm hover:bg-surface-200" onClick={() => void download()}>Download</button>

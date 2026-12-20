@@ -16,10 +16,10 @@ function initials(name: string) {
   return name.split(/\s+/).filter(w => /^[A-Za-z]/.test(w) && !/^(to|of|and|the|in|for)$/i.test(w)).slice(0, 2).map(w => w[0]).join('').toUpperCase() || '·';
 }
 
-export function CourseBadge({ course, size = 28 }: { course: Pick<Course, 'id' | 'name'>; size?: number }) {
+export function CourseBadge({ course, size = 32 }: { course: Pick<Course, 'id' | 'name'>; size?: number }) {
   const c = courseColor(course.id);
   return <span aria-hidden className="grid shrink-0 place-items-center rounded-lg font-semibold text-ink"
-    style={{ width: size, height: size, fontSize: size * 0.38, background: `color-mix(in srgb, ${c} 22%, transparent)`, boxShadow: `inset 0 0 0 1px color-mix(in srgb, ${c} 45%, transparent)` }}>{initials(course.name)}</span>;
+    style={{ width: size, height: size, fontSize: Math.max(16, size * 0.38), background: `color-mix(in srgb, ${c} 22%, transparent)`, boxShadow: `inset 0 0 0 1px color-mix(in srgb, ${c} 45%, transparent)` }}>{initials(course.name)}</span>;
 }
 
 /** Whole days from today (local) to a YYYY-MM-DD date; negative = past. */
@@ -43,8 +43,8 @@ export function dueLabel(item: CourseItem, now = new Date()) {
 export function DateTile({ due, urgent }: { due: string | null; urgent?: boolean }) {
   if (!due) return <span aria-hidden className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-dashed border-line-strong text-sm text-ink-subtle">?</span>;
   const date = new Date(`${due}T12:00:00Z`);
-  return <span aria-hidden className={`flex h-11 w-11 shrink-0 flex-col items-center justify-center overflow-hidden rounded-xl border ${urgent ? 'border-danger/40 bg-danger-surface' : 'border-line bg-surface-000'}`}>
-    <span className={`text-[9px] font-semibold uppercase tracking-wider ${urgent ? 'text-danger' : 'text-ink-muted'}`}>{new Intl.DateTimeFormat(undefined, { month: 'short', timeZone: 'UTC' }).format(date)}</span>
+  return <span aria-hidden className={`flex h-13 w-13 shrink-0 flex-col items-center justify-center overflow-hidden rounded-xl border ${urgent ? 'border-danger/40 bg-danger-surface' : 'border-line bg-surface-000'}`}>
+    <span className={`text-xs font-semibold leading-tight ${urgent ? 'text-danger' : 'text-ink-muted'}`}>{new Intl.DateTimeFormat(undefined, { month: 'short', timeZone: 'UTC' }).format(date)}</span>
     <span className="text-[17px] font-medium leading-none tabular-nums">{date.getUTCDate()}</span>
   </span>;
 }
@@ -54,7 +54,7 @@ export const STATUS_LABEL: Record<CourseItem['status'], string> = { todo: 'Not s
 
 export function StatusPill({ status }: { status: CourseItem['status'] }) {
   const tone = status === 'done' ? 'var(--viz-3)' : status === 'doing' ? 'var(--viz-1)' : 'var(--ink-subtle)';
-  return <span className="inline-flex items-center gap-1.5 rounded-full bg-surface-200 px-2 py-0.5 text-[11px] text-ink-muted">
+  return <span className="inline-flex items-center gap-1.5 rounded-full bg-surface-200 px-2 py-0.5 text-xs text-ink-muted">
     <span aria-hidden className="h-1.5 w-1.5 rounded-full" style={{ background: tone }} />{STATUS_LABEL[status]}
   </span>;
 }
@@ -82,7 +82,7 @@ export function courseProgress(course: Course) {
 
 export function ProgressBar({ course }: { course: Course }) {
   const p = courseProgress(course);
-  return <span className="flex items-center gap-2 text-[11px] tabular-nums text-ink-subtle">
+  return <span className="flex items-center gap-2 text-xs tabular-nums text-ink-subtle">
     <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-300" role="progressbar" aria-valuenow={p.pct} aria-valuemin={0} aria-valuemax={100} aria-label={`${course.name} progress`}>
       <span className="block h-full rounded-full transition-[width] duration-500" style={{ width: `${p.pct}%`, background: courseColor(course.id) }} />
     </span>

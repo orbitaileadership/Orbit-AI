@@ -13,7 +13,7 @@ const Chevron = () => (
 );
 /** The quiet pill the apps use for models that cost more ("Requires usage credits" in Claude). */
 const PremiumTag = () => (
-  <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-surface-200 px-1.5 py-0.5 text-[11px] font-medium text-ink-muted">
+  <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-surface-200 px-1.5 py-0.5 text-xs font-medium text-ink-muted">
     <svg viewBox="0 0 16 16" width="11" height="11" aria-hidden><circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" strokeWidth="1.3" /><path d="M8 7.2v3.6M8 5.1v.1" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>
     Uses more budget
   </span>
@@ -62,7 +62,7 @@ export function ModelMenu({ provider, app, value, onChange, disabled }: {
 
   const item = (m: ModelOption, index?: number) => (
     <button key={m.id} type="button" role="menuitemradio" aria-checked={m.id === value} onClick={() => pick(m.id)}
-      className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[15px] text-ink transition-colors hover:bg-surface-200 ${m.id === value ? "font-medium" : ""}`}>
+      className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[16px] text-ink transition-colors hover:bg-surface-200 ${m.id === value ? "font-medium" : ""}`}>
       <span className="truncate">{m.short}</span>
       {isPremium(m) && <PremiumTag />}
       <span className="ml-auto flex shrink-0 items-center">
@@ -73,7 +73,7 @@ export function ModelMenu({ provider, app, value, onChange, disabled }: {
   const subRow = (key: Exclude<Sub, null>, label: string, note?: string) => (
     <button type="button" role="menuitem" aria-haspopup="menu" aria-expanded={sub === key}
       onClick={() => setSub(sub === key ? null : key)} onMouseEnter={() => { if (wide) setSub(key); }}
-      className={`flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-[15px] text-ink transition-colors hover:bg-surface-200 ${sub === key ? "bg-surface-200" : ""}`}>
+      className={`flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-[16px] text-ink transition-colors hover:bg-surface-200 ${sub === key ? "bg-surface-200" : ""}`}>
       {label}
       {note && <span className="ml-auto truncate text-sm text-ink-subtle">{note}</span>}
       <span className={note ? "" : "ml-auto"}><Chevron /></span>
@@ -87,7 +87,7 @@ export function ModelMenu({ provider, app, value, onChange, disabled }: {
   const flyoutPos = "right-full bottom-0 mr-1.5 origin-bottom-right";
 
   return (
-    <div ref={root} className="relative">
+    <div ref={root} className="sm:relative">
       <button type="button" onClick={() => { setOpen((o) => !o); setSub(null); }} disabled={disabled} aria-haspopup="menu" aria-expanded={open}
         className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium text-ink-muted transition hover:bg-surface-300 hover:text-ink disabled:opacity-50 ${open ? "bg-surface-300 text-ink" : ""}`}>
         {current?.short ?? "Model"}
@@ -97,7 +97,7 @@ export function ModelMenu({ provider, app, value, onChange, disabled }: {
       </button>
 
       {open && (
-        <div role="menu" className={`model-menu absolute z-40 w-72 rounded-2xl border border-line bg-composer p-1.5 shadow-menu ${panelPos}`}>
+        <div role="menu" className={`model-menu absolute z-40 w-80 rounded-2xl border border-line bg-composer p-1.5 shadow-menu ${panelPos}`}>
           {wide || !sub ? (
             <>
               {main.map((m, i) => item(m, i))}
