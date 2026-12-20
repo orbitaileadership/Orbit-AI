@@ -273,7 +273,7 @@ function Diagram({ w }: { w: DiagramWidget }) {
               className={`widget-step group w-full rounded-xl border bg-surface-000 px-3.5 py-2.5 text-left transition sm:w-auto sm:min-w-32 ${open === i ? "border-brand shadow-composer" : "border-line hover:border-line-strong"}`}
               style={{ animationDelay: `${i * 70}ms` }}>
               <span className="flex items-center gap-2">
-                <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full text-xs font-semibold text-white" style={{ background: SERIES[0] }}>{i + 1}</span>
+                <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-ink text-xs font-semibold text-surface-000">{i + 1}</span>
                 <span className="text-sm font-medium">{s.label}</span>
               </span>
               {s.detail && (open === i || down) && <span className="mt-1.5 block text-xs leading-5 text-ink-muted">{s.detail}</span>}

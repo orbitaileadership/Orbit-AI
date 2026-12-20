@@ -66,7 +66,7 @@ export function ToolsMenu(p: {
   const icon = "grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-surface-200";
 
   return (
-    <div ref={root} className="relative flex items-center gap-1">
+    <div ref={root} className="relative flex flex-wrap items-center gap-1 sm:flex-nowrap">
       <button type="button" onClick={toggleOpen} disabled={p.disabled} aria-haspopup="menu" aria-expanded={open} aria-label="Tools"
         className={`grid h-9 w-9 place-items-center rounded-full text-ink-muted transition hover:bg-surface-300 hover:text-ink disabled:opacity-50 ${open ? "bg-surface-300 text-ink" : ""}`}>
         <svg viewBox="0 0 16 16" width="18" height="18" aria-hidden className={`transition-transform ${open ? "rotate-45" : ""}`}>

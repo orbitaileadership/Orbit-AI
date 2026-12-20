@@ -16,10 +16,10 @@ function initials(name: string) {
   return name.split(/\s+/).filter(w => /^[A-Za-z]/.test(w) && !/^(to|of|and|the|in|for)$/i.test(w)).slice(0, 2).map(w => w[0]).join('').toUpperCase() || '·';
 }
 
-export function CourseBadge({ course, size = 28 }: { course: Pick<Course, 'id' | 'name'>; size?: number }) {
+export function CourseBadge({ course, size = 32 }: { course: Pick<Course, 'id' | 'name'>; size?: number }) {
   const c = courseColor(course.id);
   return <span aria-hidden className="grid shrink-0 place-items-center rounded-lg font-semibold text-ink"
-    style={{ width: size, height: size, fontSize: size * 0.38, background: `color-mix(in srgb, ${c} 22%, transparent)`, boxShadow: `inset 0 0 0 1px color-mix(in srgb, ${c} 45%, transparent)` }}>{initials(course.name)}</span>;
+    style={{ width: size, height: size, fontSize: Math.max(16, size * 0.38), background: `color-mix(in srgb, ${c} 22%, transparent)`, boxShadow: `inset 0 0 0 1px color-mix(in srgb, ${c} 45%, transparent)` }}>{initials(course.name)}</span>;
 }
 
 /** Whole days from today (local) to a YYYY-MM-DD date; negative = past. */

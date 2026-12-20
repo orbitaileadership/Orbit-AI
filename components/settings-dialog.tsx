@@ -244,7 +244,7 @@ export function SettingsDialog({ open, tab: initialTab, onClose, email, appName,
               <span className="sr-only">Search settings</span>
               <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-subtle"><circle cx="9" cy="9" r="5.5" fill="none" stroke="currentColor" strokeWidth="1.5" /><path d="M13 13l4 4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>
               <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search"
-                className="w-full rounded-xl border border-line bg-surface-000 py-2 pl-9 pr-3 text-sm outline-none focus:border-line-strong" />
+                className="w-full rounded-xl border border-line bg-surface-000 py-2 pl-9 pr-3 text-sm outline-none focus:border-brand focus:ring-1 focus:ring-brand" />
             </label>
             <button type="button" onClick={onClose} aria-label="Close settings" className="grid h-9 w-9 place-items-center rounded-xl text-ink-muted hover:bg-surface-200 sm:hidden">
               <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>

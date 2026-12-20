@@ -46,6 +46,8 @@ Part of #146. Baseline: `origin/main` at `eec22b8`.
    - admin-only files;
    - the known PR 11 leftovers: two in `app/signup/registration-form.tsx`, one in `components/auth-ui.tsx`.
 
+   **Round 2 note (updater, on the session's instruction):** the session overruled the first exception. The issue counts labels and badges, so course badge letters and monograms must be 16px or more too, and file tiles now show an icon. The guard test has no exemption for them and requires a proven floor for any size computed from a prop.
+
    A citation chip's number, count badges, usage labels and calendar text are **not** exempt. The test must not skip whole student folders.
 9. **The Small text setting** never shows text under 16px. Small, Medium and Large must still do something different from each other, or Small is removed and a saved `small` loads safely as Medium. No option may do nothing. *Proof:* unit test for saved `small`; tester measures the transcript at each setting, including after a reload.
 10. **Form fields** compute to at least 16px, so iPhones don't zoom in on focus. *Proof:* browser measurement of the composer, search, course, calendar and settings fields.

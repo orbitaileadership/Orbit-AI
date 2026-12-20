@@ -1376,13 +1376,16 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
         <div className={`chat-column relative mx-auto max-w-3xl py-2.5 pl-3 pr-3 transition ${theme.composerClass}`}>
           {mentionMenu}
           {(pendingChips || mentionChips) && <div className="px-2 pt-1">{mentionChips}{pendingChips}</div>}
-          <div className="flex items-center gap-1.5">
+          {/* Phones give the text its own row; from sm up everything shares one row. */}
+          <div className="flex flex-wrap items-center gap-1.5 sm:flex-nowrap">
             {tools}
-            {textarea}
-            {modelMenu}
-            {voice}
-            {voiceChat}
-            {sendButton}
+            <div className="order-first flex min-w-0 basis-full px-1 sm:order-none sm:flex-1 sm:basis-0 sm:px-0">{textarea}</div>
+            <div className="ml-auto flex min-w-0 items-center gap-1.5">
+              {modelMenu}
+              {voice}
+              {voiceChat}
+              {sendButton}
+            </div>
           </div>
         </div>
       ) : (
@@ -1391,13 +1394,14 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
           {mentionChips}
           {pendingChips}
           {textarea}
-          <div className="mt-1 flex items-center gap-1.5">
+          <div className="mt-1 flex flex-wrap items-center gap-1.5">
             {tools}
-            <span className="flex-1" />
-            {modelMenu}
-            {voice}
-            {voiceChat}
-            {sendButton}
+            <div className="ml-auto flex min-w-0 items-center gap-1.5">
+              {modelMenu}
+              {voice}
+              {voiceChat}
+              {sendButton}
+            </div>
           </div>
         </div>
       )}

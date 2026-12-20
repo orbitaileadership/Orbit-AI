@@ -37,7 +37,7 @@
   /* Chat-theme slots (overridden per provider below). */
   --bubble: var(--surface-200);
   --composer: var(--surface-200);
-  --elev-composer: none;
+  --elev-composer: 0 0 transparent; /* not "none": it is combined with the focus ring below */
   --elev-menu: 0 12px 32px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.04);
   --font-ui-family: var(--font-geist-sans);
   --font-reply-family: var(--font-ui-family);
@@ -162,6 +162,8 @@
 /* Browsers and Tailwind shrink these below 16px by default. */
 @layer base {
   small, sub, sup { font-size: 1em; }
+  /* The default is half-strength text, which is under 4.5:1. */
+  ::placeholder { color: color-mix(in srgb, currentColor 72%, transparent); }
 }
 
 body {
@@ -208,7 +210,7 @@ option {
   --line: #383838; --line-strong: #4a4a4a;
   --ink: #ececec; --ink-muted: #b4b4b4; --ink-subtle: #8f8f8f;
   --brand: #ececec; --brand-strong: #ffffff; --on-brand: #0d0d0d; --ice: #ececec;
-  --bubble: #303030; --composer: #303030; --elev-composer: none;
+  --bubble: #303030; --composer: #303030; --elev-composer: 0 0 transparent;
   --elev-glow: none; --elev-focus: none;
   --font-ui-family: var(--font-inter);
 }
@@ -238,7 +240,7 @@ option {
   --line: #262626; --line-strong: #3b3b3b;
   --ink: #fcfcfc; --ink-muted: #a3a3a3; --ink-subtle: #7d7d7d;
   --brand: #fcfcfc; --brand-strong: #ffffff; --on-brand: #0f0f0f; --ice: #fcfcfc;
-  --bubble: #242424; --composer: #1f1f1f; --elev-composer: none;
+  --bubble: #242424; --composer: #1f1f1f; --elev-composer: 0 0 transparent;
   --elev-glow: none; --elev-focus: none;
   --font-ui-family: var(--font-geist-sans);
 }
@@ -366,13 +368,13 @@ option {
  */
 :root { --hl-kw: #ff7b72; --hl-str: #a5d6ff; --hl-num: #79c0ff; --hl-fn: #d2a8ff; --hl-com: #8b949e; --hl-type: #ffa657; --hl-attr: #7ee787; }
 @media (prefers-color-scheme: light) {
-  :root:not([data-color="dark"]) { --hl-kw: #cf222e; --hl-str: #0a3069; --hl-num: #0550ae; --hl-fn: #8250df; --hl-com: #6e7781; --hl-type: #953800; --hl-attr: #116329; }
+  :root:not([data-color="dark"]) { --hl-kw: #cf222e; --hl-str: #0a3069; --hl-num: #0550ae; --hl-fn: #8250df; --hl-com: #59636e; --hl-type: #953800; --hl-attr: #116329; }
   :root:not([data-color="dark"]) [data-theme="openai"] { --code-bg: #f9f9f9; --code-head: #f9f9f9; }
   :root:not([data-color="dark"]) [data-theme="google"] { --code-bg: #f0f4f9; --code-head: #e9eef6; }
   :root:not([data-color="dark"]) [data-theme="anthropic"] { --code-bg: #fdfcf9; --code-head: #f5f4ed; }
 }
 /* Same, when the student picked light in Settings → General. */
-  :root[data-color="light"] { --hl-kw: #cf222e; --hl-str: #0a3069; --hl-num: #0550ae; --hl-fn: #8250df; --hl-com: #6e7781; --hl-type: #953800; --hl-attr: #116329; }
+  :root[data-color="light"] { --hl-kw: #cf222e; --hl-str: #0a3069; --hl-num: #0550ae; --hl-fn: #8250df; --hl-com: #59636e; --hl-type: #953800; --hl-attr: #116329; }
   :root[data-color="light"] [data-theme="openai"] { --code-bg: #f9f9f9; --code-head: #f9f9f9; }
   :root[data-color="light"] [data-theme="google"] { --code-bg: #f0f4f9; --code-head: #e9eef6; }
   :root[data-color="light"] [data-theme="anthropic"] { --code-bg: #fdfcf9; --code-head: #f5f4ed; }
@@ -487,7 +489,7 @@ a.md-cite:hover { color: var(--ink); }
 @media (prefers-reduced-motion: reduce) { .orbit-hero-ring, .orbit-hero-badge, .orbit-hero-busy .orbit-hero-core { animation: none; } }
 /* Orbit send / accent button. Unlayered, so its readable icon colour wins over a text-white class. */
 .orbit-send { background: var(--brand); color: var(--on-brand); }
-.orbit-composer:focus-within { box-shadow: var(--elev-composer), 0 0 0 4px color-mix(in srgb, var(--brand) 12%, transparent); }
+.orbit-composer:focus-within { box-shadow: var(--elev-composer), 0 0 0 2px var(--brand); }
 
 /* Per-app wait states (components/pending-indicator.tsx). */
 @keyframes chatgpt-dot { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(0.72); opacity: 0.55; } }

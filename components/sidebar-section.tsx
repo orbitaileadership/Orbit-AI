@@ -37,7 +37,7 @@ export function SidebarSection({ title, storageKey, action, actionVisible = fals
         {action && <span className={`flex shrink-0 items-center transition ${actionVisible ? "" : "md:opacity-0 md:group-hover/section:opacity-100 md:focus-within:opacity-100"}`}>{action}</span>}
       </div>
       <div id={id} className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out ${open ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"}`}>
-        <div className="min-h-0 overflow-hidden">{children}</div>
+        <div className="min-h-0 min-w-0 overflow-hidden has-[[role=menu]]:overflow-visible">{children}</div>
       </div>
     </section>
   );

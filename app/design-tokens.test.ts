@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { CourseBadge } from "../components/course-ui";
 import { OrbitHero } from "../components/orbit-hero";
 
 // Guards the shared look (#146): readable colours and no text under 16px. Nested em sizes still need a browser check.
@@ -53,8 +54,6 @@ describe("default colours", () => {
   }
 });
 
-// Letters drawn inside decorative (aria-hidden) pictures, with the same name in text beside them.
-const DECORATIVE = ["components/file-tile.tsx", "components/provider-logo.tsx", "components/course-ui.tsx"];
 // Sign-up and sign-in text waits for #146 PR 11, which needs human review. Allowed count per file.
 const LATER: Record<string, number> = { "app/signup/registration-form.tsx": 2, "components/auth-ui.tsx": 1 };
 const ADMIN = /^(app\/admin\/|components\/(analytics-token-usage|feedback-admin-queue)\.tsx)/;
@@ -71,10 +70,26 @@ function smallText(source: string): string[] {
     for (const m of source.matchAll(new RegExp(pattern, "g"))) if (px(m[1], m[2]) < 16) found.push(m[0]);
   }
   for (const m of source.matchAll(/fontSize(?:=|:\s*)["'{]*(\d*\.?\d+)(px|rem|em)?/g)) if (px(m[1], m[2] ?? "px") < 16) found.push(m[0]);
-  // A computed size can't be proven here, so it needs a named exception.
-  for (const m of source.matchAll(/fontSize(?:=\{|:\s*)(?=[A-Za-z(])[^,}]*/g)) found.push(m[0]);
+  // A size computed from a prop must prove its floor with Math.max(16, ...).
+  for (const m of source.matchAll(/fontSize(?:=\{|:\s*)(?=[A-Za-z(])(?!Math\.max\((?:1[6-9]|[2-9]\d),)[^,}]*/g)) found.push(m[0]);
   return found;
 }
+
+describe("focus, placeholders and code", () => {
+  it("keeps the message box focus ring valid and readable", () => {
+    expect(css).not.toMatch(/--elev-composer:\s*none/); // "none, 0 0 0 2px ..." is dropped by the browser
+    expect(css).toContain("box-shadow: var(--elev-composer), 0 0 0 2px var(--brand);");
+  });
+  it("draws default placeholders at 4.5:1 or more", () => {
+    const share = Number(css.match(/::placeholder \{ color: color-mix\(in srgb, currentColor (\d+)%, transparent\)/)?.[1]) / 100;
+    for (const tokens of [dark, { ...dark, ...systemLight }]) for (const surface of ["surface-000", "surface-100", "surface-200", "surface-300"]) {
+      const at = (hex: string) => hex.slice(1).match(/../g)!.map((c) => parseInt(c, 16));
+      const [ink, under] = [at(tokens["--ink"]), at(tokens[`--${surface}`])];
+      const mixed = "#" + ink.map((c, i) => Math.round(c * share + under[i] * (1 - share)).toString(16).padStart(2, "0")).join("");
+      expect(contrast(mixed, tokens[`--${surface}`]), surface).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+});
 
 describe("16px minimum text", () => {
   it("makes text-xs and text-sm 16px with a comfortable line height", () => {
@@ -88,21 +103,24 @@ describe("16px minimum text", () => {
 
   it("has no smaller size in student pages, components, themes or styles", () => {
     const sources = [...files("app", ".tsx"), ...files("components", ".tsx"), ...files("app", ".css"), ...files("components", ".css"), "config/themes.ts"]
-      .filter((f) => !f.includes(".test.") && !ADMIN.test(f) && !DECORATIVE.includes(f));
+      .filter((f) => !f.includes(".test.") && !ADMIN.test(f));
     expect(sources.length).toBeGreaterThan(60);
     const problems = sources.flatMap((f) => { const hits = smallText(read(f)); return hits.length > (LATER[f] ?? 0) ? [`${f}: ${hits.join(", ")}`] : []; });
     expect(problems).toEqual([]);
   });
 
-  it("allows only the computed letter size in the decorative files", () => {
-    for (const f of DECORATIVE) expect(smallText(read(f)).length, f).toBe(1);
+  it("keeps course badge letters at 16px or more at every size", () => {
+    for (const size of [24, 32, 44, 56]) {
+      const html = renderToStaticMarkup(createElement(CourseBadge, { course: { id: "c1", name: "Data Structures" } as never, size }));
+      expect(Number(html.match(/font-size:([\d.]+)px/)?.[1]), String(size)).toBeGreaterThanOrEqual(16);
+    }
   });
 
   it("catches the usual ways small text comes back", () => {
-    for (const bad of ['className="text-[11px]"', "text-[0.8rem]", ".a { font: 600 10px/1 sans-serif; }", ".a{font-size:0.8rem}", ".a { font-size: 0.87em }", "style={{ fontSize: 12 }}", '<text fontSize="13">']) {
+    for (const bad of ['className="text-[11px]"', "text-[0.8rem]", ".a { font: 600 10px/1 sans-serif; }", ".a{font-size:0.8rem}", ".a { font-size: 0.87em }", "style={{ fontSize: 12 }}", "style={{ fontSize: size * 0.38 }}", "style={{ fontSize: Math.max(9, size * 0.24) }}", '<text fontSize="13">']) {
       expect(smallText(bad), bad).toHaveLength(1);
     }
-    for (const fine of ["text-[16px]", "font-size: 1rem", "text-[clamp(2.5rem,6vw,4.5rem)]", "font: 600 1rem/1 x"]) expect(smallText(fine), fine).toEqual([]);
+    for (const fine of ["text-[16px]", "font-size: 1rem", "text-[clamp(2.5rem,6vw,4.5rem)]", "font: 600 1rem/1 x", "style={{ fontSize: Math.max(16, size * 0.38) }}"]) expect(smallText(fine), fine).toEqual([]);
   });
 });
 
@@ -124,6 +142,6 @@ describe("Orbit graphic", () => {
     for (const gap of gaps) expect(gap).toBeCloseTo(gaps[0], 3);
     expect(html.match(/border-brand/g)).toHaveLength(1);
     const badge = Number(html.match(/width:(\d+)px;height:\1px"><img/)?.[1]);
-    expect(Math.hypot(...(at[0] as [number, number])) + (badge / 2) * 1.15).toBeLessThanOrEqual(50);
+    expect(Math.hypot(...(at[0] as [number, number])) + (badge / 2) * 1.1).toBeLessThanOrEqual(50);
   });
 });

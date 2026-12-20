@@ -49,7 +49,7 @@ export function AppRail({ active, busy, onOrbit, onProvider, account, dots = {} 
   const marker = (on: boolean) => <span aria-hidden className={`absolute -left-4 top-1/2 w-1 -translate-y-1/2 rounded-r-full bg-ink transition-all duration-200 ${on ? "h-6 opacity-100" : "h-2 opacity-0 group-hover:opacity-60"}`} />;
   const label = (on: boolean) => `text-xs ${on ? "font-semibold text-ink" : "text-ink-subtle group-hover:text-ink-muted"}`;
   return (
-    <nav aria-label="AI apps" className="hidden w-[76px] shrink-0 flex-col items-center gap-3 border-r border-line bg-surface-100 py-4 md:flex">
+    <nav aria-label="AI apps" className="hidden w-[76px] shrink-0 flex-col items-center gap-3 border-r border-line bg-surface-100 py-4 md:flex [@media(max-height:35rem)]:gap-1 [@media(max-height:35rem)]:py-2">
       <Image src="/brand/orbit-mark.png" alt="Orbit AI" width={32} height={32} className="logo-mono mb-3 h-8 w-8 object-contain" />
       <button onClick={onOrbit} disabled={busy && active !== "orbit"} aria-pressed={active === "orbit"} title="Orbit mode"
         className="group flex flex-col items-center gap-1 disabled:cursor-not-allowed disabled:opacity-50">
