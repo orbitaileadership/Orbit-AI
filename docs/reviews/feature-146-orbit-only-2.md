@@ -150,3 +150,22 @@ Checks run by the reviewer:
 - `npm run build`: compiled, then stopped on the same generated file. Not verified here; rerun both with the dev server stopped.
 
 Human review: none needed. No "Needs a human" file is touched.
+
+### Round 2: 2026-12-20, `d85c629`
+
+**Verdict: PASS.**
+
+- Round 1 problem 1 fixed: `components/folder-activity.tsx:238` uses `text-surface-000`.
+- Round 1 problem 2 fixed: the menu override is gone from `components/sidebar-section.tsx`; the bug stays with #145 (CHAT-3).
+- The guard test now also catches `font:10px/1 x`, `font-size:small` and `zoom:.9`, each with its own case.
+- Nothing else changed since `198543d`. The tester's round 2 found no open bugs, which closes items 4, 5, 8, 14, 15 and 23.
+
+Deferred by the feature session, not blocking: "Failed to fetch" and the off-screen error (PR 3), phone month view and green course colours (PR 4), weak greys in the old provider themes (PR 10), three sign-up and sign-in text sizes (PR 11).
+
+Not checked: real phones, live-model flashcards and connected accounts. The dangerous folder action button was checked with a test button, not the real card.
+
+Checks run by the reviewer, with no dev server running: lint, typecheck and build pass. Tests pass: 158 files, 1575 passed, 9 expected failures.
+
+Still to do before auto-merge: the handoff entry and PR description (item 24).
+
+Human review: none needed.

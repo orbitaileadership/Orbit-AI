@@ -136,3 +136,31 @@ Result covers size, contrast, sideways scroll, clipping, overlap and reachable c
 - Reduced motion inside the vote panel (same CSS rules as the empty chat).
 
 No test files were added or changed. The test scripts and all screenshots are in the session scratchpad (`tester2`, `pr2-shots`), outside the repo. The dev server is stopped.
+
+## Round 2
+
+**No new bugs found.** Code at `d85c629`, same setup, port 3047. Every bug that was to be fixed in this PR is fixed.
+
+| Round 1 bug | Result | Measured |
+|---|---|---|
+| 1. Gemini message box | Fixed | 317px wide at 375px (was 38px), 262px at 320px. Long text with a 135-letter word wraps and scrolls inside the box |
+| 2. Saved quizzes on phone | Fixed | Name column 229px (was 28px), full name shown, buttons below, light and dark |
+| 3. Course badges | Fixed | 16px in the sidebar and archived list, 16.72px on cards |
+| 4. Focus | Fixed | 2px blue ring on the Orbit message box; blue border and ring on Settings search, light and dark |
+| 5. Failed send off screen, "Failed to fetch" | Deferred to PR 3 | Not retested |
+| 6. File type letters | Fixed | Now an icon |
+| 7. Placeholders, code comments, diagram numbers | Fixed | None under 4.5:1 in the Orbit look. Light code comments are now `#59636e`. Diagram numbers are white on black in light and black on white in dark at 1280 |
+| 8. "Archive chat" wrapping | Fixed | One line, "Archive", on phone; "Archive chat" on desktop |
+| 9. Phone month view | Deferred to PR 4 | Not retested |
+| 10. Tall dashboard boxes | Fixed | Each box is as tall as its content (248, 224 and 362px on desktop) |
+| 11. Chat "…" menu cut off | Expected | Tracked as #145 CHAT-3 |
+| 12. Account button on short windows | Fixed | Fully in view at 1280×500 |
+
+Also checked:
+
+- **"Quiz me" chip:** in ChatGPT, Claude, Gemini and Grok at 375px, light and dark, the chip, Send and every other button stay inside the box and can be clicked, empty and with long text.
+- **Larger logos:** a true circle, nothing clipped and no logo touching another or the centre through a full turn (72 steps). Empty chat: 375×812, 375×600, 1280×800 and 1280×500, light and dark. Vote panel, voting and decided: 375×812 light, 1280×800 and 375×600 dark. The closest gap to the centre is 4.3px in the empty chat and 1.2px for the chosen lead in the vote panel.
+- **Dangerous folder action button:** the real card can't be reached with demo replies. A test button with the same classes passed 4.5:1 in all four provider themes, light and dark.
+- **Sweep:** Orbit chat, charts and quiz widgets (phone only), the four provider chats, menus, search, archived chats, Settings tabs (1280×800 light, 375×812 dark), and every course screen from round 1 (1280×800 dark, 375×812 light). No text under 16px except KaTeX sub-parts. No sideways page scroll. No Orbit text under 4.5:1 apart from disabled controls. Weak greys in the old provider themes remain for PR 10.
+
+Not repeated: public and admin pages, connector dialogs, zoom, offline and access checks. No tests added. Screenshots replaced, dev server stopped.
