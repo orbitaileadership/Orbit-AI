@@ -293,7 +293,7 @@ Every paid call reserves first, then calls, then records the real cost (`lib/bil
 | Dictation | `transcription` | No. 5 minutes at most (`config/voice.ts:9`), the allowance, and 12 a minute (`app/api/transcribe/route.ts:22`) |
 | Read aloud | `speech` | No. 600 characters a request (`config/voice.ts:20`) and the allowance |
 
-**Wolfram** has its own route, which takes no lease today (`app/api/plugins/public/route.ts:14-27`). PR 8 makes both screens send the reply ID, and refuses a Wolfram call without one. The server looks up the reply. It must belong to the student. If it is in an Orbit chat, it must be waiting for that exact Wolfram call, and the route takes the same lease and $0.15 check. Its ledger ID is made from the reply ID and the call ID, so it can't run twice. Several Wolfram calls run one at a time.
+**Wolfram** has its own route, which takes no lease today (`app/api/plugins/public/route.ts:14-24`). PR 8 makes both screens send the reply ID, and refuses a Wolfram call without one. The server looks up the reply. It must belong to the student. If it is in an Orbit chat, it must be waiting for that exact Wolfram call, and the route takes the same lease and $0.15 check. Its ledger ID is made from the reply ID and the call ID, so it can't run twice. Several Wolfram calls run one at a time.
 
 **Retries.** Each ledger request ID is unique, so the same call can't be reserved twice. A search reuses one ID per question (`chat:278-279`), so a resend can't buy it again. A student's "Try again" is a new turn with new IDs.
 
