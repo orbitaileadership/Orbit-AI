@@ -1459,7 +1459,7 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
           </button>
         </div>
         <div className="px-3">
-          <button onClick={newChat} className={`group/new flex w-full items-center gap-3 px-3 py-2.5 text-left text-[15px] text-brand transition hover:bg-surface-200 hover:text-brand-strong ${theme.itemClass}`}>
+          <button onClick={newChat} className={`group/new flex w-full items-center gap-3 px-3 py-2.5 text-left text-[16px] text-brand transition hover:bg-surface-200 hover:text-brand-strong ${theme.itemClass}`}>
             {theme.newChatAccent ? (
               <span aria-hidden className="-ml-0.5 grid h-[22px] w-[22px] place-items-center rounded-full transition-transform group-hover/new:rotate-90">
                 <svg viewBox="0 0 16 16" width="12" height="12"><path d="M8 3v10M3 8h10" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
@@ -1471,19 +1471,19 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
             )}
             <span className="text-sidebar-new-chat group-hover/new:text-sidebar-new-chat-hover">New chat</span>
           </button>
-          <button onClick={() => { setSearchOpen(true); setSidebarOpen(false); }} className={`flex w-full items-center gap-3 px-3 py-2.5 text-left text-[15px] transition hover:bg-surface-200 ${theme.itemClass}`}>
+          <button onClick={() => { setSearchOpen(true); setSidebarOpen(false); }} className={`flex w-full items-center gap-3 px-3 py-2.5 text-left text-[16px] transition hover:bg-surface-200 ${theme.itemClass}`}>
             <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden><circle cx="9" cy="9" r="5.25" fill="none" stroke="currentColor" strokeWidth="1.5" /><path d="M13 13l3.5 3.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>
             Search chats
             <kbd className="ml-auto hidden font-sans text-xs text-ink-subtle md:inline">{isMac ? "⌘K" : "Ctrl K"}</kbd>
           </button>
-          <button disabled={busy || archiving !== null} onClick={() => { setArchivesOpen(true); setSidebarOpen(false); }} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[15px] hover:bg-surface-200 disabled:opacity-60">Archived chats</button>
+          <button disabled={busy || archiving !== null} onClick={() => { setArchivesOpen(true); setSidebarOpen(false); }} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[16px] hover:bg-surface-200 disabled:opacity-60">Archived chats</button>
           {archiveStatus && <p role="status" className="px-3 py-2 text-xs text-ink-muted">{archiveStatus}</p>}
-          <button onClick={onCourses} className={`flex w-full items-center gap-3 px-3 py-2.5 text-left text-[15px] transition hover:bg-surface-200 disabled:opacity-50 ${theme.itemClass}`}>
+          <button onClick={onCourses} className={`flex w-full items-center gap-3 px-3 py-2.5 text-left text-[16px] transition hover:bg-surface-200 disabled:opacity-50 ${theme.itemClass}`}>
             <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden><path d="M2.5 7.5 10 4l7.5 3.5L10 11 2.5 7.5zM5.5 9v3.6c0 1.2 2 2.4 4.5 2.4s4.5-1.2 4.5-2.4V9M17.5 7.5v4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
             Courses
           </button>
           <button onClick={() => openPlugins("plugins")} aria-current={page === "plugins" ? "page" : undefined}
-            className={`flex w-full items-center gap-3 px-3 py-2.5 text-left text-[15px] transition ${page === "plugins" ? "bg-surface-300" : "hover:bg-surface-200"} ${theme.itemClass}`}>
+            className={`flex w-full items-center gap-3 px-3 py-2.5 text-left text-[16px] transition ${page === "plugins" ? "bg-surface-300" : "hover:bg-surface-200"} ${theme.itemClass}`}>
             <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden>{[[3, 3], [11, 3], [3, 11], [11, 11]].map(([x, y]) => <rect key={`${x}${y}`} x={x} y={y} width="6" height="6" rx="1.6" fill="none" stroke="currentColor" strokeWidth="1.5" />)}</svg>
             Plugins
           </button>
@@ -1511,10 +1511,10 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
                     <input autoFocus defaultValue={c.title} aria-label="Chat name"
                       onBlur={(e) => renameChat(c.id, e.target.value)}
                       onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") setRenaming(null); }}
-                      className="min-w-0 flex-1 rounded-lg bg-surface-000 px-3 py-2 text-[15px] outline-none ring-1 ring-brand" />
+                      className="min-w-0 flex-1 rounded-lg bg-surface-000 px-3 py-2 text-[16px] outline-none ring-1 ring-brand" />
                   ) : (
                     <button onClick={() => { setActive(c.id); setPage("chat"); setSidebarOpen(false); }} onDoubleClick={() => setRenaming(c.id)}
-                      aria-current={c.id === activeId ? "page" : undefined} className="min-w-0 flex-1 truncate px-3 py-2 text-left text-[15px]">
+                      aria-current={c.id === activeId ? "page" : undefined} className="min-w-0 flex-1 truncate px-3 py-2 text-left text-[16px]">
                       <span className="flex min-w-0 items-center gap-2"><span className="truncate">{c.title || "Untitled"}</span>{run?.key === c.id ? <RunDot state="running" /> : finished[c.id] ? <RunDot state="done" /> : null}</span>
                     </button>
                   )}
@@ -1628,7 +1628,7 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
                         el?.setSelectionRange(st.text.length, st.text.length);
                       });
                     }}>
-                    <span aria-hidden className="text-[15px] leading-none">{st.icon}</span>
+                    <span aria-hidden className="text-[16px] leading-none">{st.icon}</span>
                     {st.label}
                   </button>
                 ))}

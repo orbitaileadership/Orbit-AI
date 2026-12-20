@@ -104,7 +104,7 @@ export function PluginsPage({ ext, appName, onTry, initialTab = "plugins", isAdm
         <div className="flex rounded-full p-1" role="tablist" aria-label="Plugins and skills">
           {(["plugins", "skills"] as const).map((t) => (
             <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => { setTab(t); setView({ kind: "home" }); setScope("public"); }}
-              className={`rounded-full px-4 py-2 text-[15px] font-medium transition sm:px-5 ${tab === t ? "bg-surface-200 text-ink" : "text-ink-muted hover:text-ink"}`}>
+              className={`rounded-full px-4 py-2 text-[16px] font-medium transition sm:px-5 ${tab === t ? "bg-surface-200 text-ink" : "text-ink-muted hover:text-ink"}`}>
               {t === "plugins" ? "Plugins" : "Skills"}
             </button>
           ))}
@@ -116,7 +116,7 @@ export function PluginsPage({ ext, appName, onTry, initialTab = "plugins", isAdm
           </button>
           <div className="relative">
             <button type="button" onClick={() => setAddOpen((o) => !o)} aria-haspopup="menu" aria-expanded={addOpen}
-              className="flex items-center gap-1.5 rounded-full bg-brand px-4 py-2 text-[15px] font-medium text-on-brand">
+              className="flex items-center gap-1.5 rounded-full bg-brand px-4 py-2 text-[16px] font-medium text-on-brand">
               Add <Chevron down />
             </button>
             {addOpen && (
@@ -379,7 +379,7 @@ function PluginSheet({ plugin: p, ext, status, onClose, onChanged, onTry, onToas
       <div className="flex flex-col items-center pt-2 text-center">
         <AppLogo id={p.id} size={72} framed />
         <h2 className="mt-4 text-[24px] font-semibold tracking-tight">{p.name}</h2>
-        <p className="mt-1 max-w-md text-[15px] text-ink-muted">{p.description}</p>
+        <p className="mt-1 max-w-md text-[16px] text-ink-muted">{p.description}</p>
 
         <div className="mt-6 flex w-full flex-col items-center gap-3">
           {!configured ? (
@@ -457,7 +457,7 @@ function SkillSheet({ skill, ext, onClose, onToast, onSaved }: { skill: Skill | 
         {skill ? <SkillTile skill={skill} size={64} /> : <span className="grid h-16 w-16 place-items-center rounded-[17px] border border-line text-3xl">✨</span>}
         <div>
           <h2 className="text-[24px] font-semibold tracking-tight">{skill ? skill.name : "Create a skill"}</h2>
-          <p className="text-[15px] text-ink-muted">{skill?.builtin ? "by Orbit" : "Personal skill"}</p>
+          <p className="text-[16px] text-ink-muted">{skill?.builtin ? "by Orbit" : "Personal skill"}</p>
         </div>
       </div>
       {editable ? (
@@ -501,7 +501,7 @@ function SkillSheet({ skill, ext, onClose, onToast, onSaved }: { skill: Skill | 
               <button type="button" onClick={() => { ext.installSkill(skill!.id, true); onToast(`${skill!.name} installed`); }} className="rounded-full bg-brand px-5 py-2.5 text-sm font-medium text-on-brand">Install</button>
             )}
           </div>
-          <p className="mt-5 text-[15px] leading-relaxed">{skill!.description}</p>
+          <p className="mt-5 text-[16px] leading-relaxed">{skill!.description}</p>
           <Section title="Instructions the AI follows"><p className="whitespace-pre-wrap rounded-2xl border border-line p-4 text-sm leading-relaxed text-ink-muted">{skill!.instructions}</p></Section>
           {row && <button type="button" onClick={() => { ext.installSkill(skill!.id, false); onToast(`${skill!.name} uninstalled`); onClose(); }} className="mt-5 text-sm font-medium text-danger hover:underline">Uninstall</button>}
         </>

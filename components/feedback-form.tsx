@@ -68,7 +68,7 @@ export function FeedbackForm() {
       <label className="block text-sm">Details<textarea required minLength={10} maxLength={3000} rows={5} className={field} value={description} onChange={e => setDescription(e.target.value)} placeholder="What did you expect, and what happened instead?" /></label>
       <label className="block text-sm">Steps to reproduce <span className="text-ink-muted">(optional)</span><textarea maxLength={2000} rows={3} className={field} value={steps} onChange={e => setSteps(e.target.value)} placeholder="1. Open… 2. Select… 3. See…" /></label>
       <label className="flex items-start gap-2 text-sm text-ink-muted"><input type="checkbox" checked={includePage} onChange={e => setIncludePage(e.target.checked)} className="mt-1" /><span>Include this page’s path to help reproduce the issue. No conversation, course, or file content is attached.</span></label>
-      {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}
+      {error && <p role="alert" className="text-sm text-danger">{error}</p>}
       {notice && <p role="status" className="break-words text-sm">{notice}</p>}
       <button disabled={busy} className={`${button} bg-brand text-on-brand`}>{busy ? "Sending…" : "Send feedback"}</button>
     </form>

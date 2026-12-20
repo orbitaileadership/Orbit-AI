@@ -17,7 +17,7 @@ export function OrbitVotePanel({ phase, decision: raw, message }: { phase: strin
   const decision = readOrbitDetails(raw);
   if ((decision && isAdaptiveDetails(decision)) || phase === "planning" || phase.startsWith("adaptive_") || phase === "preparing") {
     return <div role="status" aria-live="polite" className="min-w-0 py-2">
-      <p className="orbit-shimmer text-[15px] font-medium">{message}</p>
+      <p className="orbit-shimmer text-[16px] font-medium">{message}</p>
       <p className="mt-1 text-xs leading-5 text-ink-muted">{phase === "preparing" ? "Preparing this Orbit turn." : decision && isAdaptiveDetails(decision) && decision.demo ? "Simulated adaptive turn; no provider calls." : decision && isAdaptiveDetails(decision) && decision.path === "tasks" ? "Coordinated tasks with selective checks, then one integrated answer. No routing votes." : phase === "adaptive_answering" ? "A direct answer follows planning. No routing votes." : "Planning a direct answer or bounded coordinated tasks. No routing votes."}</p>
     </div>;
   }
@@ -26,9 +26,9 @@ export function OrbitVotePanel({ phase, decision: raw, message }: { phase: strin
   const at = STEPS.indexOf(step as (typeof STEPS)[number]);
   return (
     <div role="status" aria-live="polite" className="orbit-panel-in flex items-center gap-5 py-2">
-      <OrbitHero size={92} busy={!decision} lead={decision?.lead ?? null} unavailableProviders={decision?.unavailableProviders ?? (phase === "voting_without_google" ? ["google"] : [])} />
+      <OrbitHero size={104} busy={!decision} lead={decision?.lead ?? null} unavailableProviders={decision?.unavailableProviders ?? (phase === "voting_without_google" ? ["google"] : [])} />
       <div className="min-w-0">
-        <p className="orbit-shimmer text-[15px] font-medium">{message}</p>
+        <p className="orbit-shimmer text-[16px] font-medium">{message}</p>
         {decision ? (
           <p className="mt-1 text-xs text-ink-muted">
             {PROVIDERS.filter(p => votes(p) > 0).map(p => `${THEMES[p].appName} ${votes(p)}`).join(" · ")}
@@ -36,7 +36,7 @@ export function OrbitVotePanel({ phase, decision: raw, message }: { phase: strin
           </p>
         ) : <p className="mt-1 text-xs text-ink-muted">Each AI nominates another to answer.</p>}
         {decision && <OrbitAvailabilityNotice decision={decision} />}
-        <ol className="mt-2.5 flex flex-wrap items-center gap-1 text-[11px] text-ink-subtle" aria-hidden>
+        <ol className="mt-2.5 flex flex-wrap items-center gap-1 text-xs text-ink-subtle" aria-hidden>
           {STEPS.filter(s => s !== "summarizing" || phase === "summarizing").filter(s => s !== "collaborating" || decision?.specialist).map(s => {
             const i = STEPS.indexOf(s);
             return <li key={s} className={`rounded-full px-2 py-0.5 transition-colors ${s === step ? "bg-surface-300 font-semibold text-ink" : at > i ? "text-ink-muted" : ""}`}>{at > i ? "✓ " : ""}{LABELS[s]}</li>;

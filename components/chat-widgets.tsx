@@ -4,7 +4,7 @@ import katex from "katex";
 import { MultipleChoice } from "./multiple-choice";
 import { QuizWidgetView } from "./quiz-widget";
 import { StudySessionWidget } from "./study-session-widget";
-import { useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { evaluate } from "@/lib/widgets/expr";
 import { formatValue, type CalcOutput, type CalculatorWidget, type ChartWidget, type DiagramWidget, type Widget } from "@/lib/widgets/schema";
 
@@ -34,8 +34,8 @@ export function WidgetPending() {
 function Header({ title, kicker }: { title?: string; kicker: string }) {
   return (
     <div className="flex items-center justify-between gap-3 px-4 pt-3.5">
-      <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-subtle">{title ?? kicker}</p>
-      <span className="text-[11px] text-ink-subtle">{kicker}</span>
+      <p className="text-xs font-semibold uppercase tracking-wider text-ink-subtle">{title ?? kicker}</p>
+      <span className="text-xs text-ink-subtle">{kicker}</span>
     </div>
   );
 }
@@ -44,7 +44,7 @@ function Tex({ src }: { src: string }) {
   const html = useMemo(() => {
     try { return katex.renderToString(src, { throwOnError: false, displayMode: true, trust: false, strict: "ignore" }); } catch { return null; }
   }, [src]);
-  return html ? <div className="overflow-x-auto px-4 pt-3 text-[15px]" dangerouslySetInnerHTML={{ __html: html }} /> : null;
+  return html ? <div className="overflow-x-auto px-4 pt-3 text-[16px]" dangerouslySetInnerHTML={{ __html: html }} /> : null;
 }
 
 // ---------- Calculator ----------
@@ -79,7 +79,7 @@ function Calculator({ w }: { w: CalculatorWidget }) {
             <input type="range" min={i.min} max={i.max} step={i.step} value={vals[i.id]}
               onChange={(e) => setVals((v) => ({ ...v, [i.id]: Number(e.target.value) }))}
               className="widget-range mt-2 w-full" style={{ ["--fill" as string]: `${((vals[i.id] - i.min) / (i.max - i.min)) * 100}%` }} />
-            <span className="mt-1 flex justify-between text-[11px] tabular-nums text-ink-subtle"><span>{formatValue(i.min, i)}</span><span>{formatValue(i.max, i)}</span></span>
+            <span className="mt-1 flex justify-between text-xs tabular-nums text-ink-subtle"><span>{formatValue(i.min, i)}</span><span>{formatValue(i.max, i)}</span></span>
           </label>
         ))}
       </div>
@@ -103,7 +103,8 @@ function Calculator({ w }: { w: CalculatorWidget }) {
 
 // ---------- Charts ----------
 
-const W = 640, H = 260, PAD = { l: 52, r: 16, t: 14, b: 34 };
+const H = 260, CHAR = 9; // CHAR: rough width of one 16px digit or letter
+const short = (l: string) => (l.length > 10 ? `${l.slice(0, 9)}…` : l);
 
 function niceTicks(lo: number, hi: number, count = 4) {
   if (lo === hi) { hi = lo + 1; }
@@ -138,16 +139,27 @@ function Chart({ w }: { w: ChartWidget }) {
 function XYChart({ w }: { w: ChartWidget }) {
   const [hover, setHover] = useState<number | null>(null);
   const svg = useRef<SVGSVGElement>(null);
+  // Draw at the real width, so the 16px labels are never scaled down on a phone.
+  const [W, setW] = useState(640);
+  useEffect(() => {
+    const el = svg.current;
+    if (!el) return;
+    const watch = new ResizeObserver(([entry]) => { if (entry.contentRect.width > 0) setW(Math.round(entry.contentRect.width)); });
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, []);
   const clip = useId().replace(/:/g, "");
   const all = w.series.flatMap((s) => s.values);
   const ticks = niceTicks(Math.min(0, ...all), Math.max(0, ...all));
   const lo = ticks[0], hi = ticks[ticks.length - 1];
+  const tick = (t: number) => formatValue(t, { ...w, decimals: Math.abs(hi - lo) < 10 ? 1 : 0 });
+  const PAD = { l: Math.max(...ticks.map((t) => tick(t).length)) * CHAR + 14, r: 16, t: 14, b: 46 };
   const n = w.labels.length, iw = W - PAD.l - PAD.r, ih = H - PAD.t - PAD.b;
   const bar = w.kind === "bar";
   const band = iw / n;
   const x = (i: number) => PAD.l + (bar ? band * (i + 0.5) : n === 1 ? iw / 2 : (iw * i) / (n - 1));
   const y = (v: number) => PAD.t + ih - ((v - lo) / (hi - lo)) * ih;
-  const every = Math.max(1, Math.ceil(n / 8));
+  const every = Math.max(1, Math.ceil((n * (Math.max(...w.labels.map((l) => short(l).length)) * CHAR + 12)) / iw));
   const pick = (clientX: number) => {
     const r = svg.current?.getBoundingClientRect();
     if (!r) return;
@@ -158,20 +170,20 @@ function XYChart({ w }: { w: ChartWidget }) {
   const gw = bar ? Math.min(28, (band * 0.72) / w.series.length) : 0;
   return (
     <div className="relative px-2 pt-2">
-      {w.yLabel && <p className="px-3 pb-1 text-[11px] text-ink-subtle">Y axis: {w.yLabel}</p>}
+      {w.yLabel && <p className="px-3 pb-1 text-xs text-ink-subtle">Y axis: {w.yLabel}</p>}
       <svg ref={svg} viewBox={`0 0 ${W} ${H}`} className="block h-auto w-full touch-none select-none" role="img" aria-label={[w.title ?? "Chart", w.xLabel && `X axis: ${w.xLabel}`, w.yLabel && `Y axis: ${w.yLabel}`].filter(Boolean).join(". ")}
         onPointerMove={(e) => pick(e.clientX)} onPointerDown={(e) => pick(e.clientX)} onPointerLeave={() => setHover(null)}>
         <defs><clipPath id={clip}><rect x={PAD.l} y={PAD.t - 4} width={iw} height={ih + 8} /></clipPath></defs>
         {ticks.map((t) => (
           <g key={t}>
             <line x1={PAD.l} x2={W - PAD.r} y1={y(t)} y2={y(t)} className={t === 0 ? "stroke-line-strong" : "stroke-line"} strokeWidth={1} strokeDasharray={t === 0 ? undefined : "2 4"} />
-            <text x={PAD.l - 8} y={y(t)} dy="0.32em" textAnchor="end" className="fill-ink-subtle text-[11px] tabular-nums">{formatValue(t, { ...w, decimals: Math.abs(hi - lo) < 10 ? 1 : 0 })}</text>
+            <text x={PAD.l - 8} y={y(t)} dy="0.32em" textAnchor="end" className="fill-ink-subtle text-xs tabular-nums">{tick(t)}</text>
           </g>
         ))}
-        {w.labels.map((l, i) => (i % every === 0 || i === n - 1) && (
-          <text key={i} x={x(i)} y={H - PAD.b + 18} textAnchor="middle" className="fill-ink-subtle text-[11px]">{l.length > 10 ? `${l.slice(0, 9)}…` : l}</text>
+        {w.labels.map((l, i) => (i === n - 1 || (i % every === 0 && n - 1 - i >= every * (bar ? 1 : 1.5))) && (
+          <text key={i} x={x(i) + (bar || i < n - 1 ? 0 : PAD.r - 2)} y={H - PAD.b + 18} textAnchor={bar || i < n - 1 ? "middle" : "end"} className="fill-ink-subtle text-xs">{short(l)}</text>
         ))}
-        {w.xLabel && <text x={PAD.l + iw / 2} y={H - 2} textAnchor="middle" className="fill-ink-subtle text-[11px]">{w.xLabel}</text>}
+        {w.xLabel && <text x={PAD.l + iw / 2} y={H - 6} textAnchor="middle" className="fill-ink-subtle text-xs">{w.xLabel}</text>}
         {hover !== null && !bar && <line x1={x(hover)} x2={x(hover)} y1={PAD.t} y2={PAD.t + ih} className="stroke-line-strong" strokeWidth={1} />}
         <g clipPath={`url(#${clip})`}>
           {w.series.map((s, si) => bar ? (
@@ -218,10 +230,10 @@ function Donut({ w }: { w: ChartWidget }) {
   const focus = hover ?? values.indexOf(Math.max(...values));
   return (
     <div className="flex flex-col items-center gap-4 px-4 pt-3 sm:flex-row">
-      <svg viewBox="0 0 180 180" className="h-44 w-44 shrink-0" role="img" aria-label={w.title ?? "Share chart"}>
+      <svg viewBox="0 0 180 180" className="h-[180px] w-[180px] shrink-0" role="img" aria-label={w.title ?? "Share chart"}>
         {arcs.map((a) => <path key={a.i} d={a.d} fill={SERIES[a.i]} opacity={hover === null || hover === a.i ? 1 : 0.4} className="cursor-pointer transition-opacity" onPointerEnter={() => setHover(a.i)} onPointerLeave={() => setHover(null)} />)}
         <text x={C} y={C - 4} textAnchor="middle" className="fill-ink text-[18px] font-semibold tabular-nums">{Math.round((values[focus] / total) * 100)}%</text>
-        <text x={C} y={C + 14} textAnchor="middle" className="fill-ink-subtle text-[10px]">{w.labels[focus].slice(0, 16)}</text>
+        <text x={C} y={C + 14} textAnchor="middle" className="fill-ink-subtle text-xs">{short(w.labels[focus])}</text>
       </svg>
       <ul className="w-full space-y-1.5 text-sm">
         {values.map((v, i) => (
@@ -261,14 +273,14 @@ function Diagram({ w }: { w: DiagramWidget }) {
               className={`widget-step group w-full rounded-xl border bg-surface-000 px-3.5 py-2.5 text-left transition sm:w-auto sm:min-w-32 ${open === i ? "border-brand shadow-composer" : "border-line hover:border-line-strong"}`}
               style={{ animationDelay: `${i * 70}ms` }}>
               <span className="flex items-center gap-2">
-                <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full text-[11px] font-semibold text-white" style={{ background: SERIES[0] }}>{i + 1}</span>
+                <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full text-xs font-semibold text-white" style={{ background: SERIES[0] }}>{i + 1}</span>
                 <span className="text-sm font-medium">{s.label}</span>
               </span>
               {s.detail && (open === i || down) && <span className="mt-1.5 block text-xs leading-5 text-ink-muted">{s.detail}</span>}
-              {s.detail && open !== i && !down && <span className="mt-1 block text-[11px] text-ink-subtle">Tap for details</span>}
+              {s.detail && open !== i && !down && <span className="mt-1 block text-xs text-ink-subtle">Tap for details</span>}
             </button>
             {i < w.steps.length - 1 && (
-              <span className={`flex shrink-0 items-center gap-1 text-[11px] text-ink-subtle ${down ? "flex-col" : "flex-col sm:flex-row"}`}>
+              <span className={`flex shrink-0 items-center gap-1 text-xs text-ink-subtle ${down ? "flex-col" : "flex-col sm:flex-row"}`}>
                 {w.links?.[i] && <span>{w.links[i]}</span>}
                 <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden className={down ? "rotate-90" : "rotate-90 sm:rotate-0"}><path d="M4 12h15M14 7l5 5-5 5" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" /></svg>
               </span>

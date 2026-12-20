@@ -32,7 +32,7 @@ function Shell({ open, onClose, title, badge, size = "tall", children }: { open:
       <div className="flex h-full flex-col p-5">
         <div className="flex items-center gap-2">
           <h2 className="text-lg font-medium">{title}</h2>
-          {badge && <span className="rounded-full bg-surface-200 px-2 py-0.5 text-[11px] text-ink-subtle">{badge}</span>}
+          {badge && <span className="rounded-full bg-surface-200 px-2 py-0.5 text-xs text-ink-subtle">{badge}</span>}
           <button type="button" onClick={onClose} aria-label="Close" className="ml-auto rounded-full px-2.5 py-1 text-ink-muted hover:bg-surface-300">✕</button>
         </div>
         {open && children}

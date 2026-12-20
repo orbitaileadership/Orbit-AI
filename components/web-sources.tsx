@@ -87,7 +87,7 @@ export function splitVisible<T>(items: T[], max = VISIBLE_SOURCE_CARDS): { visib
 
 function Badge({ site }: { site: string }) {
   return (
-    <span aria-hidden className="grid h-5 w-5 shrink-0 place-items-center rounded-md bg-surface-300 text-[11px] font-semibold text-ink">
+    <span aria-hidden className="grid h-6 w-6 shrink-0 place-items-center rounded-md bg-surface-300 text-xs font-semibold text-ink">
       {badgeLetter(site)}
     </span>
   );
@@ -152,7 +152,7 @@ export function WebSourcesRow({ sources, text }: { sources: Source[] | undefined
           const title = titleOf(s);
           return (
             <li key={s.n} className="flex min-w-0 items-start gap-2 text-xs">
-              <span aria-hidden className="mt-0.5 grid h-4 min-w-4 shrink-0 place-items-center rounded-full bg-surface-300 px-1 text-[10px] font-semibold text-ink">{s.n}</span>
+              <span aria-hidden className="grid h-6 min-w-6 shrink-0 place-items-center rounded-full bg-surface-300 px-1 text-xs font-semibold text-ink">{s.n}</span>
               <span className="min-w-0 flex-1">
                 {url ? (
                   <a href={url} target="_blank" rel="noopener noreferrer" className="block break-words font-medium text-ink underline underline-offset-[3px]">

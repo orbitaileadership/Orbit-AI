@@ -25,7 +25,7 @@ export function PendingIndicator({ provider }: { provider: ProviderId }) {
 
   if (provider === "anthropic") {
     return (
-      <span role="status" aria-label={LABELS[stage]} className="inline-flex items-center gap-2.5 text-[15px]">
+      <span role="status" aria-label={LABELS[stage]} className="inline-flex items-center gap-2.5 text-[16px]">
         <svg aria-hidden viewBox="0 0 24 24" width="22" height="22" className="claude-spark text-brand">
           {[0, 30, 60, 90, 120, 150].map((r) => <path key={r} d="M12 2.5v19" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" transform={`rotate(${r} 12 12)`} />)}
         </svg>
@@ -53,7 +53,7 @@ export function PendingIndicator({ provider }: { provider: ProviderId }) {
   }
   if (provider === "xai") {
     return (
-      <span role="status" aria-label={LABELS[stage]} className="inline-flex items-center gap-2.5 text-[15px]">
+      <span role="status" aria-label={LABELS[stage]} className="inline-flex items-center gap-2.5 text-[16px]">
         <span aria-hidden className="grok-orbit relative grid h-5 w-5 place-items-center">
           <span className="h-2 w-2 rounded-full bg-ink" />
           <span className="grok-orbit-dot absolute h-1.5 w-1.5 rounded-full bg-ink-muted" />
@@ -64,7 +64,7 @@ export function PendingIndicator({ provider }: { provider: ProviderId }) {
   }
   // ChatGPT: the pulsing dot, then a "Thinking" line once it takes longer than a moment.
   return (
-    <span role="status" aria-label={LABELS[stage]} className="inline-flex items-center gap-2.5 text-[15px]">
+    <span role="status" aria-label={LABELS[stage]} className="inline-flex items-center gap-2.5 text-[16px]">
       <span aria-hidden className="chatgpt-dot inline-block h-3.5 w-3.5 rounded-full bg-ink" />
       <ChatGptThinking stage={stage} />
     </span>

@@ -104,7 +104,7 @@ export function ToolsMenu(p: {
                   <Toggle on={pl.enabled} />
                 </button>
               ))}
-              <p className="px-3 pb-1 pt-2 text-[11px] text-ink-subtle">The AI uses switched-on plugins when they help. Type @ to pick one for a message.</p>
+              <p className="px-3 pb-1 pt-2 text-xs text-ink-subtle">The AI uses switched-on plugins when they help. Type @ to pick one for a message.</p>
             </>
           ) : view === "apps" ? (
             <>
@@ -113,7 +113,7 @@ export function ToolsMenu(p: {
                 <p className="text-sm font-medium">Add from apps</p>
                 {p.onManageApps ? (
                   <button type="button" onClick={() => { p.onManageApps!(); setOpen(false); }} className="ml-auto rounded-full px-2.5 py-1 text-xs font-medium text-ink-muted hover:bg-surface-300 hover:text-ink">Manage</button>
-                ) : <span className="ml-auto pr-2 text-[11px] text-ink-subtle">read-only</span>}
+                ) : <span className="ml-auto pr-2 text-xs text-ink-subtle">read-only</span>}
               </div>
               {(["Files", "Mail & calendar", "Notes & research"] as const).map((g) => {
                 const apps = p.cloud!.filter((c) => c.group === g);
@@ -126,7 +126,7 @@ export function ToolsMenu(p: {
                         <AppLogo id={c.id} />
                         <span className="min-w-0 flex-1">
                           <span className="block text-sm font-medium">{c.name}</span>
-                          <span className="block truncate text-xs text-ink-subtle">{c.setup ? "Coming soon" : c.hint}</span>
+                          <span className="block text-xs text-ink-subtle">{c.setup ? "Coming soon" : c.hint}</span>
                         </span>
                       </button>
                     ))}
@@ -139,7 +139,7 @@ export function ToolsMenu(p: {
             <span className={icon}><ClipIcon /></span>
             <span className="min-w-0 flex-1">
               <span className="block text-sm font-medium">Add files</span>
-              <span className="block truncate text-xs text-ink-subtle">PDF, Word, PowerPoint, Excel, code, images…</span>
+              <span className="block text-xs text-ink-subtle">PDF, Word, PowerPoint, Excel, code, images…</span>
             </span>
           </button>
           {p.plugins && (
@@ -147,7 +147,7 @@ export function ToolsMenu(p: {
               <span className={icon}><PlugIcon /></span>
               <span className="min-w-0 flex-1">
                 <span className="block text-sm font-medium">Plugins</span>
-                <span className="block truncate text-xs text-ink-subtle">{p.plugins.length ? `${p.plugins.filter((x) => x.enabled).length} of ${p.plugins.length} on · type @ to pick one` : "Let the AI use your apps"}</span>
+                <span className="block text-xs text-ink-subtle">{p.plugins.length ? `${p.plugins.filter((x) => x.enabled).length} of ${p.plugins.length} on · type @ to pick one` : "Let the AI use your apps"}</span>
               </span>
               <span aria-hidden className="text-ink-subtle">›</span>
             </button>
@@ -157,7 +157,7 @@ export function ToolsMenu(p: {
               <span className={icon}><AppsIcon /></span>
               <span className="min-w-0 flex-1">
                 <span className="block text-sm font-medium">Add from apps</span>
-                <span className="block truncate text-xs text-ink-subtle">GitHub, Drive, OneDrive, email, Notion, Zotero…</span>
+                <span className="block text-xs text-ink-subtle">GitHub, Drive, OneDrive, email, Notion, Zotero…</span>
               </span>
               <span aria-hidden className="text-ink-subtle">›</span>
             </button>
@@ -167,7 +167,7 @@ export function ToolsMenu(p: {
               <span className={icon}><FolderIcon /></span>
               <span className="min-w-0 flex-1">
                 <span className="block text-sm font-medium">{p.folderName ? `Folder: ${p.folderName}` : "Connect a folder"}</span>
-                <span className="block truncate text-xs text-ink-subtle">{p.folderName ? (p.folderOffline ? "Click to allow access again" : "Read and edit files, with your approval") : "Let the AI read and edit files on your computer"}</span>
+                <span className="block text-xs text-ink-subtle">{p.folderName ? (p.folderOffline ? "Click to allow access again" : "Read and edit files, with your approval") : "Let the AI read and edit files on your computer"}</span>
               </span>
             </button>
           )}
@@ -176,7 +176,7 @@ export function ToolsMenu(p: {
             <span className={icon}><ImageIcon /></span>
             <span className="min-w-0 flex-1">
               <span className="block text-sm font-medium">Create image</span>
-              <span className="block truncate text-xs text-ink-subtle">{p.imageLabel ?? "Not available in this app"}</span>
+              <span className="block text-xs text-ink-subtle">{p.imageLabel ?? "Not available in this app"}</span>
             </span>
           </button>
           {p.onWeb && (
@@ -185,7 +185,7 @@ export function ToolsMenu(p: {
               <span className={icon}><GlobeIcon /></span>
               <span className="min-w-0 flex-1">
                 <span className="block text-sm font-medium">Always search first</span>
-                <span className="block truncate text-xs text-ink-subtle">Off: AI searches when needed · uses your allowance</span>
+                <span className="block text-xs text-ink-subtle">Off: AI searches when needed · uses your allowance</span>
               </span>
               <Toggle on={Boolean(p.web)} />
             </button>
@@ -195,7 +195,7 @@ export function ToolsMenu(p: {
             <span className={icon}><BookIcon /></span>
             <span className="min-w-0 flex-1">
               <span className="block text-sm font-medium">Only use my course material</span>
-              <span className="block truncate text-xs text-ink-subtle">Answers come from your files, with page references</span>
+              <span className="block text-xs text-ink-subtle">Answers come from your files, with page references</span>
             </span>
             <Toggle on={p.courseOnly} />
           </button>
@@ -207,7 +207,7 @@ export function ToolsMenu(p: {
                 onClick={() => { p.onMode(m); setOpen(false); }}
                 className={`rounded-xl px-3 py-2 text-left text-sm transition ${p.mode === m ? "bg-surface-300 font-medium" : "hover:bg-surface-200"}`}>
                 {MODE_LABELS[m].label}
-                <span className="block truncate text-[11px] font-normal text-ink-subtle">{MODE_LABELS[m].hint}</span>
+                <span className="block text-xs font-normal text-ink-subtle">{MODE_LABELS[m].hint}</span>
               </button>
             ))}
           </div>

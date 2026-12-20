@@ -47,7 +47,7 @@ export function AppRail({ active, busy, onOrbit, onProvider, account, dots = {} 
   const tile = (on: boolean) => `relative grid h-11 w-11 place-items-center rounded-2xl border transition duration-200 ${on ? "border-line-strong bg-surface-300 shadow-composer" : "border-transparent group-hover:bg-surface-200 group-active:scale-95"}`;
   // Edge marker like a desktop app switcher: full height when active, a nub on hover.
   const marker = (on: boolean) => <span aria-hidden className={`absolute -left-4 top-1/2 w-1 -translate-y-1/2 rounded-r-full bg-ink transition-all duration-200 ${on ? "h-6 opacity-100" : "h-2 opacity-0 group-hover:opacity-60"}`} />;
-  const label = (on: boolean) => `text-[11px] ${on ? "font-semibold text-ink" : "text-ink-subtle group-hover:text-ink-muted"}`;
+  const label = (on: boolean) => `text-xs ${on ? "font-semibold text-ink" : "text-ink-subtle group-hover:text-ink-muted"}`;
   return (
     <nav aria-label="AI apps" className="hidden w-[76px] shrink-0 flex-col items-center gap-3 border-r border-line bg-surface-100 py-4 md:flex">
       <Image src="/brand/orbit-mark.png" alt="Orbit AI" width={32} height={32} className="logo-mono mb-3 h-8 w-8 object-contain" />

@@ -334,12 +334,12 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
         <div className="mt-1 flex items-center gap-1.5">
           <input ref={picker} type="file" multiple hidden onChange={e=>void attach(e.target.files)}/>
           <button type="button" aria-label="Attach documents" title={`Attach up to ${ORBIT.maxAttachments} text documents (selected excerpts go to participating models)`} disabled={busy||loading||uploading||files.length>=ORBIT.maxAttachments} onClick={()=>picker.current?.click()}
-            className="grid h-9 w-9 place-items-center rounded-full border border-line text-ink-muted transition hover:bg-surface-200 hover:text-ink disabled:opacity-40">
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-line text-ink-muted transition hover:bg-surface-200 hover:text-ink disabled:opacity-40">
             <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden><path d="M10 4v12M4 10h12" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"/></svg>
           </button>
-          <span title="Orbit may plan a direct answer, coordinate bounded tasks, or use legacy routing votes. The response shows this turn’s recorded path and actual answer model." className="flex items-center gap-1.5 rounded-full px-2 py-1.5 text-xs text-ink-muted">
+          <span title="Orbit may plan a direct answer, coordinate bounded tasks, or use legacy routing votes. The response shows this turn’s recorded path and actual answer model." className="hidden items-center gap-1.5 rounded-full px-2 py-1.5 text-xs text-ink-muted sm:flex">
             <span className="flex -space-x-1">{PROVIDERS.map(p=><span key={p} className="grid h-5 w-5 place-items-center rounded-full border border-surface-100 bg-surface-200"><ProviderLogo provider={p} size={11}/></span>)}</span>
-            <span className="hidden sm:inline">Orbit routing · one answer</span>
+            <span>Orbit routing · one answer</span>
           </span>
           <span className="flex-1"/>
           <label className="relative shrink-0" title="Thinking policy is explained below. Higher effort may take longer and use more allowance.">
@@ -350,14 +350,14 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
             </select>
           </label>
           {busy
-            ? <button type="button" onClick={()=>controller.current?.abort()} aria-label="Stop" className="grid h-9 w-9 place-items-center rounded-full bg-ink text-surface-000 transition hover:opacity-85"><span className="h-3 w-3 rounded-[3px] bg-current"/></button>
-            : <button disabled={!input.trim()||loading||uploading} aria-label="Send" className="orbit-send grid h-9 w-9 place-items-center rounded-full text-white transition disabled:opacity-35">
+            ? <button type="button" onClick={()=>controller.current?.abort()} aria-label="Stop" className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-ink text-surface-000 transition hover:opacity-85"><span className="h-3 w-3 rounded-[3px] bg-current"/></button>
+            : <button disabled={!input.trim()||loading||uploading} aria-label="Send" className="orbit-send grid h-9 w-9 shrink-0 place-items-center rounded-full text-white transition disabled:opacity-35">
                 <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden><path d="M10 16V4M5 9l5-5 5 5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>
               </button>}
         </div>
       </div>
-      <p className="mx-auto mt-2 max-w-3xl text-center text-[11px] leading-4 text-ink-subtle">Orbit can make mistakes. Your message and selected context go to participating models. Planning, routing and answers use allowance.</p>
-      <details className="mx-auto mt-1 max-w-3xl text-center text-[11px] leading-5 text-ink-subtle">
+      <p className="mx-auto mt-2 max-w-3xl text-center text-xs text-ink-subtle">Orbit can make mistakes. Your message and selected context go to participating models. Planning, routing and answers use allowance.</p>
+      <details className="mx-auto mt-1 max-w-3xl text-center text-xs text-ink-subtle">
         <summary className="cursor-pointer rounded-lg">Thinking policy</summary>
         <p className="px-2">Medium is the initial default. Auto lets adaptive Orbit choose supported proportional effort or provider defaults; legacy Orbit uses its lead model’s provider default. Explicit Low, Medium or High applies to adaptive work, checks, recovery and final answers; legacy applies it to the lead answer only. Planner, summary and other bounded helpers retain their configured policy. Unsupported explicit settings fail rather than being silently dropped. Higher effort may take longer and use more allowance. Saved activity shows the requested and actual settings for that turn.</p>
       </details>
@@ -371,17 +371,17 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
     <aside className={`fixed inset-y-0 left-0 z-30 flex w-72 shrink-0 flex-col bg-surface-100 transition-transform md:static md:translate-x-0 ${sidebar?"translate-x-0":"-translate-x-full"}`}>
       <div className="flex items-center gap-2.5 px-5 pb-3 pt-5">
         <OrbitGlyph size={24}/><span className="text-[21px] font-semibold tracking-tight">Orbit</span>
-        <span className="rounded-full border border-line px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-ink-subtle">Preview</span>
+        <span className="rounded-full border border-line px-2 py-0.5 text-xs font-medium uppercase tracking-wide text-ink-subtle">Preview</span>
         <button onClick={()=>setSidebar(false)} className="ml-auto rounded-md p-1 text-ink-muted hover:text-ink md:hidden" aria-label="Close menu"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round"/></svg></button>
       </div>
       <div className="px-3">
-        <button onClick={newChat} disabled={busy} className="group/new flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[15px] transition hover:bg-surface-200 disabled:opacity-50">
+        <button onClick={newChat} disabled={busy} className="group/new flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[16px] transition hover:bg-surface-200 disabled:opacity-50">
           <span aria-hidden className="orbit-send -ml-0.5 grid h-[22px] w-[22px] place-items-center rounded-full text-white transition-transform group-hover/new:rotate-90"><svg viewBox="0 0 16 16" width="12" height="12"><path d="M8 3v10M3 8h10" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/></svg></span>
           New chat
         </button>
-        <button disabled={busy||loading} onClick={()=>{setArchivesOpen(true);setSidebar(false);}} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[15px] hover:bg-surface-200 disabled:opacity-50">Archived chats</button>
+        <button disabled={busy||loading} onClick={()=>{setArchivesOpen(true);setSidebar(false);}} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[16px] hover:bg-surface-200 disabled:opacity-50">Archived chats</button>
         {archiveStatus&&<p role="status" className="px-3 py-2 text-xs text-ink-muted">{archiveStatus}</p>}
-        <button onClick={onCourses} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[15px] transition hover:bg-surface-200 disabled:opacity-50">
+        <button onClick={onCourses} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[16px] transition hover:bg-surface-200 disabled:opacity-50">
           <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden><path d="M3 5.5 10 3l7 2.5L10 8 3 5.5zM5.5 7v4.2c0 1.3 2 2.3 4.5 2.3s4.5-1 4.5-2.3V7M17 5.5V10" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/></svg>
           Courses
         </button>
@@ -394,7 +394,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
           action={folderFilter?<button type="button" className="rounded-lg px-2 py-1 text-xs text-ink-muted transition hover:bg-surface-300 hover:text-ink" onClick={()=>{setFolderFilter(null);setDraftFolder(null);if(!active)setCourse(null);}}>Show all</button>:undefined}>
         <nav className="space-y-0.5" aria-label="Orbit chats">
           {chats.filter(c=>!courseGroups.some(g=>g.id===c.projectId)&&(!folderFilter||courseGroups.some(g=>g.id===folderFilter.id)||c.projectId===folderFilter.id)).map(c=><button key={c.id} onClick={()=>openChat(c.id)} disabled={busy||loading} aria-current={active===c.id?"page":undefined}
-            className={`block w-full truncate rounded-xl px-3 py-2 text-left text-[15px] transition-colors ${active===c.id?"bg-surface-300 font-medium":"hover:bg-surface-200"}`}>{c.title||"Untitled"}</button>)}
+            className={`block w-full truncate rounded-xl px-3 py-2 text-left text-[16px] transition-colors ${active===c.id?"bg-surface-300 font-medium":"hover:bg-surface-200"}`}>{c.title||"Untitled"}</button>)}
           {!chats.length&&<p className="px-3 py-2 text-sm text-ink-subtle">Your Orbit chats appear here.</p>}
         </nav>
         </SidebarSection>
@@ -415,15 +415,15 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
           <AppSwitcher active="orbit" dots={dots} onOrbit={()=>{}} onProvider={onSelectProvider}/>
         </div>
       </header>
-      {empty ? <div className="flex flex-1 flex-col items-center justify-center overflow-y-auto px-4 pb-[8vh]">
-        <OrbitHero size={168}/>
+      {empty ? <div className="flex flex-1 flex-col items-center justify-center-safe overflow-y-auto px-4 pb-[8vh] pt-2 *:shrink-0">
+        <OrbitHero size={184}/>
         <h1 className="mt-6 text-center text-[30px] font-medium tracking-tight sm:text-[40px]"><span className="orbit-gradient-text">{greetingFor(firstName)}</span></h1>
         <p className="mb-7 mt-2 max-w-md text-center text-sm leading-6 text-ink-muted">Orbit selects models for your request. Ask anything, or bring in a course folder.</p>
         {composer}
         {!input.trim()&&<div className="no-scrollbar -mx-4 mt-5 flex min-w-0 max-w-[100vw] gap-2 self-stretch overflow-x-auto px-4 sm:mx-0 sm:flex-wrap sm:justify-center sm:overflow-visible sm:px-0">
           {STARTERS.map(st=><button key={st.label} type="button" onClick={()=>{setInput(st.text);requestAnimationFrame(()=>{const el=document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message Orbit"]');el?.focus();el?.setSelectionRange(st.text.length,st.text.length);});}}
             className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full border border-line px-3.5 py-2 text-sm text-ink-muted transition hover:border-line-strong hover:bg-surface-100 hover:text-ink">
-            <span aria-hidden className="text-[15px] leading-none">{st.icon}</span>{st.label}</button>)}
+            <span aria-hidden className="text-[16px] leading-none">{st.icon}</span>{st.label}</button>)}
         </div>}
         {error&&<p role="alert" className="mt-5 w-full max-w-3xl rounded-xl border border-line-strong bg-surface-100 p-4 text-sm">{error}</p>}
       </div> : <>
@@ -441,7 +441,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
                   ? <OrbitVotePanel phase={phase} decision={decision} message={PHASES[phase]??"Working…"}/>
                   : <div className={`text-[16px] leading-7 ${m.status==="streaming"?"md-streaming":""}`}><Markdown text={hideRememberMarkers(m.content)} final={m.status!=="streaming"} interaction={{storageScope:`${userId}:${active??"draft"}:${m.id}`}}/></div>}
                 {m.status==="partial"&&<p className="mt-2 text-xs text-ink-subtle">[Incomplete answer]</p>}
-                {m.status!=="streaming"&&m.content.trim()&&<div className="mt-1.5 -ml-1.5 flex items-center gap-0.5"><CopyButton text={hideRememberMarkers(m.content)}/><SpeakButton compact id={m.id} text={hideRememberMarkers(m.content)}/>{idx===messages.length-1&&m.model_id&&<span className="ml-1 text-[11px] text-ink-subtle">{getModel(m.model_id)?.label}</span>}</div>}
+                {m.status!=="streaming"&&m.content.trim()&&<div className="mt-1.5 -ml-1.5 flex items-center gap-0.5"><CopyButton text={hideRememberMarkers(m.content)}/><SpeakButton compact id={m.id} text={hideRememberMarkers(m.content)}/>{idx===messages.length-1&&m.model_id&&<span className="ml-1 text-xs text-ink-subtle">{getModel(m.model_id)?.label}</span>}</div>}
               </article>)}
             {error&&<p role="alert" className="mb-4 rounded-xl border border-line-strong bg-surface-100 p-4 text-sm">{error}</p>}
             <div ref={bottom}/>

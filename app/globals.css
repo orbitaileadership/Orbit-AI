@@ -1,39 +1,39 @@
 @import "tailwindcss";
 
 /*
- * Orbit AI theme — "Orbit Night" (dark, default) and "Orbit Day" (light).
- * Source of truth: the Orbit AI design system artifact (tokens.json).
+ * Orbit AI theme: neutral black (dark, default) and white (light) with blue as the only accent.
+ * The two light blocks below must stay identical; app/design-tokens.test.ts checks that and the contrast.
  * Use the Tailwind utilities generated below (bg-surface-100, text-ink, border-line, bg-brand…);
  * never hard-code hex values or Tailwind palette colors (zinc, emerald…) in components.
  */
 :root {
   color-scheme: dark;
-  --surface-000: #05060b;
-  --surface-100: #0b0d16;
-  --surface-200: #111523;
-  --surface-300: #1a2033;
-  --line: #232a40;
-  --line-strong: #3a4462;
-  --ink: #f3f6ff;
-  --ink-muted: #a6aec6;
-  --ink-subtle: #8a93ad;
+  --surface-000: #0a0a0a;
+  --surface-100: #121212;
+  --surface-200: #1c1c1c;
+  --surface-300: #2a2a2a;
+  --line: #2e2e2e;
+  --line-strong: #4a4a4a;
+  --ink: #fafafa;
+  --ink-muted: #b8b8b8;
+  --ink-subtle: #a1a1a1;
   --brand: #4da3ff;
-  --brand-strong: #2f7bff;
-  --on-brand: #04122b;
-  --ice: #8fd3ff;
-  --glow-ring: #1f4fd1;
+  --brand-strong: #7ab8ff;
+  --on-brand: #0a0a0a;
+  --ice: #8fc7ff;
+  --glow-ring: #4da3ff;
   --provider-openai: #2dd4bf;
   --provider-anthropic: #ff8a4c;
   --provider-google: #a78bfa;
-  --provider-xai: #c3c9d8;
+  --provider-xai: #c9c9c9;
   --success: #3ddc97;
   --warning: #ffc857;
   --danger: #ff7a7a;
-  --danger-surface: #2a0f16;
-  --info-surface: #0d1a33;
-  --elev-card: 0 0 0 1px rgba(77, 163, 255, 0.08), 0 12px 40px rgba(0, 0, 0, 0.6);
-  --elev-glow: 0 0 24px rgba(77, 163, 255, 0.45);
-  --elev-focus: 0 0 0 3px rgba(77, 163, 255, 0.45);
+  --danger-surface: #2a1010;
+  --info-surface: #10202f;
+  --elev-card: 0 0 0 1px rgba(255, 255, 255, 0.06), 0 12px 40px rgba(0, 0, 0, 0.6);
+  --elev-glow: 0 0 16px rgba(77, 163, 255, 0.35);
+  --elev-focus: 0 0 0 3px var(--brand);
   /* Chat-theme slots (overridden per provider below). */
   --bubble: var(--surface-200);
   --composer: var(--surface-200);
@@ -47,65 +47,65 @@
 @media (prefers-color-scheme: light) {
   :root:not([data-color="dark"]) {
     color-scheme: light;
-    --surface-000: #f5f8ff;
-    --surface-100: #ffffff;
-    --surface-200: #eaf0fb;
-    --surface-300: #dde5f4;
-    --line: #d3dcee;
-    --line-strong: #a9b6d1;
-    --ink: #0a1020;
-    --ink-muted: #4a5470;
-    --ink-subtle: #5f6884;
+    --surface-000: #ffffff;
+    --surface-100: #f8f8f8;
+    --surface-200: #f0f0f0;
+    --surface-300: #e5e5e5;
+    --line: #dedede;
+    --line-strong: #b0b0b0;
+    --ink: #0a0a0a;
+    --ink-muted: #474747;
+    --ink-subtle: #5c5c5c;
     --brand: #1557e0;
     --brand-strong: #0f47bd;
     --on-brand: #ffffff;
-    --ice: #5fb6ff;
-    --glow-ring: #b9d4ff;
+    --ice: #3b7cf0;
+    --glow-ring: #1557e0;
     --provider-openai: #0b7a6e;
     --provider-anthropic: #b0480a;
     --provider-google: #6d4fd6;
-    --provider-xai: #5b6273;
-    --success: #0b7a50;
-    --warning: #8a4f00;
-    --danger: #b42828;
+    --provider-xai: #616161;
+    --success: #0a6a45;
+    --warning: #804900;
+    --danger: #ad2323;
     --danger-surface: #fdecec;
-    --info-surface: #e6efff;
-    --elev-card: 0 1px 2px rgba(10, 16, 32, 0.06), 0 8px 24px rgba(10, 16, 32, 0.08);
-    --elev-glow: 0 0 18px rgba(21, 87, 224, 0.25);
-    --elev-focus: 0 0 0 3px rgba(21, 87, 224, 0.35);
-    --elev-menu: 0 12px 32px rgba(10, 16, 32, 0.14), 0 2px 6px rgba(10, 16, 32, 0.06);
+    --info-surface: #edf3ff;
+    --elev-card: 0 1px 2px rgba(0, 0, 0, 0.06), 0 8px 24px rgba(0, 0, 0, 0.08);
+    --elev-glow: 0 0 14px rgba(21, 87, 224, 0.2);
+    --elev-focus: 0 0 0 3px var(--brand);
+    --elev-menu: 0 12px 32px rgba(0, 0, 0, 0.14), 0 2px 6px rgba(0, 0, 0, 0.06);
   }
 }
 /* Same, when the student picked light in Settings → General. */
   :root[data-color="light"] {
     color-scheme: light;
-    --surface-000: #f5f8ff;
-    --surface-100: #ffffff;
-    --surface-200: #eaf0fb;
-    --surface-300: #dde5f4;
-    --line: #d3dcee;
-    --line-strong: #a9b6d1;
-    --ink: #0a1020;
-    --ink-muted: #4a5470;
-    --ink-subtle: #5f6884;
+    --surface-000: #ffffff;
+    --surface-100: #f8f8f8;
+    --surface-200: #f0f0f0;
+    --surface-300: #e5e5e5;
+    --line: #dedede;
+    --line-strong: #b0b0b0;
+    --ink: #0a0a0a;
+    --ink-muted: #474747;
+    --ink-subtle: #5c5c5c;
     --brand: #1557e0;
     --brand-strong: #0f47bd;
     --on-brand: #ffffff;
-    --ice: #5fb6ff;
-    --glow-ring: #b9d4ff;
+    --ice: #3b7cf0;
+    --glow-ring: #1557e0;
     --provider-openai: #0b7a6e;
     --provider-anthropic: #b0480a;
     --provider-google: #6d4fd6;
-    --provider-xai: #5b6273;
-    --success: #0b7a50;
-    --warning: #8a4f00;
-    --danger: #b42828;
+    --provider-xai: #616161;
+    --success: #0a6a45;
+    --warning: #804900;
+    --danger: #ad2323;
     --danger-surface: #fdecec;
-    --info-surface: #e6efff;
-    --elev-card: 0 1px 2px rgba(10, 16, 32, 0.06), 0 8px 24px rgba(10, 16, 32, 0.08);
-    --elev-glow: 0 0 18px rgba(21, 87, 224, 0.25);
-    --elev-focus: 0 0 0 3px rgba(21, 87, 224, 0.35);
-    --elev-menu: 0 12px 32px rgba(10, 16, 32, 0.14), 0 2px 6px rgba(10, 16, 32, 0.06);
+    --info-surface: #edf3ff;
+    --elev-card: 0 1px 2px rgba(0, 0, 0, 0.06), 0 8px 24px rgba(0, 0, 0, 0.08);
+    --elev-glow: 0 0 14px rgba(21, 87, 224, 0.2);
+    --elev-focus: 0 0 0 3px var(--brand);
+    --elev-menu: 0 12px 32px rgba(0, 0, 0, 0.14), 0 2px 6px rgba(0, 0, 0, 0.06);
   }
 
 
@@ -151,6 +151,19 @@
   --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, monospace;
 }
 
+/* No text under 16px: text-xs and text-sm keep their names but share the minimum size. */
+@theme {
+  --text-xs: 1rem;
+  --text-xs--line-height: 1.5;
+  --text-sm: 1rem;
+  --text-sm--line-height: 1.5;
+}
+
+/* Browsers and Tailwind shrink these below 16px by default. */
+@layer base {
+  small, sub, sup { font-size: 1em; }
+}
+
 body {
   background: var(--surface-000);
   color: var(--ink);
@@ -169,12 +182,8 @@ option {
   color: var(--ink);
 }
 
-/* Orbit backdrop glow (see components/brand.tsx). */
-.orbit-glow {
-  background:
-    radial-gradient(60% 50% at 50% 45%, color-mix(in srgb, var(--glow-ring) 22%, transparent), transparent 70%),
-    var(--surface-000);
-}
+/* Orbit backdrop (see components/brand.tsx). */
+.orbit-glow { background: var(--surface-000); }
 
 @keyframes orbit-blink {
   50% { opacity: 0.2; }
@@ -392,27 +401,27 @@ option {
 .md a:hover { text-decoration-color: currentColor; }
 .md blockquote { margin: 0 0 1em; padding: 0.1em 0 0.1em 1em; border-left: 3px solid var(--line-strong); color: var(--ink-muted); }
 .md hr { margin: 1.6em 0; border: 0; border-top: 1px solid var(--line); }
-.md :not(pre) > code { font-family: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.87em; background: var(--surface-200); border-radius: 0.375rem; padding: 0.12em 0.35em; font-weight: 500; }
+.md :not(pre) > code { font-family: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1em; background: var(--surface-200); border-radius: 0.375rem; padding: 0.12em 0.35em; font-weight: 500; }
 .md .md-code { margin: 0 0 1em; border-radius: 0.9rem; overflow: hidden; background: var(--code-bg, var(--surface-100)); border: 1px solid var(--line); font-family: var(--font-ui-family), ui-sans-serif, system-ui, sans-serif; }
-.md .md-code-head { display: flex; align-items: center; justify-content: space-between; padding: 0.35rem 0.5rem 0.35rem 1rem; background: var(--code-head, var(--surface-200)); font-size: 0.75rem; color: var(--ink-muted); }
-.md .md-code pre { margin: 0; padding: 1rem; overflow-x: auto; font-family: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.85rem; line-height: 1.6; white-space: pre; }
+.md .md-code-head { display: flex; align-items: center; justify-content: space-between; padding: 0.35rem 0.5rem 0.35rem 1rem; background: var(--code-head, var(--surface-200)); font-size: 1rem; color: var(--ink-muted); }
+.md .md-code pre { margin: 0; padding: 1rem; overflow-x: auto; font-family: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1rem; line-height: 1.6; white-space: pre; }
 .md .md-code pre code { background: none; padding: 0; font-size: inherit; }
 .md .md-table { margin: 0 0 1em; overflow-x: auto; border: 1px solid var(--line); border-radius: 0.75rem; }
-.md table { width: 100%; border-collapse: collapse; font-size: 0.92em; line-height: 1.5; }
+.md table { width: 100%; border-collapse: collapse; overflow-wrap: break-word; font-size: 1em; line-height: 1.5; }
 .md th, .md td { padding: 0.55em 0.9em; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
 .md th { font-weight: 600; background: var(--surface-200); }
 .md tr:last-child td { border-bottom: 0; }
 .md .katex { font-size: 1.07em; }
 .md .katex-display { margin: 0.4em 0 1em; overflow-x: auto; overflow-y: hidden; padding: 0.2em 0; }
-.md .md-cite { display: inline-grid; place-items: center; min-width: 1.15rem; height: 1.15rem; margin: 0 0.12em; padding: 0 0.3em; border-radius: 999px; background: var(--surface-300); color: var(--ink-muted); font: 600 10px/1 var(--font-ui-family), ui-sans-serif, system-ui; vertical-align: 0.2em; text-decoration: none; }
+.md .md-cite { display: inline-grid; place-items: center; min-width: 1.5rem; height: 1.5rem; margin: 0 0.12em; padding: 0 0.35em; border-radius: 999px; background: var(--surface-300); color: var(--ink-muted); font: 600 1rem/1 var(--font-ui-family), ui-sans-serif, system-ui; top: 0; vertical-align: baseline; text-decoration: none; }
 a.md-cite:hover { color: var(--ink); }
 /* Web [W#] chip: a button that opens a small source card (components/web-sources.tsx). Fixed, clamped to the viewport. */
 .md button.md-cite { border: 0; cursor: pointer; }
 .md button.md-cite:hover, .md button.md-cite[aria-expanded="true"] { color: var(--ink); background: var(--line-strong); }
 .md-cite-wrap { display: inline; }
-.md-cite-pop { position: fixed; z-index: 50; display: flex; flex-direction: column; gap: 0.35rem; width: min(18rem, calc(100vw - 16px)); padding: 0.65rem 0.75rem; border-radius: 0.75rem; border: 1px solid var(--line); background: var(--surface-100); box-shadow: var(--elev-menu); color: var(--ink); font: 400 0.8rem/1.4 var(--font-ui-family), ui-sans-serif, system-ui, sans-serif; text-align: left; white-space: normal; }
+.md-cite-pop { position: fixed; z-index: 50; display: flex; flex-direction: column; gap: 0.35rem; width: min(18rem, calc(100vw - 16px)); padding: 0.65rem 0.75rem; border-radius: 0.75rem; border: 1px solid var(--line); background: var(--surface-100); box-shadow: var(--elev-menu); color: var(--ink); font: 400 1rem/1.4 var(--font-ui-family), ui-sans-serif, system-ui, sans-serif; text-align: left; white-space: normal; }
 .md-cite-pop[hidden] { display: none; }
-.md-cite-pop-site { display: flex; align-items: center; gap: 0.4rem; min-width: 0; color: var(--ink-muted); font-size: 0.75rem; }
+.md-cite-pop-site { display: flex; align-items: center; gap: 0.4rem; min-width: 0; color: var(--ink-muted); font-size: 1rem; }
 .md-cite-pop-title { font-weight: 600; color: var(--ink); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .md .md-cite-pop-link { align-self: flex-start; color: var(--ink); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 .md .hljs-keyword, .md .hljs-selector-tag, .md .hljs-built_in, .md .hljs-literal { color: var(--hl-kw); }
@@ -463,27 +472,21 @@ a.md-cite:hover { color: var(--ink); }
 .orbit-panel-in { animation: msg-in .3s ease-out both; }
 @media (prefers-reduced-motion: reduce) { .orbit-vote-pulse, .orbit-pop, .orbit-panel-in { animation: none; } }
 
-/* Orbit hero (components/orbit-hero.tsx): four apps circling a glowing core; faster while voting. */
+/* Orbit hero (components/orbit-hero.tsx): the logo's solid centre and bold ring, with the four apps on the ring. */
 .orbit-hero { --orbit-dur: 48s; }
 .orbit-hero-busy { --orbit-dur: 7s; }
 @keyframes orbit-spin { to { transform: rotate(360deg); } }
 .orbit-hero-ring { animation: orbit-spin var(--orbit-dur) linear infinite; }
 .orbit-hero-badge { animation: orbit-spin var(--orbit-dur) linear infinite reverse; }
-.orbit-hero-core {
-  background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--ice) 85%, white), var(--brand) 55%, var(--brand-strong));
-  box-shadow: 0 0 40px color-mix(in srgb, var(--brand) 45%, transparent), inset 0 -6px 14px color-mix(in srgb, var(--brand-strong) 60%, transparent);
-  animation: orbit-breathe 4s ease-in-out infinite;
-}
-.orbit-hero-busy .orbit-hero-core { animation-duration: 1.4s; }
-.orbit-hero-glow { background: radial-gradient(circle, color-mix(in srgb, var(--glow-ring) 45%, transparent), transparent 70%); filter: blur(8px); }
+.orbit-hero-busy .orbit-hero-core { animation: orbit-breathe 1.4s ease-in-out infinite; }
 @keyframes orbit-breathe { 0%, 100% { transform: scale(0.94); } 50% { transform: scale(1.04); } }
 .orbit-gradient-text {
-  background: linear-gradient(100deg, var(--brand-strong) 0%, var(--brand) 35%, var(--ice) 70%, var(--brand) 100%);
+  background: linear-gradient(100deg, var(--ink) 0%, var(--brand) 70%);
   -webkit-background-clip: text; background-clip: text; color: transparent;
 }
-@media (prefers-reduced-motion: reduce) { .orbit-hero-ring, .orbit-hero-badge, .orbit-hero-core { animation: none; } }
-/* Orbit send / accent button: brand gradient so the mode reads as Orbit, not any single app. */
-.orbit-send { background: linear-gradient(135deg, var(--ice), var(--brand) 45%, var(--brand-strong)); box-shadow: 0 2px 10px color-mix(in srgb, var(--brand) 35%, transparent); }
+@media (prefers-reduced-motion: reduce) { .orbit-hero-ring, .orbit-hero-badge, .orbit-hero-busy .orbit-hero-core { animation: none; } }
+/* Orbit send / accent button. Unlayered, so its readable icon colour wins over a text-white class. */
+.orbit-send { background: var(--brand); color: var(--on-brand); }
 .orbit-composer:focus-within { box-shadow: var(--elev-composer), 0 0 0 4px color-mix(in srgb, var(--brand) 12%, transparent); }
 
 /* Per-app wait states (components/pending-indicator.tsx). */
@@ -565,7 +568,6 @@ a.md-cite:hover { color: var(--ink); }
 /* Settings → General (lib/appearance.ts): chat width, transcript text size, reduced motion. */
 :root[data-width="narrow"] .chat-column { max-width: 40rem; }
 :root[data-width="wide"] .chat-column { max-width: 60rem; }
-:root[data-text="small"] .chat-transcript { zoom: 0.92; }
 :root[data-text="large"] .chat-transcript { zoom: 1.1; }
 :root[data-motion="reduced"] *, :root[data-motion="reduced"] *::before, :root[data-motion="reduced"] *::after {
   animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important;
