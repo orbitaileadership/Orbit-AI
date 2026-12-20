@@ -55,7 +55,7 @@ PR 2, run locally on December 20, 2026 at `d85c629`, live models off:
 
 - `npm run lint`, `npm run typecheck`, `npm run build`: passed
 - `npm test`: 158 files, 1,575 tests passed. 9 more are expected failures from #145's bug audit
-- Tester: 12 bugs in round 1. The 8 assigned to this PR are fixed and retested; 4 are in the table above. No new bugs in round 2 ([report](../reviews/feature-146-orbit-only-2-tester.md))
+- Tester: 12 bugs in round 1. The 9 assigned to this PR are fixed and retested; 3 are in the table above. No new bugs in round 2 ([report](../reviews/feature-146-orbit-only-2-tester.md))
 - Reviewer: changes requested in round 1 (2 small fixes), PASS in round 2
 
 PR 1, run locally on December 19, 2026:

@@ -33,7 +33,7 @@ Everything ran locally with made-up accounts and no paid AI calls.
 | `npm run build` | Pass |
 | Phone (375×812) and desktop (1280×800), light and dark | Pass after fixes, no sideways scrolling |
 
-The tester found 12 bugs. The 8 assigned to this PR are fixed and retested, and the second round found no new ones. The other 4 are listed below.
+The tester found 12 bugs. The 9 assigned to this PR are fixed and retested, and the second round found no new ones. The other 3 are listed below.
 
 ## Review
 
