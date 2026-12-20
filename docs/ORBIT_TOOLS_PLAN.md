@@ -117,28 +117,32 @@ Every plugin is missing in Orbit, because the request has no `plugins` or `skill
 |---|---|---|
 | What we do | Move the chat route's turn code to `lib/chat/turn.ts`. Both routes call it | Teach the planner, admission and call code about every tool |
 | New logic | Choosing the AI, and the $0.15 check | Images, PDFs, tool rounds, citations, saved sources, continuing after the browser runs a tool |
-| Risk to the four live chats | A large move, but the code stays the same. The chat route's own tests guard it | None |
+| Risk to the four live chats | Moving the code changes nothing. Two small, tested changes follow it (below) | None |
 | Risk to plain Orbit answers | Low: that path isn't touched | High: every stage changes |
 | Turns that span requests | Already work (`chat:150-161`) | Don't exist. Admission lives in one process for one request (`lib/orbit/admission.ts:18`) |
 | Removing the four AIs | A switch on `/api/chat`. The engine stays for Orbit | Two tool systems to maintain until the old one is deleted |
 
 **Recommendation: A.** B would rebuild working code inside a path that refuses non-text content on purpose.
 
-Each move must be its own commit, with no behaviour change, so the second reviewer can check it alone.
+**PR 6 starts with separate commits, so the second reviewer can check each one:**
+
+1. **The move.** The engine goes to its new file with no behaviour change. All existing chat tests pass unedited.
+2. **Two tested behaviour changes.** (a) The server generates the reply ID before the first paid call and puts it on every reservation. Only the ID is early. The reply row is still added where it is today (`chat:477-488`), so a refused turn leaves no empty reply. (b) Retry and edit check the allowance and reserve the answer **before** deleting the old reply. Today they delete first (`chat:166`).
+3. **The browser loop move**, with its search step and no behaviour change.
 
 ### Module boundaries
 
 | Module | What it does | PR |
 |---|---|---|
-| `lib/chat/turn.ts` (new) | `runChatTurn({ user, supabase, request, input, policy })`. The body of `chat` after sign-in and request checks, moved as it is | 6 |
+| `lib/chat/turn.ts` (new) | `runChatTurn({ user, supabase, request, input, policy })`. The body of `chat` after sign-in and request checks | 6 |
 | `app/api/chat/route.ts` | Keeps sign-in, request checks, and the rule that a chat uses its own AI (`chat:71-72`, `chat:102`) | 6 |
 | `app/api/orbit/route.ts` | Plain turns unchanged. Sends tool turns to `runChatTurn` with an Orbit policy | 6 |
 | `lib/orbit/tool-route.ts` (new) | One pure function: does this message need a tool, and which AI answers it | 6, then one case per PR |
-| `lib/orbit/tool-budget.ts` (new) | Adds up this turn's cost so far, from the ledger | 6 |
+| `lib/orbit/tool-budget.ts` (new) | Adds up this turn's cost so far, and decides whether tools fit | 6 |
 | `config/orbit.ts` | The order of AIs for each kind of tool, using IDs already there | 6 |
 | `lib/chat/tool-loop.ts` (new, moved from `ui:860-1094`) | The browser side: send a turn back with tool results. Both screens use it | 6 moves the loop and the search step (`ui:975-980`). 8 adds the Python, plugin and folder steps |
 
-The **policy** is the only new idea in the engine. It holds the chosen AI, the thinking level, the 4,000-token answer cap, the $0.15 check, and how to save the Orbit reply. The four chats pass a policy that changes nothing.
+The **policy** is the only new idea in the engine. It holds the chosen AI, the thinking level, the 4,000-token answer cap, the $0.15 check, one deadline, the memory rule, and how to save the Orbit reply. The four chats pass a policy that changes nothing.
 
 No new dependency is needed.
 
@@ -146,8 +150,8 @@ No new dependency is needed.
 
 1. The server checks sign-in, access and ownership, as today.
 2. `tool-route.ts` decides: plain turn or tool turn. This is a free rule, not an AI call.
-3. For a tool turn, it picks the first available AI that can read the content.
-4. It takes the student's turn lease, then checks the $0.15 limit.
+3. For a tool turn, it picks the first available AI that can read **everything** in the message.
+4. It takes the student's turn lease, then checks that the tools **and** the final answer fit in $0.15 ([section 8](#8-paid-calls-and-the-015-limit)).
 5. `runChatTurn` reserves the cost, calls the AI, and settles the cost.
 6. If the AI asks for a tool, the browser sends the turn back with the result. Steps 4–5 repeat. For search, the browser only passes the request on, and our server runs it.
 7. The answer is saved with its sources, activity and the AI that wrote it.
@@ -156,14 +160,18 @@ No new dependency is needed.
 
 ### Which AI answers
 
-| Tool turn | AI, in order | Why |
-|---|---|---|
-| Search, images, text documents, Python, plugins, folders, study modes | Grok 4.7, then Claude Sonnet 5.5, then GPT-6.1 Sol | Lowest priced of the three. All support thinking levels (`config/thinking.ts:8`) |
-| Scanned PDF pages | Claude Sonnet 5.5, then GPT-6.1 Sol | Grok can't read PDFs (`config/models.ts:331`) |
-| YouTube | Gemini 3.6 Flash only | Only Google's AI can watch the video (`lib/providers/google.ts:30-32`) |
-| Voice conversation | Claude Haiku 5.5, then GPT-6 Luna | Quick, short answers. The four chats use the student's chosen AI here |
+The first row that matches wins:
 
-- "Available" means we have a key and the provider isn't paused. It is checked before the call.
+| Order | The turn includes | AI, in order | Why |
+|---|---|---|---|
+| 1 | A YouTube link in the question | Gemini 3.6 Flash only | Only Google's AI can watch the video. It also reads images and PDFs (`lib/providers/google.ts:30-32`) |
+| 2 | Voice conversation | Claude Haiku 5.5, then GPT-6 Luna | Quick, short answers. Both read images and PDFs. The four chats use the student's chosen AI here |
+| 3 | A PDF in the chat with scanned or picture pages | Claude Sonnet 5.5, then GPT-6.1 Sol | Grok can't read PDF pages (`config/models.ts:331`) |
+| 4 | Anything else: search, images, text documents, Python, plugins, folders, study modes | Grok 4.7, then Claude Sonnet 5.5, then GPT-6.1 Sol | Lowest priced of the three. All support thinking levels (`config/thinking.ts:8`) |
+
+**Mixed turns follow the same order.** A scanned PDF plus a search goes to Claude. A video plus a file goes to Gemini. If no AI that can read everything is available, nothing is sent or charged. The student sees "No AI can read all of this right now: scanned pages. Remove it or try again later."
+
+- "Available" means we have a key and the provider isn't paused. We use adaptive Orbit's stricter check (`lib/billing/budget.ts:78`), which refuses if the setting can't be read.
 - If none is available, the student sees "That tool isn't available right now." Nothing is charged. For YouTube: "Orbit can't watch YouTube videos right now. You can paste the transcript instead."
 - If the chosen AI fails after the call starts, the turn fails. We don't try another AI.
 - A student's thinking level is always honoured. Voice has no thinking level. It also can't let the AI pick tools, as today, but "Search the web" still works in it (`chat:252`). Its screen says "Voice gives short, quick answers. Turn on Search the web if you need recent facts."
@@ -176,15 +184,17 @@ Python, folders and most plugins run in the student's browser. A search the AI a
 
 | Question | Answer |
 |---|---|
-| How is the turn identified? | By the reply ID. The engine must create it **before the first paid call**. Today it comes later (`chat:477-488`) |
-| What carries the ID? | Every reservation, as `parentRequestId` (`lib/billing/budget.ts:19`): search, summary, older-message lookup, answer and Wolfram. None of these sends it today, so PR 6 adds it. Wolfram follows in PR 8 |
+| How is the turn identified? | By the reply ID, which the server generates before the first paid call |
+| What carries the ID? | Every reservation, as `parentRequestId` (`lib/billing/budget.ts:19`): search, summary, older-message lookup, answer and Wolfram. None sends it today |
+| Which round is it? | The server counts this reply's answer calls in the ledger. The browser doesn't say. Each round's ledger ID is made from the reply ID and round number, so the ledger refuses a repeat (`supabase/migrations/0025_trial_usd_budget.sql:13`) |
 | Turn lease | Each round takes the lease and gives it back. It isn't held while the student decides whether to approve something |
 | Calls and cost | Read from the ledger each round, never from the browser. All rounds share one $0.15 and one 8-call limit |
-| Time limit | 240 seconds for each server request (`config/orbit.ts:32`). Waiting for the student doesn't count |
-| Saved reply | Saved as "partial" after each round, with its activity log (`chat:574`) |
+| Time limit | **One 240-second deadline for each server request** (`config/orbit.ts:32`), shared by search, summary, lookup and answer. Each has its own timer today (`chat:284`, `chat:518`). The route allows 300 seconds (`orbit:27`), so 60 are left to save the reply, settle costs and give back the lease. Waiting for the student doesn't count |
+| Saved reply | Saved as "partial" after each round. Its Orbit details also say "waiting", and list the tool calls the AI asked for |
 | Tab closed | The reply stays "partial" and shows "This answer didn't finish." It never shows as complete |
-| Whose result is it? | The chat must belong to the student, and the reply must be the newest one and from the same AI (`chat:150-161`). **New check:** the browser must send exactly one more round than we have saved, or it is refused |
-| Can the browser fake a result? | Only for its own student's answer. Results are treated as data. Web results never come from the browser (`chat:312-318`) |
+| Whose result is it? | The chat must belong to the student, and the reply must be the newest one and from the same AI (`chat:150-161`). **New checks:** the reply must still be waiting, and the results must match the calls the AI asked for. A replayed round, a finished or stopped reply, or a call the AI never asked for is refused |
+| What does Continue do? | It sends a new message, as today (`ui:1740`). That is a new turn, with a new reply ID and its own $0.15. It never reopens the old reply. A round that fails can't be resent: the student uses Try again |
+| Can the browser fake a result? | Only for its own student's answer. Students can edit their own saved replies, so cost and rounds come from the ledger, which they can't change. Results are treated as data. Web results never come from the browser (`chat:312-318`) |
 
 ## 5. Design for each tool
 
@@ -198,8 +208,8 @@ Python, folders and most plugins run in the student's browser. A search the AI a
 | Python | Student's browser, in a sandbox (`lib/code/runner.ts:28-33`) | Shared tool loop, `orbit-ui` | Automatic when a data file is attached, or the question clearly asks to calculate, plot or run code. Can be chosen |
 | Plugins | Browser or our server (`lib/plugins/run.ts:52`) | Shared tool loop, `orbit-ui` | Automatic when a switched-on plugin is named or clearly matches the question, such as "What's due this week?" and a calendar. @mention forces it |
 | Skills, Add from apps, Plugins page | Existing code | `orbit-ui` | Chosen. A question with a skill switched on, own ones included, is a tool turn. A picked app file becomes an attachment |
-| Wolfram | Our server | As above, plus the reply ID on its ledger row | Same as other plugins |
-| Folder | Student's browser | Shared tool loop, `orbit-ui` | Chosen. On while the folder chip shows. "Don't ask for edits" moves too, and deletes still always ask |
+| Wolfram | Our server (`app/api/plugins/public/route.ts`) | That route and `lib/plugins/public.ts`. Details in section 8 | Same as other plugins |
+| Folder | Student's browser | Shared tool loop, `orbit-ui` | Chosen. On while the folder chip shows. "Don't ask for edits" moves too, and deletes still always ask. All three are tied to the student ([section 10](#10-privacy-and-safety)) |
 | YouTube | Google's AI | `lib/orbit/tool-route.ts`, `orbit-ui` | Automatic for a YouTube link. This rule comes before the search rule, so the link isn't searched |
 | Study modes | The answering AI | `orbit`, `orbit-ui` | Chosen |
 | Find older messages | Our server | Already in the engine | Only if the student turned memory on, and the server's `SMART_MEMORY_ENABLED` is on (`lib/chat/retrieval.ts:55-59`) |
@@ -255,7 +265,7 @@ Estimates. A typical question is 3,000 tokens in and 700 out (`lib/billing/estim
 | Python | Grok 3,500/300, then 4,500/700 | $0.0220 | 2.1× |
 | Plugin or folder, 2 tool rounds | Grok 4,000/60, 7,000/60, then 10,000/700 | $0.0469 | 4.4× |
 | Wolfram | As a plugin, plus the price in `WOLFRAM_REQUEST_USD_MICROS` | $0.0469 + that price | 4.4× or more |
-| YouTube, longest allowed | Gemini 3.6 Flash 48,000/700 | $0.0386 | 3.6× |
+| YouTube, longest allowed | Gemini 3.6 Flash 48,000/700. Google's price doubles on January 1, 2027 (`config/models.ts:215`) | $0.0386, then $0.0773 | 3.6×, then 7.3× |
 | Create image | Flat price (`config/models.ts:319-327`) | $0.0400 | 3.8× |
 | Dictation | $0.003 a minute (`config/voice.ts:7`) | $0.0030 a minute | Added to the question |
 | Read aloud, 3,000 characters | OpenAI $0.02, or ElevenLabs $0.05, per 1,000 | $0.06 or $0.15 | Added to the question |
@@ -278,10 +288,12 @@ Every paid call reserves first, then calls, then records the real cost (`lib/bil
 | Web search | `search` | Yes |
 | Long-chat summary | `summary` | Yes |
 | Finding older messages | `embedding` | Yes |
-| Wolfram | `wolfram` | Yes, from PR 8. The browser sends the reply ID, and our server checks it belongs to the student |
+| Wolfram | `wolfram` | Yes, from PR 8. See below |
 | Create image | `image` | No. $0.04 flat, the allowance, and 12 requests a minute (`app/api/images/route.ts:68`) |
 | Dictation | `transcription` | No. 5 minutes at most (`config/voice.ts:9`), the allowance, and 12 a minute (`app/api/transcribe/route.ts:22`) |
 | Read aloud | `speech` | No. 600 characters a request (`config/voice.ts:20`) and the allowance |
+
+**Wolfram** has its own route, which takes no lease today (`app/api/plugins/public/route.ts:14-27`). PR 8 makes both screens send the reply ID, and refuses a Wolfram call without one. The server looks up the reply. It must belong to the student. If it is in an Orbit chat, it must be waiting for that exact Wolfram call, and the route takes the same lease and $0.15 check. Its ledger ID is made from the reply ID and the call ID, so it can't run twice. Several Wolfram calls run one at a time.
 
 **Retries.** Each ledger request ID is unique, so the same call can't be reserved twice. A search reuses one ID per question (`chat:278-279`), so a resend can't buy it again. A student's "Try again" is a new turn with new IDs.
 
@@ -295,23 +307,45 @@ Every paid call reserves first, then calls, then records the real cost (`lib/bil
 
 ### The limit across rounds
 
-Before each paid call, `tool-budget.ts` adds up every ledger row with this reply ID. Each call counts at **the larger of its reserved and real cost**, so overruns count and nothing is handed back. A call still pending or uncertain counts at its reservation. This matches today's rule (`lib/orbit/admission.ts:68-79`). Then:
+Before each paid call, `tool-budget.ts` adds up the ledger rows for this student, chat and reply ID. Each call counts at **the larger of its reserved and real cost**, so overruns count and nothing is handed back. A call still pending or uncertain counts at its reservation. This matches today's rule (`lib/orbit/admission.ts:68-79`). If the ledger can't be read, the call is refused.
 
-- If there is room for this call **and** a final answer ($0.0424 on Grok), the AI gets its tools.
-- If there is room only for a final answer, the tools are taken away. The AI answers with what it has, and the student sees "Orbit reached this question's limit, so it answered with what it had."
-- If there is no room even for that, the reply ends as incomplete.
+**Tools are offered only if the final answer is sure to fit.** This is checked before round 1 and before every later round. The server adds up:
 
-Worst case, with $0.15 to spend:
+1. what the turn has already cost;
+2. this call, at its real size;
+3. any search it could ask for ($0.008);
+4. a final answer on the chosen AI, at this call's real size **plus the most its tools can still return**. That is 10,000 tokens for the whole turn (`config/context.ts:7`), less any results already in this call. If search is the only tool, it is about 4,500 (`config/search.ts:8-9`).
+
+If that is over $0.15, the server does these in order, until it fits:
+
+1. Send fewer older messages, and tell the student.
+2. Skip a summary that is due, and say older messages were left out.
+3. Don't offer tools. The AI answers directly, and the student sees "There wasn't room to use tools on this question."
+
+So no one pays for a first call whose answer can't finish. If even one answer doesn't fit, the question is refused before any charge. Search results must be sent once, not twice as today (`chat:312-317`, `chat:341`).
+
+| AI | Biggest first request that can use any tool | Biggest that can use search only |
+|---|---|---|
+| Grok 4.7 | 17,170 tokens | 18,180 tokens |
+| Claude Sonnet 5.5, GPT-6.1 Sol | 7,170 tokens | 8,530 tokens |
+
+Worst cases, with $0.15 to spend:
 
 | Turn | Reservations | Total |
 |---|---|---|
-| Search, AI decides (Grok) | $0.0424 + $0.008 + $0.0608 (16,000 in) | $0.1112 |
-| The same in a long chat (Grok) | $0.0608 + $0.008 + $0.0608, plus $0.019 if it needs a summary | $0.1296 to $0.1486 |
-| Two tool rounds, short chat (Grok) | $0.0424 + $0.0424 + up to $0.0652 (17,900 in) | $0.1500 |
-| One tool round, long chat (Grok) | $0.0608 + up to $0.0892 | $0.1500 |
-| Scanned PDF, 8 pages and 12,000 tokens of text (Sonnet) | $0.1320 (32,000 in) | $0.1320 |
+| AI-decided search, long chat (Grok, 16,000 in) | $0.0608 + $0.008 + $0.0712 (20,500 in) | $0.1400 |
+| The same, with a summary due (Grok, cut to 14,000 in) | $0.019 + $0.0562 + $0.008 + $0.0666 (18,500 in) | $0.1498 |
+| One tool round, long chat (Grok, 16,000 in) | $0.0608 + $0.0838 (26,000 in) | $0.1446 |
+| Two tool rounds, short chat (Grok, 6,000 in) | $0.0378 + $0.0470 (10,000 in) + $0.0608 (16,000 in) | $0.1456 |
+| AI-decided search (Claude, 8,500 in) | $0.0644 + $0.008 + $0.0774 (13,000 in) | $0.1498 |
+| Scanned PDF, 8 pages and 12,000 tokens of text (Claude) | $0.1320 (32,000 in), no tools offered | $0.1320 |
+| 30,000 tokens of files (Grok) | $0.0930, no tools offered | $0.0930 |
 
-So Grok gets **two tool rounds in a short chat and one in a long chat**. Offering a tool raises the engine's input target to 16,000 tokens (`chat:373-374`), and older messages fill it. Two such calls plus a final answer would need $0.1640. Long tool results have the same effect. A long-chat summary reserves up to about $0.019 more on Grok. Claude and GPT-6.1 Sol get one tool round at most.
+What this means:
+
+- **Grok:** one tool round in most chats, long ones included. Two in a short chat, when the first request is under about 6,600 tokens.
+- **Claude and GPT-6.1 Sol:** one tool round, only for a small request. Older messages are cut to make room.
+- **Large files or scanned PDFs:** usually no tools. "Search the web" still works, because the search runs first and there is only one answer.
 
 The 8-call limit (`config/orbit.ts:29`) also counts AI calls across all rounds. No limit is raised.
 
@@ -321,17 +355,17 @@ Each item needs Noah's answer on #146. **PR 10 waits for all four answers.** Unt
 
 ### 1. Long folder and plugin jobs
 
-- **Limit:** the four chats allow 12 tool rounds (`lib/folder/tools.ts:102`). Orbit's $0.15 (`config/orbit.ts:32`) allows 2 on Grok in a short chat and 1 in a long chat.
+- **Limit:** the four chats allow 12 tool rounds (`lib/folder/tools.ts:102`). Orbit's $0.15 (`config/orbit.ts:32`) allows 1, or 2 in a short chat, on Grok. Claude and GPT-6.1 Sol get 1 at most. A large file leaves no room for tools (section 8).
 - **What students lose:** jobs such as "read every file in this folder and write a study guide" stop early, with a clear message.
 
 | Option | Tool rounds | Most a question can cost |
 |---|---|---|
-| A. Count the larger of reserved and real cost (strict) | 2 in a short chat, 1 in a long chat | $0.15 |
-| B. After each round, count its real cost instead of its reservation | 3 or 4 in a short chat, 2 in a long chat | $0.15 |
+| A. Count the larger of reserved and real cost (strict) | 1 or 2 in a short chat, 1 in a long chat | $0.15 |
+| B. After each round, count its real cost instead of its reservation | 2 or 3 in a short chat, 1 in a long chat | $0.15 |
 | C. Use Haiku for long jobs | 7, because of the 8-call limit | $0.15. Weaker answers, and no thinking level |
 | D. Raise the $0.15 limit | As many as we choose | Higher |
 
-**Recommendation: ship A, then approve B.** B keeps the same real ceiling. It changes how the limit is counted, so it needs Noah's yes.
+**Recommendation: ship A, then approve B.** These are Grok's numbers. B keeps the same ceiling, and still checks that the final answer fits. It changes how the limit is counted, so it needs Noah's yes.
 
 ### 2. The largest file requests
 
@@ -351,7 +385,7 @@ Each item needs Noah's answer on #146. **PR 10 waits for all four answers.** Unt
 
 | Option | Cost |
 |---|---|
-| A. Move it, with a clear message when Google is unavailable | Up to $0.0386 a question |
+| A. Move it, with a clear message when Google is unavailable | Up to $0.0386 a question, or $0.0773 from January 1, 2027 |
 | B. Fix the Google account before PR 8 | The same, and it should work |
 | C. Drop YouTube from Orbit | None. Students lose a tool |
 
@@ -398,12 +432,21 @@ Each item needs Noah's answer on #146. **PR 10 waits for all four answers.** Unt
 - **Create image:** "Your description goes to OpenAI."
 - **Voice:** "Your voice is sent to OpenAI to turn into text."
 
-No tool in this plan sends a file, image or app content to more than one AI company in the same turn. Across a chat it can happen, for example a scanned PDF (Claude) and then a search (Grok). Then the line reads "More than one AI has read files in this chat: Claude (Anthropic), Grok (xAI)."
+No tool in this plan sends a file, image or app content to more than one AI company in the same turn. Across a chat it can happen. For example, Grok reads a photo, and then a scanned PDF moves the chat to Claude. Then the line reads "More than one AI has read files in this chat: Grok (xAI), Claude (Anthropic)."
+
+### Memory
+
+Saved memories are used in plain questions in any chat (`orbit:134-135`), so they can reach all four AI companies.
+
+- **Folder, plugin and app content:** once a chat has used a folder or a plugin, Orbit stops saving memories from it automatically. The student can still add one in Settings. The chat says "Orbit doesn't save memories from chats that use your folder or apps."
+- **Uploaded files:** as today, Orbit may save a fact from them if memory is on. This includes files picked through Add from apps, because they become ordinary uploads. When memory is on and a file is added, the student sees "Orbit may remember facts from this file and use them in other chats."
+- "Memory updated" shows what was saved, with Manage to remove it.
 
 ### Rules every tool PR keeps
 
 - Provider keys stay on the server.
 - App sign-ins stay in the student's browser, as today (`lib/plugins/connect.ts:2`). #145 plans to clear them on sign-out.
+- **Folder access belongs to one student.** The saved folder, the helper link and "Don't ask for edits" are kept in the browser with no student ID today (`lib/folder/browser-fs.ts:57-99`, `lib/folder/helper-client.ts:6-39`). The next student on a shared computer could get them. PR 8 stores all three under the student's ID and clears them on sign-out, whether or not #145 has done it. Old entries with no ID are deleted, not carried over.
 - Every chat, file and reply is checked against the signed-in student, with row-level security behind it. Another student's file, chat or tool round is refused.
 - Web pages, files and app text are treated as data, never as instructions (`lib/plugins/catalog.ts:415`).
 - App changes always need the student's yes (`ui:1010-1030`). Folder changes do too, unless the student chose "Don't ask for edits". Deletes always ask (`ui:1071-1074`).
@@ -429,19 +472,19 @@ All tests use fake AI replies. "Allowance" means the server refuses before any p
 
 | Tool | File | Success | Failure | Allowance |
 |---|---|---|---|---|
-| Engine move | `app/api/chat/route.test.ts` | Existing tests pass unchanged | Same | Same |
-| $0.15 limit and answer cap | `lib/orbit/tool-budget.test.ts` (new), `app/api/orbit/tools-route.test.ts` (new) | Engine gets 4,000, or 1,200 for voice. Round 1 counts search, summary, lookup and answer. Rounds add up. Overruns and pending calls count | Ninth call refused. Long chat gets one tool round. Cut-off answer shows as incomplete | Over $0.15 refused |
-| Browser loop | `lib/chat/tool-loop.test.ts` (new) | A search the AI asked for goes back and finishes | Connection lost: reply stays partial | Second round refused |
-| The free rule and AI choice, YouTube included | `lib/orbit/tool-route.test.ts` (new), `app/api/orbit/tools-route.test.ts` (new) | Search, Python and plugins offered when they match. Each tool gets the right AI, adaptive on and off. YouTube goes to Gemini only | Plain question stays plain. Switched-off plugin not offered. AI unavailable: refused, no other AI called | Answer refused |
+| Engine move, early reply ID, retry | `app/api/chat/route.test.ts` | Existing tests pass unchanged after the move. Then every paid call carries the reply ID | A refused turn leaves no empty reply | Retry refused, old reply kept |
+| $0.15 limit and answer cap | `lib/orbit/tool-budget.test.ts` (new), `app/api/orbit/tools-route.test.ts` (new) | Engine gets 4,000, or 1,200 for voice. Round 1 counts search, summary, lookup and answer. Rounds add up. Overruns and pending calls count | Ninth call refused. Ledger can't be read: refused. Large first request (Claude at 16,000, Grok at 30,000): no tools offered, and the answer finishes. Cut-off answer shows as incomplete | Over $0.15 refused |
+| Rounds and browser loop | `lib/chat/tool-loop.test.ts` (new), `app/api/orbit/tools-route.test.ts` (new) | A search the AI asked for goes back and finishes. Continue starts a new turn | Refused: a replayed round, a finished or stopped reply, calls the AI never asked for. One deadline covers slow search, summary and answer, and the cost is still settled | Second round refused |
+| The free rule and AI choice, YouTube included | `lib/orbit/tool-route.test.ts` (new), `app/api/orbit/tools-route.test.ts` (new) | Search, Python and plugins offered when they match. Each tool gets the right AI, adaptive on and off. Mixed turns follow the order. YouTube goes to Gemini only | Plain question stays plain. Switched-off plugin not offered. AI unavailable: refused, no other AI called | Answer refused |
 | Search, sources, `[W#]`, Related | `app/api/orbit/tools-route.test.ts` (new) | Sources saved and cited | Tavily fails: answer says so. Resend doesn't buy again | Search refused |
 | Images, scans, documents, `[S#]`, Add from apps | `app/api/orbit/tools-route.test.ts` (new) | One AI gets the file, with citations. Works with no text | Unreadable file. Another student's file | Answer refused |
 | Course-only | `app/api/orbit/tools-route.test.ts` (new) | Uses course text only | No matching text: says so | Answer refused |
 | Python | `lib/code/runner.test.ts`, `app/api/orbit/tools-route.test.ts` (new) | Result reaches the answer | Timeout. Wrong round refused | Second round refused |
 | Plugins, built-in and own skills | `lib/plugins/plugins.test.ts`, `app/api/orbit/tools-route.test.ts` (new) | Read, a confirmed write, an own skill followed | App signed out. Write declined | Answer refused |
-| Wolfram | `lib/plugins/public.test.ts` | Cost counts in the turn | Uncertain result is charged | Wolfram refused |
-| Folder | `lib/folder/browser-fs.test.ts`, `app/api/orbit/tools-route.test.ts` (new) | Read, and an approved change | Permission lost. Change declined | Answer refused |
+| Wolfram | `lib/plugins/public.test.ts` | Cost counts in the turn | Uncertain result is charged. Refused: no reply ID, another student's reply, a call not asked for, two at once | Wolfram refused |
+| Folder | `lib/folder/browser-fs.test.ts`, `app/api/orbit/tools-route.test.ts` (new) | Read, and an approved change | Permission lost. Change declined. Second student on the same browser gets no folder, helper link or setting | Answer refused |
 | Study modes, quiz | `app/api/orbit/tools-route.test.ts` (new) | Mode kept in the chat | Bad quiz reply handled | Answer refused |
-| Older messages, "Memory updated" | `lib/chat/retrieval.test.ts`, `app/api/orbit/tools-route.test.ts` (new) | Found when memory is on. Saved memory is shown | Memory off: no call | Search skipped, answer refused |
+| Older messages, "Memory updated" | `lib/chat/retrieval.test.ts`, `app/api/orbit/tools-route.test.ts` (new) | Found when memory is on. Saved memory is shown | Memory off: no call. Nothing saved from a chat that used a folder or plugin | Search skipped, answer refused |
 | Retry, edit, continue | `app/api/orbit/tools-route.test.ts` (new) | Replaces the right reply | Old reply can't be continued | Answer refused, old reply kept |
 | Import, rename, move, export | `app/api/import/route.test.ts`, `app/api/conversations/[id]/route.test.ts`, `lib/export/export.test.ts` | Works on an Orbit chat | Another student's chat refused | Still works, no AI call |
 | Create image | `app/api/images/route.test.ts` | Saved in an Orbit chat | Provider error: no image row | Refused |
@@ -463,22 +506,22 @@ All of PRs 6–10 are risky: **human review required**, plus the second-model re
 
 | PR | What it does | Waits for | Migration |
 |---|---|---|---|
-| 6 | Commit 1: move the engine. Commit 2: move the browser loop with its search step. Then AI choice, the free rule for search, $0.15 check, search, sources, `[W#]`, Related, low-allowance warning | PRs 1 and 3 | **No.** `web_results` and `tool_log` columns exist |
+| 6 | The three commits in section 3. Then AI choice, the free rule for search, $0.15 check, search, sources, `[W#]`, Related, low-allowance warning | PRs 1 and 3 | **No.** Columns exist for sources and Orbit details. Rounds are counted from the ledger |
 | 7 | Images, paste and drag, files without text, scanned PDFs, full documents, `[S#]`, course-only | PR 6. The `[S#]` change waits for #143 | **No.** Sources are saved as in the chats today |
-| 8 | Python, plugin and folder steps in the loop, and their part of the free rule. Skills, Plugins page inside Orbit, apps, YouTube, study modes, and the remaining gaps | PR 6, and #145's plugin fix | **No.** Import uses the existing `orbit_mode` column |
+| 8 | Python, plugin and folder steps in the loop, and their part of the free rule. Wolfram checks, folder access tied to the student, the memory rule, skills, Plugins page inside Orbit, apps, YouTube, study modes, and the remaining gaps | PR 6, and #145's plugin fix | **No.** Import uses the existing `orbit_mode` column |
 | 9 | Create image, dictation, voice conversation | PR 6 | **No.** Images already save as a message |
 | 10 | Remove the four AIs, with one switch | PRs 6–9, answers to section 9, and Noah's checks | **No.** The switch is a server setting |
 
 PR 8 is large. If it gets too big to review well, the feature session should ask Noah about splitting it into tools, then chat controls.
 
-**Where Orbit's saved data goes.** The existing message columns hold web results, tool logs and Orbit details (`supabase/migrations`, files 0004, 0007 and 0014). Tool turns save a small new version of Orbit details naming the AI and the tools. Older screens ignore versions they don't know (`lib/orbit/details.ts:10-20`).
+**Where Orbit's saved data goes.** The existing message columns hold web results, tool logs and Orbit details (`supabase/migrations`, files 0004, 0007 and 0014). Tool turns save a small new version of Orbit details naming the AI, the tools, and any calls it is waiting for. Older screens ignore versions they don't know (`lib/orbit/details.ts:10-20`).
 
 ### Shared with other features
 
 | Feature | Files | Rule |
 |---|---|---|
 | #143 quality | `lib/orbit/direct-context.ts` | Don't edit it until #143's change merges. Then add `[S#]` on top |
-| #145 audit | `ui`, `orbit-ui`, `lib/plugins/state.ts`, `lib/plugins/connect.ts`, file and course screens | PR 8 starts after its plugin privacy fix merges. Today plugin choices can carry over between students on a shared computer (`lib/plugins/state.ts:71-77`) |
+| #145 audit | `ui`, `orbit-ui`, `lib/plugins/state.ts`, `lib/plugins/connect.ts`, `lib/folder/browser-fs.ts`, `lib/folder/helper-client.ts`, file and course screens | PR 8 starts after its plugin privacy fix merges, and uses the same sign-out clean-up for folders. #145's audit report (its PR 1) has merged. The fix hasn't. Today plugin choices can carry over between students on a shared computer (`lib/plugins/state.ts:71-77`) |
 | PRs 2–4 of this feature | `orbit-ui`, `menu` | Tools go into PR 3's Tools button. Don't build a second menu |
 
 ### The removal switch (PR 10)
@@ -524,7 +567,7 @@ Agents will have tested these with fake replies only. These checks use **real al
 | Retry, regenerate, edit and continue an answer | Each works, and old text isn't lost | 8 |
 | Rename, move, search, export, save to course, archive, delete. Import one chat | Each works on an Orbit chat | 8 |
 | Ask for a calculator widget. Copy an answer. Send feedback | Each works | 8 |
-| Sign out, then sign in as a second test student | No plugins, folders or chats carry over | 8 |
+| Connect a folder and choose Don't ask for edits. Sign out, then sign in as a second test student | No plugins, folder, folder setting or chats carry over | 8 |
 | Create an image | An image appears, and stays after a reload | 9 |
 | Dictate a message. Have one voice conversation, then one with search on. Read an answer aloud | Each works | 9 |
 
@@ -532,7 +575,7 @@ Agents will have tested these with fake replies only. These checks use **real al
 
 Item 5 is needed before PR 6 is approved. Items 1 to 4 are needed before PR 10.
 
-1. **Long jobs.** Can Orbit count each tool round at its real cost instead of its reserved cost? The $0.15 ceiling stays. A question gets 3 or 4 tool rounds instead of 2, or 2 instead of 1 in a long chat. Recommended: yes.
+1. **Long jobs.** Can Orbit count each finished tool round at its real cost instead of its reserved cost? The $0.15 ceiling stays. In a short chat, a question gets 2 or 3 tool rounds instead of 1 or 2. Long chats stay at 1. Recommended: yes.
 2. **Largest files.** When a file request is too big for $0.15, can Orbit read fewer pages and say which it read? Recommended: yes.
 3. **YouTube.** Will you check the Google account before PR 8? If not, YouTube moves over but may only show a "can't watch videos right now" message. Recommended: check it.
 4. **Files per message.** Can Orbit stay at 3 files and about 15,000 characters a message, instead of 10 files and 144,000? Recommended: yes, for now.

@@ -1,6 +1,6 @@
 # Feature #146 PR 1 review: written plan for moving every tool into Orbit
 
-Verdict: pending (Round 0 checklist only).
+Verdict: CHANGES_REQUESTED (round 1, `e3e171e`).
 
 ## Goal
 
@@ -87,4 +87,65 @@ The work it plans does need it. PRs 6–10 (paid calls, tool removal, any migrat
 
 ## Rounds
 
-(none yet)
+### Round 1: December 19, 2026, commit `e3e171e`
+
+**Verdict: CHANGES_REQUESTED.** The overall design (one AI per tool turn, sharing the chat engine) is sound. The problems are holes in its rules that PRs 6–10 would copy. "Plan" is `docs/ORBIT_TOOLS_PLAN.md`.
+
+**Problems, most serious first**
+
+1. `docs/ORBIT_TOOLS_PLAN.md:300`: **the money kept for the final answer is too small, so students can pay for a turn that can't finish.** The rule keeps $0.0424 (Grok, 8,000 tokens in), but the final answer resends the same files and history plus the tool results. Examples:
+   - Claude in a long chat: a 16,000-token first call reserves $0.0860. With $0.0630 kept back, that is $0.1490, so tools are offered. The $0.0640 left then pays for only 8,347 tokens in, so the 16,000-token final answer is refused. Line 314's "one tool round at most" doesn't say this can be none.
+   - Grok with 30,000 tokens of files: $0.0930 plus $0.0424 is $0.1354, so tools are offered. What is left pays for 14,347 tokens.
+
+   *Done when:* the kept amount is priced for the chosen AI on this request's real input plus an allowance for tool results. If that doesn't fit, tools aren't offered in the first place. Correct the tables and sections 9 and 14 to match, and add a test for a large first call.
+2. `docs/ORBIT_TOOLS_PLAN.md:186`: **the "exactly one more round" check can't be built from what is saved.** `toolLog` saves a flat list of calls, not rounds (`lib/folder/run.ts:51-60`), and one round can have 8. Round 1 saves no log (`chat:574`). Today's check also doesn't look at the reply's status, so a finished or stopped reply can be continued (`chat:155-157`). *Done when:* the plan says where the server saves the round number and the tool calls it is waiting for, and that a continuation must match them on a reply that is still waiting. Add tests for a replayed round, a finished reply, a stopped reply and calls the AI never asked for.
+3. `docs/ORBIT_TOOLS_PLAN.md:281`: **Wolfram can get around the $0.15 limit.** The browser calls a separate route that takes no lease (`app/api/plugins/public/route.ts:16-29`). Parallel requests could all pass the check, and leaving out the reply ID skips it. *Done when:* Wolfram takes the same lease, its call must be one the server is waiting for (problem 2), and an Orbit call without a valid reply ID is refused.
+4. `docs/ORBIT_TOOLS_PLAN.md:406`: **folder access can pass to the next student on a shared computer.** The plan and its #145 row name only plugins and app sign-ins. The saved folder, the folder helper link and "Don't ask for edits" are also kept in the browser with no student ID (`lib/folder/browser-fs.ts:57-99`, `lib/folder/helper-client.ts:15-39`). The next student's AI could then read or change the first student's files, possibly without asking. *Done when:* PR 8 ties all three to the student or clears them on sign-out, whether or not #145 does, with a two-student test.
+5. `docs/ORBIT_TOOLS_PLAN.md:392`: **memory can carry private content to all four companies.** Keeping a chat on tool turns protects only that chat. A tool turn can save a memory (`chat:569-572`), and Orbit adds memories to plain questions in other chats (`orbit:134-135`). *Done when:* the plan picks a rule, such as not saving memories from turns that read files, folders or apps, and adds a test.
+6. `docs/ORBIT_TOOLS_PLAN.md:401`: **no rule for a turn that needs two kinds of AI.** The example sends a scanned-PDF chat to Grok for a search. Grok can't see those pages and is only told so in a note (`lib/chat/material.ts:195-198`). *Done when:* the plan gives an order for mixed turns (scanned pages with search, YouTube with files, voice with files). An AI that can't read the content is never chosen without telling the student.
+7. `docs/ORBIT_TOOLS_PLAN.md:183`: **the 240-second limit isn't true of the shared engine.** Search (20 s), summary (60 s), lookup (8 s) and the answer (240 s) each have their own timer (`chat:284`, `chat:518`). Together they can pass the route's 300 seconds. The server is then cut off before the cost is settled, and the student's lease can block them until it expires after 5 minutes. *Done when:* the Orbit policy passes one shared deadline to every step, leaving time to save and settle.
+8. `docs/ORBIT_TOOLS_PLAN.md:179`: **"create the reply ID first" conflicts with "moved as it is" (line 133).** Adding the reply row before the first paid call would leave empty partial replies after refused turns, and change the four chats. *Done when:* the plan says to generate only the ID early and add the row where it is added today. The same conflict affects retry: the engine deletes the old reply before the allowance check (`chat:166`), but the test at line 445 expects it to be kept. Say where that changes.
+
+**Suggestions (not blocking)**
+
+- `:298`: add up ledger rows by student and chat as well as reply ID, and refuse the call if the ledger can't be read. The ID is stored in the `metadata` column, which has no index, but the chat ID has one.
+- `:166`: use the stricter paused-provider check (`adaptiveDispatchGate`), which refuses when the setting can't be read. The chat engine's check doesn't.
+- `:258`: the config says Gemini 3.6 Flash doubles in price on January 1, 2027 (`config/models.ts:215`). YouTube would then cost about $0.077. Say so here and in section 9.
+- `:279`: if a summary would use up the money kept for the answer, skip the summary and say older messages were left out.
+
+**Tester's 8 major findings**
+
+| # | Finding | Result |
+|---|---|---|
+| 1 | "Add from apps" stores the file | Fixed, in sections 2, 5 and 10 |
+| 2 | Search needs the browser loop in PR 6 | Fixed, and consistent in sections 3, 4, 11 and 12 |
+| 3 | Python and plugins are offered less often than today | Fixed, with decision 5 for Noah |
+| 4 | 4,000-token answer cap | Fixed, and consistent throughout |
+| 5 | Reply ID before the first paid call | Fixed for cost. How to do it is unclear (problem 8) |
+| 6 | Count the larger of reserved and real cost | Fixed |
+| 7 | Own skills | Fixed, in the table, tests and Noah's checklist |
+| 8 | Long chats get one tool round | Fixed for Grok. Wrong for Claude and GPT-6.1 Sol (problem 1) |
+
+I recomputed the reservation, worst-case and main question costs in sections 6–9 from the config prices. The arithmetic is right. Problem 1 is about the rule, not the sums.
+
+**Checklist**
+
+| Items | Result |
+|---|---|
+| 1–5, 8–10 | Met. Reviewer opened more than 10 citations; the tester checked 65 claims |
+| 6 AI choice | Not met: problem 6 |
+| 7 Browser-run tools | Not met: problems 2, 7 and 8 |
+| 11 Per-turn cap | Not met: problems 1 and 3 |
+| 12 Privacy, failure, tests | Not met: problems 4 and 5, and the missing tests above |
+| 13 Limits for Noah | Section written; update it for problem 1. Issue comments are pending: the feature session posts them after the verdict |
+| 14 Dependencies | Partly met: the #145 row needs the folder data from problem 4. Migrations are answered, but recheck that "no" still holds once problem 2 is designed |
+| 15 Fact check | Report done. Changed claims need a recheck after this round |
+| 16 Readable and honest | Met, apart from the conflict in problem 8 |
+| 17 Scope and checks | Met: 4 documentation files, and `git diff --check` is clean |
+| 18 Release path | Pending: no PR yet |
+
+Safeguards: the diff changes no app code, so nothing is broken today. Problems 1 and 3 (cost control), 4 (student isolation) and 5 (privacy) would carry into the tool PRs if built as written.
+
+**Checks run by the reviewer:** `git diff --stat` and `git diff --check` against `origin/main`, plus the cost arithmetic. Lint, typecheck, 1,530 tests and build were reported as passing on `409eb96`. I didn't rerun them; only documents have changed since.
+
+**Human review:** none needed for this documentation PR. PRs 6–11 stay HUMAN REVIEW REQUIRED.

@@ -30,4 +30,5 @@ Run locally on December 19, 2026, with live models off:
 - `npm run build`: passed
 - Every file and line the plan cites was opened and exists, except files marked as new
 - These four ran on the first version of the plan. Only documents changed since
-- Tester's fact check: 15 problems found, all confirmed in the code and fixed ([report](../reviews/feature-146-orbit-only-1-tester.md)). The fixes haven't been rechecked by the tester or reviewer
+- Tester's fact check: 15 problems found, all confirmed in the code and fixed ([report](../reviews/feature-146-orbit-only-1-tester.md))
+- Reviewer, round 1: changes requested. All 8 problems and 4 suggestions were confirmed in the code and fixed in the plan. The fixes haven't been rechecked
