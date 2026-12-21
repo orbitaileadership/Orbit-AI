@@ -1,7 +1,7 @@
 # Task handoff — Orbit route tests no longer depend on the shell's adaptive flag
 
 - Date / owner: 2026-12-21 / Claude Code session (engineering owner: Noah)
-- Status: awaiting review (committed and pushed; no PR opened yet)
+- Status: awaiting review (PR opened with auto-merge)
 - Task and acceptance criteria: make `app/api/orbit/route.test.ts` pass (46/68 were failing on `main`), and keep the full `npm test` free of failures except the expected `it.fails`.
 - Repository / branch / exact commit or PR: orbitaileadership/Orbit-AI, `claude/ecstatic-einstein-61mr3j`, based on 8f471f2.
 - Working tree: clean after the commit.
