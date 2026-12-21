@@ -212,3 +212,66 @@ The round 1 suggestions were also taken: `role="presentation"` on static rows, `
 **Safeguards:** met. No secrets reach the client and nothing new is logged. No billable call was added or changed; reserve → call → reconcile in `/api/orbit` is untouched, and `LIVE_MODELS` stayed off. Ownership checks and RLS are untouched, and the isolation checks passed (including the attachment id). Incomplete states stay truthful. Payments and `config/` are untouched. Only `app/globals.css` tokens are used.
 
 **Human review:** not required. The diff touches no auth, signup, eligibility, billing, budget or migration file and no live paid call. This stays a safe PR unless a fix adds one.
+
+### Round 3 — 2026-12-21 — reviewed `c31ec25` (fixes `025c26d` on merge `2348577` of `origin/main` `13efd4d`) — CHANGES_REQUESTED
+
+**Checks I ran** (through the scratch wrapper that removes `LIVE_MODELS`, `ORBIT_*` flags, provider keys and the remote Supabase variables):
+
+- `npm run lint`: passed (exit 0).
+- `npm run typecheck`: passed (exit 0).
+- `npm test`: 165 files passed; 1,645 tests passed, 8 expected fails. The count of `it.fails` is 8 on both `13efd4d` and `HEAD`, and this PR's diff adds or removes none (#145 PLUGINS-6 was fixed on main, not here).
+- `npm run build`: passed (exit 0).
+
+**Scope:** `git diff --stat 13efd4d...HEAD` lists the same 13 files as round 2. `025c26d` changes only `components/orbit-chat.tsx` (short-height variant on the empty screen, `USER_BUBBLE_CLASS`), `components/orbit-tools.tsx` (`preventScroll`), `components/orbit-chat-screen.test.ts` and the handoff. `c31ec25` is the tester report only. No harness, script, screenshot, log or dependency; nothing under `config/`, `lib/orbit/direct-context.ts`, routes, auth, billing or migrations. `origin/main` is now `99deaa8` (PR 4a, #155); the updater merges it in round 4.
+
+**Round 2 problems:**
+
+1. Message box on short phones: fixed for the screen. Tester: box, Tools, Send and disclosure on screen with `scrollMax` 0 at 375×600 and 375×667 for every course; 375×812 and 1280×800 keep the 184×184 graphic with all four logos. Opening Tools no longer scrolls the page (`scrollTop` 0). The menu itself is problem 1 below.
+2. Long unbroken word: fixed. `USER_BUBBLE_CLASS` has `wrap-anywhere min-w-0` and is asserted; tester: `scrollWidth` 375 / 1280 after sending a 120-character title, readable and wrapped.
+
+**Problems (blocking), most serious first:**
+
+1. `components/orbit-tools.tsx:139-154` (the course row inside the menu). Tester R3-1, minor, in scope, the third round on this menu; checklist 14 is still not met. On the empty screen at 375×600 and 375×667 with the long course or `Économie…`, the menu needs 396-420 px but only 319-365 px is available above Tools, so it scrolls inside and hides the thinking row. The course row is the cause (238 px without a course, about 300 with `Bio 101`, 396-420 with long names), and the name it shows is already on screen in the course line just above the message box (`components/orbit-chat.tsx:359`, both on the empty screen and in a chat). Done looks like this:
+   - **Required:** the menu no longer repeats the course name as a static row. When a course can be removed (`onClearCourse` set), the menu shows one compact menu item on one line, "Remove course", with the course icon and `min-h-11`, and the full name in its `aria-label` (`Remove course <name>`), as today. When it can't be removed (a saved chat), the menu shows no course item; the course line above the box still shows the course. Checklist 6 is read this way: the chosen course is *shown* in the course line and *cleared* from Tools. Update `components/orbit-tools.test.tsx` to assert that the open menu with a course contains the Remove item, does not contain the course name as visible text, and still lists no tool Orbit can't do.
+   - **Only if that alone does not fit:** when neither side has room, let the menu use the whole area from the header's bottom to the viewport's bottom (it may cover the composer and disclosure while open), its top clamped below the header. Keep `placeMenu` pure and extend its unit tests if you change it.
+   - Measured result: at 375×600 and 375×667, empty screen, with the long synthetic course and the `Économie…` course, in light and dark, the whole menu shows with no inner scroll (`scrollHeight <= clientHeight`), nothing sits under the header, and `elementFromPoint` at the top of Add files and at the bottom edge of each of Auto/Low/Medium/High hits that element. The same in a chat at those sizes. 375×812 and 1280×800 are unchanged apart from the shorter menu. Focus still goes to Add files on open; Escape and outside click still close; Remove course still clears the course and returns focus to Tools.
+2. `components/orbit-chat.tsx:404` (the drawer's Courses button, `onClick={onCourses}`). Tester R3-2, pre-existing, Orbit-only. **I agree with including it:** PR 3 makes Orbit the default, so this is now the normal phone path into Courses, and the fix is one call in this PR's file. Done looks like this:
+   - Pressing Courses in Orbit's drawer closes the drawer, for example `onClick={()=>{setSidebar(false);onCourses?.();}}`, matching Archived chats and the usage shortcut next to it. Optionally also `setSidebar(false)` when a course launch is applied in the `courseLaunch` effect (line ~257), which covers launches that reach Orbit another way.
+   - Tester at 375×812 and 375×600: ☰ → Courses → `Long Word Course` → item → Chats → Start chat lands on the Orbit chat with the prompt filled in and no `Close menu` button or overlay visible; the box can be tapped directly. 1280×800 (no drawer) is unchanged. No unit test is required.
+
+**Suggestions (non-blocking):**
+
+- `docs/handoffs/2026-12-19-orbit-only.md`: record both decisions above (course name no longer repeated in Tools; drawer closes on Courses as a pre-existing #145-type find fixed in PR 3) and update the status line before opening the PR.
+
+**Checklist status at `c31ec25`:**
+
+| # | Status | Evidence |
+|---|---|---|
+| 1 | Met | `start-app` test; tester: saved `openai` reloads to Orbit |
+| 2 | Met | Tester: old ChatGPT chats open at 375 and 1280; rail, switcher and `courseLaunch.provider` unchanged |
+| 3 | Met | Tester (port 3013, flag off): 503, same sentence, text kept, the named places exist at both sizes |
+| 4 | Met | Tester: exactly one `POST /api/orbit` fresh and after New chat at 375×812 and 1280×800 |
+| 5 | Met | Static test; tester: box, Tools and Send on screen at 375×600/667/812 with every course |
+| 6 | Met | `orbit-tools` tests; tester regression. Read with problem 1's change once made |
+| 7 | Met | `orbitRequestBody` tests; unchanged since round 2 |
+| 8 | Met | Exact disclosure asserted; "Thinking policy" absent |
+| 9 | Met | Plain strings asserted; unchanged since round 2 |
+| 10 | Met | Tester: offline line, text and chip kept, retry sends once; Stop keeps the incomplete marker |
+| 11 | Met | Tester: `scrollTop` 0 and header kept at 375×600 and 375×812 after errors |
+| 12 | Met | `ERRORS` codes all mapped; allowance wording kept |
+| 13 | Met | Tester: `scrollWidth` 375 after the long-word launch; ≥16 px and ≥4.5:1 in light and dark; graphic 184×184 where shown; guard test passes |
+| 14 | Not met | 375×600 and 375×667, empty screen, long or accented course: the thinking row is hidden inside the menu (problem 1). Every other size and state passes |
+| 15 | Met | Tester: Enter, Space, Escape returns focus, double tap ends open |
+| 16 | Met | Tester: Tools and the box disabled while busy, Stop works |
+| 17 | Met | Tester: `/chat` goes to `/login`; Orbit GETs and POST return 401 |
+| 18 | Met | Tester: B gets 404 on A's chat, archive, delete and course; localStorage holds only `polar.app.v1=orbit` |
+| 19 | Met | New tests are pure or static renders; no network or model call; `it.fails` count unchanged |
+| 20 | Met | Lint, typecheck, test and build re-run above |
+| 21 | Met | See Scope |
+| 22 | Not yet | Handoff status and decisions; PR not opened yet |
+
+Outside the checklist: the drawer stays open after a Courses launch on phone (problem 2).
+
+**Safeguards:** met. No secrets reach the client and nothing new is logged. No billable call added or changed; reserve → call → reconcile in `/api/orbit` is untouched and `LIVE_MODELS` stayed off (demo replies only). Ownership checks and RLS untouched; isolation checks passed. Incomplete states stay truthful. Payments and `config/` untouched. Only `app/globals.css` tokens are used.
+
+**Human review:** not required. The diff touches no auth, signup, eligibility, billing, budget or migration file and no live paid call. This stays a safe PR unless a fix adds one.
