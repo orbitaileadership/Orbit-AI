@@ -34,6 +34,11 @@ describe("orbitToolRoute (#146 PR 6)", () => {
     "Search my notes online for more chain rule examples",
     "google my professor's research paper",
     "Summarize https://example.test/article for my class",
+    // Review round 4 (tester R4-1/R4-2): explicit web phrases only; find-sources allows up to three words before "sources".
+    "Can you search my notes and also online for more on mitosis?",
+    "Can you google when the synthetic reading week is?",
+    "Find me scholarly sources on sleep deprivation",
+    "find me 3 sources on climate change",
   ])("searches for %j", content => expect(orbitToolRoute({ content })).toEqual({ kind: "search", forced: false }));
 
   it.each([
@@ -71,6 +76,13 @@ describe("orbitToolRoute (#146 PR 6)", () => {
     "What is web development?",
     "Is online learning effective?",
     "Compare online and in-person classes",
+    // Review round 4 (tester R4-1): a web word as the topic, not the place to search.
+    "Check my internet safety essay for grammar",
+    "My online quiz is due tonight, can you check my answers?",
+    "How do search engines like Google work?",
+    "Write an essay about how Google changed search",
+    "Can you check if my explanation of the internet protocol is right?",
+    "Find my papers from last week",
   ])("answers %j without searching", content => expect(orbitToolRoute({ content })).toEqual({ kind: "plain" }));
 
   it("Search the web forces a search; only a literal true counts", () => {

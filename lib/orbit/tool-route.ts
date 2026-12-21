@@ -20,19 +20,28 @@ const SEARCH_ASK = new RegExp([
   String.raw`\b(?:can|could|would|will) you (?:please )?(?:look up|search|google)\b`,
   String.raw`\bgoogle (?:it|this|that)\b`,
 ].join("|"), "i");
-// Explicit web asks (the find-sources family): finding sources is a web ask ("Find sources for my essay…").
+// Explicit web asks (review round 4 decision, tester R4-1/R4-2): phrase shapes only, never a web word found anywhere in
+// the message. Topic mentions of the web, internet, online, Google or search engines don't count ("Check my internet
+// safety essay", "How do search engines like Google work?").
+// The web as the place to search: "search/look/check/browse … online | on the web | the internet | on google", within
+// four words of the verb, and not modifying a noun after it ("online quiz", "the internet protocol").
+const WEB_PLACE_FOLLOWER = String.raw`(?=\s*(?:$|[.,!?;:)]|(?:for|if|and|or|to|about|on|whether|what|when|where|who|how|why|which|so|please|now|too|instead|first)\b))`;
+const WEB_PLACE = new RegExp(
+  String.raw`\b(?:search(?:es|ing)?|look(?:ing)?|check(?:ing)?|brows(?:e|ing))\b(?:\s+[\w'’-]+){0,4}?\s+(?:online|on the web|on the internet|on google|the web|the internet|google)` + WEB_PLACE_FOLLOWER,
+  "i",
+);
 const WEB_ASK = new RegExp([
-  String.raw`\b(?:can|could|would|will) you (?:please )?(?:check online|find (?:me )?(?:some )?sources)\b`,
-  String.raw`\bsearch (?:the web|online|the internet|google)\b`,
-  String.raw`\b(?:check|search|look) (?:it |this |that )?(?:online|on the web|on the internet)\b`,
-  String.raw`\bfind (?:me )?(?:some )?(?:sources|articles|references|citations)\b`,
+  String.raw`\b(?:search|look|check) (?:the web|the internet|online|google)\b(?!\s+(?:quiz(?:zes)?|class(?:es)?|courses?|exams?|tests?|assignments?|lectures?|homework|portal|submissions?|docs?|drive)\b)`,
+  String.raw`\bgo online and\b`,
+  String.raw`\b(?:can|could|would|will) you (?:please )?check online\b`,
+  // find-sources: up to three words between "find (me)" and the sources word, none of them the student's own
+  // ("find me 3 sources", "Find me peer reviewed sources"; not "find my papers")
+  String.raw`\bfind (?:me )?(?:(?!(?:my|our|your|the|this|that|these|those)\b)[\w'’-]+\s+){0,3}?(?:sources|articles|references|citations|studies|papers)\b`,
   String.raw`\b(?:cite|online) sources\b`,
 ].join("|"), "i");
-const SAYS_WEB = /\b(?:the )?(?:web|online|internet)\b|\bgoogle\b/i;
-// A web word is explicit only with an ask verb ("Search my notes online…", "google my professor's paper"); on its own
-// it's a topic ("Explain how the internet works", "Is online learning effective?").
-const GOOGLE_VERB = /(?:^\W*|\b(?:you|please|to|and|just|then)\s+)google\b/i;
-const ASK_VERB = /\b(?:search(?:es|ing)?|look(?:ing)?|find|check(?:ing)?)\b/i;
+// "google" as an imperative verb ("google my professor's paper", "can you google …"), never Google the company or
+// product ("Is Google a good company?", "Google Docs").
+const GOOGLE_VERB = /(?:^\W*|\b(?:you|please|to|and|just|then)\s+)google\b(?!\s+(?:docs?|drive|sheets|slides|forms|maps|scholar|classroom|chrome|calendar|meet|search|is|was|has|uses?|changed|works?)\b|['’]s\b)/i;
 // Study-context guard (review round 3 decision): a message about the student's own or course material stays plain
 // unless it also says the web (above). Why conservative: a missed web ask costs the student one tap on "Search the
 // web"; a false match sends their own-work words to Tavily and costs a tool turn. Not bare "study"/"studies" ("the
@@ -69,10 +78,9 @@ const FACTUAL_QUESTION = /^\W*(?:who|what|when|where|which|how (?:many|much)|did
 export function orbitToolRoute(i: { content: string; web?: boolean }): ToolRoute {
   if (i.web === true) return { kind: "search", forced: true };
   const text = i.content.replace(/`[^`]*`/g, " ").trim(); // code the student pasted isn't a request to search
-  // Order (review round 3): explicit web words with an ask verb, or a link (the plain path can't open one) → search; study context →
-  // plain; then the other clear signals → search; else plain.
-  const saysWeb = GOOGLE_VERB.test(text) || (SAYS_WEB.test(text) && ASK_VERB.test(text));
-  if (LINK.test(text) || saysWeb || WEB_ASK.test(text)) return { kind: "search", forced: false };
+  // Order (review rounds 3–4): an explicit web phrase, or a link (the plain path can't open one) → search; study context
+  // → plain; then the other clear signals → search; else plain.
+  if (LINK.test(text) || WEB_PLACE.test(text) || WEB_ASK.test(text) || GOOGLE_VERB.test(text)) return { kind: "search", forced: false };
   if (STUDY_CONTEXT.test(text) || TA.test(text)) return { kind: "plain" };
   const clear = SEARCH_ASK.test(text) || WORLD.test(text) || (RECENT_DATE.test(text) && FACTUAL_QUESTION.test(text));
   return clear ? { kind: "search", forced: false } : { kind: "plain" };
