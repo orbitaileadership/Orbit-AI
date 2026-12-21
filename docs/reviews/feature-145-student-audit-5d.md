@@ -1,0 +1,130 @@
+# Review — feature/145-student-audit-5d (CHAT-7 and CHAT-9, part of #145)
+
+Branch `feature/145-student-audit-5d`, from `origin/main` at `154b000`. Worktree `/home/user/orbit-145-5d`.
+Sources: `docs/STUDENT_FEATURE_AUDIT.md` (CHAT-7, CHAT-9 and the "Account and access" table), `docs/handoffs/2026-12-19-student-audit.md`, issue #145, open PR #159 (#146 PR 11).
+
+**Classification: RISKY. HUMAN REVIEW REQUIRED** (login and sign-up pages are under "Needs a human" in `docs/code_review.md`). The PR gets `needs-human`, no auto-merge.
+
+## Goal
+
+A student who loses the connection while signing in or signing up sees a plain message and keeps what they typed, instead of Next's "This page couldn't load" screen and an empty form after reload (CHAT-7); and on sign-up, an error about the wrong school's email clears as soon as they pick a different school, and they don't have to retype both passwords after every error (CHAT-9). Priority **P1**: sign-in and sign-up still work on a good connection, but these break the first journey on a flaky phone connection and show stale, wrong advice.
+
+## What the code does today (read on `154b000`)
+
+- `app/login/login-form.tsx:9` and `app/signup/signup-form.tsx:10` pass the server actions straight to `useActionState`. When the action's request fails (offline, dropped), Next rejects the action promise (`node_modules/next/dist/client/components/router-reducer/reducers/server-action-reducer.js:84-97`), React throws it to the nearest error boundary, and there is no `app/error.tsx`, so Next's default "This page couldn't load" screen replaces the page.
+- The same reducer (lines 241-263) **rejects the action promise with a redirect error when the action calls `redirect()`**. A successful sign-in, a verified code and a sign-up with confirmation off all end in `redirect("/")` (`app/login/actions.ts:28,61`, `app/signup/actions.ts:35,59`). Any try/catch around the action must let that error through (`unstable_rethrow` from `next/navigation`, which Next 16 exports on the client), or successful sign-in silently stops working.
+- React 19 resets a form whose `action` is a function after each action finishes. That is why both password boxes empty after every error; the email survives only because `defaultValue={state.email}` and `key={state.email}` put it back.
+- `app/signup/registration-form.tsx` keeps one `SignUpForm` for every school on purpose (comment at line 34), so typed values survive a school change. The action state, including `error`, also survives, so "Use your Western University email (@uwo.ca), or pick a different school." stays after picking Other school.
+- `lib/courses/network.ts` already has `unreachableMessage()` ("Orbit couldn't be reached. Check your connection, then try again." / "You're offline. Reconnect, then try again."). Reuse it (called with no `result`, because the outcome is uncertain, see item 4).
+
+## Decision: the password boxes
+
+**Sign-up keeps both password boxes after any error on the details step. Sign-in keeps the password after a connection failure, but still clears it after the server rejects the sign-in (as today).** The passwords only ever stay in the open page's inputs.
+
+Why this is the safer choice:
+- The real password risks are a password leaving the page in a new way: echoed back from the server, put in the action state or the rendered HTML, written to `sessionStorage`/`localStorage`, put in a URL, or logged. Keeping the value in a `type="password"` input on the page the student is already looking at adds none of those; the value was already there before they pressed submit. These remain forbidden (item 7).
+- Sign-up: the common pattern keeps what was typed after a validation error. Clearing both boxes after an unrelated email or school error makes the student invent and retype a password twice, which pushes them towards shorter or reused passwords.
+- Sign-in: after "Email or password is incorrect." the password is known to be wrong. Clearing it is the standard sign-in pattern, makes each retry a deliberate new attempt, and is today's behaviour, so it needs no change. After a connection failure nothing was checked, so clearing it is pure friction; it stays.
+- Not done: no saving anything to survive a reload. The fix removes the need to reload.
+
+If Noah or Jake prefer clearing passwords everywhere, that is a smaller change (drop the keep-passwords part) and can be overruled in review.
+
+## In scope
+
+- `app/login/login-form.tsx`, `app/signup/signup-form.tsx`: catch a failed action request on every intent (sign in, sign up, verify, resend, back), show the connection message in the existing `FormAlert`, keep the current step and the typed values, and rethrow Next's redirect and other navigation errors.
+- `app/signup/registration-form.tsx` (and/or `signup-form.tsx`): clear the shown error when the school changes.
+- Keeping the password boxes as decided above.
+- If a shared helper is needed (for example "run this action, turn a failed request into a state with an error, rethrow navigation errors"), one small function in an existing client-safe file (`components/auth-ui.tsx` or `lib/courses/network.ts` next to `unreachableMessage`) or one new small file under `components/`. Not under `lib/auth/`.
+- Tests (`*.test.ts(x)`), this review file, the tester report (`docs/reviews/feature-145-student-audit-5d-tester.md`), the feature handoff (`docs/handoffs/2026-12-19-student-audit.md`), the PR description (`docs/reviews/feature-145-student-audit-5d-pr.md`), and marking CHAT-7 and CHAT-9 fixed in `docs/STUDENT_FEATURE_AUDIT.md` (bug entries and the "Account and access" table).
+
+## Out of scope
+
+- `app/*/actions.ts`, `lib/auth/**`, `config/institutions.ts`, `proxy.ts`, `app/auth/**`, `lib/supabase/**`, eligibility, school-email and waitlist rules, server error wording. **CHAT-7 does not need an `actions.ts` change**: the failure is a rejected client-side promise, which only the client can catch. If the updater finds otherwise, stop and report it; do not edit an action without the feature session agreeing and saying so in the PR.
+- Any client-side copy of eligibility rules (no checking the email against the school in the browser). The server stays the source of truth.
+- `app/reset/reset-form.tsx` has the same failure pattern but is not in the audit; note it in the handoff "Next action" instead of fixing it here.
+- A timeout for a request that never answers (the button stays on "Signing in…" until the browser gives up). Not in the audit.
+- An `app/error.tsx` or any other app-wide error page.
+- #159's restyle (layout, copy, 16px, tap targets, backdrop). Don't redo or undo any of it.
+- `docs/CURRENT_STATE.md`, `docs/DECISIONS.md`. No new dependencies.
+
+## Sequencing with #159
+
+- #159 changes the same three files and adds `app/login/login-form.test.tsx`, `app/signup/registration-form.test.tsx` and `components/auth-ui.test.tsx`, which mock `useActionState`. 5d keeps its changes small and in different lines where it can.
+- The PR is opened only after #159 has merged. Before opening it, the updater merges the then-current `origin/main` into this branch, re-runs all four checks, and the student-tester re-runs items 1-6 on the merged code. The reviewer reviews the merged diff (`git diff main...HEAD`) in a final round.
+- #159's tests must still pass. If one has to change because 5d changes behaviour it pins (for example how `useActionState` is called), the change is the minimum needed and is listed in the PR description.
+
+## Done checklist
+
+Proof sources: **unit** = vitest in node (pure helpers or `renderToStaticMarkup`), no DOM library; **harness** = the student-tester's Vite + Playwright harness outside the repo, mounting the real `LoginForm`, `RegistrationForm`/`SignUpForm` and `components/auth-ui.tsx` with real Tailwind and `app/globals.css`, React 19.2.8, and stubbed server actions, at 375×812 and 1280×800, light and dark; **diff** = `git diff main...HEAD`. Anything needing a real Next server action round trip or real Supabase auth is **awaiting staging**, not met.
+
+### CHAT-7: connection lost on submit
+
+1. **Sign-in keeps the page.** With email and password typed, a sign-in whose request fails shows the connection message in the form's alert; the page is not replaced; the email and the password are still in their boxes; the button is enabled again and reads "Sign in".
+   Proof: unit test of the catch path (a stubbed action that rejects with a `TypeError("Failed to fetch")` returns a state with the current step, the typed email and the `unreachableMessage()` error); harness at both sizes with the stub rejecting.
+2. **Sign-up keeps the page.** Same for sign-up at a listed school and at Other school: the message shows, the picked school, email and both passwords stay, the button reads "Create account" and works again.
+   Proof: unit test; harness at both sizes.
+3. **Code steps too.** A failed request on Verify, Send a new code, Back and Change email (login and sign-up code steps) shows the message, stays on the same step with the same email and keeps a typed code.
+   Proof: unit test per intent or one test over all intents; harness for at least Verify on each form.
+4. **Message is plain and honest.** It is `unreachableMessage()` from `lib/courses/network.ts` with no `result` (offline: "You're offline. Reconnect, then try again."; otherwise "Orbit couldn't be reached. Check your connection, then try again."). It must not say nothing was sent or saved: the request may have reached the server (for sign-up, an account and a code email may exist). No browser text ("Failed to fetch") and no stack text reaches the page.
+   Proof: unit test asserting the exact strings for `navigator.onLine` false and true; harness screenshot text; review of the diff for any new wording.
+5. **Retry works.** After the failure, restoring the stub and submitting again calls the action once with the same fields and shows its result (an error from the server, or the code step). No duplicate call per click; buttons stay disabled while pending.
+   Proof: harness (count stub calls); unit test that the wrapper calls the action once per submit.
+6. **Successful sign-in and sign-up still navigate.** A redirect thrown by the action (a real `redirect("/")` error from `next/navigation`, and `notFound()`'s error) is rethrown, not turned into the connection message. Server-returned error states pass through unchanged.
+   Proof: unit test calling the wrapper with an action that throws a genuine `redirect("/")` error and asserting it rejects with that error (`isRedirectError`/digest check); unit test that a returned `{ error }` state passes through. Real navigation after a real sign-in: **awaiting staging** (no Next server or Supabase here); the tester also checks it in the harness only if the harness can emulate a redirect, otherwise marks it not verifiable.
+
+### CHAT-9 and password boxes
+
+7. **Passwords never leave the page in a new way.** No password (or confirm) value appears in action state, `SignUpState`/`SignInState`, rendered HTML from the server, `sessionStorage`, `localStorage`, cookies, the URL, or any `console` call. The diff adds no logging of form values (email, password or code).
+   Proof: diff (no `actions.ts` change, no storage or console calls added); unit test that the failure state has only `step`, `email`, `error`/`message`; harness checks both storages and the URL are empty of the typed password after each error.
+8. **Sign-up keeps both password boxes after an error.** After each server-returned details-step error (wrong school email, email not allowed, too-short password, passwords don't match, account already exists) and after a connection failure, both password boxes still hold what was typed, and the email still holds what was typed.
+   Proof: harness at both sizes, stub returning each error string the real action returns.
+9. **Sign-in password rule.** After a server-returned sign-in error ("Email or password is incorrect.", "Enter your password.", not-allowed email) the password box is empty and the email is kept, as on `main`. After a connection failure the password is kept (item 1).
+   Proof: harness at both sizes.
+10. **School change clears the old error.** Pick Western, submit a non-`@uwo.ca` email (stub returns the server's "Use your Western University email…" error), then pick Other school: no error is shown. The same from Other school to a listed school, and between two listed schools. The typed email and both passwords stay. The error does not come back if the student picks the first school again; the next submit shows whatever the server returns then.
+    Proof: harness at both sizes; unit test of any pure helper used to decide whether to show the error.
+11. **Server still decides.** After switching school, submitting the same wrong email to another listed school still shows the server's error for that school; Other school with an allowed email reaches the code step. No eligibility or domain check was added in the browser.
+    Proof: harness (stub mirrors the real action's rules for these inputs); diff shows no use of `isAllowedEmail`, `emailFitsInstitution` or domain matching in client files; `app/signup/actions.test.ts` and `app/login/actions.test.ts` pass unchanged.
+12. **Code step unaffected by school change.** On the sign-up code step, picking another school doesn't reset to the details step or lose the email; a "We sent a code" status message stays. Whether a code-step error clears on a school change is the updater's choice; the tester records what happens.
+    Proof: harness.
+
+### Every PR
+
+13. **Phone and desktop.** Items 1, 2, 8, 9 and 10 at 375×812 and 1280×800, light and dark: the alert is fully visible without sideways scroll (`scrollWidth` equals viewport width), and no layout from #159 changes.
+    Proof: harness, tester report.
+14. **Accessibility.** The connection message is in the existing `FormAlert` (`role="alert"`), so it is announced; every field keeps its label; after a failure the form works by keyboard (Tab to the button, Enter resubmits) and focus is not lost to `<body>`; the cleared school error leaves no empty alert box. Text contrast at least 4.5:1 in light and dark (existing danger tokens; no new colours).
+    Proof: harness (accessible name and role query, keyboard run, `document.activeElement` after failure, computed contrast); diff shows no arbitrary colours.
+15. **Signed-out and another student's data.** Both pages are only reached signed out; nothing here reads or writes user data. `/login` and `/signup` still redirect an eligible signed-in student to `/`.
+    Proof: diff shows `app/login/page.tsx`, `app/signup/page.tsx` unchanged (beyond what #159 merged) and no route, RLS or server file; existing page tests pass. Real redirect with a real session: awaiting staging.
+16. **Normal flow unchanged.** Field names, types, `required`, `minLength`, `autoComplete`, hidden `institution`/`email` inputs and `intent` values are the same as `main` (after #159).
+    Proof: #159's form-contract tests (`app/login/login-form.test.tsx`, `app/signup/registration-form.test.tsx`) pass after the merge; harness happy path reaches the code step on both forms.
+17. **Scope and size.** Only the files listed under In scope. No new dependencies; no harness, screenshots, scripts, logs or configs committed; no `actions.ts`, `lib/auth`, `config/`, `proxy.ts`, `app/auth` or migration file.
+    Proof: `git diff --stat main...HEAD`; `git diff main...HEAD -- package.json package-lock.json` empty.
+18. **Checks pass.** `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`, run by the reviewer with the env scrubbed (see the session's command prefix, `LIVE_MODELS=off`) and results pasted here, both before and after the merge with main containing #159.
+19. **Docs.** CHAT-7 and CHAT-9 marked fixed in `docs/STUDENT_FEATURE_AUDIT.md` (entries and "Account and access" table), with "real server action failure and real Supabase awaiting staging". The handoff records the password decision, the reset-form follow-up and what's awaiting staging.
+    Proof: diff.
+
+## Safeguards
+
+- **Secrets server-side:** no client file gains env access; the actions stay server-only.
+- **No student content in logs:** no `console` call with form values or the caught error's request body (item 7).
+- **Eligibility, early access, ownership, RLS on the server:** unchanged; no action, `lib/auth`, `proxy.ts` or `config/institutions.ts` edit (items 11, 15, 17).
+- **Reserve → call → reconcile:** not touched; no model calls on these pages.
+- **No silent substitution, truthful states:** the connection message must not claim the request did nothing (item 4); a redirect must not be shown as a failure, and a failure must not be shown as success (item 6).
+- **Payments disabled:** untouched.
+- **Config in `config/`:** no new limits or flags; the message comes from the existing helper.
+- **Design tokens, 4.5:1 contrast:** reuse `FormAlert`; no new colours (item 14).
+- **Live model tests:** not allowed on #145. No live calls, no dev server against the container's credentials, no real accounts.
+
+## Human review needed
+
+**HUMAN REVIEW REQUIRED** for every changed file under `app/login/` and `app/signup/` (login and sign-up pages), and `components/auth-ui.tsx` if it changes. A **second-model review is needed before merge** (AGENTS.md: auth changes). What the human should check:
+- The redirect after a successful sign-in, code verify and confirmation-off sign-up still happens (item 6). This is the one way this change could lock students out, and it can only be proven on staging.
+- The password decision above.
+- No server, eligibility or waitlist logic changed.
+- Awaiting staging: a real server action request failing (offline, dropped mid-request, including a request that reached the server), and real Supabase sign-in, sign-up and code steps after the change.
+
+No billing, migrations or live paid model calls are involved.
+
+## Rounds
+
+<!-- Append each round: date, commit SHA, verdict, problems, checks run. -->
