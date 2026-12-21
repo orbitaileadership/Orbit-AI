@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { UploadedFile } from "@/lib/files/upload-client";
 import { ACCEPT_ATTR, fileNote } from "@/lib/files/upload-client";
 import { FileChip } from "./file-chip";
@@ -27,6 +27,10 @@ export function ProjectDialog({ open, initial, files, onClose, onSave, onDelete,
   const ref = useRef<HTMLDialogElement>(null);
   const errorRef = useRef<HTMLParagraphElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  // Unique per dialog: the sidebar and the chat can each have one mounted, and labels must point at their own field.
+  const fieldId = useId();
+  const nameId = `${fieldId}-name`;
+  const instructionsId = `${fieldId}-instructions`;
   const [name, setName] = useState("");
   const [instructions, setInstructions] = useState("");
   const [courseId, setCourseId] = useState("");
@@ -68,12 +72,12 @@ export function ProjectDialog({ open, initial, files, onClose, onSave, onDelete,
         <h2 className="text-lg font-medium">{initial ? "Folder settings" : "New folder"}</h2>
         <p className="mt-1 text-sm text-ink-muted">Group related chats and files in a folder. A course can contain multiple folders.</p>
         {error && <p ref={errorRef} role="alert" className="mt-3 text-sm text-danger">{error}</p>}
-        <label htmlFor="project-name" className="mt-5 block text-sm font-medium">Name</label>
-        <input id="project-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} required placeholder="e.g. Assignment 1"
+        <label htmlFor={nameId} className="mt-5 block text-sm font-medium">Name</label>
+        <input id={nameId} value={name} onChange={(e) => setName(e.target.value)} maxLength={80} required placeholder="e.g. Assignment 1"
           className="mt-1.5 w-full rounded-xl border border-line-strong bg-surface-000 px-3.5 py-2.5 outline-none focus:border-brand" />
         {courses && <label className="mt-4 block text-sm font-medium">Course <span className="font-normal text-ink-subtle">(optional)</span><select aria-label="Folder course" value={courseId} onChange={e => setCourseId(e.target.value)} className="mt-1.5 w-full rounded-xl border border-line bg-surface-000 px-3 py-2.5"><option value="">No course</option>{courses.map(course => <option key={course.id} value={course.id}>{course.name}</option>)}{keptCourse && <option value={keptCourse.id}>{keptCourse.name}</option>}</select></label>}
-        <label htmlFor="project-instructions" className="mt-4 block text-sm font-medium">Instructions <span className="font-normal text-ink-subtle">(optional)</span></label>
-        <textarea id="project-instructions" value={instructions} onChange={(e) => setInstructions(e.target.value)} maxLength={8000} rows={4}
+        <label htmlFor={instructionsId} className="mt-4 block text-sm font-medium">Instructions <span className="font-normal text-ink-subtle">(optional)</span></label>
+        <textarea id={instructionsId} value={instructions} onChange={(e) => setInstructions(e.target.value)} maxLength={8000} rows={4}
           placeholder="e.g. I'm in second-year stats. Use the course notation and explain step by step."
           className="mt-1.5 w-full resize-y rounded-xl border border-line-strong bg-surface-000 px-3.5 py-2.5 text-sm leading-relaxed outline-none focus:border-brand" />
 
@@ -81,7 +85,7 @@ export function ProjectDialog({ open, initial, files, onClose, onSave, onDelete,
           <div className="mt-5">
             <div className="flex items-center justify-between">
               <p className="text-sm font-medium">Folder files</p>
-              <button type="button" onClick={() => fileInput.current?.click()} className="rounded-full border border-line-strong px-3 py-1 text-xs font-medium hover:bg-surface-300">
+              <button type="button" onClick={() => fileInput.current?.click()} className="min-h-11 rounded-full border border-line-strong px-4 text-sm font-medium hover:bg-surface-300">
                 + Add files
               </button>
               <input ref={fileInput} type="file" multiple accept={ACCEPT_ATTR} hidden

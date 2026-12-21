@@ -44,10 +44,23 @@ describe("DELETE /api/memories/:id", () => {
     expect(fake.db.memories.map((m) => m.id)).toEqual([MEMORY_B]);
   });
 
-  // #145 TOOLS-6: the route answers 200 {ok:true} even though nothing was deleted (another student's id, or an
-  // id that no longer exists). Expected "not found", like the folder and conversation routes.
-  it.fails("answers 404 for another student's memory id", async () => {
+  // #145 TOOLS-6 (fixed in PR 5c): nothing deleted (another student's id, or an id that no longer exists) is a 404.
+  it("answers 404 for another student's memory id", async () => {
     const res = await call(MEMORY_A);
     expect(res.status).toBe(404);
+  });
+
+  it("answers 404 and deletes nothing when the row belongs to another student", async () => {
+    // Without RLS in the fake, the server-side user filter alone must protect student A's row.
+    fake.db.memories.push({ id: MEMORY_A, user_id: "student-a", content: "A synthetic memory", source: "student" });
+    const res = await call(MEMORY_A);
+    expect(res.status).toBe(404);
+    expect(fake.db.memories.map((m) => m.id).sort()).toEqual([MEMORY_A, MEMORY_B].sort());
+  });
+
+  it("answers 404 for a non-UUID id and for an id already deleted", async () => {
+    expect((await call("not-a-uuid")).status).toBe(404);
+    expect((await call(MEMORY_B)).status).toBe(200);
+    expect((await call(MEMORY_B)).status).toBe(404);
   });
 });

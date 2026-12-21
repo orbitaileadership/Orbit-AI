@@ -78,7 +78,7 @@ export function OneDriveDialog({ open, onClose, onPicked }: { open: boolean; onC
       <div className="flex h-full flex-col p-5">
         <div className="flex items-center gap-2">
           <h2 className="text-lg font-medium">OneDrive</h2>
-          <button type="button" onClick={onClose} aria-label="Close" className="ml-auto rounded-full px-2.5 py-1 text-ink-muted hover:bg-surface-300">✕</button>
+          <button type="button" onClick={onClose} aria-label="Close" className="ml-auto grid h-11 w-11 shrink-0 place-items-center rounded-full text-ink-muted hover:bg-surface-300">✕</button>
         </div>
         <form className="mt-3 flex gap-2" onSubmit={(e) => { e.preventDefault(); if (query.trim()) { setPath([{ id: null, name: `Search: ${query.trim()}` }]); void load(() => searchOneDrive(query.trim())); } }}>
           <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search your OneDrive" aria-label="Search OneDrive"
