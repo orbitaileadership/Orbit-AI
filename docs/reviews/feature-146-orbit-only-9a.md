@@ -169,6 +169,7 @@ PR 7a (files and images on one AI, branch `feature/146-orbit-only-7a`, worktree 
 |---|---|---|---|---|---|
 | 0 | 2026-12-21 | (this commit) | Checklist written | None yet | None (docs only; no code to check) |
 | 1 | 2026-12-21 | de8829d | CHANGES_REQUESTED (+ HUMAN REVIEW REQUIRED) | 5 required fixes (tester bugs 1–5), no safety defects | lint pass, typecheck pass, test 1 failed / 2,264 passed (the tester's failing test), build pass |
+| 2 | 2026-12-21 | 6fa8454 (fix 9867ddb) | PASS (+ HUMAN REVIEW REQUIRED) | None blocking; 3 suggestions | lint pass, typecheck pass, test 2,270 passed / 197 files, build pass |
 
 ## Review round 1
 
@@ -244,3 +245,64 @@ After these: `npm run lint`, `npm run typecheck`, `npm test` (all passing, no fa
 ### HUMAN REVIEW REQUIRED
 
 HUMAN REVIEW REQUIRED: `lib/orbit/image.ts` and `app/api/images/route.ts` (new Orbit path making paid live OpenAI image calls, reserve/settle), plus the history changes in `app/api/orbit/route.ts` and `lib/chat/turn.ts` (context sent to paid answers). This PR ends with `needs-human` and Slack approval, never auto-merge, and needs the second-model review for paid-call changes before merge. A PASS from this reviewer won't replace that.
+
+## Review round 2
+
+**Verdict: PASS.** HUMAN REVIEW REQUIRED still applies (paid OpenAI image calls from Orbit; see below).
+
+- Date: 2026-12-21. Commit: `6fa8454` on `feature/146-orbit-only-9a` (fix commit `9867ddb`, tester round 2 `6fa8454`). `git fetch origin`: `origin/main` is still `5364505`, so main hasn't moved and the branch needs no new merge.
+- Inputs: `git diff origin/main...HEAD` (20 files; the round 1 tester test `components/orbit-image.tester.test.tsx` is gone), `git show 9867ddb`, and the tester's round 2 in `docs/reviews/feature-146-orbit-only-9a-tester.md` (no bugs at 375×812 and 1280×800, light and dark).
+
+### Checks run by the reviewer (safe env: keys and production Supabase unset, `LIVE_MODELS=off`, no live or paid calls)
+
+| Check | Result |
+|---|---|
+| `npm run lint` | pass (exit 0) |
+| `npm run typecheck` | pass (exit 0) |
+| `npm test` | pass: 197 files, 2,270 tests, 0 failed |
+| `npm run build` | pass (exit 0) |
+| Diff greps | no `console.`/logger or `NEXT_PUBLIC_` lines added in code (only in this review file's text); test files changed vs `origin/main` are additions only (633 insertions, 0 deletions); `app/api/images/route.test.ts` and `route.ownership.test.ts` unedited |
+
+### Scope
+
+Unchanged from round 1 apart from the fix: `9867ddb` touches only `lib/orbit/image.ts`, `config/orbit.ts` (additive `ORBIT_IMAGES.maxPrompt`), `components/orbit-image.tsx`, `components/orbit-chat.tsx`, their tests, the handoff, and removes the tester's test file. No harness, screenshot, script, log, dependency, migration, `lib/billing`, `config/economics.ts`, `config/models.ts`, `lib/auth`, `proxy.ts`, login or signup change. Met.
+
+### Round 1 changes, checked against `9867ddb`
+
+| # | Required change | Status | Evidence |
+|---|---|---|---|
+| 1 | Two save codes with true wording | met | `lib/orbit/image.ts:82`, `:86` return `save_failed` (before generation, no chat id, so not accepted: text and mode stay); `:116`, `:119` return `image_not_saved` with the chat id. `components/orbit-image.tsx:23`, `:25`: "Your description couldn't be saved, so no image was made. Try again." and "The image was made but couldn't be saved to this chat." Neither mentions reopening the chat (test "the save messages say what happened…"). Route tests for both codes, including a failed prompt insert in an existing chat and a failed reply-row insert. Tester saw both screens (stubbed). |
+| 2 | Limit in config, refuse with `too_long` | met | `config/orbit.ts` `maxPrompt: 4000`; `lib/orbit/image.ts:30-33` trims, then refuses over the limit with 400 `too_long` before the config/key check, ownership, rate limit, lease, reserve and any insert; no more `.slice(0, 4000)`. Route test: 4,001 → 400, nothing written or reserved, no settle; 4,000 → 200, one reserve, the full prompt saved and sent. `imageErrorText("too_long")` maps it. Tester: real route, box keeps all 4,001 characters, mode stays on. |
+| 3 | Emptying the box keeps image mode | met | `imageModeAfterEdit` is now `on && !edit.replaced` (`components/orbit-image.tsx`); the `onChange` call is no longer gated on `input.trim()`. Starter (`orbit-chat.tsx:713`), course launch (`:454`), New chat, opening a chat or folder, ×, and an accepted send still clear it. Test updated to the amended A1 rule; handoff records the amendment. |
+| 4 | "Try again" once | met | `IMAGE_TEXT.failed` is "The image couldn't be created."; image timeouts use the new `IMAGE_TEXT.timeout` "This took too long and stopped." (tool turns keep `TOOL_TEXT.timeout`). Test counts one "Try again" for provider error, timeout and `image_not_saved`. Tester test deleted, its case moved into `components/orbit-image.test.tsx`. |
+| 5 | Add files hint in image mode | met | `addFilesHint` in `components/orbit-chat.tsx` returns "Turn off Create image to add files" when image mode is on; component test renders it on the disabled menu item. Tester measured 8.15:1 (light), 8.59:1 (dark). |
+
+### Reserve → call → reconcile for the new codes (read from `lib/orbit/image.ts`)
+
+- **`too_long`:** returned at `:33`, before `isLive`/key checks, ownership reads, `overRateLimit`, `claim_orbit_turn` (`:60`), `reserve` (`:68`) and every insert. Nothing reserved, written or leased. Met.
+- **`save_failed`:** only at `:82` (new chat insert failed) and `:86` (prompt insert failed), both after `reserve` and before `generateImage`; each calls `release()` = one `settle(…, "released", 0, …, "save_failed")` (live only) and returns. No provider call. Tests assert one settle, released, no adapter call. Met.
+- **`image_not_saved`:** only at `:116` (upload failed) and `:119` (reply row failed), both after the single `settle(…, "settled", price, …)` at `:108`. Neither path calls `settle` again or releases, so the paid image is settled exactly once. Tests assert one settle, settled at the flat price, never released. The lease is released in `finally` on every path. Met.
+- Provider errors are unchanged: `failureState(e)` settle and 502 with the chat id.
+
+### Checklist A (9a), round 2
+
+A1 (amended), A2, A3, A4, A6, A7, A8, A9, A10 met as in round 1. **A5 now met** (fixes 1, 2 and 4: true save wording, no silent cut, one "Try again"). D21–D24, E25–E27, F28–F32 and G33–G35 rows for images met; F31 now met (all four checks pass on `6fa8454`, shown above). G35 (needs-human, no auto-merge, second-model review) is the updater's step 8 and stays open until the PR exists.
+
+**Not verifiable here:** a real image, real reserve/settle against Supabase and the real `image_not_saved` path (live models aren't allowed on #146; covered by mocked route tests and the tester's stubs); real screen readers.
+
+### Decisions in the fix (accepted)
+
+- Image-reply timeout text "This took too long and stopped." (image only). Accepted.
+- The four chats keep their silent 4,000 cut (`app/api/images/route.ts` non-Orbit path unchanged, its tests unedited). Accepted: out of scope for 9a, and PR 10 removes the four chats.
+- The limit counts UTF-16 code units (`String.length`), so an emoji counts as two. Accepted: it only makes the limit slightly stricter, the refusal is explicit, and nothing is cut.
+- No client-side Send block on long text; the server refuses and the box keeps the text. Accepted.
+
+### Not blocking (suggestions)
+
+1. `components/orbit-image.tsx:26` — "Keep the description under 4,000 characters." while exactly 4,000 is accepted; "to 4,000 characters or fewer" would be exact. Wording only.
+2. `docs/reviews/feature-146-orbit-only-9a-pr.md:11` and `:35` — the PR description doesn't yet mention `too_long` (the 4,000 limit in `config/orbit.ts`), the two save codes, or the amended "emptying the box keeps image mode" rule; the handoff does. Add one line each so Noah and Jake approve what is actually built.
+3. Round 1's follow-ups still stand (36px Send/Tools on phones from PR 3; a provider failure followed by Try again saves the description twice, with no double charge).
+
+### HUMAN REVIEW REQUIRED
+
+HUMAN REVIEW REQUIRED: `lib/orbit/image.ts` and `app/api/images/route.ts` (new Orbit path making paid live OpenAI image calls, reserve/settle, including the new `save_failed` / `image_not_saved` / `too_long` paths), `config/orbit.ts` (`ORBIT_IMAGES`), plus the history changes in `app/api/orbit/route.ts` and `lib/chat/turn.ts` (context sent to paid answers). This PR ends with the `needs-human` label and Slack approval, never auto-merge, and needs the second-model review for paid-call changes before merge. This PASS doesn't replace that.
