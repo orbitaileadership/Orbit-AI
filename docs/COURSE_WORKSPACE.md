@@ -1,5 +1,9 @@
 # Course workspace V1 — October 17, 2026
 
+## December 21, 2026 — course error states (#145 PR 4)
+
+If the course list can't load, Courses shows "Courses couldn’t load" with Reload instead of the first-course invitation. Quiz and section requests use the plain offline wording. A course request answered 401, 403 or with a redirect sends the student to `/`, as chat does. A new course drops any `folderId` in its items; section folder links are kept by later edits. Deleting a course accepts "-" for an en or em dash. On phone, opening Courses closes the chat menu. No saved data, route auth, extraction, review, source evidence, version check or quiz start behaviour changed.
+
 ## December 21, 2026 — simpler courses, quizzes and calendar (#146 PR 4a)
 
 Course tabs are now **Overview, Assignments, Quiz, Details** (previously Dashboard, Graded Sections, Quiz, Course details), with the same content. One **New course** button in the course sidebar (shown above the hub pages on phone) opens the one dialog with syllabus upload and manual entry. On phone the month view shows dots and a count per day; pressing a day lists its full titles. Course colours appear only as a small marker on calendar events. Calendar connect and `.ics` export sit in a closed "Connect or export" section. Confirm now marks a blank item title or bad date next to the field. No saved data, route, extraction, review, source evidence or quiz start behaviour changed.

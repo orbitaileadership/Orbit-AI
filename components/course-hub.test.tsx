@@ -13,17 +13,51 @@ const course = (id: string, name: string, withData = true): Course => ({
   course_data: withData ? { name, term: "Fall 2026", instructor: "", schedule: "", officeHours: "", items: [] } : null,
 });
 
-function render(courses: Course[], { loading = false, initialView, selected = null, archived = [] }: { loading?: boolean; initialView?: "home" | "week" | "library"; selected?: Course | null; archived?: Course[] } = {}) {
+function render(courses: Course[], { loading = false, initialView, selected = null, archived = [], listFailed = false }: { loading?: boolean; initialView?: "home" | "week" | "library"; selected?: Course | null; archived?: Course[]; listFailed?: boolean } = {}) {
   return renderToStaticMarkup(createElement(CourseHub, {
     courses, course: selected, files: [], chats: [], item: null, tab: "Overview", ai: "openai", loading,
     detailLoading: false, detailError: false, busy: false, active: true, userId: "synthetic-user", uploading: [],
     onPick: noop, onTab: noop, onItem: noop, onAi: noop, onChat: noop, onLaunch: noop, onImport: noop,
     onEdit: noop, onUpload: noop, onOpenFile: noop, onRemoveFile: noop, onSource: noop, onChatsChanged: noop,
-    onStatus: noop, onCourse: noop, onRetryDetails: noop, onDeleteCourse: async () => {}, archived, onArchiveCourse: async () => {}, initialView,
+    onStatus: noop, onCourse: noop, onRetryDetails: noop, onDeleteCourse: async () => {}, archived, onArchiveCourse: async () => {}, initialView, listFailed, onReloadList: noop,
   }));
 }
 const main = (html: string) => html.slice(html.indexOf("<main"), html.indexOf("</main>"));
 const buttonLabels = (html: string) => [...html.matchAll(/<button[^>]*>([\s\S]*?)<\/button>/g)].map(m => m[1].replace(/<[^>]+>/g, "").trim());
+
+// #145 COURSE-3: a course list that failed to load must not look like a new student's empty list.
+describe("CourseHub course list that couldn't load", () => {
+  for (const view of ["home", "week", "library"] as const) {
+    it(`shows "Courses couldn’t load" with a Reload button, not an empty state (${view})`, () => {
+      const html = render([], { listFailed: true, initialView: view });
+      const body = main(html);
+      expect(body).toContain("<h3>Courses couldn’t load</h3>");
+      expect(body).toContain('<div role="alert"><div class="hub-empty">');
+      expect(body).toContain("Your saved courses are still there.");
+      expect(body).toMatch(/<button type="button" class="hub-button"[^>]*>Reload<\/button>/);
+      for (const text of ["Your semester starts here", "No active courses", "Room to breathe"]) expect(body).not.toContain(text);
+      expect(html).not.toContain("Your courses will appear here.");
+    });
+  }
+
+  it("still shows the new-student empty state when the list loaded with no courses", () => {
+    const body = main(render([], { initialView: "home" }));
+    expect(body).toContain("Your semester starts here");
+    expect(body).not.toContain("couldn’t load");
+  });
+
+  it("keeps showing loaded courses (a later save failure doesn't set the couldn't-load state)", () => {
+    const body = main(render([course("c1", "Synthetic Biology 1001")], { initialView: "library" }));
+    expect(body).toContain("Synthetic Biology 1001");
+    expect(body).not.toContain("couldn’t load");
+  });
+
+  it("still shows No active courses when every course is archived", () => {
+    const body = main(render([], { initialView: "home", archived: [{ ...course("a1", "Synthetic History 1001"), archived_at: "2026-11-01T00:00:00Z" }] }));
+    expect(body).toContain("No active courses");
+    expect(body).not.toContain("couldn’t load");
+  });
+});
 
 describe("CourseHub course list empty state", () => {
   for (const view of ["home", "library"] as const) {
