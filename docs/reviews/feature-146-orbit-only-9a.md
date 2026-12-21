@@ -306,3 +306,50 @@ A1 (amended), A2, A3, A4, A6, A7, A8, A9, A10 met as in round 1. **A5 now met** 
 ### HUMAN REVIEW REQUIRED
 
 HUMAN REVIEW REQUIRED: `lib/orbit/image.ts` and `app/api/images/route.ts` (new Orbit path making paid live OpenAI image calls, reserve/settle, including the new `save_failed` / `image_not_saved` / `too_long` paths), `config/orbit.ts` (`ORBIT_IMAGES`), plus the history changes in `app/api/orbit/route.ts` and `lib/chat/turn.ts` (context sent to paid answers). This PR ends with the `needs-human` label and Slack approval, never auto-merge, and needs the second-model review for paid-call changes before merge. This PASS doesn't replace that.
+
+## Review round 3
+
+**Verdict: CHANGES_REQUESTED (docs only).** The code fix in `e60c801` is accepted; the PR description and handoff need to say what Noah and Jake are approving. HUMAN REVIEW REQUIRED still applies.
+
+- Date: 2026-12-21. Commit: `e60c801` on `feature/146-orbit-only-9a` (after round 2 PASS at `bbfdbf3`). `git fetch origin`: `origin/main` is still `5364505`, so main hasn't moved and the branch needs no new merge.
+- Inputs: `git show e60c801` (6 files: `lib/orbit/image.ts`, `app/api/images/orbit-route.test.ts`, `components/orbit-image.tsx`, `components/orbit-image.test.tsx`, the handoff, the PR description), `git diff --stat origin/main...HEAD` (20 files, same set as round 2), and the feature session's summary of the second-model review (defect found; re-check of `e60c801` PASS; `lib/chat/turn.ts` and `lib/orbit/call.ts` insert the chat before reserving).
+
+### Checks run by the reviewer (safe env: keys and production Supabase unset, `LIVE_MODELS=off`, no live or paid calls)
+
+| Check | Result |
+|---|---|
+| `npm run lint` | pass (exit 0) |
+| `npm run typecheck` | pass (exit 0) |
+| `npm test` | pass: 197 files, 2,271 tests, 0 failed |
+| `npm run build` | pass (exit 0) |
+| Fix is tested | In a throwaway worktree outside the repo (removed afterwards), `lib/orbit/image.ts` from `bbfdbf3` with the `e60c801` tests: 8 tests in `app/api/images/orbit-route.test.ts` fail, including "a new chat's reservation never names a chat that isn't saved yet". So the PR's "these tests fail on the code before the fix" is true. |
+
+### Scope
+
+`e60c801` touches only the Orbit image path, its tests, the wording change and the two docs. No harness, script, screenshot, log, dependency, migration, `lib/billing`, `supabase/`, `config/economics.ts`, `lib/auth`, `proxy.ts`, login or signup change. Met.
+
+### The fix, read against the code and the database functions
+
+- `lib/orbit/image.ts:70`: reserve metadata spreads `conversationId` only when `existing` (a chat already checked as the student's own Orbit chat at `:42-48`); a new chat sends none. The ownership raise in `reserve_budget_v2` (`supabase/migrations/0025_trial_usd_budget.sql:21`) only fires for a non-null `conversationId`, so a new chat's reservation no longer fails. Met.
+- Reserve still comes before every write (`:68-75` before the inserts at `:80-86`); `release()` still settles once with `released` and no `conversationId` (the chat may not exist). Met.
+- `:106` (provider failure) and `:110` (success) pass `{ conversationId: conversation.id }` to `settle`; `settle_budget_v2` merges it with `metadata = metadata || p_metadata` (`supabase/migrations/0009_usage_analytics.sql:118`) and does not set the `conversation_id` column. So for a new chat `ledger.conversation_id` stays null and the id is only in `metadata`, as the handoff says. Settle still happens exactly once per path. Met.
+- Trade-off (accepted, Noah can overrule): new-chat images are missing from the admin report's per-chat spend (`conversation_spend` in `0020`, `where conversation_id is not null`) but are still counted per student, per model and in totals; budget enforcement doesn't use `conversation_id`. The other option (save the chat before reserving, as `lib/chat/turn.ts` does) would break the "nothing left behind on an allowance refusal" rule this PR chose. Smaller and reversible as is.
+- Route test fake reserve now applies the same ownership rule; new test checks both cases. Met.
+- `too_long` wording "Keep the description to 4,000 characters or fewer." (round 2 suggestion 1). Met.
+
+### Checklist
+
+A1-A10, D21-D24, E25-E27, F28-F32 and G33-G34 for images stay met as in round 2; F31 met again on `e60c801` (above). G35 (needs-human, no auto-merge, second-model review) stays open until the PR exists. Not verifiable here: a real image and real reserve/settle against a shared Supabase (live models not allowed on #146); the updater's local `reserve_budget_v3` check was a throwaway script I didn't re-run.
+
+### Problems (CHANGES_REQUESTED, docs only, most serious first)
+
+1. `docs/reviews/feature-146-orbit-only-9a-pr.md:14` — the PR description doesn't mention the cost-accounting trade-off, and Noah and Jake approve from this file — add that `ledger.conversation_id` stays empty for new-chat images, so they're missing from the admin per-chat spend report (`0020`, `conversation_spend`) but still counted per student, per model and in totals, with the chat id kept in the ledger row's metadata.
+2. `docs/reviews/feature-146-orbit-only-9a-pr.md:46` and `:55` — stale: says the fix "needs the reviewer's re-check" and "A second-model review is needed before merge" — say the second-model review found the new-chat reservation defect, it was fixed in `e60c801`, the second model re-checked `e60c801` and passed it, and give the reviewer's round 3 result (and round 4 once run).
+3. `docs/reviews/feature-146-orbit-only-9a-pr.md:59` and `:61` — "Not verified yet" lists the reviewer re-check as the next step — update to the actual state after the re-check.
+4. `docs/handoffs/2026-12-19-orbit-only.md:341`, `:348`, `:349` — the fix round 2 line doesn't record the second-model re-check PASS, and "Next action" ("runs the student-tester and reviewer round … then a second-model review") and "Authorization still needed: … second-model review" are stale — record defect found, fixed in `e60c801`, re-check PASS; next action is the reviewer's round 4 on the docs, then `needs-human` and Slack approval; remove second-model review from what is still needed.
+
+No code change is requested. Once the docs are fixed, round 4 only needs to check those lines (plus the four checks if any code moves).
+
+### HUMAN REVIEW REQUIRED
+
+HUMAN REVIEW REQUIRED: `lib/orbit/image.ts` and `app/api/images/route.ts` (paid live OpenAI image calls from Orbit, reserve/settle metadata including the new-chat `conversationId` change), `config/orbit.ts` (`ORBIT_IMAGES`), and the history changes in `app/api/orbit/route.ts` and `lib/chat/turn.ts`. The PR ends with `needs-human` and Slack approval, never auto-merge.
