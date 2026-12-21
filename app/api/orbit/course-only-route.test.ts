@@ -552,3 +552,19 @@ describe("tester round 2 fix: a follow-up goes where its file's pages go", () =>
     expect(noticesOf(reply())).toContain("course_scan_unread");
   });
 });
+
+describe("tester round 3: a second follow-up in a row about the same scanned course file", () => {
+  // Seen in the browser on local Supabase (SCAN 1010): "What does page 2 of scanned-notes.pdf say?" → Claude, [1] p. 2;
+  // "and page 1?" → Claude, [1] p. 1; "and page 2 again?" → Grok with "A scanned course file wasn't read for this
+  // question. Ask about it by name to read it." The follow-up rule only looks one question back, and that question
+  // ("and page 1?") names no file, so the scan the whole thread is about drops out on the third message.
+  it("\"and page 2 again?\" after \"and page 1?\" still reaches the page reader", async () => {
+    const c = course(); await scannedCourseFile(c.id, { visual_pages: [1, 2], page_count: 2 });
+    const first = await events(await POST(post({ content: "What does page 2 of synthetic-syllabus-scan.pdf say?", projectId: c.id, courseOnly: true })));
+    await events(await POST(post({ content: "and page 1?", conversationId: first[0].conversationId, courseOnly: true })));
+    s.args = [];
+    await events(await POST(post({ content: "and page 2 again?", conversationId: first[0].conversationId, courseOnly: true })));
+    const notices = (reply().orbit_details as { notices?: string[] } | null)?.notices ?? [];
+    expect({ provider: s.args[0]?.provider, notices }).toEqual({ provider: "anthropic", notices: [] });
+  });
+});

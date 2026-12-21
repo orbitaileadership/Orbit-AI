@@ -167,3 +167,47 @@ All of these passed, at both sizes unless noted:
 ### Tests added (round 2)
 
 - `app/api/orbit/course-only-route.test.ts`: added the "tester round 2: a follow-up about a scanned course file that doesn't repeat its name" block. It fails today (bug 5). The round 1 tester tests and `components/orbit-course-only-tester.test.tsx` now pass.
+
+## Round 3 (HEAD 6c8a512)
+
+1 bug found (minor). The round 2 bug 5 fix works.
+
+Setup: dev server from this worktree on port 3046 with local Supabase, `LIVE_MODELS` off (demo replies, no paid calls). Accounts student7b1@example.test and student7b2@example.test. Course SCAN 1010 with `scanned-notes.pdf` (2 pages, `needs_ocr`) and ASTR 1777 (text syllabus). Browser: headless Chrome at 375×812 (touch) and 1280×800, light and dark. Scripts and screenshots are in `/tmp/claude-0/s/782726663303/scratchpad/pr7b-r3/` (not committed).
+
+### Bug 6 (minor): the scan drops out on the second follow-up in a row
+
+- **Where:** `POST /api/orbit` with course-only on, phone and desktop. The cause is `referencedFiles` (`lib/chat/material.ts`), which only looks back one question; `choiceFiles` (`app/api/orbit/route.ts`) and `gatherMaterial` both use it.
+- **Steps:**
+  1. Sign in as student7b1@example.test and open SCAN 1010 scanned syllabus.
+  2. Turn on Tools → Only my course material.
+  3. Send "What does page 2 of scanned-notes.pdf say?". Claude Sonnet 5.5 answers with `[1] scanned-notes.pdf, p. 2`.
+  4. Send "and page 1?". Claude answers with `[1] scanned-notes.pdf, p. 1`. This is correct.
+  5. Send "and page 2 again?".
+- **Expected:** Claude answers again from page 2 of the scan, the same file the whole thread is about.
+- **Actual:** Grok 4.7 answers with "A scanned course file wasn't read for this question. Ask about it by name to read it." The saved row is `xai-default` with notices `["course_scan_unread"]`. The previous question ("and page 1?") names no file, so the scan isn't found. "what about page 1?" followed by "and page 3?" did the same. The notice is honest and tells the student what to do, so nothing is misleading or charged wrongly. It is still surprising in a normal phone back-and-forth.
+- **Test:** the "tester round 3: a second follow-up in a row about the same scanned course file" block at the end of `app/api/orbit/course-only-route.test.ts`. It fails today: the provider is `xai` and the notices are `["course_scan_unread"]`. The other 39 tests in that file and `lib/chat/material-follow-up.test.ts` pass.
+
+### Round 2 bug 5 re-checked: passed
+
+- **Named question, then "and page 1?":** in a new course-only chat, "What does page 2 of scanned-notes.pdf say?" and then "and page 1?" both go to Claude Sonnet 5.5. The sources are p. 2 and then p. 1. Neither reply has "Ask about fewer pages" or the "wasn't read" notice. The saved rows are `anthropic-default` with `notices: []` and no `pagesRead`, and there are no ledger rows (demo). Reopening the chat from the sidebar shows the same thing. Checked on desktop (light) and phone (dark). "what about page 1?" behaves the same (phone, light).
+- **Follow-up to an unnamed question:** "How long does Brightwake last?" and then "and why?" (desktop, dark), or "what about after that?" (phone, light). Both turns go to Grok 4.7 with only "A scanned course file wasn't read for this question. Ask about it by name to read it." The saved notices are `["course_scan_unread"]` on both, and reopening shows them again.
+- **New chat:** an unnamed first question goes to Grok with the notice, and a named one goes to Claude, as above.
+
+### Regression pass: all passed
+
+- **Course line:** "SCAN 1010 scanned syllabus · One AI reads your course material: Grok 4.7 (xAI). A scanned file you ask about by name goes to Claude Sonnet 5.5 (Anthropic)." and "ASTR 1777 · One AI reads your course material: Grok 4.7 (xAI)." It wraps cleanly at 375.
+- **Search exclusivity:** turning either item on turns the other off. The notes are "Only my course material is off while Search the web is on." and "Search the web is off while Only my course material is on." Checked on desktop (dark) and phone (light).
+- **Text course `[S#]`:** in ASTR 1777, "When is problem set 2 due?" goes to Grok with `[1] syllabus-astr1777.pdf, p. 1`. Checked on desktop (light) and phone (dark).
+- **Another student:** student7b2 using A's IDs gets 404 (`not_found`, `course_unavailable` or `attachment_unavailable`) for A's chat, course, section and scan course, and for attaching A's files. A's rows (20/120/0) are unchanged, and B's rows didn't change between checks.
+- **Signed out:** GET chat, GET preview and both POSTs return 401 `not_signed_in`.
+- **Plain Orbit question:** from the home page, sent with `courseOnly: false`, gets a normal Orbit answer.
+- **Layout and contrast:** there is no sideways scroll at 375 or 1280. The notice and the course line measure 9.29 (light) and 9.98 (dark) at both sizes.
+
+### Not checked (round 3)
+
+- Real answers and real cost need live models, which #146 doesn't allow.
+- The "no page reader" 503 on a follow-up: in demo mode Claude is always available. It is unit-tested only.
+
+### Tests added (round 3)
+
+- `app/api/orbit/course-only-route.test.ts`: added the "tester round 3: a second follow-up in a row about the same scanned course file" block. It fails today (bug 6).
