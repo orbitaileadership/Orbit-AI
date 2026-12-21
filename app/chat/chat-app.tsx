@@ -130,6 +130,8 @@ function errorText(code: string, label: string, appName: string): string {
     case "reserve_failed": return "Couldn't check your budget. Make sure the database migrations have been run.";
     case "db_setup": return "The database isn't fully set up yet. Run every file in supabase/migrations in order in the Supabase SQL Editor.";
     case "bad_request": return `${label} couldn't handle that request.`;
+    case "not_found": return "That chat or folder isn't available anymore. Start a new chat and try again.";
+    case "offline_image": return "Couldn't reach Orbit, so the image may not have been made. Check your connection and try again.";
     default: return `${label} didn't respond. Your chat is saved.`;
   }
 }
@@ -239,6 +241,15 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
   }, []);
   const newChatRef = useRef<() => void>(() => {});
   const [voiceOpen, setVoiceOpen] = useState(false); // voice conversation screen
+  const voiceButtonRef = useRef<HTMLButtonElement>(null);
+  // Closing the voice screen puts focus back on its button, or on the message box if that button is disabled.
+  const closeVoice = useCallback(() => {
+    setVoiceOpen(false);
+    requestAnimationFrame(() => {
+      const button = voiceButtonRef.current;
+      (button && !button.disabled ? button : document.querySelector<HTMLTextAreaElement>("textarea[data-composer]"))?.focus();
+    });
+  }, []);
   const [oneDriveOpen, setOneDriveOpen] = useState(false);
   const [githubOpen, setGithubOpen] = useState(false);
   const [mailTarget, setMailTarget] = useState<MailTarget>(null);
@@ -314,6 +325,7 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
     ];
   }
   const exportable = thread.filter((m) => m.kind === "text" && m.status !== "error" && (m.content.trim() || m.activity?.length));
+  const canExport = exportable.some((m) => m.role === "assistant");
   function chatOptions(): ExportOption[] {
     const title = active?.title || "Chat";
     const md = () => chatMarkdown(title, exportable.map(forExport));
@@ -411,6 +423,7 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
     if (appliedLaunch.current?.key === courseLaunch.key && appliedLaunch.current.submitQuiz === courseLaunch.submitQuiz) return;
     let cancelled=false;
     const token=++launchView.current;
+    setSidebarOpen(false); // A course launch shows the chat, not the phone menu (#145 COURSE-9).
     if (courseLaunch.provider === "orbit") {
       setOrbitMode(true); // eslint-disable-line react-hooks/set-state-in-effect
       return;
@@ -1277,12 +1290,17 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
     patchMessages(key, (m) => [...m, { id: replyTmp, role: "assistant", kind: "image", content: prompt, modelId: `${provider}-image`, status: "streaming" }]);
     let currentKey = key;
     startRun(key);
+    // save_failed can come before or after the image was made, so don't claim the chat (or the image) was saved.
+    const imageError = (code: string) => code === "save_failed" ? "The image couldn't be saved, so it may not show in this chat. Reopen the chat to check, or try again." : errorText(code, imageModel?.label ?? "Image model", theme.appName);
+    const fail = (code: string) => patchMessages(currentKey, (list) => list.map((x) => (x.id === replyTmp ? { ...x, status: "error", error: imageError(code) } : x)));
     try {
+      // A dropped connection must not leave "Creating image…" on screen. No automatic retry: Try again is a new click.
       const res = await fetch("/api/images", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ provider, prompt, conversationId: active?.id, projectId: active ? undefined : filter }),
-      });
+      }).catch(() => null);
+      if (!res) return fail("offline_image");
       if (handleAuth(res)) return;
       const out = (await res.json().catch(() => ({}))) as { conversationId?: string; title?: string; error?: string; message?: Message };
       if (out.conversationId && !active) {
@@ -1293,13 +1311,24 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
         list.map((x) =>
           x.id !== replyTmp ? x
             : out.message ? out.message
-            : { ...x, status: "error", error: errorText(out.error ?? "unknown", imageModel?.label ?? "Image model", theme.appName) },
+            : { ...x, status: "error", error: imageError(out.error ?? "unknown") },
         ),
       );
+    } catch {
+      fail("unknown");
     } finally {
       endRun();
       loadUsage();
     }
+  }
+
+  // Try again on a failed image: one click sends the same prompt once more, in the chat the first answer created.
+  // runRef is set synchronously by startRun, so a double click sends one request.
+  function retryImage(failed: Message) {
+    if (runRef.current || archiveRef.current || !failed.content.trim()) return;
+    const key = msgKey;
+    patchMessages(key, (list) => list.filter((x) => x.id !== failed.id));
+    void sendImage(failed.content, key);
   }
 
   // ---------------------------------------------------------------- UI pieces
@@ -1482,7 +1511,7 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
     />
   );
   const voiceChat = imageMode ? null : (
-    <button type="button" onClick={() => setVoiceOpen(true)} disabled={busy} aria-label="Voice conversation" title="Talk with the AI (voice conversation)"
+    <button ref={voiceButtonRef} type="button" onClick={() => setVoiceOpen(true)} disabled={busy} aria-label="Voice conversation" title="Talk with the AI (voice conversation)"
       className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-ink-muted transition hover:bg-surface-300 hover:text-ink disabled:opacity-40">
       <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden><path d="M3 9v2M6.5 6.5v7M10 4v12M13.5 6.5v7M17 9v2" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>
     </button>
@@ -1607,7 +1636,8 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
           </button>
           <button disabled={busy || archiving !== null} onClick={() => { setArchivesOpen(true); setSidebarOpen(false); }} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[16px] hover:bg-surface-200 disabled:opacity-60">Archived chats</button>
           {archiveStatus && <p role="status" className="px-3 py-2 text-xs text-ink-muted">{archiveStatus}</p>}
-          <button onClick={onCourses} className={`flex w-full items-center gap-3 px-3 py-2.5 text-left text-[16px] transition hover:bg-surface-200 disabled:opacity-50 ${theme.itemClass}`}>
+          {/* Close the phone menu first, so a course launch returns to the chat, not to the open menu (#145 COURSE-9). */}
+          <button onClick={() => { setSidebarOpen(false); onCourses?.(); }} className={`flex w-full items-center gap-3 px-3 py-2.5 text-left text-[16px] transition hover:bg-surface-200 disabled:opacity-50 ${theme.itemClass}`}>
             <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden><path d="M2.5 7.5 10 4l7.5 3.5L10 11 2.5 7.5zM5.5 9v3.6c0 1.2 2 2.4 4.5 2.4s4.5-1.2 4.5-2.4V9M17.5 7.5v4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
             Courses
           </button>
@@ -1701,17 +1731,20 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
           </button>
           {activeProject && (
             <button onClick={() => openCourse(activeProject)} title={activeProjectIsFolder ? "Folder settings and files" : "Course workspace"}
-              className="flex min-w-0 items-center gap-2 rounded-full px-3 py-1.5 text-sm text-ink-muted hover:bg-surface-200 hover:text-ink">
+              className="flex min-w-16 items-center gap-2 rounded-full px-2 py-1.5 text-sm text-ink-muted hover:bg-surface-200 hover:text-ink sm:min-w-0 sm:px-3">
               <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden className="shrink-0"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h3l1.5 1.5h4.5A1.5 1.5 0 0 1 14 6v5.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z" fill="none" stroke="currentColor" strokeWidth="1.3" /></svg>
               <span className="truncate">{activeProject.name}</span>
             </button>
           )}
-          {exportable.some((m) => m.role === "assistant") && (
-            <div className="ml-auto hidden sm:block">
-              <ExportMenu label="Export" options={chatOptions()} align="right" />
+          {/* Phones get the icon-only Export with its menu opening rightwards, so the menu stays on screen and the folder
+              chip keeps room for its name. Wider screens keep the labelled button. */}
+          {canExport && (
+            <div className="ml-auto shrink-0">
+              <div className="sm:hidden"><ExportMenu compact label="Export" options={chatOptions()} /></div>
+              <div className="hidden sm:block"><ExportMenu label="Export" options={chatOptions()} align="right" /></div>
             </div>
           )}
-          <div className="ml-auto md:hidden">
+          <div className={`${canExport ? "" : "ml-auto "}shrink-0 md:hidden`}>
             <AppSwitcher active={provider} dots={railDots} onOrbit={() => { cancelLaunch(); setOrbitMode(true); }} onProvider={pickProvider} />
           </div>
         </header>
@@ -1902,7 +1935,7 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
                         ) : null}
                         <RelatedQuestions questions={relatedFor(m)} disabled={run !== null || archiving !== null} onAsk={(q) => void send(q, false, { related: true })} />
                         {m.status === "error" && (
-                          <div className="mt-2 rounded-xl border border-danger/30 bg-danger-surface p-3 text-sm text-danger">
+                          <div role="alert" className="mt-2 rounded-xl border border-danger/30 bg-danger-surface p-3 text-sm text-danger">
                             {m.error ?? (m.content === STUDY_WIDGET_ERROR_TEXT ? STUDY_WIDGET_ERROR_TEXT : `${model?.label ?? "The model"} didn't respond. Your chat is saved.`)}{" "}
                             {m.kind === "text" && m.error?.includes("budget left") && offerCheaper && (
                               <button onClick={() => setModel(cheapest.id)} disabled={busy} className="mr-3 font-medium underline underline-offset-[3px]">
@@ -1910,6 +1943,7 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
                               </button>
                             )}
                             {m.kind === "text" && m.retryPlan !== "unknown" && <button onClick={() => void tryAgain(m)} disabled={busy || retrying} className="font-medium underline underline-offset-[3px]">Try again</button>}
+                            {m.kind === "image" && idx === thread.length - 1 && <button onClick={() => retryImage(m)} disabled={busy} className="font-medium underline underline-offset-[3px]">Try again</button>}
                           </div>
                         )}
                       </li>
@@ -1954,7 +1988,7 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
       {voiceOpen && (
         <VoiceMode
           open
-          onClose={() => setVoiceOpen(false)}
+          onClose={closeVoice}
           appName={theme.appName}
           modelLabel={currentModel?.label}
           reply={(() => {

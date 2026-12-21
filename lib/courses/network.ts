@@ -15,13 +15,38 @@ export function unreachableMessage(result?: string) {
     : `Orbit couldn’t be reached${result ? `, so ${result}` : ''}. Check your connection, then try again.`;
 }
 
-/** fetch that rejects with the plain message above instead of the browser's network error. */
+/** Sent on window when a course request finds the student signed out; CourseWorkspace then goes to `/` (#145 COURSE-10). */
+export const SIGNED_OUT_EVENT = 'orbit:course-signed-out';
+
+/**
+ * The same rule as chat's handleAuth (app/chat/chat-app.tsx): 401 (signed out), 403 (waitlisted, lib/api.ts) or a
+ * response that was redirected (sent to sign-in) means the student must go back to `/`. Other errors are not auth.
+ */
+export function isSignedOut(response: Pick<Response, 'status' | 'redirected'>) {
+  return response.status === 401 || response.status === 403 || response.redirected;
+}
+
+/** Thrown after a signed-out response. It has no message to show: the app is already on its way to `/`. */
+export class SignedOutError extends Error {
+  constructor() { super(''); this.name = 'SignedOutError'; }
+}
+
+/**
+ * fetch that rejects with the plain message above instead of the browser's network error. A signed-out response
+ * asks the app to go to `/` (SIGNED_OUT_EVENT) and rejects with SignedOutError, so no "try again" is shown.
+ */
 export async function courseFetch(input: string, init: RequestInit | undefined, result?: string) {
+  let response: Response;
   try {
-    return await fetch(input, init);
+    response = await fetch(input, init);
   } catch {
     throw new Error(unreachableMessage(result));
   }
+  if (isSignedOut(response)) {
+    if (typeof window !== 'undefined') window.dispatchEvent(new Event(SIGNED_OUT_EVENT));
+    throw new SignedOutError();
+  }
+  return response;
 }
 
 /**

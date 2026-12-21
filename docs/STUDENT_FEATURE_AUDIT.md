@@ -95,19 +95,19 @@ The P1 count includes TOOLS-4, which is a missing feature rather than a defect. 
 
 | Journey | Phone | Desktop | Wrong input | Failed network | Signed-out | Another student's data | Notes |
 |---|---|---|---|---|---|---|---|
-| Empty state | works | works | n/a | COURSE-3 (offline first load shows the first-course empty state; still open) | 401; page shows landing | empty list | |
-| Create manually | works with valid input; COURSE-2 | works with valid input; COURSE-2 | COURSE-2 | COURSE-3 (fixed in #146 PR 4a); form kept, retry works | 401 | COURSE-6 | Double-click makes one course (desktop) |
+| Empty state | works | works | n/a | COURSE-3 (fixed in #145 PR 4: "Courses couldn’t load" with Reload) | 401; page shows landing (COURSE-10, fixed in #145 PR 4) | empty list | |
+| Create manually | works with valid input; COURSE-2 | works with valid input; COURSE-2 | COURSE-2 | COURSE-3 (fixed in #146 PR 4a); form kept, retry works | 401 | COURSE-6 (fixed in #145 PR 4) | Double-click makes one course (desktop) |
 | Create from a syllabus | works up to the model call | works up to the model call | works: PNG and empty file (desktop) | not checked | 401 | 404 | Extraction needs a live model |
 | Edit course, add section | works | not checked | not checked | not checked | 401 | 409, nothing changed | |
-| Graded sections and progress | works | view works; progress not checked | n/a | COURSE-3 | 401 | 404 | |
-| Resources | works: add, open, remove TXT | works: add TXT | works: .exe and 21 MB PDF refused (desktop) | COURSE-3; retry works | not checked in this area (file routes 401) | empty list; file 404 | |
-| Section chat, new | CHAT-1, COURSE-9 | CHAT-1 | n/a | not checked | not checked in this area (chat API 401) | 404 | |
+| Graded sections and progress | works | view works; progress not checked | n/a | COURSE-3 (fixed in #146 PR 4a and #145 PR 4) | 401 | 404 | |
+| Resources | works: add, open, remove TXT | works: add TXT | works: .exe and 21 MB PDF refused (desktop) | COURSE-3 (fixed in #145 PR 4); retry works | not checked in this area (file routes 401) | empty list; file 404 | |
+| Section chat, new | CHAT-1, COURSE-9 (fixed in #145 PR 4) | CHAT-1 | n/a | not checked | not checked in this area (chat API 401) | 404 | |
 | Section chat, existing | works | not checked | n/a | not checked | not checked in this area (chat API 401) | 404 | Demo reply cites the section file |
-| Quiz | launch works; quiz itself not checked | launch works; quiz itself not checked | n/a | COURSE-3 | 401 | 404 | Every demo quiz ends in "The model couldn't create the interactive study set. Try again." |
+| Quiz | launch works; quiz itself not checked | launch works; quiz itself not checked | n/a | COURSE-3 (fixed in #145 PR 4) | 401 | 404 | Every demo quiz ends in "The model couldn't create the interactive study set. Try again." |
 | Calendar and events | works: create, edit, delete | create works; edit and delete not reported | works: end before start, blank title | COURSE-3 (fixed in #146 PR 4a); form kept, retry works | 401 | empty list; changes 409, nothing changed | |
 | Archive | works | works | n/a | works: clear message, retry works (phone) | 401 | 404 | |
 | Restore | works | works | n/a | works: clear message, retry works (desktop) | 401 | 404 | Section, file and chats were intact |
-| Delete | works | works | COURSE-5 | works: clear message, retry works (desktop) | 401 | 404 | Section file removed, chat kept |
+| Delete | works | works | COURSE-5 (fixed in #145 PR 4) | works: clear message, retry works (desktop) | 401 | 404 | Section file removed, chat kept |
 
 ### Plugins and connectors
 
@@ -337,18 +337,19 @@ Screen readers and contrast were not checked. The small targets without a bug id
 - Expected: plain wording, as archive and delete have. Actual: "Failed to fetch". Nothing was lost, and the retries tried (create, upload, event, quiz) worked.
 - Test: none (DOM; helpers aren't exported). Fix: PR 4.
 - **Partly fixed in #146 PR 4a.** Every request in `components/course-workspace.tsx` (`api()`: loading courses, create by hand, Edit course, add section, progress, syllabus import and confirm, removing a resource) and `components/course-calendar.tsx` (`localApi()`: loading, saving and deleting events) now goes through `lib/courses/network.ts`, which says "You’re offline, so nothing was saved. Reconnect, then try again." (or "Orbit couldn’t be reached…" when the browser thinks it is online). Archive and delete use the same wording. The form keeps what was typed. Test: `lib/courses/network.test.ts`. **Still open:** uploading a resource or syllabus (`lib/files/upload-client.ts`), starting or loading a quiz (`components/course-quiz.tsx`). Google and Outlook calendar requests already had their own plain wording. **Also open (found by the #146 PR 4a tester, already on `main`):** when the course list fails to load, for example offline, Courses → Dashboard shows the "Your semester starts here… add your first one" empty state under the offline alert (`components/course-hub.tsx`, `HubEmpty`), so a student with courses could think they are gone and make duplicates. Expected fix: while the list couldn’t load, show a "Courses couldn’t load" state with Reload, like the Quiz tab's, instead of the first-course invitation.
+- **Fixed in #145 PR 4.** Quiz requests (`quizApi` in `components/course-quiz.tsx`: loading saved quizzes, Start in selected AI, opening a quiz, loading flashcards) and section workspace requests (`sectionApi` in `components/assignment-workspace.tsx`: loading, creating the section folder, removing a file) use `courseFetch`. A failed resource or syllabus upload says "Upload failed. Check your connection and try again." (`UPLOAD_FAILED`, `lib/files/upload-client.ts`), and when the section folder can't be created first the message names the files. When the course list never loaded, Dashboard, Calendar and All courses show "Courses couldn’t load. Your saved courses are still there." with Reload (one request per press) instead of "Your semester starts here", "No active courses" or "Room to breathe"; this has its own state, so a failed save never hides loaded courses. Tests: `components/course-requests.test.ts`, `components/course-hub.test.tsx`.
 
 **COURSE-9. The menu still covers the screen after Start chat.** Phone. `chat-app.tsx:1481`.
 1. Open menu > Courses > a section > Chats.
 2. Press Start chat.
 - Expected: the chat. Actual: the menu is still open over it. Seen in a screenshot.
-- Test: none (DOM). Fix: PR 4.
+- Test: none (DOM). **Fixed in #145 PR 4.** The Courses button in the provider and Orbit menus closes the phone menu before Courses opens, and applying a course launch closes it too (`app/chat/chat-app.tsx`, `components/orbit-chat.tsx`). The launch itself is unchanged. Checked in the browser harness, not by a unit test.
 
 **COURSE-10. An expired session in Courses gives no way to sign in.** `components/course-workspace.tsx:14-17`. Screen size not recorded.
 1. Let the session end (simulated with 401 replies).
 2. Open Courses.
 - Expected: sent to sign in, as chat does. Actual: "Could not complete that action. Please try again." with a Reload that can't help.
-- Test: none (DOM). Fix: PR 4.
+- **Fixed in #145 PR 4.** `courseFetch` (`lib/courses/network.ts`) treats 401, 403 (waitlisted) and a redirected response as signed out, the same rule as chat's `handleAuth`. It tells Courses, which goes to `/` once (`router.replace('/')`, then `router.refresh()`), and shows no error. Course list, details, save, delete, archive, calendar events, quiz and section requests all use it. Other errors (400, 404, 409, 500, offline) keep their messages. Test: `lib/courses/network.test.ts`, `components/course-requests.test.ts`. A real expired session is awaiting staging.
 
 **PLUGINS-3. After closing a plugin sheet with Escape, no sheet opens until reload.** Plugins page, both sizes. `components/plugins-page.tsx:348-361`.
 1. Open any plugin and press Escape.
@@ -479,12 +480,12 @@ Screen readers and contrast were not checked. The small targets without a bug id
 1. Name a course with "–".
 2. Delete it, typing "-".
 - Expected: accepted. Actual: Delete course stays disabled with no hint.
-- Test: `components/course-audit-delete-confirm.test.ts`. Fix: PR 4.
+- Test: `components/course-audit-delete-confirm.test.ts`. **Fixed in #145 PR 4:** each dash (‐ ‑ ‒ – — ― −) counts as one hyphen, like curly quotes count as straight ones; "Chem -- Midterm" still doesn't match "Chem – Midterm".
 
 **COURSE-6. Creating a course saves a folder link the student doesn't own.** API. `app/api/courses/route.ts`.
 1. As B, create a course with A's folder id.
 - Expected: the link is dropped, as editing does. Actual: it's saved. No A data was shown.
-- Test: `app/api/courses/course-audit-create.test.ts`. Fix: PR 4.
+- Test: `app/api/courses/course-audit-create.test.ts`. **Fixed in #145 PR 4:** POST uses `keepOwnedFolders` as PATCH and syllabus confirm do. A course that doesn't exist yet can't contain folders, so every `folderId` is dropped on create, the student's own included (no screen sends one). The student's own section folder keeps its link through PATCH once it is inside the course (`app/api/courses/[id]/route.test.ts`). Real RLS with a second account is awaiting staging.
 
 **COURSE-7. Browser Back leaves Orbit from inside a course.** Screen size not recorded.
 1. Open a course.
@@ -502,6 +503,7 @@ Screen readers and contrast were not checked. The small targets without a bug id
 2. Press Escape or tap elsewhere.
 - Expected: it closes. Actual: it stays open.
 - Test: none (DOM). Fix: listed for #146. It is functional, not cosmetic, but it waits because the Plugins page's Add menu is on a screen #146 replaces.
+- **Fixed in #146 PR 4b:** Escape (focus back on Add), a tap or click outside, Tab out of the menu and choosing an item close it; arrow keys move between items. Test: `components/plugins-page.simplify.test.tsx`.
 
 **PLUGINS-6. A malformed file name crashes `/api/plugins/read`.** API. `app/api/plugins/read/route.ts:13`.
 1. Send `x-file-name: %E0%A4%A` with a text body.
@@ -524,17 +526,20 @@ Screen readers and contrast were not checked. The small targets without a bug id
 1. Open GitHub when sign-in isn't set up.
 - Expected: once. Actual: twice.
 - Test: none (wording). Fix: listed for #146.
+- **Fixed in #146 PR 4b:** the sheet says it once, with or without GitHub sign-in set up. Test: `components/plugins-page.simplify.test.tsx`.
 
 **PLUGINS-10. The "Soon" button is small.** Phone. `components/plugins-page.tsx:305`.
 1. Open Plugins at 375 px.
 - Expected: about 44 px tall. Actual: 54×26 px. The row title opens the same sheet.
 - Test: none (needs real layout). Fix: listed for #146.
+- **Fixed in #146 PR 4b:** at least 44×44 px, 16px text, and a name that says the plugin isn't available yet. Test: `components/plugins-page.simplify.test.tsx` (classes and name; the size is measured in a browser).
 
 **PLUGINS-11. Outlook's description mentions Western for every student.** `lib/plugins/catalog.ts:157`.
 1. Sign up with Other school.
 2. Open Plugins.
 - Expected: wording for any school. Actual: "Outlook, Hotmail, Live or Western email".
 - Test: none (wording). Fix: listed for #146.
+- **Fixed in #146 PR 4b:** Outlook and OneDrive say "school or work" account; no plugin text names a school. Test: `components/plugins-page.simplify.test.tsx`.
 
 **TOOLS-7. A damaged .zip shows a library error.** Seen on desktop. `lib/import/history.ts:121`.
 1. Settings > Import AI data.
@@ -563,6 +568,8 @@ Screen readers and contrast were not checked. The small targets without a bug id
 
 These come from reading code and are not in the totals.
 
+- Course materials upload has no control on screen: `CourseHub` takes `onUpload` (`components/course-hub.tsx`), and `CourseWorkspace` wires it to `uploadMaterials`, but no button or drop target calls it, since course files moved into sections (October 24). Found in #145 PR 4. Noah decides whether to remove the prop or add a control.
+
 - The Notion window says "Notion connected." before the sign-in is verified (`app/auth/notion/page.tsx:15`).
 - If a student closes the Notion window, the button may stay on "Waiting for sign-in…" for up to 5 minutes (`lib/connectors/notion-client.ts:37-58`).
 - Plugin Disconnect and Uninstall don't handle a failed Microsoft sign-out (`components/plugins-page.tsx:407,431,528`).
@@ -572,8 +579,8 @@ These come from reading code and are not in the totals.
 
 | File | Passing | Known bugs (`it.fails`) |
 |---|---|---|
-| `app/api/courses/course-audit-create.test.ts` | 2 | COURSE-6 |
-| `components/course-audit-delete-confirm.test.ts` | 1 | COURSE-5 |
+| `app/api/courses/course-audit-create.test.ts` | 6 | none (COURSE-6 fixed in #145 PR 4) |
+| `components/course-audit-delete-confirm.test.ts` | 5 | none (COURSE-5 fixed in #145 PR 4) |
 | `app/api/files/route.files-audit.test.ts` | 5 | none (FILES-6 and FILES-7 fixed in PR 2) |
 | `lib/files/upload-client.files-audit.test.ts` | 2 | none (FILES-11 fixed in PR 2) |
 | `app/api/extensions/route.plugins-audit.test.ts` | 9 | none |

@@ -77,6 +77,12 @@ export async function PATCH(request: Request, ctx: RouteContext<"/api/conversati
   }
   if (typeof body.title === "string" && body.title.trim()) patch.title = body.title.trim().slice(0, CHAT_TITLE_MAX_CHARS);
   if (body.projectId === null || isUuid(body.projectId)) {
+    // Another student's folder or course (or a missing one) is "not found"; RLS stays as the backstop.
+    if (body.projectId) {
+      const owned = await auth.supabase.from("projects").select("id").eq("id", body.projectId).eq("user_id", auth.user.id).maybeSingle();
+      if (owned.error) return dbError(owned.error, "load_failed");
+      if (!owned.data) return json({ error: "not_found" }, 404);
+    }
     patch.project_id = body.projectId;
     // A deliberate move to a course clears the old section context. The database
     // trigger sets it again when the destination is a section folder.

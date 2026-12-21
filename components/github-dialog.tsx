@@ -123,7 +123,7 @@ export function GitHubDialog({ open, onClose, onPicked }: { open: boolean; onClo
         <div className="flex items-center gap-2">
           <h2 className="text-lg font-medium">{info ? `${info.owner}/${info.repo}` : "Add from GitHub"}</h2>
           {info && <span className="truncate text-xs text-ink-subtle">{info.ref} · {info.commit.slice(0, 7)}{info.private ? " · private" : ""}</span>}
-          <button type="button" onClick={onClose} aria-label="Close" className="ml-auto rounded-full px-2.5 py-1 text-ink-muted hover:bg-surface-300">✕</button>
+          <button type="button" onClick={onClose} aria-label="Close" className="ml-auto grid h-11 w-11 shrink-0 place-items-center rounded-full text-ink-muted hover:bg-surface-300">✕</button>
         </div>
 
         {!info ? (

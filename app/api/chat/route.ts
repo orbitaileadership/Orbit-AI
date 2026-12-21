@@ -103,9 +103,16 @@ export async function POST(request: Request): Promise<Response> {
     conversation = data;
   } else {
     if (retry) return json({ error: "bad_request" }, 400);
+    const projectId = isUuid(body.projectId) ? body.projectId : null;
+    // Another student's folder (or a missing one) is "not found", before anything is written or reserved.
+    if (projectId) {
+      const owned = await supabase.from("projects").select("id").eq("id", projectId).eq("user_id", user.id).maybeSingle();
+      if (owned.error) return dbError(owned.error, "load_failed");
+      if (!owned.data) return json({ error: "not_found" }, 404);
+    }
     const { data, error } = await supabase
       .from("conversations")
-      .insert({ user_id: user.id, provider:homeProvider, model_id: model.id, title: (content || "Files").slice(0, 60), project_id: isUuid(body.projectId) ? body.projectId : null })
+      .insert({ user_id: user.id, provider:homeProvider, model_id: model.id, title: (content || "Files").slice(0, 60), project_id: projectId })
       .select(convCols)
       .single();
     if (error || !data) return dbError(error, "save_failed");
