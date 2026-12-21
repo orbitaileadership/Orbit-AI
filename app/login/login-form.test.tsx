@@ -1,6 +1,6 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // #146 PR 11 changed only how sign-in looks. These pin the form contract the server action reads (app/login/actions.ts).
 const h = vi.hoisted(() => ({ state: null as unknown, initial: null as unknown, action: null as unknown }));
@@ -18,11 +18,18 @@ const intents = (html: string) => [...html.matchAll(/<button[^>]*>/g)].map((m) =
 const render = (props: Parameters<typeof LoginForm>[0] = {}) => renderToStaticMarkup(createElement(LoginForm, props));
 
 beforeEach(() => { h.state = null; });
+afterEach(() => { vi.unstubAllGlobals(); });
 
 describe("login form", () => {
-  it("posts email, password and intent=signin to signInAction", () => {
+  it("posts email, password and intent=signin to signInAction", async () => {
     const html = render();
-    expect(h.action).toBe(signInAction);
+    // #145 PR 5d wraps the action (keepFormOnFailure); it must still hand the form data to signInAction.
+    const data = new FormData();
+    const answer = { step: "verify" as const, email: "student@example.com" };
+    vi.mocked(signInAction).mockResolvedValueOnce(answer);
+    vi.stubGlobal("HTMLInputElement", class {}); // the wrapper's password check runs in the browser only
+    await expect((h.action as (prev: unknown, data: FormData) => Promise<unknown>)(h.initial, data)).resolves.toBe(answer);
+    expect(signInAction).toHaveBeenCalledWith(h.initial, data);
     expect(h.initial).toEqual({ step: "credentials", email: "", message: undefined });
     expect(inputs(html)).toEqual([
       { id: "email", name: "email", class: expect.any(String), type: "email", required: "", autoComplete: "email", inputMode: "email", placeholder: "you@example.com", value: "" },

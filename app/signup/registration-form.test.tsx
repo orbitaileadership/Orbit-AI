@@ -95,9 +95,14 @@ describe("email hint", () => {
 describe("sign-up form contract", () => {
   const form = (school = "western") => renderToStaticMarkup(createElement(SignUpForm, { school, name: western.name, domain: western.domains[0] }));
 
-  it("details step posts institution, email, password, confirm and intent=signup to signUpAction", () => {
+  it("details step posts institution, email, password, confirm and intent=signup to signUpAction", async () => {
     const html = form();
-    expect(h.action).toBe(signUpAction);
+    // #145 PR 5d wraps the action (keepFormOnFailure); it must still hand the form data to signUpAction.
+    const data = new FormData();
+    const answer = { step: "verify" as const, email: "student@uwo.ca" };
+    vi.mocked(signUpAction).mockResolvedValueOnce(answer);
+    await expect((h.action as (prev: unknown, data: FormData) => Promise<unknown>)(h.initial, data)).resolves.toBe(answer);
+    expect(signUpAction).toHaveBeenCalledWith(h.initial, data);
     expect(h.initial).toEqual({ step: "details", email: "" });
     const min = String(PASSWORD_MIN);
     expect(inputs(html)).toEqual([

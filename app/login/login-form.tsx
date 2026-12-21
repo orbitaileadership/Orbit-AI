@@ -3,10 +3,16 @@
 import Link from "next/link";
 import { useActionState } from "react";
 import { Field, FormAlert, linkButtonClass, primaryButtonClass } from "@/components/auth-ui";
+import { keepFormOnFailure, submitWithoutReset } from "@/components/auth-action";
 import { signInAction, type SignInState } from "./actions";
 
 export function LoginForm({ initialMessage }: { initialMessage?: string }) {
-  const [state, action, pending] = useActionState<SignInState, FormData>(signInAction, {
+  // A rejected sign-in clears the password (a new attempt); a lost connection keeps it, since nothing was checked.
+  const clearPassword = (next: SignInState) => {
+    const password = next.step === "credentials" ? document.getElementById("password") : null;
+    if (password instanceof HTMLInputElement) password.value = "";
+  };
+  const [state, action, pending] = useActionState<SignInState, FormData>(keepFormOnFailure(signInAction, clearPassword), {
     step: "credentials",
     email: "",
     message: initialMessage,
@@ -14,7 +20,7 @@ export function LoginForm({ initialMessage }: { initialMessage?: string }) {
 
   if (state.step === "verify") {
     return (
-      <form action={action} className="flex flex-col gap-4">
+      <form key="verify" action={action} onSubmit={submitWithoutReset(action)} className="flex flex-col gap-4">
         <FormAlert error={state.error} message={state.message} />
         <input type="hidden" name="email" value={state.email} />
         <Field label="Verification code" id="code" required autoComplete="one-time-code" inputMode="numeric"
@@ -35,7 +41,7 @@ export function LoginForm({ initialMessage }: { initialMessage?: string }) {
   }
 
   return (
-    <form action={action} className="flex flex-col gap-4">
+    <form key="credentials" action={action} onSubmit={submitWithoutReset(action)} className="flex flex-col gap-4">
       <FormAlert error={state.error} message={state.message} />
       <Field label="Email" id="email" type="email" required autoComplete="email" inputMode="email"
         placeholder="you@example.com" defaultValue={state.email} key={state.email} />
