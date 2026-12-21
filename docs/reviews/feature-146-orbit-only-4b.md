@@ -209,3 +209,34 @@ Compared against the merge base `7b8b689` (the round 1 fixes `1e6a5b1` and the m
 Suggestion (not blocking): after merging origin/main (`d2607f7`), confirm `button[aria-label="Open menu"]` still exists in PR 3's chat-app before relying on it, and that the merge doesn't touch PR 3's files.
 
 **Human review:** none required for this round's diff.
+
+### Round 3 — 2026-12-21 — `cccbc91` (tester report `f66c03e`) — CHANGES_REQUESTED
+
+Round 3 diff: `git diff 58bea0e..cccbc91` (the two focus fixes, their tests, the handoff and PR description). Full diff: `git diff origin/main...HEAD`, 18 files, merge base `d2607f7`. origin/main is now `b14eb5a` (#145 PR 4); the only file both sides change is `docs/STUDENT_FEATURE_AUDIT.md`, and `git merge-tree --write-tree HEAD origin/main` merges with no conflict.
+
+**Checks re-run by the reviewer** (`safe-env.sh`, `LIVE_MODELS=off`, at `f66c03e`, code identical to `cccbc91`):
+- `npm run lint`: exit 0.
+- `npm run typecheck`: exit 0.
+- `npm test`: 174 files passed; 1,745 passed, 5 expected failures (`grep -rn "it\.fails"` finds 5, same as main).
+- `npm run build`: exit 0.
+
+**Scope:** same 18 files as round 2, all under "In scope". `app/chat/chat-app.tsx`, `components/orbit-chat.tsx`, `components/tools-menu.tsx` and `lib/plugins/state.ts` are identical to the merge base. No harness, screenshot, script, log, config or dependency. Met.
+
+**Round 2 problems**
+1. Met. `settingsFocusTarget` (`components/settings-dialog.tsx:68-84`) now uses the opener only when `onScreen` (non-empty box intersecting the viewport), then a visible `button[aria-label="Open menu"]` (present twice in main's `app/chat/chat-app.tsx`, lines 1588 and 1612), then a visible `[data-account-menu]`, else `null`. No `chat-app.tsx` change. Unit tests cover the off-screen opener, off-screen account button, hidden `md:hidden` copy and below/right-of-viewport cases. Tester: phone lands on "Open menu" (16,15) or the visible Orbit account button with a 2 px ring in light and dark; desktop still lands on "Account and settings" / "Usage & limits".
+2. Met. Add > Create skill focuses `addButton` before `setSkillOpen("new")` (`components/plugins-page.tsx:145`); tester: ✕, Escape and outside tap all return to Add at both sizes; the tile and other sheets still return to their own opener; busy lock unchanged.
+
+**Checklist:** items 1-27 met (round 1 and 2 evidence plus the tester's round 3 table and the checks above), apart from the PR description problem below, which falls under the AGENTS.md safeguards rather than a numbered item.
+
+**R3-1 and the seen-not-counted items: may be left for #145.** R3-1 (phone Shift+Tab after closing Settings reaches the slid-away sidebar) is the same pre-existing issue as PR 3's R4-1, already deferred; 4b's round 3 fix makes the first focus visible and doesn't make the Tab order worse. The fix needs `app/chat/chat-app.tsx` / `components/orbit-chat.tsx` (inert or hidden sidebar when closed), which this PR must not touch. Same for the phone Plugins page without an app switcher (PLUGINS-7 territory / PR 8), the Orbit account-menu Settings not closing the sidebar (`chat-app.tsx:1483`), and the 36 px Tools button / 40 px account menu items (unchanged by 4b). The handoff's "Next action" should list all four for #145 or a later #146 PR.
+
+**Safeguards:** no server, logging, config, billing, auth or model-call code in the diff. Met.
+
+**Problems**
+1. `docs/reviews/feature-146-orbit-only-4b-pr.md:3` — real defect. The PR description starts "Fixes #145 PLUGINS-5, …". When this PR's description is used as the PR body and it merges into `main`, GitHub closes #145, which is still open ("Student feature audit and fixes") with PRs still to come. — Done: no "Fix/Fixes/Fixed/Close/Closes/Resolve/Resolves #145" (or #146) anywhere in the PR description, handoff, commit messages or PR title; say instead, for example, "Addresses #145 audit items PLUGINS-5, PLUGINS-9, PLUGINS-10 and PLUGINS-11 (#145 stays open)". `grep -niE "(fix|close|resolve)[a-z]* *#[0-9]+" docs/reviews/feature-146-orbit-only-4b-pr.md` finds nothing. (Reviewer missed this in rounds 1 and 2.)
+
+Suggestions (not blocking): before opening the PR, merge origin/main (`b14eb5a` or later) and re-run the four checks; fill in the PR description's "Phone (375×812) and desktop (1280×800): _to be filled in_" line from the tester report; update the handoff status to this round.
+
+No re-test by the student tester is needed for problem 1 (documentation only). Once it is fixed, the reviewer can pass on a diff check.
+
+**Human review:** none required. The diff touches no `lib/auth`, `proxy.ts`, `app/login`, `app/signup`, `lib/billing`, `config/economics.ts`, `supabase/migrations` or paid model call. After PASS, this is a safe change (auto-merge).
