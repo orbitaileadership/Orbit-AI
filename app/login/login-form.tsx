@@ -40,8 +40,8 @@ export function LoginForm({ initialMessage }: { initialMessage?: string }) {
       <Field label="Email" id="email" type="email" required autoComplete="email" inputMode="email"
         placeholder="you@example.com" defaultValue={state.email} key={state.email} />
       <Field label="Password" id="password" type="password" required autoComplete="current-password" />
-      <div className="-mt-2 text-right">
-        <Link href="/reset" className="text-sm text-ink-muted underline underline-offset-[3px]">
+      <div className="-my-2 text-right">
+        <Link href="/reset" className="inline-flex min-h-11 items-center text-sm text-ink-muted underline underline-offset-[3px]">
           Forgot password?
         </Link>
       </div>

@@ -12,26 +12,30 @@ export const primaryButtonClass =
 export const secondaryButtonClass =
   "inline-flex items-center justify-center gap-2 rounded-lg border border-line-strong px-4 py-3 font-medium text-ink transition hover:bg-surface-300 disabled:cursor-not-allowed disabled:opacity-45";
 export const linkButtonClass =
-  "text-sm font-medium text-brand underline underline-offset-[3px] disabled:opacity-45";
+  "inline-flex min-h-11 items-center text-sm font-medium text-brand underline underline-offset-[3px] disabled:opacity-45";
 
-/** Computers: what Orbit is beside the form (the four AIs, the schools). Phones show only the form. */
+const PROVIDERS = [["openai", "OpenAI"], ["anthropic", "Anthropic"], ["google", "Google"], ["xai", "xAI"]] as const;
+
+/** Computers: what Orbit is beside the form (the home page pitch, the schools). Phones show only the form. */
 function AuthAside() {
   return (
     <aside className="landing-rise hidden max-w-sm lg:block">
-      <h2 className="text-[34px] font-medium leading-[1.12] tracking-tight">Your AIs. Your courses.<br /><span className="orbit-gradient-text">One place to learn.</span></h2>
-      <ul className="mt-8 space-y-3">
-        {([["openai", "ChatGPT"], ["anthropic", "Claude"], ["google", "Gemini"], ["xai", "Grok"]] as const).map(([id, name]) => (
-          <li key={id} className="flex items-center gap-3 text-sm text-ink-muted">
-            <span className="grid h-9 w-9 place-items-center rounded-xl border border-line bg-surface-100"><ProviderLogo provider={id} size={20} /></span>{name}
+      <h2 className="text-[34px] font-medium leading-[1.12] tracking-tight">Four leading AIs.<br /><span className="orbit-gradient-text">One AI for school.</span></h2>
+      <p className="mt-4 text-base leading-7 text-ink-muted">Orbit is one AI for school that works with AIs from OpenAI, Anthropic, Google and xAI.</p>
+      <ul aria-label="AI companies Orbit works with" className="mt-5 flex flex-wrap gap-2">
+        {PROVIDERS.map(([id, name]) => (
+          <li key={id} className="flex items-center gap-2 rounded-xl border border-line bg-surface-100 px-3 py-2 text-sm text-ink-muted">
+            <ProviderLogo provider={id} size={20} />{name}
           </li>
         ))}
       </ul>
-      <p className="mt-10 text-xs font-medium text-ink-subtle">Students sign up from</p>
-      <ul className="mt-3 grid grid-cols-4 gap-x-2 gap-y-4">
+      <p className="mt-3 text-xs leading-5 text-ink-subtle">Orbit AI isn&apos;t affiliated with or endorsed by OpenAI, Anthropic, Google or xAI. Their names and logos show which AIs Orbit uses.</p>
+      <p className="mt-8 text-xs font-medium text-ink-subtle">Students sign up from</p>
+      <ul className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3">
         {INSTITUTIONS.map((s) => (
-          <li key={s.id} className="flex flex-col items-center gap-1.5 text-center">
-            <SchoolLogo school={s} size={48} />
-            <span className="text-[10px] leading-3 text-ink-muted">{s.name}</span>
+          <li key={s.id} className="flex items-center gap-3">
+            <SchoolLogo school={s} size={40} />
+            <span className="text-xs leading-5 text-ink-muted">{s.name}</span>
           </li>
         ))}
       </ul>
@@ -40,8 +44,10 @@ function AuthAside() {
 }
 
 export function AuthShell({ children, wide = false }: { children: ReactNode; wide?: boolean }) {
+  // No logo badges here: on a computer they sat under the wordmark, side panel and links (#146 PR 11 review).
+  // The side panel already shows the four logos; rings and glow keep the look.
   return (
-    <OrbitBackdrop className="min-h-dvh">
+    <OrbitBackdrop badges={false} className="min-h-dvh">
       <main className="flex min-h-dvh items-center justify-center gap-20 px-4 py-10 text-ink">
         <AuthAside />
         <div className={`w-full ${wide ? "max-w-md" : "max-w-sm"}`}>
@@ -107,7 +113,7 @@ export function TextLink({ href, muted = false, children }: { href: string; mute
   return (
     <Link
       href={href}
-      className={`underline underline-offset-[3px] ${muted ? "text-ink-muted" : "font-medium text-brand"}`}
+      className={`inline-flex min-h-11 items-center underline underline-offset-[3px] ${muted ? "text-ink-muted" : "font-medium text-brand"}`}
     >
       {children}
     </Link>
