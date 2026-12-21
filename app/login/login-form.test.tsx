@@ -20,9 +20,16 @@ const render = (props: Parameters<typeof LoginForm>[0] = {}) => renderToStaticMa
 beforeEach(() => { h.state = null; });
 
 describe("login form", () => {
-  it("posts email, password and intent=signin to signInAction", () => {
+  it("posts email, password and intent=signin to signInAction", async () => {
     const html = render();
-    expect(h.action).toBe(signInAction);
+    // #145 PR 5d wraps the action (keepFormOnFailure); it must still hand the form data to signInAction.
+    const data = new FormData();
+    const answer = { step: "verify" as const, email: "student@example.com" };
+    vi.mocked(signInAction).mockResolvedValueOnce(answer);
+    vi.stubGlobal("HTMLInputElement", class {}); // the wrapper's password check runs in the browser only
+    await expect((h.action as (prev: unknown, data: FormData) => Promise<unknown>)(h.initial, data)).resolves.toBe(answer);
+    vi.unstubAllGlobals();
+    expect(signInAction).toHaveBeenCalledWith(h.initial, data);
     expect(h.initial).toEqual({ step: "credentials", email: "", message: undefined });
     expect(inputs(html)).toEqual([
       { id: "email", name: "email", class: expect.any(String), type: "email", required: "", autoComplete: "email", inputMode: "email", placeholder: "you@example.com", value: "" },
