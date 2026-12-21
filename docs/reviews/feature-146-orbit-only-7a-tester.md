@@ -184,3 +184,94 @@ Tested commit `5b54750` (the updater's fix round 1), December 21, 2026. The setu
 ### Tests added in round 2
 
 - `lib/chat/orbit-message-limit.test.ts` (new; fails today, bug R2-2)
+
+## Round 3 (HEAD 7558b11)
+
+No bugs found. Both round 2 bugs are fixed. Two observations are listed below. Neither is counted as a bug: one is the pre-existing behaviour the updater flagged, and the other is reachable only by a direct API call.
+
+Setup: dev server on port 3046 from this worktree through the safe-env wrapper, local Supabase, `LIVE_MODELS` off, no paid calls, synthetic `student7a1`/`student7a2@example.test`. Headless Chrome (Playwright) at 375×812 (touch, `isMobile`) and 1280×800, light and dark. No sign-in link or redirect went to port 3000. Harnesses, screenshots and logs are in `/tmp/claude-0/s/782726663303/scratchpad/pr7a-r3/` and were not committed.
+
+### R2-1 (Stop after the answer started): fixed
+
+A file was attached, the question sent, and Stop pressed once "Demo reply from Grok 4.7" showed. This was run four ways: desktop new chat (light, click), phone new chat (dark, tap), desktop saved chat with a follow-up file (dark, click) and phone saved chat (light, tap).
+- No second `POST /api/orbit` was sent (0 extra requests in all 4).
+- No chip came back and the box stayed empty.
+- The message shows "This answer didn't finish." and the alert "Stopped locally. A dispatched answer may still finish and use allowance. Reopen the chat to check the saved result."
+- A follow-up sent afterwards goes into the same chat with no `attachmentIds`, returns 200, and does not duplicate the file.
+- Stop pressed with the keyboard (focus Stop, then Enter) on a plain question also sent nothing extra.
+
+### Stop before the reply starts: round 1 behaviour unchanged
+
+- **Stop after the server got the request but before its first event** (the response was held 3 s): the saved chat opens with the question, its chip and "This answer didn't finish." The text is back in the box and the note says "Your question was saved with its files in this chat. Check whether it was answered before you send it again." Sending again goes to that chat (200), and the chat list has 1 chat with that title. Passed on desktop with a click and on phone with a tap.
+- **Stop before the request reached the server** (the request was held): the text and chip are restored, and the resend creates one chat (200). Passed on desktop and phone.
+- **Offline before sending:** "You're offline or the connection dropped. Your message wasn't sent. Try again." The text and chip are kept and the resend works. Passed on desktop and phone.
+- **Connection reset after the server answered:** the saved chat opens with the full answer and the same note, and the resend works.
+- **Stop very soon after Send on the real demo stream (about 300 ms):** this already counts as "after started", because meta arrives fast. No extra POST was sent and no chip came back.
+
+### Composer still works
+
+- Shift+Enter adds a newline ("Line one…\nLine two"), and Enter sends both lines in one POST.
+- The Send button works with a click (desktop) and a tap (phone).
+- **Plain Orbit question with no files:** Stop (click, tap and keyboard) sent no extra POST, and the text is back in the box. Resending it is one POST (200) into the same chat.
+- **Quiz chat** (saved chat set to `mode = quiz` locally):
+  - The text-file line and the image refusal line read the same as in round 2.
+  - Send with an image → 400 `orbit_quiz_files`, and the text and both chips are kept.
+  - After removing the image, Send → 200 on the voting path.
+  - Passed at desktop light and phone dark.
+
+### R2-2 (15,000 characters): fixed
+
+- **By API:**
+  - Plain path: 15,000 → 200 and 15,001 → 413 `context_too_large`.
+  - Tool path with a file: 15,000 → 200 and 15,001 → 413.
+  - A 15,000-character text mixing `é` and `🧬` → 200.
+  - In a chat with files: 15,001 → 413.
+- **In the box** (desktop and phone): with a file, 15,000 characters → 200 with no alert. A 15,000-character follow-up with no file → 200.
+
+### Error event after meta (observation, as asked)
+
+I stubbed the stream so it sends the real `meta` line and then `{"t":"error","code":"orbit_call_failed"}`. This was run on a desktop new chat and a phone saved chat.
+- The alert says "Orbit couldn't finish. Try again." and the message is marked "This answer didn't finish."
+- **The chip comes back** (`setFiles(sentFiles)` in both `ev.t==="error"` branches of `components/orbit-chat.tsx`).
+- Sending again with that chip attaches the same file ID to a second user message. The DB shows two user messages with `attachment_ids: ['<same id>']` in that chat, and the chat shows `extra.txt` twice.
+- So a resend after an error during the answer duplicates the file. This matches the round 2 "Also seen" note. It isn't counted here because the updater flagged it as pre-existing. If the files are already saved on the stopped message, `chipsToRestore({accepted:true,…})` would give the same no-chip result as Stop.
+
+### Other observation (not counted)
+
+A `content` ending in a lone UTF-16 surrogate, for example `"Short question 🧬".slice(0,-1)`, returns 500 `{"error":"save_failed","code":"PGRST102"}` at any length, on both paths. Students can't reach this from the box: Chrome never splits an emoji when typing or pasting at the 15,000 limit (checked at 14,999 + `🧬`). Only a direct API call can send it, so it is unrelated to this PR's limit change.
+
+### Main flow regression: passed
+
+- **Paste, drop and Add files** (desktop light, phone dark):
+  - A pasted image attaches. A drop shows "Drop files to add them" and attaches.
+  - The 3-file limit gives "Orbit takes up to 3 files per message. Send these first, then add more." and the Tools menu shows "3 files added, the most for one message". A 4th dropped file is refused.
+  - Chip-removal focus moves to the next chip, then to "Message Orbit".
+  - `.exe` is refused with the file-type text.
+  - An 18,000-character paste is capped at 15,000 with the warning.
+- **Drops:** a file dropped on the greeting, the top bar or a message attaches and keeps the draft. A drop on the sidebar or `body` is prevented and ignored. Text and link drags are not prevented.
+- **Privacy lines:**
+  - An image or a text file → "One AI reads this: Grok 4.7 (xAI)."
+  - A scan → "One AI reads this: Claude Sonnet 5.5 (Anthropic)." with "Scanned · 2 pages · read as page images".
+  - The memory note is shown and the always-visible line is unchanged.
+- **Follow-ups:** a follow-up with no new file stays with Grok 4.7 and cites "study-notes.txt, part 1".
+- **Failure texts with files** (offline, 402 budget, 402 turn budget, 503 ×2, 401, 500): each keeps the text and the chip, and the retry is answered.
+- **Another student's data:** B, using A's free file and A's chat:
+  - Every GET preview and POST → 404 (`attachment_unavailable` / `not_found`).
+  - B's conversations, messages and files were 0 before and 0 after.
+  - A's file is still unlinked (`conversation_id: null`).
+- **Signed out:** every `/api/orbit` variant and `GET /api/conversations?provider=orbit` → 401 `not_signed_in`. `/` shows the landing page.
+- **Contrast:** chip, status and privacy text is 16px, measured at 5.87–17.37:1 (light) and 6.60–16.33:1 (dark), so all at least 4.5:1. Shift+Tab from the box reaches each chip's remove (with a focus ring) and preview buttons.
+- **Layout:** `scrollWidth` equals the viewport width at 375 and 1280 in every run, so there is no sideways scroll.
+- **Unit and route tests:** `components/orbit-files.test.tsx`, `lib/chat/orbit-message-limit.test.ts` and `app/api/orbit/` → 7 files, 233 tests, all passed. The round 2 failing test now passes.
+
+### Not checked in round 3
+
+- Real operating-system drag and drop (headless; events were dispatched).
+- A real screen reader, and pressing back or refreshing during a save.
+- Live models: real image and scan reading, the $0.15 page cut, and Continue on a cut-off file answer. Live model tests are not allowed on #146.
+- Stop with a slow real provider stream. The demo stream finishes in well under a second, so "after started" was reached on the demo stream and "before started" only with a held request or response.
+- Stop and Send are 36×36 px, under a 44 px touch target. This is unchanged from `main` and not counted.
+
+### Tests added in round 3
+
+None. The fix commit's tests cover `ComposerAction`, `acceptSubmit` and `chipsToRestore`, and the click race needs a DOM the repo's test setup doesn't have.
