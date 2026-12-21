@@ -64,7 +64,7 @@ through the scratch `safe-env.sh` on port 3061, one at a time. Browser: headless
 | Desktop side panel | light, dark | — | "Four leading AIs. One AI for school.", pitch paragraph, four company chips (OpenAI, Anthropic, Google on one row, xAI wraps to a second row at 384px), non-affiliation line, school names at 16px in two columns, nothing clipped; panel 216–600px, fits in 800px height. |
 | Sweeps | every page and step | every page and step | No text under 16px, no contrast under 4.5:1 (tiles selected and unselected, `danger` alerts, status messages, links) in light, dark and Settings-dark, `scrollWidth` = viewport everywhere, every button, link, input and tile ≥44px tall (base had "Forgot password?" 21px, "Get started" 21px, "Send a new code"/"Back" 24px; now 44px). |
 | Keyboard | yes | yes | Tab order follows the screen on login, sign-up and reset; focus style visible on every stop; tiles select with Space and Enter. Arrow keys don't move between tiles (each tile is its own Tab stop) — same as base. |
-| Home `/` | light, dark | light, dark | Unchanged; home no longer imports `components/auth-ui.tsx`. Sweep clean. |
+| Home `/` | light, dark | light, dark | Unchanged; home still imports the unchanged `primaryButtonClass` from `components/auth-ui.tsx` (`components/landing-page.tsx`, `components/pricing.tsx`). Sweep clean. (Corrected by the updater after review round 1.) |
 
 **Same as base (not bugs from this PR):** after signing in an unverified account, focus doesn't land on the code field even
 though it has `autoFocus` (`document.activeElement` is the body on both branches; on `/reset` focus does land on the
