@@ -215,3 +215,80 @@ None added or changed. The bugs above are copy, focus and contrast problems that
 - Dev server log: `/tmp/claude-0/s/782726663303/scratchpad/pr4b/dev.log`
 
 The dev server on port 3047 is stopped. The servers on 3003 and 3044 were not touched.
+
+## Round 2 — 2026-12-21 — `1e6a5b1`
+
+2 bugs found. Both are minor focus problems that the round 1 fix left partly unsolved. Everything else on the round 2 list passes.
+
+- **Commit tested:** `1e6a5b1` (includes the merge `2eb7d70` of origin/main) in `/home/user/Orbit-AI-4b`. The dev server ran on port 3047 through `safe-env.sh`, against local Supabase at `127.0.0.1:54321`, with `LIVE_MODELS=off`. It is stopped now.
+- **Live model calls:** none.
+- **Accounts:** the same synthetic `orbitonly4b-a@example.test` and `orbitonly4b-b@example.test`. Plugins that the test installed on A were removed afterwards, so A again has only Wikipedia (enabled). One synthetic memory was added to A for the two-account check.
+- **Browser:** headless Chromium (Playwright) at 375×812 (touch) and 1280×800, light and dark. Scripts are in `/tmp/claude-0/s/782726663303/scratchpad/pr4b/r2/` and screenshots in `.../r2/shots/`. Nothing from there is committed.
+
+### Bug R2-1. Add > Create skill: closing the sheet puts focus on BODY (minor)
+- **Where:** Plugins page at both sizes, light and dark. The sheet is opened from the Add menu's "Create skill" item, `components/plugins-page.tsx:145`. That item has already unmounted when the sheet's `rememberFocus` runs, so there is nothing to return to.
+- **Steps:**
+  1. Sign in as A and open Plugins.
+  2. Press Add, then choose "Create skill".
+  3. Close the sheet with ✕, Escape or a tap outside.
+- **Expected:** focus goes back to Add, the control the student used.
+- **Actual:** `document.activeElement` is `BODY` for all three ways of closing, and the next Tab starts from the top of the page.
+- **For comparison:** the Skills > Personal "+ Create a skill" tile does return focus to the tile, including after a successful create.
+
+### Bug R2-2. Phone: after Settings closes, focus sits on a button in the closed sidebar, off-screen (minor)
+- **Where:** 375×812, light and dark.
+- **Cause:**
+  - `app/chat/chat-app.tsx:1574` and `:1578` close the sidebar before Settings opens.
+  - `settingsFocusTarget` (`components/settings-dialog.tsx` ~line 70) then picks the first `[data-account-menu]` that has client rects.
+  - The sidebar is slid off-screen rather than hidden, so its account button still has rects.
+- **Steps:**
+  1. At 375 wide, sign in as A.
+  2. Tap Open menu, then the account button ("O orbitonly4b-a@example.test"), then Settings.
+  3. Close Settings with Escape or ✕. There is nothing outside to tap, because Settings fills the phone screen (375×812).
+- **Expected:** focus lands on a control the student can see, such as Open menu or the account button in a reopened sidebar.
+- **Actual:**
+  - Focus is on the account button at x = −276, which is completely off-screen. There is no visible focus ring (screenshot `r2/shots/settings-close-focus-375-light-kbd-esc.png`).
+  - Tab then goes to Open menu, and Shift+Tab goes back to the hidden button.
+  - Same result whether opened by tap or keyboard, in light and dark.
+  - The sidebar's "Usage & limits" shortcut behaves the same way: after Escape, focus is on "Usage & limits" at x = −276.
+- **Desktop 1280 passes:** Escape, ✕ and an outside click all land on "Account and settings" in the compact rail, in light and dark, by mouse and keyboard.
+- **Related, older:** the closed phone sidebar stays in the Tab order.
+
+### Round 2 results
+
+| Check | 375 | 1280 | Notes |
+|---|---|---|---|
+| Plugin sheet from a row (Wikipedia), ✕ / Escape / outside | pass | pass | Returns to "Wikipedia settings" (light and dark) |
+| Sheet from Soon (Gmail by keyboard, Notion by tap), ✕ / Escape / outside | pass | pass | Returns to "… isn't available yet — see details" |
+| Sheet from the installed ✓ | pass | pass | Returns to "… installed — open settings" |
+| + install | pass | pass | Usually opens no sheet. Focus moves to the ✓ that replaces +. Zotero's + opened its sheet, and ✕ returned focus to "Zotero installed — open settings" |
+| Skill row (personal), ✕ / Escape / outside | pass | pass | Returns to the row |
+| Connections, ✕ / Escape / outside | pass | pass | Returns to Connections |
+| Sheet opened from Connections (GitHub "Connect"), ✕ / Escape / outside | pass | pass | Returns to Connections |
+| Add > Create skill, ✕ / Escape / outside | **fail** | **fail** | BODY (bug R2-1) |
+| Settings from account menu, Escape / ✕ / outside | **fail** (off-screen, bug R2-2) | pass | Outside click isn't possible on the phone (full screen) |
+| Phone strip: Tab through every item, then Shift+Tab back | pass | n/a | All 10 items, from General to "Plugins & skills", are fully inside the strip when focused; `scrollLeft` goes from 0 to 862. Desktop list doesn't move |
+| Billing > "Yearly and Regular prices" chevron | pass | pass | Visible chevron, turns 90° when open; tap/click, Enter and Space toggle it; 293×44 phone, 550×44 desktop; light and dark |
+| Usage > "How your budget works" chevron | pass | pass | Demo mode shows no meter, so `/api/usage` was stubbed in the browser with `live: true`. Same chevron, toggle and 44 px results; no text under 4.5:1 |
+| Billing text with the section closed | pass | pass | Visible: "Every paid plan includes CAD $20 converted to USD in usage each month. Free trial: 7 days with USD $3 total usage." No "Both plans". Inside: "Student yearly: CAD $324/year paid upfront (CAD $27/month), with the same monthly usage." and "Regular: CAD $40/month or CAD $432/year paid upfront." "Coming soon" is still disabled |
+| Settings > Folders, empty (B) | pass | pass | Heading "Folder instructions". "No folders in ChatGPT yet. To add one, open Folders in the sidebar and choose New folder." |
+| Settings > Folders, list (A) | pass | pass | "Study group — Économie 🌍 · No instructions · Edit" |
+| Settings search | pass | pass | "course", "courses", "COURSE", "folder" and "Folders" all find Folders. No strip item is still called "Courses" |
+| Profile note | pass | pass | "Every AI app uses this to fit answers to you. Folder and course instructions win if they say something different." |
+| Add menu hint contrast (focused / at rest) | pass | pass | openai theme: light 5.57 / 6.58, dark 5.49 / 6.37. Default theme: light 7.38 / 8.15, dark 7.24 / 8.59. anthropic, google and xai are all 5.27 or higher |
+| Account menu: Send feedback | pass | pass | Goes to `/feedback` |
+| Account menu: Sign out | pass | pass | Goes to `/login`; localStorage keeps only `polar.app.v1` |
+| Add menu dismissal | pass | pass | Escape (focus goes to Add), outside tap, Tab out, double-click |
+| Soon buttons | pass | pass | All 13 are 73×44 |
+| GitHub sheet | pass | pass | "public repositories" appears exactly once |
+| "Western" | pass | pass | Not on the Plugins page, and not in the GitHub, Outlook or OneDrive sheets |
+| Failed-save lock | pass | pass | `aria-busy`, 2 disabled controls, Escape and outside don't close the sheet. The alert takes focus. After ✕, focus returns to the row. Wikipedia stays enabled on the server |
+| Settings sideways scroll | pass | pass | Every tab, light and dark |
+| Signed out | pass | pass | `/chat` and `/plugins` return 307 to `/login`. These all return 401 `not_signed_in`: `GET`/`PUT /api/extensions`, `/api/usage`, `GET`/`PUT /api/profile`, `/api/courses`, `POST /api/memories` and `DELETE /api/memories/<id>` |
+| Two accounts | pass | pass | B sees none of A's plugins, skills, memories, profile or folders. As B: `PATCH` and `DELETE /api/projects/<A's folder id>` return 404 `not_found`; `DELETE /api/memories/<A's id>` returns 200 (known from round 1); `PUT` uninstall of A's skill id returns 200 but only touches B's rows. A's folder, memory and skill were all still there afterwards |
+
+**Seen, not counted:** the account menu items (Settings, Send feedback, Sign out) are 40 px tall. This PR didn't change them.
+
+**Not checked:** real phones, Safari and Firefox; connected sign-in accounts; the live usage meter (it was stubbed).
+
+**Test files:** none added or changed. Both bugs depend on what is focused and where it sits on screen, which needs a real DOM. Vitest here has no DOM, and the fix could take more than one form (focus Add, focus Open menu, or reopen the sidebar), so a unit test would fix one implementation in place.
