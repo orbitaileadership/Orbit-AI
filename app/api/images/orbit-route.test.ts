@@ -52,7 +52,11 @@ beforeEach(() => {
     projects: [{ id: COURSE, user_id: "student-a", name: "Synthetic course" }, { id: OTHER_COURSE, user_id: "student-b", name: "Other course" }],
   });
   s.rpc.mockImplementation(async (name: string) => ({ data: name === "claim_orbit_turn" ? s.claimed : null, error: null }));
-  s.reserve.mockResolvedValue({ ok: true });
+  // Like reserve_budget_v2: a conversationId in the metadata must already be a chat this student owns, or the RPC
+  // raises 'conversation ownership' and reserve() answers { ok: false, reason: "error" }.
+  s.reserve.mockImplementation(async (userId: string, _id: string, _model: string, _kind: string, _bound: number, meta: { conversationId?: string } = {}) =>
+    meta.conversationId !== undefined && !db().conversations.some((c) => c.id === meta.conversationId && c.user_id === userId)
+      ? { ok: false, reason: "error" } : { ok: true });
   s.settle.mockResolvedValue(undefined);
   s.upload.mockResolvedValue({ error: null });
   s.openai.mockResolvedValue({ mime: "image/png", bytes: new Uint8Array([1]), costUsdMicros: undefined });
@@ -92,9 +96,10 @@ describe("Create image in Orbit: success", () => {
     expect(s.reserve).toHaveBeenCalledTimes(1);
     const [user, requestId, apiModel, kind, bound, meta] = s.reserve.mock.calls[0];
     expect([user, apiModel, kind, bound]).toEqual(["student-a", IMAGE_MODELS.openai!.apiModel, "image", price]);
-    expect(meta).toMatchObject({ provider: "openai", operation: "image", conversationId: out.conversationId, costBasis: "estimated" });
+    expect(meta).toMatchObject({ provider: "openai", operation: "image", costBasis: "estimated" });
     expect(s.openai).toHaveBeenCalledTimes(1);
-    expect(s.settle).toHaveBeenCalledWith(requestId, "settled", price, undefined, undefined, expect.objectContaining({ costBasis: "estimated" }));
+    // settle records the new chat's id in the ledger row's metadata once the chat exists.
+    expect(s.settle).toHaveBeenCalledWith(requestId, "settled", price, undefined, undefined, expect.objectContaining({ costBasis: "estimated", conversationId: out.conversationId }));
     expect(s.reserve.mock.invocationCallOrder[0]).toBeLessThan(s.openai.mock.invocationCallOrder[0]);
     expect(s.openai.mock.invocationCallOrder[0]).toBeLessThan(s.settle.mock.invocationCallOrder[0]);
     const image = db().messages.find((m) => m.role === "assistant")!;
@@ -103,6 +108,15 @@ describe("Create image in Orbit: success", () => {
     expect(out.message).toMatchObject({ kind: "image", status: "complete", model_id: "openai-image", imageUrl: `https://synthetic.invalid/${image.image_path}` });
     // The Orbit lease is taken and released.
     expect(s.rpc.mock.calls.map((c) => c[0])).toEqual(["claim_orbit_turn", "release_orbit_turn"]);
+  });
+
+  it("a new chat's reservation never names a chat that isn't saved yet (the ledger would refuse it); an existing chat's does", async () => {
+    const res = await POST(req({}));
+    expect(res.status).toBe(200);
+    const meta = s.reserve.mock.calls[0][5] as Record<string, unknown>;
+    expect(meta).not.toHaveProperty("conversationId");
+    expect((await POST(req({ conversationId: CHAT }))).status).toBe(200);
+    expect(s.reserve.mock.calls[1][5]).toMatchObject({ conversationId: CHAT });
   });
 
   it("an existing Orbit chat of the student's gets the image; a course of theirs is used for a new chat", async () => {
@@ -273,14 +287,14 @@ describe("Create image in Orbit: provider failures settle truthfully", () => {
     expect(res.status).toBe(502);
     const out = await res.json();
     expect(out).toMatchObject({ error: "rate_limit", conversationId: CHAT });
-    expect(s.settle).toHaveBeenCalledWith(s.reserve.mock.calls[0][1], "released", 0, undefined, "rate_limit");
+    expect(s.settle).toHaveBeenCalledWith(s.reserve.mock.calls[0][1], "released", 0, undefined, "rate_limit", { conversationId: CHAT });
     expect(db().messages.filter((m) => m.role === "assistant")).toHaveLength(0);
   });
 
   it("a timeout is uncertain, never released, with no image row", async () => {
     s.openai.mockRejectedValue(new ProviderError("timeout"));
     expect((await POST(req({ conversationId: CHAT }))).status).toBe(502);
-    expect(s.settle).toHaveBeenCalledWith(expect.any(String), "uncertain", 0, undefined, "timeout");
+    expect(s.settle).toHaveBeenCalledWith(expect.any(String), "uncertain", 0, undefined, "timeout", { conversationId: CHAT });
     expect(db().messages.filter((m) => m.role === "assistant")).toHaveLength(0);
     expect(s.google).not.toHaveBeenCalled();
     expect(s.xai).not.toHaveBeenCalled();

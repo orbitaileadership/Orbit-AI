@@ -140,7 +140,7 @@ describe("image errors in plain words", () => {
     expect(imageErrorText("not_signed_in")).toBe("Please sign in again.");
     expect(imageErrorText("save_failed")).toBe("Your description couldn't be saved, so no image was made. Try again.");
     expect(imageErrorText("image_not_saved")).toBe("The image was made but couldn't be saved to this chat.");
-    expect(imageErrorText("too_long")).toBe("Keep the description under 4,000 characters.");
+    expect(imageErrorText("too_long")).toBe("Keep the description to 4,000 characters or fewer.");
     expect(imageErrorText("offline_image")).toBe(IMAGE_TEXT.offline);
     expect(imageErrorText("image_quiz_chat")).toBe(IMAGE_TEXT.quiz);
     expect(imageErrorText("orbit_busy")).toContain("Another Orbit turn");

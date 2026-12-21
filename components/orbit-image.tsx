@@ -23,7 +23,7 @@ export const IMAGE_TEXT = {
   saveFailed: "Your description couldn't be saved, so no image was made. Try again.",
   // image_not_saved: the image was made (and charged) but neither it nor its reply row was saved, so a reload won't show it.
   notSaved: "The image was made but couldn't be saved to this chat.",
-  tooLong: `Keep the description under ${ORBIT_IMAGES.maxPrompt.toLocaleString("en-US")} characters.`,
+  tooLong: `Keep the description to ${ORBIT_IMAGES.maxPrompt.toLocaleString("en-US")} characters or fewer.`,
   noFiles: "Turn off Create image to add files",
   quiz: "Create image isn't available in a quiz chat. Start a new chat to make an image.",
   empty: "Describe the image first.",

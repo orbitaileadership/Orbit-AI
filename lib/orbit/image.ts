@@ -65,7 +65,9 @@ export async function orbitImage(auth: Auth, body: OrbitImageBody): Promise<Resp
     const requestId = randomUUID();
     const price = live ? Math.ceil(imageModel.pricePerImage! * 1_000_000) : 0;
     if (live) {
-      const r = await reserve(user.id, requestId, imageModel.apiModel, "image", price, { provider, operation: "image", unitCostUsdMicros: price, conversationId, apiModel: imageModel.apiModel, unitType: "image", units: 1, costBasis: "estimated" });
+      // A new chat isn't saved yet, and reserve_budget_v2 refuses a conversationId the student doesn't own, so the
+      // ledger row is linked to the chat only when it already exists. settle records the new chat's id in the row's metadata.
+      const r = await reserve(user.id, requestId, imageModel.apiModel, "image", price, { provider, operation: "image", unitCostUsdMicros: price, ...(existing ? { conversationId: existing.id } : {}), apiModel: imageModel.apiModel, unitType: "image", units: 1, costBasis: "estimated" });
       if (!r.ok) {
         const code = r.reason === "global_stop" ? "paused" : r.reason === "budget" ? "budget" : "reserve_failed";
         return json({ error: code }, code === "budget" ? 402 : 503);
@@ -101,12 +103,12 @@ export async function orbitImage(auth: Auth, body: OrbitImageBody): Promise<Resp
       generated = await ADAPTERS[provider].generateImage!({ model: imageModel, prompt, apiKey: apiKey!, signal: AbortSignal.timeout(110_000) });
     } catch (e) {
       const err = e instanceof ProviderError ? e : new ProviderError("unknown");
-      await settle(requestId, failureState(e), 0, undefined, err.code);
+      await settle(requestId, failureState(e), 0, undefined, err.code, { conversationId: conversation.id });
       return json({ ...base, error: err.code }, 502);
     }
     // Generated (and billed by the provider) from here on.
     await settle(requestId, "settled", price, undefined, undefined, {
-      costBasis: generated.costUsdMicros != null ? "provider_reported" : "estimated",
+      conversationId: conversation.id, costBasis: generated.costUsdMicros != null ? "provider_reported" : "estimated",
       providerRequestId: generated.providerRequestId, providerCostUsdMicros: generated.costUsdMicros, costInUsdTicks: generated.costInUsdTicks,
     });
     const ext = generated.mime.includes("jpeg") ? "jpg" : generated.mime.includes("webp") ? "webp" : "png";
