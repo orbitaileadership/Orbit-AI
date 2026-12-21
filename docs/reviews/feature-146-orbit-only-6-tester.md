@@ -436,3 +436,47 @@ Setup: dev server on port 3048 through the safe-env wrapper (live keys, `TAVILY_
 ### Test files changed
 
 - None in round 8.
+
+## Round 9
+
+**1 bug found** (minor). Tested at HEAD `a04821d` (one-message search cleared when the box is emptied or its text is replaced by a starter, Prepare retry or a course launch), 2026-12-21.
+
+Setup: dev server on port 3049 through the safe-env wrapper (live keys, `TAVILY_API_KEY` and remote Supabase variables removed, `LIVE_MODELS=off`), local Supabase, synthetic account `orbitonly6-a@example.test`. Headless Playwright (Chromium) at 375×812 (touch) and 1280×800, light and dark. Demo replies only: no live model call, no Tavily call. Scripts, logs and screenshots are in `/tmp/claude-0/s/782726663303/scratchpad/pr6r9/` (not committed). No redirect went to port 3000. The server was stopped afterwards.
+
+### R9-1. Replacing the whole text without emptying the box first keeps the one-message search (minor, privacy and cost)
+
+- **Where:** `components/orbit-chat.tsx`, the textarea `onChange` → `searchOnceAfterEdit(prev,{text,replaced:false})`. Selecting all and pasting or typing over it never leaves the box empty, so it counts as "typing more".
+- **Steps:**
+  1. Sign in as `orbitonly6-a@example.test`, open Orbit (any size or theme).
+  2. Type "google the boiling point of ethanol"; tap "Search the web for this?". The "Search the web: this message" chip and the Tavily line show.
+  3. Select all (Ctrl/Cmd+A, or long-press → Select all on a phone) and paste "Here is my essay intro, fix the grammar: Last summer I worked at my uncles store and learned alot." over it. (Same result typing over the selection.)
+  4. Send.
+- **Expected:** same as R8-1: the new text isn't the message the search was accepted for, so the turn is plain.
+- **Actual:** chip and Tavily line stay; the request is `{"content":"Here is my essay intro…","web":true}`, answered on the tool path (`xai-default`). Live, the essay would go to Tavily and cost a tool turn. All four size/theme pairs. Minor because the chip stays visible, and paste-over-selection is less common than deleting first. A possible rule: also clear when the new text no longer starts with (or shares a prefix with) the text it was accepted for.
+- **Test:** none (needs a full `OrbitChat` render). Browser evidence: `pr6r9/r9.mjs` step 7 / 7b, logs `r9-*.txt`.
+
+### Notes (not counted)
+
+- The starter path in item 2 can't happen exactly as written: starters only show while the box is empty, and emptying it already clears the search. Checked as accept → empty → tap "Explain a concept" → send: no `web`.
+- "Prepare retry" and a course launch with an accepted search weren't reachable in demo mode (Prepare retry needs a `study_widget_invalid` reply); covered by the unit tests only.
+- After any successful send, focus leaves "Message Orbit" (the box is disabled while busy and nothing refocuses it), so on desktop the student must click back in. Same on `main`; not from this change. After a failed send by clicking Send, focus is on Send.
+
+### What passed (375 light, 375 dark, 1280 light, 1280 dark)
+
+- **Item 1:** accept, then select all + Backspace: chip and Tavily line gone at once, focus in the box (`shots/1-empty-*.png`); the essay then sends with no `web`, `path:"legacy"`. Spaces only after accepting: chip gone; next send plain.
+- **Item 2:** accept → empty → "Explain a concept": no chip, box holds the starter text, focus in the box with the cursor at the end (57/57); send has no `web`, `path:"legacy"`.
+- **Item 3:** accept, type " at sea level please" at the end: chip and Tavily line stay; send → `web:true` once (tool path, `xai-default`), chip gone; "Explain that more simply" → no `web`, `path:"legacy"`.
+- **Item 4:** stubbed 503 after accepting: "Orbit could not start this turn. Your message was not sent; try again.", text and chip kept; Send → `web:true` tool turn, chip gone; "thanks" → plain legacy. Offline after accepting: "You’re offline or the connection dropped. Your message wasn’t sent. Try again.", text and chip kept (`shots/4-offline-*.png`); Send once online → `web:true` once, chip gone.
+- **Item 5:** focus stays in "Message Orbit" after accepting, emptying, spaces-only and tapping a starter; starter puts the cursor at the end.
+- **Item 6 smoke (1280 dark, 375 light):** plain Orbit send → 200 `path:"legacy"`, done; Tools → Search the web → chip, send `web:true` on the tool path, chip still on; ChatGPT send with "ñ" → `/api/chat` 200 complete demo reply. No horizontal scrolling, no page errors at any size.
+- **Tests:** `safe-env.sh npx vitest run components/orbit-search.test.tsx lib/orbit app/api/orbit`: 24 files, 686 passed, 0 failed (includes the new R8-1 block).
+
+### Not checked in round 9
+
+- Live search, real Tavily results and real cost: need live models and Tavily, not allowed.
+- Prepare retry and course launch clearing in the browser (not reachable with demo replies); unit-tested only.
+- A real phone keyboard and long-press Select all; Ctrl+A in a touch-emulated Chromium stood in for it.
+
+### Test files changed
+
+- None in round 9.
