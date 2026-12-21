@@ -105,6 +105,7 @@ export function systemPrompt(o: {
   material?: string;        // numbered passages from course files
   courseOnly?: boolean;
   hasFiles?: boolean;
+  imagesShown?: boolean;    // images (attached or course images) were sent with this question (#146 PR 7b, D5)
   unreadable?: string[];
   notes?: string[];
   web?: string;             // numbered web search results [W#] (lib/search/web.ts)         // visual material that wasn't shown (lib/chat/material.ts)
@@ -137,6 +138,9 @@ export function systemPrompt(o: {
         : "If the passages don't cover the question, say so in one sentence, then answer from general knowledge (clearly marked as not from their files).",
     );
     parts.push(`<course_material>\n${o.material}\n</course_material>`);
+  } else if (o.courseOnly && o.imagesShown) {
+    // #146 PR 7b (D5): no text passage matched, but the AI can see the student's images, so it isn't told nothing matched.
+    parts.push("The student turned on \"Only use my course material\": no text passage from their files matched this question, but you were shown their images. Answer ONLY from what those images show, and say which image you used. If they don't contain the answer, say \"I couldn't find this in your course files\" and say what's missing; don't fill gaps from general knowledge.");
   } else if (o.courseOnly && o.hasFiles) {
     parts.push("The student turned on \"Only use my course material\", but nothing in their files matched this question. Say \"I couldn't find this in your course files\" and suggest what to upload or how to rephrase. Don't answer from general knowledge.");
   } else if (o.courseOnly) {
