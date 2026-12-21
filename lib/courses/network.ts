@@ -23,3 +23,11 @@ export async function courseFetch(input: string, init: RequestInit | undefined, 
     throw new Error(unreachableMessage(result));
   }
 }
+
+/**
+ * The error to show after a background course-list reload fails. A message already showing (for example
+ * "…so nothing was saved…" from a failed save) is kept; only an empty error takes the reload's message.
+ */
+export function reloadError(current: string, next: string) {
+  return current || next;
+}

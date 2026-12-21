@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { courseFetch, unreachableMessage, unsavedResult } from "./network";
+import { courseFetch, reloadError, unreachableMessage, unsavedResult } from "./network";
 
 afterEach(() => { vi.unstubAllGlobals(); });
 
@@ -30,5 +30,16 @@ describe("Course requests that never reach Orbit", () => {
     const response = new Response("{}", { status: 409 });
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response));
     await expect(courseFetch("/api/courses/c1", { method: "PATCH" }, "nothing was saved")).resolves.toBe(response);
+  });
+});
+
+// #146 PR 4a tester bug R2-1: the reload after a failed save must not replace "…so nothing was saved…".
+describe("Course list reload errors", () => {
+  it("keeps a save error that is already showing", () => {
+    expect(reloadError("You’re offline, so nothing was saved. Reconnect, then try again.", "You’re offline. Reconnect, then try again.")).toBe("You’re offline, so nothing was saved. Reconnect, then try again.");
+  });
+
+  it("shows the load message when no error is showing, as on a first load", () => {
+    expect(reloadError("", "You’re offline. Reconnect, then try again.")).toBe("You’re offline. Reconnect, then try again.");
   });
 });

@@ -4,7 +4,7 @@ import { mergeRevision } from '@/lib/courses/parse';
 import { uploadFile } from '@/lib/files/upload-client';
 import type { Course, CourseChat, CourseDraft, CourseFile, CourseItem, CourseLaunch } from '@/lib/courses/types';
 import { draftFieldId, draftProblemMessage, draftProblems, type DraftProblem } from '@/lib/courses/draft-check';
-import { courseFetch, unreachableMessage, unsavedResult } from '@/lib/courses/network';
+import { courseFetch, reloadError, unreachableMessage, unsavedResult } from '@/lib/courses/network';
 import { CourseHub, type CourseTab } from './course-hub';
 import { DocumentPreview } from './document-preview';
 
@@ -79,7 +79,7 @@ export function CourseWorkspace({userId,onChat,onLaunch,active=true}:{active?:bo
  const modalOpen=Boolean(draft||importing);
  useEffect(()=>{if(!modalOpen||!active)return;const previous=document.activeElement as HTMLElement|null;const panel=reviewRef.current;panel?.querySelector<HTMLElement>("button,input")?.focus();const key=(e:KeyboardEvent)=>{if(e.key==='Escape'&&!operation.current)closeReview();if(e.key!=='Tab'||!panel)return;const controls=Array.from(panel.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled),textarea:not(:disabled),select:not(:disabled),a[href]'));const first=controls[0],last=controls.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}};document.addEventListener('keydown',key);return()=>{document.removeEventListener('keydown',key);previous?.focus();};},[modalOpen,active,closeReview]);
  const load=useCallback(async()=>{const d=await api('/api/courses');setCourses(d.courses);setArchived(d.archived??[]);setLoading(false);},[]);
- useEffect(()=>{let alive=true;if(!active||busy)return;api('/api/courses').then(d=>{if(alive&&!operation.current){setCourses(d.courses);setArchived(d.archived??[]);setLoading(false);}}).catch(e=>{if(alive&&!operation.current){setError(e.message);setLoading(false);}});return()=>{alive=false;};},[active,busy]);
+ useEffect(()=>{let alive=true;if(!active||busy)return;api('/api/courses').then(d=>{if(alive&&!operation.current){setCourses(d.courses);setArchived(d.archived??[]);setLoading(false);}}).catch(e=>{if(alive&&!operation.current){setError(current=>reloadError(current,e.message));setLoading(false);}});return()=>{alive=false;};},[active,busy]);
  useEffect(()=>{let alive=true;if(!selected||!active||busy)return;api(`/api/courses/${selected}`).then(d=>{if(alive&&!operation.current)setDetails({id:selected,files:d.files,chats:d.chats,error:false});}).catch(()=>{if(alive&&!operation.current)setDetails({id:selected,files:[],chats:[],error:true});});return()=>{alive=false;};},[selected,active,refresh,busy]);
  const act=async(fn:()=>Promise<void>)=>{if(operation.current)return;operation.current=true;setBusy(true);setError('');try{await fn();}catch(e){setError(e instanceof Error?e.message:'Please try again.');}finally{operation.current=false;setBusy(false);}};
  const pick=(id:string|null)=>{if(id===selected)setRefresh(v=>v+1);setSelected(id);setTab('Overview');setItem(null);setDetails(null);setSource(null);};

@@ -1,7 +1,7 @@
 # Task handoff — Orbit-only app (#146)
 
 - Date / owner: updated December 21, 2026 / Noah (feature session builds it)
-- Status: PR 1 (written plan) merged as #149. PR 2 (new look) merged as #150. PR 3 in progress in another worktree. PR 4a (courses, quizzes, calendar) on `feature/146-orbit-only-4a`: round 1 changes requested, fixes built, waiting for the tester and reviewer; not pushed. PR description draft: [PR 4a](../reviews/feature-146-orbit-only-4a-pr.md). PRs 4b–11 not started
+- Status: PR 1 (written plan) merged as #149. PR 2 (new look) merged as #150. PR 3 in progress in another worktree. PR 4a (courses, quizzes, calendar) on `feature/146-orbit-only-4a`: round 2 changes requested (one bug), fix built and merged with `origin/main` (includes PR 5), waiting for the tester and reviewer; not pushed. PR description draft: [PR 4a](../reviews/feature-146-orbit-only-4a-pr.md). PRs 4b–11 not started
 - Task and acceptance criteria: issue #146. Checklists: [PR 1](../reviews/feature-146-orbit-only-1.md), [PR 2](../reviews/feature-146-orbit-only-2.md)
 - Repository / branch / exact commit or PR: PR 2 is `feature/146-orbit-only-2`; reviewed code at `d85c629`, up to date with main at `138d784`. Find it with `gh pr list --head feature/146-orbit-only-2 --state all`
 - Working tree: clean after this commit
@@ -51,6 +51,7 @@ PR 4a (feature session; Noah or Jake can overrule):
 - No new design tokens. Three raw hex colours in `components/course-workspace-revamp.css` were swapped for existing tokens.
 - #145 COURSE-3 ("Failed to fetch") is partly fixed in 4a, though the first checklist listed it as out of scope. The tester hit it on 4a's own save paths and the audit already said "Fix: PR 4", so it is a small scope change the feature needs (AGENTS.md, Features step 7; reviewer agreed in round 1; noted on the issue). Course and calendar requests now share one message in `lib/courses/network.ts`, which archive and delete also use. Uploads and quizzes still show the raw error; they are listed in the audit.
 - The disabled Connect Google and Connect Outlook buttons stay at 3.67:1 (light). WCAG 1.4.3 exempts text in inactive controls, they look disabled and carry a "not configured" title, and they were like this before 4a. The reviewer agreed.
+- A failed background reload of the course list no longer replaces an error already showing, so a failed save offline keeps "…so nothing was saved…" (tester bug R2-1). The choice is made by `reloadError` in `lib/courses/network.ts`; a first load that fails on its own still shows its message.
 - The revised-syllabus dialog offers "Edit course details instead" (opens Edit course for that course) in place of "Enter course manually instead", so updating a course can't start a second one.
 
 ## Left for later
@@ -65,8 +66,15 @@ PR 4a (feature session; Noah or Jake can overrule):
 | Weak grey text in the old AI themes (about 3.1 to 3.6 in light) | PR 10 |
 | Two small sizes in `app/signup/registration-form.tsx`, one in `components/auth-ui.tsx` (10–11px) | PR 11, needs human review |
 | Chat "…" menu cut off in the sidebar | #145, CHAT-3 |
+| Long unbroken course item title in the chat course chip scrolls sideways at 375 (`components/orbit-chat.tsx`, predates 4a) | Fixed in PR 3 |
 
 ## Checks
+
+PR 4a round 2 fix, after merging `origin/main` (with PR 5), run locally on December 21, 2026, live models off (`safe-env.sh`):
+
+- `npm run lint`, `npm run typecheck`, `npm run build`: passed
+- `npm test`: 165 files, 1,662 tests passed. 8 more are expected failures from #145's bug audit
+- Browser retest of bug R2-1 (New course and Edit course offline at 375 and 1280): not yet (student-tester)
 
 PR 4a round 1 fixes, run locally on December 21, 2026, live models off (`safe-env.sh`):
 
