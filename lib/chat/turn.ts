@@ -17,7 +17,7 @@ import { dbError, isUuid, json, type requireAppUser } from "@/lib/api";
 import { youtubeLinks } from "@/lib/connectors/youtube";
 import { isProviderDisabled, overRateLimit, reserve, settle } from "@/lib/billing/budget";
 import { buildEconomicContext, economicInputBudget, costMicros, estimateTokens, maxOutputFor, reservationMicros, STUDY_MODES, systemPrompt, type StudyMode } from "@/lib/chat/context";
-import { citedSources, gatherMaterial, grounding, IMAGE_TOKENS, imagesLeftOutNote, loadImages, MAX_IMAGES, PAGE_TOKENS, stripInventedCitations, type Source } from "@/lib/chat/material";
+import { citedSources, FOLLOW_UP_LOOKBACK, gatherMaterial, grounding, IMAGE_TOKENS, imagesLeftOutNote, loadImages, MAX_IMAGES, PAGE_TOKENS, stripInventedCitations, type Source } from "@/lib/chat/material";
 import { SUMMARY_TOKENS, updateSummary } from "@/lib/chat/summary";
 import { SEARCH_TOOLS, SEARCH_PROMPT, requestedSearch } from "@/lib/search/tools";
 import { WEB_SEARCH } from "@/config/search";
@@ -278,7 +278,9 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
     pdfInput: PDF_INPUT[provider], imageSlots: Math.max(0, MAX_IMAGES - imageCount),
     tokenBudget: largeMaterialTask ? CONTEXT.largeTaskMaterialTokens : CONTEXT.materialTokens,
     referencedAttachmentIds: [...rows].reverse().find(r => r.role === "user" && r.attachment_ids?.length)?.attachment_ids ?? [],
-    previousQuestion: rows.filter((m) => m.role === "user").at(-2)?.content,
+    // The student's earlier questions, newest first, for a chain of follow-ups (followUpReference; #146 PR 7b). Orbit's
+    // course-only route reads the same rows (earlierQuestions in app/api/orbit/route.ts) to choose its AI.
+    earlierQuestions: rows.filter((m) => m.role === "user").slice(0, -1).reverse().slice(0, FOLLOW_UP_LOOKBACK).map((m) => m.content),
     ...(maxVisualPages !== undefined ? { maxVisualPages } : {}),
   });
   let material = await materialFor();

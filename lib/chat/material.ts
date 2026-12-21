@@ -56,6 +56,9 @@ export async function gatherMaterial(
     tokenBudget?: number;
     referencedAttachmentIds?: string[]; // most recently attached batch, for an explicit generic file reference
     previousQuestion?: string; // the student's message before this one, for follow-ups like "and the second one?"
+    // The student's earlier messages, newest first (at most FOLLOW_UP_LOOKBACK are read): a chain of follow-ups ("and
+    // page 1?", "and page 2 again?") reaches the question that named the file. Without it, previousQuestion alone.
+    earlierQuestions?: string[];
     maxVisualPages?: number; // #146 PR 7a: Orbit sends fewer pages to fit the question's $0.15 (default MAX_VISUAL_PAGES)
   },
 ): Promise<Material> {
@@ -122,10 +125,15 @@ export async function gatherMaterial(
   // Rank evidence for THIS question before filling space with older attachments.
   const directNamed = namedFiles(opts.question, ready);
   const followUp = isFollowUp(opts.question);
-  const referenceQuestion = directNamed.length ? opts.question : followUp && opts.previousQuestion ? opts.previousQuestion : opts.question;
-  const named = referencedFiles(opts.question, opts.previousQuestion, ready);
+  const earlier = opts.earlierQuestions ?? (opts.previousQuestion ? [opts.previousQuestion] : []);
+  const reference = followUpReference(opts.question, earlier, ready);
+  const named = reference.files;
+  // The questions a follow-up builds on, newest first: the chain back to the one that named its file (or just the
+  // previous question, as before, when this one names a file itself or the chain finds none).
+  const chain = followUp ? (reference.questions.length ? reference.questions : earlier.slice(0, 1)) : [];
   const explicitPages = mentionedPages(opts.question);
-  const pages = explicitPages.length ? explicitPages : followUp ? mentionedPages(referenceQuestion) : [];
+  // A follow-up that names no file keeps the pages of the nearest question in its chain that gave some ("and why?").
+  const pages = explicitPages.length ? explicitPages : followUp && !directNamed.length ? reference.questions.map(mentionedPages).find(p => p.length) ?? [] : [];
   const small = ready.filter(f=>f.conversation_id===opts.conversationId && (f.char_count??0)<=SMALL_FILE_CHARS);
   const genericReference = /\b(?:this|that|the|attached|uploaded|previous)\s+(?:file|document|pdf|attachment|slides|reading)\b/i.test(opts.question)
     || /^(?:(?:please|can you|could you)\s+)?(?:explain|summari[sz]e|describe|review|read|analy[sz]e)\s+(?:this|that|it)[.!?]*$/i.test(opts.question.trim());
@@ -134,7 +142,7 @@ export async function gatherMaterial(
     ? opts.referencedAttachmentIds ?? (attachments.length === 1 ? [attachments[0].id] : [])
     : []);
   const wholeSmall = small.filter(f => opts.newAttachmentIds.includes(f.id) || genericIds.has(f.id));
-  const query = followUp && opts.previousQuestion ? `${opts.previousQuestion}\n${opts.question}` : opts.question;
+  const query = chain.length ? [...chain].reverse().concat(opts.question).filter(Boolean).join("\n") : opts.question;
 
   // 1. Explicit file/page references, including a follow-up to a scanned page with no searchable text.
   for(const f of named) {
@@ -277,14 +285,33 @@ const FOLLOW_UP = /^(?:and\b|what about\b|why\b|how so\b|go deeper\b|tell me mor
 /** A short follow-up ("and page 2?", "what about…") that keeps the previous question's files and pages. */
 export const isFollowUp = (question: string) => FOLLOW_UP.test(question.trim());
 
+/** How many earlier questions a chain of follow-ups may walk back through to find the file it is about. */
+export const FOLLOW_UP_LOOKBACK = 3;
+
 /**
- * The files a question refers to: those it names, or, for a follow-up that names none, those its previous question named.
- * gatherMaterial reads pages from exactly these; Orbit's course-only route (#146 PR 7b) picks its AI from them too.
+ * The files a question refers to: those it names, or, for a follow-up that names none, those named by the most recent
+ * earlier question that names any, walking back through consecutive follow-ups ("What does page 2 of notes.pdf say?" →
+ * "and page 1?" → "and page 2 again?") at most FOLLOW_UP_LOOKBACK questions. A question that is not a follow-up ends the
+ * chain. `earlier` is the student's earlier questions, newest first (a single string is the previous question).
+ * `questions` are the earlier questions walked, newest first. gatherMaterial reads pages from exactly these files;
+ * Orbit's course-only route (#146 PR 7b) picks its AI from them too.
  */
-export function referencedFiles<T extends { name: string }>(question: string, previousQuestion: string | undefined, files: T[]): T[] {
+export function followUpReference<T extends { name: string }>(question: string, earlier: string | readonly string[] | undefined, files: T[]): { files: T[]; questions: string[] } {
   const direct = namedFiles(question, files);
-  if (direct.length || !isFollowUp(question) || !previousQuestion) return direct;
-  return namedFiles(previousQuestion, files);
+  if (direct.length || !isFollowUp(question)) return { files: direct, questions: [] };
+  const questions: string[] = [];
+  for (const q of (typeof earlier === "string" ? [earlier] : earlier ?? []).slice(0, FOLLOW_UP_LOOKBACK)) {
+    questions.push(q);
+    const named = namedFiles(q, files);
+    if (named.length) return { files: named, questions };
+    if (!isFollowUp(q)) break;
+  }
+  return { files: [], questions };
+}
+
+/** The files a question refers to (followUpReference). */
+export function referencedFiles<T extends { name: string }>(question: string, earlier: string | readonly string[] | undefined, files: T[]): T[] {
+  return followUpReference(question, earlier, files).files;
 }
 
 /** Pages or slides the question points to: "page 12", "p. 4", "slide 7", "pages 3-5". */

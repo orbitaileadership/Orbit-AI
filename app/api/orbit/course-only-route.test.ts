@@ -568,3 +568,39 @@ describe("tester round 3: a second follow-up in a row about the same scanned cou
     expect({ provider: s.args[0]?.provider, notices }).toEqual({ provider: "anthropic", notices: [] });
   });
 });
+
+describe("fix round 3: a chain of follow-ups, and its earlier questions failing to load", () => {
+  it("the third question in the chain reads page 2 of the scan named two questions back", async () => {
+    const c = course(); await scannedCourseFile(c.id, { visual_pages: [1, 2], page_count: 2 });
+    const first = await events(await POST(post({ content: "What does page 2 of synthetic-syllabus-scan.pdf say?", projectId: c.id, courseOnly: true })));
+    await events(await POST(post({ content: "and page 1?", conversationId: first[0].conversationId, courseOnly: true })));
+    s.args = [];
+    await events(await POST(post({ content: "and page 2 again?", conversationId: first[0].conversationId, courseOnly: true })));
+    expect(s.args.map(a => a.provider)).toEqual(["anthropic"]);
+    expect(s.args[0].system).toContain("[S1] synthetic-syllabus-scan.pdf, p. 2");
+  });
+
+  it("the earlier questions can't be loaded → 500 load_failed, nothing saved, claimed or reserved", async () => {
+    const c = course(); await scannedCourseFile(c.id, { visual_pages: [1, 2], page_count: 2 });
+    const first = await events(await POST(post({ content: "What does page 1 of synthetic-syllabus-scan.pdf say?", projectId: c.id, courseOnly: true })));
+    type Builder = { select: (cols?: string, o?: { count?: string }) => unknown };
+    const client = s.fake!.client as unknown as { from: (t: string) => Builder };
+    const from = client.from.bind(client);
+    // Only the route's earlier-questions read fails; every other read works.
+    client.from = (t: string) => {
+      const q = from(t);
+      if (t !== "messages") return q;
+      const select = q.select.bind(q);
+      q.select = (cols, o) => cols === "content, kind, status, attachment_ids"
+        ? { eq() { return this; }, order() { return this; }, range: async () => ({ data: null, error: { message: "synthetic failure" } }) }
+        : select(cols, o);
+      return q;
+    };
+    vi.mocked(budget.reserve).mockClear(); s.rpc.mockClear(); s.args = [];
+    const before = counts();
+    const res = await POST(post({ content: "and page 2?", conversationId: first[0].conversationId, courseOnly: true }));
+    expect(res.status).toBe(500); expect(await res.json()).toEqual({ error: "load_failed", tool: true });
+    expectNothingDone(before);
+    expect(s.args).toEqual([]);
+  });
+});
