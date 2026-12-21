@@ -10,7 +10,7 @@ import { downloadCourseFile } from './course-calendar';
 import { ProviderLogo } from './provider-logo';
 import { OrbitGlyph } from './app-rail';
 import { HubIcon } from './course-hub-icons';
-import { courseFetch, unsavedResult } from '@/lib/courses/network';
+import { courseFetch, reloadError, unsavedResult } from '@/lib/courses/network';
 
 type Session = { id: string; title: string; provider: string; orbit_mode: boolean; study_config: StudyConfig };
 type SavedMessage = { role: string; status: string; study_cards?: StudyCard[] };
@@ -48,7 +48,8 @@ export function CourseQuiz({ course, ai, onAi, onCourse, onLaunch, onSessionSave
   useEffect(() => {
     if (!active) return;
     let alive = true;
-    quizApi(base).then(data => { if (alive) setSessions(data.sessions ?? []); }).catch(e => { if (alive) setError(e.message); });
+    // The reload after a failed Start keeps Start's message, e.g. "…so nothing was saved…" (#145 PR 4 tester BUG-1).
+    quizApi(base).then(data => { if (alive) setSessions(data.sessions ?? []); }).catch(e => { if (alive) setError(current => reloadError(current, e.message)); });
     return () => { alive = false; };
   }, [active, base, revision]);
 

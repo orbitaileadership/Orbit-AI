@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Course, CourseItem, CourseLaunch } from '@/lib/courses/types';
 import { UPLOAD_FAILED, uploadFile } from '@/lib/files/upload-client';
-import { courseFetch, unsavedResult } from '@/lib/courses/network';
+import { courseFetch, reloadError, unsavedResult } from '@/lib/courses/network';
 import { THEMES } from '@/config/themes';
 import { isProvider, PROVIDERS } from '@/config/models';
 import { ProviderLogo } from './provider-logo';
@@ -52,8 +52,9 @@ export function AssignmentWorkspace({ course, item, userId, ai, onAi, openFile, 
   useEffect(() => {
     if (!active || busy) return;
     let alive = true;
-    // A response captured before an upload/delete must never replace its newer results.
-    sectionApi(base).then(d => { if (alive && !working.current) { apply(d); setLoading(false); } }).catch(e => { if (alive && !working.current) { setError(e.message); setLoading(false); } });
+    // A response captured before an upload/delete must never replace its newer results, and a failed reload after a
+    // failed upload or removal keeps that more specific message (#145 PR 4 tester BUG-1).
+    sectionApi(base).then(d => { if (alive && !working.current) { apply(d); setLoading(false); } }).catch(e => { if (alive && !working.current) { setError(current => reloadError(current, e.message)); setLoading(false); } });
     return () => { alive = false; };
   }, [base, apply, active, revision, busy]);
 

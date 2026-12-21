@@ -144,7 +144,7 @@ export function CourseWorkspace({userId,onChat,onLaunch,active=true}:{active?:bo
  const currentItem=item?(course?.course_data?.items.find(i=>i.id===item.id)??null):null;
  return <div className="font-ui text-ink">
   <div inert={modalOpen}>
-   {error&&!modalOpen&&<div className="hub-global-alert" role="alert"><span>{error}</span><button className={button} disabled={busy||loading} onClick={()=>listFailed?reloadList():act(async()=>{await load();setDetails(null);setRefresh(v=>v+1);})}>Reload</button><button className={button} onClick={()=>setError('')}>Dismiss</button></div>}
+   {error&&!modalOpen&&!listFailed&&<div className="hub-global-alert" role="alert"><span>{error}</span><button className={button} disabled={busy||loading} onClick={()=>listFailed?reloadList():act(async()=>{await load();setDetails(null);setRefresh(v=>v+1);})}>Reload</button><button className={button} onClick={()=>setError('')}>Dismiss</button></div>}
    <CourseHub courses={courses} listFailed={listFailed} onReloadList={reloadList} course={course} files={files} chats={chats} item={currentItem} tab={tab} ai={ai} loading={loading} detailLoading={Boolean(selected&&details?.id!==selected)} detailError={Boolean(details&&details.id===selected&&details.error)} busy={busy} active={active} userId={userId} uploading={uploading}
     onChatsChanged={()=>setRefresh(v=>v+1)} onPick={pick} onTab={t=>{setTab(t as CourseTab);setSource(null);}} onItem={setItem} onAi={setAi} onChat={onChat} onLaunch={onLaunch}
     onImport={c=>{closeReview();if(c)setRevision(c);setImporting(true);}}

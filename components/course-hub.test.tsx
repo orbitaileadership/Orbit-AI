@@ -32,6 +32,7 @@ describe("CourseHub course list that couldn't load", () => {
       const html = render([], { listFailed: true, initialView: view });
       const body = main(html);
       expect(body).toContain("<h3>Courses couldn’t load</h3>");
+      expect(body).toContain('<div role="alert"><div class="hub-empty">');
       expect(body).toContain("Your saved courses are still there.");
       expect(body).toMatch(/<button type="button" class="hub-button"[^>]*>Reload<\/button>/);
       for (const text of ["Your semester starts here", "No active courses", "Room to breathe"]) expect(body).not.toContain(text);
