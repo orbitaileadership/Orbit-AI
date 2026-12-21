@@ -24,7 +24,7 @@ export function SignUpForm({ school, name, domain }: { school: string; name?: st
 
   if (state.step === "verify") {
     return (
-      <form action={action} onSubmit={submitWithoutReset(action)} className="flex flex-col gap-4">
+      <form key="verify" action={action} onSubmit={submitWithoutReset(action)} className="flex flex-col gap-4">
         <input type="hidden" name="institution" value={school} />
         <FormAlert error={state.error} message={state.message} />
         <input type="hidden" name="email" value={state.email} />
@@ -46,7 +46,7 @@ export function SignUpForm({ school, name, domain }: { school: string; name?: st
   }
 
   return (
-    <form action={action} onSubmit={submitWithoutReset(action)} className="flex flex-col gap-4">
+    <form key="details" action={action} onSubmit={submitWithoutReset(action)} className="flex flex-col gap-4">
       <input type="hidden" name="institution" value={school} />
       <FormAlert error={error} message={state.message} />
       <Field label={name ? `${name} email` : "Email"} id="email" type="email" required autoComplete="email" inputMode="email"

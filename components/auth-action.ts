@@ -43,7 +43,8 @@ export function keepFormOnFailure<S extends AuthFormState>(
 /**
  * onSubmit for an auth form: runs its action without React's automatic form reset, so typed values (passwords
  * included) stay in their boxes after an error. Keep the form's `action` prop too: React queues a submit made before
- * the page hydrates and replays it through that action.
+ * the page hydrates and replays it through that action. Give each step's <form> its own `key`: with no reset, React
+ * would otherwise reuse the password input as the code input and keep its value.
  */
 export function submitWithoutReset(dispatch: (data: FormData) => void) {
   return (event: FormEvent<HTMLFormElement>) => {

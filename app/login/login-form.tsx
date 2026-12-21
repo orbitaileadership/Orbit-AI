@@ -20,7 +20,7 @@ export function LoginForm({ initialMessage }: { initialMessage?: string }) {
 
   if (state.step === "verify") {
     return (
-      <form action={action} onSubmit={submitWithoutReset(action)} className="flex flex-col gap-4">
+      <form key="verify" action={action} onSubmit={submitWithoutReset(action)} className="flex flex-col gap-4">
         <FormAlert error={state.error} message={state.message} />
         <input type="hidden" name="email" value={state.email} />
         <Field label="Verification code" id="code" required autoComplete="one-time-code" inputMode="numeric"
@@ -41,7 +41,7 @@ export function LoginForm({ initialMessage }: { initialMessage?: string }) {
   }
 
   return (
-    <form action={action} onSubmit={submitWithoutReset(action)} className="flex flex-col gap-4">
+    <form key="credentials" action={action} onSubmit={submitWithoutReset(action)} className="flex flex-col gap-4">
       <FormAlert error={state.error} message={state.message} />
       <Field label="Email" id="email" type="email" required autoComplete="email" inputMode="email"
         placeholder="you@example.com" defaultValue={state.email} key={state.email} />

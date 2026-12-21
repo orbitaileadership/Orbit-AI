@@ -128,3 +128,43 @@ No billing, migrations or live paid model calls are involved.
 ## Rounds
 
 <!-- Append each round: date, commit SHA, verdict, problems, checks run. -->
+
+### Round 1 — 2026-12-21 — commit `33c3aa9` — **CHANGES_REQUESTED**
+
+**Verdict: CHANGES_REQUESTED.** **HUMAN REVIEW REQUIRED** in every case for `app/login/login-form.tsx` and `app/signup/signup-form.tsx` (login and sign-up pages), plus a second-model review before merge. `components/auth-action.ts` is new and used only by those two forms, so it falls under the same review.
+
+**Checks run by the reviewer at `33c3aa9`** (env scrubbed, `LIVE_MODELS=off`), against `origin/main` `154b000`, before #159:
+- `npm run lint`: exit 0. `npm run typecheck`: exit 0.
+- `npx vitest run components/auth-action.test.ts app/login app/signup`: 3 files, 29 passed.
+- `npm test`: 176 files, 1779 passed, 3 expected fail.
+- `npm run build`: exit 0.
+
+**Scope:** `git diff --stat origin/main...HEAD` lists `app/login/login-form.tsx`, `app/signup/signup-form.tsx`, `components/auth-action.ts` (new), `components/auth-action.test.ts` (new) and this review file. The tester report is untracked. Nothing changed in `actions.ts`, `lib/auth`, `config/`, `proxy.ts`, `app/auth`, `package*.json` or migrations. No harness files are in the repo. The scope is fine.
+
+**Required changes (most serious first):**
+
+1. `app/signup/signup-form.tsx:27` and `:49`, `app/login/login-form.tsx:23` and `:44` — the password shows in plain text in the "Verification code" box, and is sent again as `code` (tester Bug 1, blocker). The cause: `submitWithoutReset` stops React's form reset. Both steps render an unkeyed `<form>` at the same position, so React reuses the password `<input>` as the code input and keeps its value. Done looks like this: each step mounts fresh inputs, for example a distinct `key` on each step's `<form>` (`key="verify"` / `key="details"`, and `key="credentials"` on login). On reaching the code step from sign-up, and from an unverified sign-in, the code box is empty and of type text. Verify sends only what the student typed as `code`.
+2. Same lines — "Back" (login) and "Change email" (sign-up) put the typed code into the password box (tester Bug 2, major). The cause is the same. Done looks like this: after Back or Change email, the password and confirm boxes are empty, as on `main`. The fix for problem 1 should fix this too.
+3. **A regression test for both bugs is required.**
+   - Unit (node, no DOM): call `LoginForm` and `SignUpForm` as functions, or with `renderToStaticMarkup` and the same `useActionState`/`useState` mocking as #159's form tests. Assert that the root element of each step has a non-null key that differs from the other step's key. If the fix keys the `Field`s instead, assert those keys. The test must fail at `33c3aa9` and pass after the fix. State this in the PR description.
+   - Harness: the tester re-runs Bug 1 and Bug 2 on both forms at 375×812 and 1280×800. Check the code box is empty on arrival, the password boxes are empty after Back/Change email, and the `code` sent on Verify equals only the typed code. Add one sweep: no input other than `type="password"` ever holds the typed password, at any step. Re-run items 1–3 and 7–10, because keying changes what is kept on step changes.
+
+**Not blocking (suggestions):**
+- `app/login/login-form.tsx:11-14` — `clearPassword` writes to the DOM from inside the action, before React commits. It works, and the tester confirmed item 9. A remount (for example a `key` on the password `Field` that changes with each answered state) would avoid touching the DOM directly. This is optional.
+- `components/auth-action.test.ts:3` imports Next's internal `next/dist/client/components/redirect-error`. That is acceptable in a test. If it breaks on a Next upgrade, the `digest` assertion alone is enough.
+- Tester item 14: when the same failure happens twice, the alert text is identical and may not be read out again. This is pre-existing in style and does not block. With the step forms keyed, the code box's `autoFocus` should start working. The tester records whether it does.
+
+**Checklist status at `33c3aa9`:**
+- 1–6: met in the harness (6 is harness only; real navigation is awaiting staging).
+- 7: not met, because the password shows on screen in a code box and is re-sent as `code` (problem 1). Storage, URL, cookies, server state and console are clean.
+- 8: met.
+- 9: met, but Bug 2 refills the password box after Back.
+- 10–13: met.
+- 14: mostly met. Focus loss while pending and the code-box `autoFocus` are pre-existing.
+- 15: met (diff).
+- 16: not met, because the happy path reaches the code step with Bug 1.
+- 17: met.
+- 18: met before #159. It must be re-run after merging `origin/main` with #159.
+- 19: not done yet, as planned.
+
+**Safeguards:** no client env access added. No logging was added: there are no `console` calls in the diff. Eligibility stays on the server, and no domain check was added on the client. No billing or model calls. Payments are untouched. The message reuses `unreachableMessage()` without claiming that nothing was sent. `unstable_rethrow` keeps redirects working (unit test plus harness). The open problem is the clear-text password in the code box (problem 1).
