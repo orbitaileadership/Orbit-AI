@@ -1,4 +1,6 @@
-# Review: feature/146-orbit-only-7 (#146 PR 7)
+# Review: feature/146-orbit-only-7a (#146 PR 7a)
+
+> **Split (feature session, December 21, 2026):** this branch is 7a (sections A, C, D, E, F and G). Section B ("Only my course material", items 14–17) moved to 7b (`feature/146-orbit-only-7b`, its own review file). Section B is kept below for reference only and is not part of this PR.
 
 ## Goal
 
