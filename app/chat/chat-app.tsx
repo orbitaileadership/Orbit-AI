@@ -15,6 +15,7 @@ import { ModelMenu } from "@/components/model-menu";
 import { UsageShortcut } from "@/components/usage-meter";
 import { ChatRowMenu } from "@/components/chat-row-menu";
 import { ToolsMenu, type ConnectedApp, type StudyMode } from "@/components/tools-menu";
+import { startApp } from "./start-app";
 import { FolderBrowser } from "@/components/folder-browser";
 import { ProjectDialog } from "@/components/project-dialog";
 import { FileChip } from "@/components/file-chip";
@@ -348,16 +349,15 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
   }, []);
 
   useEffect(() => {
-    let saved: ProviderId = "openai";
-    let savedOrbit = false;
+    let saved: string | null = null;
     try {
-      const v = localStorage.getItem(APP_KEY);
-      if (v === "orbit") savedOrbit = true;
-      else if (v && PROVIDERS.includes(v as ProviderId)) saved = v as ProviderId;
+      saved = localStorage.getItem(APP_KEY);
     } catch {}
+    // Orbit always opens first; a saved separate AI stays one tap away (#146 PR 3).
+    const start = startApp(saved);
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setProvider(saved);
-    setOrbitMode(savedOrbit);
+    setProvider(start.provider);
+    setOrbitMode(start.orbit);
     setReady(true);
     loadUsage();
     // Folder data saved for another student (or before it was tagged) is dropped first (lib/browser-data.ts).

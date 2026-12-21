@@ -1,0 +1,174 @@
+"use client";
+
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
+import { THINKING_LEVELS, type ThinkingLevel } from "@/config/thinking";
+import { ClipIcon } from "./tools-menu";
+
+export type OrbitThinking = ThinkingLevel | "auto";
+
+/** Orbit's thinking choices, in menu order. Same values as before: "auto" is sent as no thinkingLevel. */
+export const ORBIT_THINKING_OPTIONS: { value: OrbitThinking; label: string }[] = [
+  { value: "auto", label: "Auto" },
+  ...THINKING_LEVELS.map((level) => ({ value: level, label: level[0].toUpperCase() + level.slice(1) })),
+];
+export const thinkingLabel = (value: OrbitThinking) => ORBIT_THINKING_OPTIONS.find((o) => o.value === value)?.label ?? value;
+export const THINKING_NOTE = "Higher thinking can take longer and use more of your allowance.";
+/** A second tap or click this soon after opening is part of a double tap, so it doesn't close the menu again. */
+export const DOUBLE_TAP_MS = 400;
+/** True for the second tap or click of a double tap. Keyboard activation (detail 0) is never ignored. */
+export const isDoubleTap = (open: boolean, detail: number, msSinceOpen: number) => open && detail > 0 && msSinceOpen < DOUBLE_TAP_MS;
+const GAP = 8; // the menu's mb-2/mt-2 gap to the button, plus room to the edge
+
+/**
+ * Where the menu fits. `top`/`bottom` are the visible area (below the header, inside any scroll box), `button` the Tools
+ * button's top and bottom, `need` the menu's full height. Opens upward when it fits there, else downward when it fits
+ * there, else toward the bigger side and scrolls inside.
+ */
+export function placeMenu(area: { top: number; bottom: number }, button: { top: number; bottom: number }, need: number) {
+  const above = button.top - area.top - 2 * GAP, below = area.bottom - button.bottom - 2 * GAP;
+  const up = need <= above ? true : need <= below ? false : above >= below;
+  return { up, max: Math.max(120, Math.min(480, up ? above : below)) };
+}
+
+/** The part of the screen the menu may use: under the chat header and inside the nearest scrolling box. */
+function visibleArea(from: HTMLElement) {
+  let top = 0, bottom = window.innerHeight;
+  const header = from.closest("main")?.querySelector(":scope > header");
+  if (header) top = Math.max(top, header.getBoundingClientRect().bottom);
+  for (let el = from.parentElement; el; el = el.parentElement) {
+    if (!/(auto|scroll|hidden)/.test(getComputedStyle(el).overflowY)) continue;
+    const r = el.getBoundingClientRect();
+    top = Math.max(top, r.top); bottom = Math.min(bottom, r.bottom);
+    break;
+  }
+  return { top, bottom };
+}
+
+/**
+ * Orbit's one Tools button. It holds only what Orbit does today: add files, removing the chosen course, and thinking level.
+ * Later #146 PRs add search, images, Python and the rest when they work in Orbit.
+ */
+export function OrbitTools(p: {
+  onAddFiles: () => void;
+  addFilesHint: string;
+  canAddFiles: boolean;
+  course: { name: string } | null;
+  onClearCourse?: () => void; // omitted when the course can't change (a saved chat keeps its course)
+  thinking: OrbitThinking;
+  onThinking: (value: OrbitThinking) => void;
+  disabled?: boolean;
+  defaultOpen?: boolean; // tests render the open menu without a browser
+}) {
+  const [open, setOpen] = useState(Boolean(p.defaultOpen));
+  const [place, setPlace] = useState<{ up: boolean; max: number }>({ up: true, max: 480 });
+  const root = useRef<HTMLDivElement>(null), button = useRef<HTMLButtonElement>(null), menu = useRef<HTMLDivElement>(null);
+
+  const openedAt = useRef(0);
+  const thinkingId = useId();
+
+  const items = () => Array.from(menu.current?.querySelectorAll<HTMLButtonElement>("[data-tools-item]:not(:disabled)") ?? []);
+  const close = (focusButton: boolean) => { setOpen(false); if (focusButton) button.current?.focus(); };
+
+  function toggle(e: ReactMouseEvent) {
+    // A tap or click (detail > 0) right after opening is the second half of a double tap: keep the menu open.
+    // Keyboard Enter/Space (detail 0) and a later single tap still toggle.
+    if (isDoubleTap(open, e.detail, performance.now() - openedAt.current)) return;
+    if (!open) openedAt.current = performance.now();
+    setOpen(!open);
+  }
+
+  // Once the menu is drawn, measure it and the space around the button, then open whichever way it fits.
+  useLayoutEffect(() => {
+    const m = menu.current, r = root.current?.getBoundingClientRect();
+    if (!open || !m || !r || !root.current) return;
+    const need = m.scrollHeight + (m.offsetHeight - m.clientHeight);
+    setPlace(placeMenu(visibleArea(root.current), r, need));
+  }, [open, p.course?.name]);
+
+  useEffect(() => { if (p.disabled) setOpen(false); }, [p.disabled]); // eslint-disable-line react-hooks/set-state-in-effect
+  useEffect(() => {
+    if (!open) return;
+    items()[0]?.focus({ preventScroll: true }); // don't scroll the page after the menu was measured and placed
+    const onDown = (e: PointerEvent) => { if (!root.current?.contains(e.target as Node)) setOpen(false); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); close(true); } };
+    const onFocus = (e: FocusEvent) => { if (e.target instanceof Node && !root.current?.contains(e.target)) setOpen(false); };
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("focusin", onFocus);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("focusin", onFocus);
+    };
+  }, [open]);
+
+  function onMenuKey(e: ReactKeyboardEvent) {
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
+    const list = items();
+    if (!list.length) return;
+    e.preventDefault();
+    const at = list.indexOf(document.activeElement as HTMLButtonElement);
+    const next = e.key === "Home" ? 0 : e.key === "End" ? list.length - 1
+      : e.key === "ArrowDown" ? (at + 1) % list.length : (at - 1 + list.length) % list.length;
+    list[next]?.focus();
+  }
+
+  const item = "flex w-full min-h-11 items-center gap-3 rounded-xl px-3 py-2 text-left transition hover:bg-surface-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent";
+  const icon = "grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-surface-200";
+
+  return (
+    <div ref={root} className="relative shrink-0">
+      <button ref={button} type="button" onClick={toggle} disabled={p.disabled} aria-haspopup="menu" aria-expanded={open}
+        className={`flex h-9 items-center gap-1.5 rounded-full border border-line px-3 text-sm font-medium text-ink-muted transition hover:bg-surface-200 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-40 ${open ? "bg-surface-200 text-ink" : ""}`}>
+        <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden className={`transition-transform ${open ? "rotate-45" : ""}`}>
+          <path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+        </svg>
+        Tools
+      </button>
+
+      {open && (
+        <div ref={menu} role="menu" aria-label="Tools" onKeyDown={onMenuKey} style={{ maxHeight: place.max }}
+          className={`model-menu absolute left-0 z-40 w-[min(20rem,calc(100vw-2rem))] overflow-y-auto rounded-2xl ${place.up ? "bottom-full mb-2 origin-bottom-left" : "top-full mt-2 origin-top-left"} border border-line bg-composer p-1.5 shadow-menu`}>
+          <button type="button" role="menuitem" data-tools-item className={item} disabled={!p.canAddFiles} onClick={() => { close(false); p.onAddFiles(); }}>
+            <span className={icon}><ClipIcon /></span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-medium text-ink">Add files</span>
+              <span className="block text-xs text-ink-muted">{p.addFilesHint}</span>
+            </span>
+          </button>
+
+          {/* The course name is already shown in the course line above the message box, so the menu only offers to clear it. */}
+          {p.course && p.onClearCourse && (
+            <button type="button" role="menuitem" data-tools-item className={item} aria-label={`Remove course ${p.course.name}`}
+              onClick={() => { const clear = p.onClearCourse!; close(true); clear(); }}>
+              <span className={icon}><BookIcon /></span>
+              <span className="min-w-0 flex-1 text-sm font-medium text-ink">Remove course</span>
+            </button>
+          )}
+
+          <div role="group" aria-labelledby={thinkingId} aria-describedby={`${thinkingId}-note`} className="px-1 pb-1 pt-2">
+            <p role="presentation" id={thinkingId} className="px-2 text-sm font-medium text-ink">Thinking level: {thinkingLabel(p.thinking)}</p>
+            <p role="presentation" id={`${thinkingId}-note`} className="px-2 pb-2 text-xs text-ink-muted">{THINKING_NOTE}</p>
+            <div className="grid grid-cols-4 gap-1">
+              {ORBIT_THINKING_OPTIONS.map((o) => (
+                <button key={o.value} type="button" role="menuitemradio" aria-checked={p.thinking === o.value} data-tools-item
+                  onClick={() => p.onThinking(o.value)}
+                  className={`min-h-11 rounded-xl px-1 text-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${p.thinking === o.value ? "bg-surface-300 font-medium text-ink" : "text-ink-muted hover:bg-surface-200 hover:text-ink"}`}>
+                  {o.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function BookIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden>
+      <path d="M8 4c-1.5-1-3.5-1.3-5.5-1v9.5c2-.3 4 0 5.5 1 1.5-1 3.5-1.3 5.5-1V3c-2-.3-4 0-5.5 1zm0 0v9.5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
+    </svg>
+  );
+}

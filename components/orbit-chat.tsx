@@ -1,6 +1,7 @@
 "use client";
 
-import { DEFAULT_THINKING_LEVEL, THINKING_LEVELS, type ThinkingLevel } from "@/config/thinking";
+import { DEFAULT_THINKING_LEVEL } from "@/config/thinking";
+import { OrbitTools, type OrbitThinking } from "@/components/orbit-tools";
 import { ArchivedChats } from "./archived-chats";
 import { FolderBrowser } from "./folder-browser";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
@@ -27,11 +28,15 @@ import { AdaptiveActivityPanel } from "@/components/orbit-activity";
 
 type Message = { id: string; displayKey?: string; role: "user" | "assistant"; content: string; status?: string; model_id?: string; orbit_details?: OrbitDetails | null; attachments?: UploadedFile[] };
 type Chat = { id: string; title: string; projectId: string | null; sectionFolderId?: string | null };
-const PHASES: Record<string,string> = {preparing:"Preparing this turn…",planning:"Planning this request…",adaptive_summarizing:"Updating bounded conversation context…",adaptive_working:"Working on coordinated tasks…",adaptive_verifying:"Checking a selected task…",adaptive_escalating:"Reworking one deficient task…",adaptive_synthesizing:"Integrating the accepted work…",adaptive_answering:"Answering directly…",voting:"Checking availability and collecting votes…",voting_without_google:"Google is unavailable. Three AIs are voting without it…",retrying_google:"Google is temporarily unavailable. Retrying its vote once…",summarizing:"Updating conversation context…",collaborating:"A specialist is contributing…",answering:"The lead is answering…"};
+const PHASES: Record<string,string> = {preparing:"Preparing this turn…",planning:"Planning this request…",adaptive_summarizing:"Updating the conversation summary…",adaptive_working:"Working on coordinated tasks…",adaptive_verifying:"Checking a selected task…",adaptive_escalating:"Reworking one deficient task…",adaptive_synthesizing:"Integrating the accepted work…",adaptive_answering:"Answering directly…",voting:"Checking availability and collecting votes…",voting_without_google:"Google is unavailable. Three AIs are voting without it…",retrying_google:"Google is temporarily unavailable. Retrying its vote once…",summarizing:"Updating conversation context…",collaborating:"A specialist is contributing…",answering:"The lead is answering…"};
+/** Where the other AIs are: icons at the top right on a phone (AppSwitcher), the bar on the left on a computer (AppRail). */
+export const NOT_ENABLED_TEXT = "Orbit isn’t switched on yet, so your message wasn’t sent. To use ChatGPT, Claude, Gemini or Grok instead, tap its icon at the top of the screen on a phone, or pick it in the bar on the left on a computer.";
+export const FILE_NOT_TEXT_TEXT = "Orbit can read text files like PDF or Word. For images or scanned pages, use ChatGPT, Claude, Gemini or Grok.";
+export const FILE_STILL_READING_TEXT = "A file is still being read. Send once it shows Ready.";
 const ERRORS: Record<string,string> = {
   section_unavailable:"This section was removed, so its saved chat can be read but cannot use section materials. Start a new chat in a current section.",
   orbit_thinking_unavailable:"The selected thinking level is unavailable for Orbit’s configured models. Contact the team.",
-  orbit_not_enabled:"Orbit mode is in preview. The team needs to enable it before live use.",
+  orbit_not_enabled:NOT_ENABLED_TEXT,
   orbit_provider_unavailable:"A model needed for this Orbit turn is unavailable. Completed calls may still use allowance.",
   orbit_no_capable_model:"No available Orbit model supports this request and effort setting. Try again when the required models are available.",
   orbit_invalid_plan:"Orbit could not validate its plan. Completed calls may use allowance; retry manually if needed.",
@@ -74,6 +79,27 @@ function orbitErrorText(code: unknown, phase: "start" | "finish") {
   if (typeof code === "string" && ERRORS[code]) return ERRORS[code];
   const safeCode = typeof code === "string" && /^[a-z_]{1,40}$/.test(code) ? ` (${code})` : "";
   return phase === "start" ? `Orbit could not start this turn${safeCode}. Your message was not sent; try again.` : `Orbit could not finish this turn${safeCode}. Completed calls may still use allowance.`;
+}
+
+/** The POST /api/orbit body. Auto thinking sends no thinkingLevel, so the server keeps its own default. */
+export function orbitRequestBody(i: { content: string; thinkingLevel: OrbitThinking; startQuiz: boolean; attachmentIds: string[]; conversationId: string | null; projectId?: string }) {
+  return { content: i.content, ...(i.thinkingLevel === "auto" ? {} : { thinkingLevel: i.thinkingLevel }), startQuiz: i.startQuiz, ...(i.attachmentIds.length ? { attachmentIds: i.attachmentIds } : {}), ...(i.conversationId ? { conversationId: i.conversationId } : { projectId: i.projectId }) };
+}
+
+/** A failure Orbit already explains in plain words. Anything else is mapped by orbitFailureText. */
+export class OrbitSendError extends Error {}
+export const OFFLINE_TEXT = "You’re offline or the connection dropped. Your message wasn’t sent. Try again.";
+/** What the student reads when a send fails. Browsers report a lost connection as a TypeError ("Failed to fetch"), which is never shown raw. */
+export function orbitFailureText(error: unknown, state: { responded: boolean; accepted: boolean; completed: boolean; aborted: boolean }) {
+  if (state.completed) return "Your answer is complete and saved. The connection closed afterward; reopen the chat to check any other updates.";
+  if (state.aborted) return "Stopped locally. A dispatched answer may still finish and use allowance. Reopen the chat to check the saved result.";
+  if (error instanceof OrbitSendError) return error.message;
+  const network = error instanceof TypeError;
+  if (!state.accepted) {
+    if (network && !state.responded) return OFFLINE_TEXT;
+    return network ? "The connection dropped while sending. Your message may not have reached Orbit. Reopen your chats to check before trying again." : orbitErrorText(undefined, "start");
+  }
+  return network ? "The connection dropped before Orbit finished. Part of the answer may be saved. Reopen the chat to check it before continuing." : orbitErrorText(undefined, "finish");
 }
 
 /** Routing selection is not proof of a completed answer or specialist contribution. */
@@ -125,10 +151,14 @@ const STARTERS = [
   { icon: "🧮", label: "Check my working", text: "Check my working on this problem and point out mistakes: " },
   { icon: "🗓️", label: "Plan my week", text: "Using my course deadlines, help me plan this week." },
 ];
+export const DISCLOSURE = "Orbit can make mistakes. Your message is shared with the AIs that answer it.";
+export const SUBTITLE = "Ask anything. Orbit chooses which AIs help answer.";
+/** The student's message bubble. wrap-anywhere breaks one long word (a pasted link, a course item title) inside the bubble instead of widening the page. */
+export const USER_BUBBLE_CLASS = "min-w-0 max-w-[85%] whitespace-pre-wrap wrap-anywhere rounded-3xl bg-surface-200 px-5 py-2.5 text-[16px] leading-7";
 const greetingFor = (name: string) => { const h = new Date().getHours(); return `${h < 5 || h >= 18 ? "Good evening" : h < 12 ? "Good morning" : "Good afternoon"}${name ? `, ${name}` : ""}`; };
 
 export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, account, onUsage, visible=true, dots, onActivity }: { userId: string; onUsage?: () => void; account?: (compact: boolean) => ReactNode; visible?: boolean; dots?: Partial<Record<ProviderId | "orbit", "running" | "done">>; onActivity?: (state: "running" | "done" | null) => void; onSelectProvider: (provider: ProviderId) => void; onCourses?:()=>void; courseLaunch?:(import("@/lib/courses/types").CourseLaunch & {key:number})|null }) {
-  const [thinkingLevel,setThinkingLevel]=useState<ThinkingLevel | "auto">(DEFAULT_THINKING_LEVEL);
+  const [thinkingLevel,setThinkingLevel]=useState<OrbitThinking>(DEFAULT_THINKING_LEVEL);
   const [archivesOpen,setArchivesOpen]=useState(false);
   const [archiveStatus,setArchiveStatus]=useState("");
   const [folderFilter,setFolderFilter]=useState<{id:string;name:string}|null>(null);
@@ -163,6 +193,9 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
     const timer=window.setInterval(()=>{void refresh();},5_000);
     return()=>{alive=false;window.clearInterval(timer);};
   },[files]);
+  const errorLine=useRef<HTMLParagraphElement>(null);
+  // Short phones: bring a new error into view next to the message box.
+  useEffect(()=>{if(error)errorLine.current?.scrollIntoView?.({block:"nearest"});},[error]);
   const controller=useRef<AbortController|null>(null), bottom=useRef<HTMLDivElement>(null), transcript=useRef<HTMLDivElement>(null), view=useRef(0);
   const refresh=useCallback(async()=>{
     const [list,groups,folders]=await Promise.all([fetch("/api/conversations?provider=orbit"),fetch("/api/courses"),fetch("/api/projects")]);
@@ -223,7 +256,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
   useEffect(()=>{
     if(!courseLaunch)return;
     if(appliedLaunch.current?.key===courseLaunch.key&&appliedLaunch.current.submitQuiz===courseLaunch.submitQuiz)return;
-    appliedLaunch.current=courseLaunch;
+    appliedLaunch.current=courseLaunch;setSidebar(false);
     if(sendLock.current){consumeQuizSubmit(courseLaunch.submitQuiz);setError(orbitErrorText("orbit_busy","start"));return;}
     const auto=claimQuizSubmit(courseLaunch.submitQuiz,launchOwner.current);
     setQuizLaunch(auto?courseLaunch:null);
@@ -262,25 +295,26 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
     try{for(const file of Array.from(list).slice(0,Math.max(0,room))){
       const up=await uploadFile(file,userId);
       if(!("id" in up)){setError(up.error);continue;}
-      if(up.kind!=="document"||up.status==="failed"){setError("Orbit can read indexed text documents. Images and scanned files work in the single-AI chats.");continue;}
+      if(up.kind!=="document"||up.status==="failed"){setError(FILE_NOT_TEXT_TEXT);continue;}
       setFiles(prev=>[...prev,up]);
     }}finally{setUploading(false);if(picker.current)picker.current.value="";}
   }
   async function send() {
     const content=input.trim();if(!content||busy||loading||sendLock.current)return;
-    if(files.some(f=>f.status==="queued"||f.status==="processing")){setError("A file is still being indexed. Wait until it is ready before sending it to Orbit.");return;}
+    if(files.some(f=>f.status==="queued"||f.status==="processing")){setError(FILE_STILL_READING_TEXT);return;}
     consumeQuizSubmit(quizLaunch?.submitQuiz);sendLock.current=true;
     const attachmentIds=files.map(f=>f.id),sentFiles=files;
     setBusy(true);setError("");setInput("");setFiles([]);setDecision(null);setPhase("preparing");
-    const userId=crypto.randomUUID(),localReply=crypto.randomUUID();let terminal=false,completed=false,accepted=false,serverReply:string|undefined;
+    const userId=crypto.randomUUID(),localReply=crypto.randomUUID();let terminal=false,completed=false,accepted=false,responded=false,serverReply:string|undefined;
     setMessages(prev=>[...prev,{id:userId,role:"user",content,attachments:sentFiles},{id:localReply,displayKey:localReply,role:"assistant",content:"",status:"streaming"}]);
     const abort=new AbortController();controller.current=abort;
     const patch=(change:Partial<Message>)=>setMessages(prev=>prev.map(m=>m.id===localReply||m.id===serverReply?{...m,...change}:m));
     const firstQuizTurn=Boolean(active&&quizReadyIds.has(active));
     try {
-      const res=await fetch("/api/orbit",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({content,...(thinkingLevel==="auto"?{}:{thinkingLevel}),startQuiz:firstQuizTurn,...(attachmentIds.length?{attachmentIds}:{}),...(active?{conversationId:active}:{projectId:course?.id})}),signal:abort.signal});
-      if(!res.ok){const d=await res.json().catch(()=>({}));throw new Error(orbitErrorText(d.error,"start"));}
-      if(!res.body)throw new Error("The response connection could not be opened.");
+      const res=await fetch("/api/orbit",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(orbitRequestBody({content,thinkingLevel,startQuiz:firstQuizTurn,attachmentIds,conversationId:active,projectId:course?.id})),signal:abort.signal});
+      responded=true;
+      if(!res.ok){const d=await res.json().catch(()=>({}));throw new OrbitSendError(orbitErrorText(d.error,"start"));}
+      if(!res.body)throw new OrbitSendError("The response connection could not be opened.");
       const reader=res.body.getReader(),decoder=new TextDecoder();let buffer="",text="";
       const event=(line:string)=>{
         const ev=JSON.parse(line);
@@ -295,11 +329,11 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
       };
       while(true){const {value,done}=await reader.read();if(done){buffer+=decoder.decode();break;}buffer+=decoder.decode(value,{stream:true});const lines=buffer.split("\n");buffer=lines.pop()??"";for(const line of lines)if(line.trim())event(line);}
       if(buffer.trim())event(buffer);
-      if(!terminal)throw new Error("The connection ended before Orbit finished. Refresh to check the saved answer before continuing.");
+      if(!terminal)throw new OrbitSendError("The connection ended before Orbit finished. Refresh to check the saved answer before continuing.");
     } catch(e) {
       if(!accepted){setMessages(prev=>prev.filter(m=>m.id!==userId&&m.id!==localReply));setInput(content);setFiles(sentFiles);}
       else if(!completed){patch({status:"partial"});setFiles(sentFiles);}
-      setError(completed?"Your answer is complete and saved. The connection closed afterward; reopen the chat to check any other updates.":abort.signal.aborted?"Stopped locally. A dispatched answer may still finish and use allowance. Reopen the chat to check the saved result.":(e as Error).message);
+      setError(orbitFailureText(e,{responded,accepted,completed,aborted:abort.signal.aborted}));
     }
     finally{
       if(firstQuizTurn&&active){const checked=await fetch(`/api/orbit?conversationId=${active}`).catch(()=>null);if(checked?.ok){const status=await checked.json().catch(()=>null);setQuizReadyIds(previous=>{const next=new Set(previous);if(status?.quizStartReady)next.add(active);else next.delete(active);return next;});}}
@@ -317,14 +351,15 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
     void sendRef.current();
   },[quizLaunch,courseLaunch,visible,busy,uploading,files,loading,active,quizReadyIds,input]);
   const empty=!messages.length&&!loading;
-  const openFolder=(folder:{id:string;name:string;parent_course_id?:string|null})=>{cancelLaunch();view.current++;setSidebar(false);setLoading(false);setError("");setFolderFilter({id:folder.parent_course_id??folder.id,name:courseGroups.find(c=>c.id===folder.parent_course_id)?.name??folder.name});setCourse({id:folder.id,name:folder.name});setDraftFolder(folder.parent_course_id?{id:folder.id,name:folder.name}:null);setActive(null);setMessages([]);setInput("");setDecision(null);setDropped(false);setFiles([]);};
+  const openFolder=(folder:{id:string;name:string;parent_course_id?:string|null})=>{cancelLaunch();view.current++;setSidebar(false);setLoading(false);setError("");setFolderFilter({id:folder.parent_course_id??folder.id,name:courseGroups.find(c=>c.id===folder.parent_course_id)?.name??folder.name});setCourse({id:folder.id,name:folder.name});setDraftFolder(folder.parent_course_id?{id:folder.id,name:folder.name}:null);setActive(null);setMessages([]);setInput("");setDecision(null);setDropped(false);};
   const folderIcon=<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden className="shrink-0"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h3l1.5 1.5h4.5A1.5 1.5 0 0 1 14 6v5.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z" fill="none" stroke="currentColor" strokeWidth="1.3" /></svg>;
   const composer=(
     <form onSubmit={e=>{e.preventDefault();void send();}} className="w-full">
-      {course&&<div className="mx-auto mb-2 flex max-w-3xl items-center gap-2 px-2 text-xs text-ink-muted">{folderIcon}<span className="font-medium text-ink">{course.name}</span><span>· selected course text goes to this turn’s participating models</span></div>}
+      {error&&<p ref={errorLine} role="alert" className="mx-auto mb-2 max-w-3xl rounded-xl border border-line-strong bg-surface-100 px-4 py-3 text-sm">{error}</p>}
+      {course&&<p className="mx-auto mb-2 max-w-3xl break-words px-2 text-xs text-ink-muted"><span className="mr-1.5 inline-block align-[-2px]">{folderIcon}</span><span className="font-medium text-ink">{course.name}</span> · Text from this course goes to the AIs that answer.</p>}
       <div className="orbit-composer chat-column relative mx-auto max-w-3xl rounded-[28px] border border-line bg-surface-100 p-2.5 pl-4 shadow-composer transition focus-within:border-line-strong">
         {(files.length>0||uploading)&&<div className="mb-2 flex flex-wrap gap-2 pt-1">
-          {files.map(f=><FileChip key={f.id} name={f.name} kind={f.kind} state={f.status} detail={[fileNote(f),"selected excerpts go to participating models"].filter(Boolean).join(" · ")} onOpen={()=>setPreviewFileId(f.id)} onRemove={busy?undefined:()=>setFiles(prev=>prev.filter(x=>x.id!==f.id))}/>)}
+          {files.map(f=><FileChip key={f.id} name={f.name} kind={f.kind} state={f.status} detail={[fileNote(f),"parts of it go to the AIs that answer"].filter(Boolean).join(" · ")} onOpen={()=>setPreviewFileId(f.id)} onRemove={busy?undefined:()=>setFiles(prev=>prev.filter(x=>x.id!==f.id))}/>)}
           {uploading&&<FileChip name="Uploading" state="uploading"/>}
         </div>}
         <textarea aria-label="Message Orbit" placeholder={empty?"Ask Orbit anything":"Reply to Orbit…"} maxLength={24000} rows={empty?2:1} value={input} disabled={busy||loading}
@@ -333,22 +368,11 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
           className="max-h-52 w-full resize-none bg-transparent py-1.5 text-base text-ink outline-none placeholder:text-ink-subtle disabled:opacity-60"/>
         <div className="mt-1 flex items-center gap-1.5">
           <input ref={picker} type="file" multiple hidden onChange={e=>void attach(e.target.files)}/>
-          <button type="button" aria-label="Attach documents" title={`Attach up to ${ORBIT.maxAttachments} text documents (selected excerpts go to participating models)`} disabled={busy||loading||uploading||files.length>=ORBIT.maxAttachments} onClick={()=>picker.current?.click()}
-            className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-line text-ink-muted transition hover:bg-surface-200 hover:text-ink disabled:opacity-40">
-            <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden><path d="M10 4v12M4 10h12" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"/></svg>
-          </button>
-          <span title="Orbit may plan a direct answer, coordinate bounded tasks, or use legacy routing votes. The response shows this turn’s recorded path and actual answer model." className="hidden items-center gap-1.5 rounded-full px-2 py-1.5 text-xs text-ink-muted sm:flex">
-            <span className="flex -space-x-1">{PROVIDERS.map(p=><span key={p} className="grid h-5 w-5 place-items-center rounded-full border border-surface-100 bg-surface-200"><ProviderLogo provider={p} size={11}/></span>)}</span>
-            <span>Orbit routing · one answer</span>
-          </span>
+          <OrbitTools disabled={busy||loading} thinking={thinkingLevel} onThinking={setThinkingLevel}
+            canAddFiles={!uploading&&files.length<ORBIT.maxAttachments} onAddFiles={()=>picker.current?.click()}
+            addFilesHint={files.length>=ORBIT.maxAttachments?`${ORBIT.maxAttachments} files added, the most for one message`:`Up to ${ORBIT.maxAttachments} text documents, like PDF or Word`}
+            course={course} onClearCourse={active?undefined:()=>{setCourse(null);setFolderFilter(null);setDraftFolder(null);}}/>
           <span className="flex-1"/>
-          <label className="relative shrink-0" title="Thinking policy is explained below. Higher effort may take longer and use more allowance.">
-            <span className="sr-only">Orbit thinking level</span>
-            <select aria-label="Orbit thinking level" value={thinkingLevel} disabled={busy||loading} onChange={e=>setThinkingLevel(e.target.value as ThinkingLevel | "auto")} className="max-w-40 cursor-pointer rounded-full bg-transparent px-2 py-1.5 text-sm font-medium text-ink-muted outline-none transition hover:bg-surface-300 focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50">
-              <option value="auto" className="bg-surface-100 text-ink">Auto thinking</option>
-              {THINKING_LEVELS.map(level=><option key={level} value={level} className="bg-surface-100 text-ink">{level[0].toUpperCase()+level.slice(1)} thinking</option>)}
-            </select>
-          </label>
           {busy
             ? <button type="button" onClick={()=>controller.current?.abort()} aria-label="Stop" className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-ink text-surface-000 transition hover:opacity-85"><span className="h-3 w-3 rounded-[3px] bg-current"/></button>
             : <button disabled={!input.trim()||loading||uploading} aria-label="Send" className="orbit-send grid h-9 w-9 shrink-0 place-items-center rounded-full text-white transition disabled:opacity-35">
@@ -356,11 +380,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
               </button>}
         </div>
       </div>
-      <p className="mx-auto mt-2 max-w-3xl text-center text-xs text-ink-subtle">Orbit can make mistakes. Your message and selected context go to participating models. Planning, routing and answers use allowance.</p>
-      <details className="mx-auto mt-1 max-w-3xl text-center text-xs text-ink-subtle">
-        <summary className="cursor-pointer rounded-lg">Thinking policy</summary>
-        <p className="px-2">Medium is the initial default. Auto lets adaptive Orbit choose supported proportional effort or provider defaults; legacy Orbit uses its lead model’s provider default. Explicit Low, Medium or High applies to adaptive work, checks, recovery and final answers; legacy applies it to the lead answer only. Planner, summary and other bounded helpers retain their configured policy. Unsupported explicit settings fail rather than being silently dropped. Higher effort may take longer and use more allowance. Saved activity shows the requested and actual settings for that turn.</p>
-      </details>
+      <p className="mx-auto mt-2 max-w-3xl text-center text-xs text-ink-subtle">{DISCLOSURE}</p>
     </form>
   );
 
@@ -381,7 +401,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
         </button>
         <button disabled={busy||loading} onClick={()=>{setArchivesOpen(true);setSidebar(false);}} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[16px] hover:bg-surface-200 disabled:opacity-50">Archived chats</button>
         {archiveStatus&&<p role="status" className="px-3 py-2 text-xs text-ink-muted">{archiveStatus}</p>}
-        <button onClick={onCourses} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[16px] transition hover:bg-surface-200 disabled:opacity-50">
+        <button onClick={()=>{setSidebar(false);onCourses?.();}} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[16px] transition hover:bg-surface-200 disabled:opacity-50">
           <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden><path d="M3 5.5 10 3l7 2.5L10 8 3 5.5zM5.5 7v4.2c0 1.3 2 2.3 4.5 2.3s4.5-1 4.5-2.3V7M17 5.5V10" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/></svg>
           Courses
         </button>
@@ -407,7 +427,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
     <main className="relative flex min-w-0 flex-1 flex-col">
       <header className="flex min-h-14 items-center gap-2 px-4 py-2.5">
         <button onClick={()=>setSidebar(true)} className="rounded-md p-1 text-ink-muted hover:text-ink md:hidden" aria-label="Open menu"><svg viewBox="0 0 16 16" width="18" height="18" aria-hidden><path d="M2.5 4h11M2.5 8h11M2.5 12h11" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round"/></svg></button>
-        <span className="hidden items-center gap-2 text-lg sm:flex">Orbit <span className="text-ink-subtle">Up to 4 AIs</span></span>
+        <span className="hidden items-center gap-2 text-lg sm:flex">Orbit</span>
         <div className="ml-auto flex items-center gap-1">
           {active&&<button disabled={busy||loading} onClick={archiveChat} aria-label="Archive chat" className="whitespace-nowrap rounded-full px-3 py-2 text-sm text-ink-muted hover:bg-surface-200 disabled:opacity-40">Archive<span className="hidden sm:inline"> chat</span></button>}
           {active&&<button disabled={busy||loading} onClick={deleteChat} aria-label="Delete chat" title="Delete chat" className="grid h-9 w-9 place-items-center rounded-full text-ink-muted hover:bg-surface-200 hover:text-danger disabled:opacity-40">
@@ -415,24 +435,24 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
           <AppSwitcher active="orbit" dots={dots} onOrbit={()=>{}} onProvider={onSelectProvider}/>
         </div>
       </header>
-      {empty ? <div className="flex flex-1 flex-col items-center justify-center-safe overflow-y-auto px-4 pb-[8vh] pt-2 *:shrink-0">
-        <OrbitHero size={184}/>
-        <h1 className="mt-6 text-center text-[30px] font-medium tracking-tight sm:text-[40px]"><span className="orbit-gradient-text">{greetingFor(firstName)}</span></h1>
-        <p className="mb-7 mt-2 max-w-md text-center text-sm leading-6 text-ink-muted">Orbit selects models for your request. Ask anything, or bring in a course folder.</p>
+      {empty ? <div className="flex flex-1 flex-col items-center justify-center-safe overflow-y-auto px-4 pb-[8vh] pt-2 *:shrink-0 [@media(max-height:44rem)]:pb-4">
+        {/* On short screens (under 704 px tall, e.g. 375×600 or 375×667) the graphic gives way so the message box stays on screen. */}
+        <div className="[@media(max-height:44rem)]:hidden"><OrbitHero size={184}/></div>
+        <h1 className="mt-6 [@media(max-height:44rem)]:mt-0 text-center text-[30px] font-medium tracking-tight sm:text-[40px]"><span className="orbit-gradient-text">{greetingFor(firstName)}</span></h1>
+        <p className="mb-7 mt-2 max-w-md text-center text-sm leading-6 text-ink-muted [@media(max-height:44rem)]:mb-4">{SUBTITLE}</p>
         {composer}
         {!input.trim()&&<div className="no-scrollbar -mx-4 mt-5 flex min-w-0 max-w-[100vw] gap-2 self-stretch overflow-x-auto px-4 sm:mx-0 sm:flex-wrap sm:justify-center sm:overflow-visible sm:px-0">
           {STARTERS.map(st=><button key={st.label} type="button" onClick={()=>{setInput(st.text);requestAnimationFrame(()=>{const el=document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message Orbit"]');el?.focus();el?.setSelectionRange(st.text.length,st.text.length);});}}
             className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full border border-line px-3.5 py-2 text-sm text-ink-muted transition hover:border-line-strong hover:bg-surface-100 hover:text-ink">
             <span aria-hidden className="text-[16px] leading-none">{st.icon}</span>{st.label}</button>)}
         </div>}
-        {error&&<p role="alert" className="mt-5 w-full max-w-3xl rounded-xl border border-line-strong bg-surface-100 p-4 text-sm">{error}</p>}
       </div> : <>
         <div className="min-h-0 flex-1 overflow-y-auto">
           <div ref={transcript} className="chat-column chat-transcript mx-auto max-w-3xl px-4 py-6">
             {loading&&<p role="status" className="orbit-shimmer text-sm">Opening chat…</p>}
             {dropped&&<p className="mb-6 rounded-xl bg-surface-200 px-4 py-2.5 text-center text-xs text-ink-muted">Recent messages and any available summary are used. Older history may be left out or partly summarized. This view shows the latest {ORBIT.contextRows} saved messages.</p>}
             {messages.map((m,idx)=>m.role==="user"
-              ? <div key={m.id} className="group msg-in mb-8 flex flex-col items-end gap-1"><div className="max-w-[85%] whitespace-pre-wrap rounded-3xl bg-surface-200 px-5 py-2.5 text-[16px] leading-7">{m.content}</div>{m.attachments?.length ? <div className="flex max-w-[85%] flex-wrap justify-end gap-2">{m.attachments.map(f=><FileChip key={f.id} name={f.name} kind={f.kind} state={f.status} detail={fileNote(f)} onOpen={()=>setPreviewFileId(f.id)}/>)}</div> : null}<div className="opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 max-md:opacity-100"><CopyButton text={m.content}/></div></div>
+              ? <div key={m.id} className="group msg-in mb-8 flex flex-col items-end gap-1"><div className={USER_BUBBLE_CLASS}>{m.content}</div>{m.attachments?.length ? <div className="flex max-w-[85%] flex-wrap justify-end gap-2">{m.attachments.map(f=><FileChip key={f.id} name={f.name} kind={f.kind} state={f.status} detail={fileNote(f)} onOpen={()=>setPreviewFileId(f.id)}/>)}</div> : null}<div className="opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 max-md:opacity-100"><CopyButton text={m.content}/></div></div>
               : <article key={m.displayKey??m.id} className="msg-in mb-8">
                 {m.orbit_details&&<LeadChip decision={m.orbit_details} status={m.status} content={m.content}/>}
                 {m.status==="error"&&m.content===STUDY_WIDGET_ERROR_TEXT
@@ -443,7 +463,6 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
                 {m.status==="partial"&&<p className="mt-2 text-xs text-ink-subtle">[Incomplete answer]</p>}
                 {m.status!=="streaming"&&m.content.trim()&&<div className="mt-1.5 -ml-1.5 flex items-center gap-0.5"><CopyButton text={hideRememberMarkers(m.content)}/><SpeakButton compact id={m.id} text={hideRememberMarkers(m.content)}/>{idx===messages.length-1&&m.model_id&&<span className="ml-1 text-xs text-ink-subtle">{getModel(m.model_id)?.label}</span>}</div>}
               </article>)}
-            {error&&<p role="alert" className="mb-4 rounded-xl border border-line-strong bg-surface-100 p-4 text-sm">{error}</p>}
             <div ref={bottom}/>
           </div>
         </div>
