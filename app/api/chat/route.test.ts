@@ -1071,3 +1071,80 @@ describe("Related follow-up questions (#138 PR 2)", () => {
     expect(events.at(-1)).toMatchObject({ status: "partial", content: "It's 2.25% [W1]." });
   });
 });
+
+// #146 PR 6, commit 2: the reply ID exists before the first paid call, and retry/edit reserve before deleting.
+describe("reply ID on every reservation, and retry/edit that reserve first", () => {
+  const searchFetch = vi.fn();
+  beforeEach(() => {
+    vi.stubEnv("TAVILY_API_KEY", "synthetic-key");
+    searchFetch.mockReset();
+    searchFetch.mockResolvedValue(Response.json({ results: [{ title: "Synthetic source", url: "https://example.org/a", content: "Synthetic fact." }] }));
+    vi.stubGlobal("fetch", searchFetch);
+  });
+  afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
+
+  it("names the reply on the search and the answer reservations, and saves the reply under that ID", async () => {
+    state.live = true;
+    state.events = [{ delta: "Synthetic fact [W1]." }, { finish: "stop" }, { usage: { input: 100, output: 20, reasoning: 0, cached: 0 } }];
+    const events = await readEvents(await POST(req({ provider: "anthropic", modelId: "anthropic-default", content: "Synthetic search question", web: true })));
+    const calls = vi.mocked(budget.reserve).mock.calls;
+    expect(calls.map((c) => c[5]?.operation)).toEqual(["search", "chat"]);
+    const replyId = events[0].replyId;
+    for (const c of calls) expect(c[5]?.parentRequestId).toBe(replyId);
+    expect(state.fake!.db.messages.find((m) => m.role === "assistant")?.id).toBe(replyId);
+  });
+
+  it("names the reply on a summary call too", async () => {
+    state.live = true;
+    const summary = await import("@/lib/chat/summary");
+    const spy = vi.spyOn(summary, "updateSummary").mockResolvedValue("Synthetic summary");
+    const id = crypto.randomUUID();
+    state.fake!.db.conversations.push({ id, user_id: "user-1", provider: "anthropic", title: "t", mode: "chat", course_only: false, summary: null, summary_upto: null, project_id: null });
+    for (let i = 0; i < 60; i++) state.fake!.db.messages.push({ id: crypto.randomUUID(), conversation_id: id, seq: i - 100, role: i % 2 ? "assistant" : "user", content: "synthetic history ".repeat(300), status: "complete", kind: "text", attachment_ids: [] });
+    const events = await readEvents(await POST(req({ provider: "anthropic", modelId: "anthropic-default", conversationId: id, content: "Synthetic follow-up" })));
+    expect(spy).toHaveBeenCalledWith(expect.objectContaining({ parentRequestId: events[0].replyId }));
+    expect(vi.mocked(budget.reserve).mock.calls.at(-1)?.[5]?.parentRequestId).toBe(events[0].replyId);
+    spy.mockRestore();
+  });
+
+  it("a refused turn leaves no empty reply row", async () => {
+    state.live = true;
+    state.reserveOk = false;
+    const res = await POST(req({ provider: "anthropic", modelId: "anthropic-default", content: "Synthetic question" }));
+    expect(res.status).toBe(402);
+    expect(vi.mocked(budget.reserve).mock.calls[0][5]?.parentRequestId).toEqual(expect.any(String));
+    expect(state.fake!.db.messages.filter((m) => m.role === "assistant")).toHaveLength(0);
+  });
+
+  it("a retry refused for the allowance keeps the old reply", async () => {
+    state.live = true;
+    const first = await readEvents(await POST(req({ provider: "anthropic", modelId: "anthropic-default", content: "Synthetic question" })));
+    const old = state.fake!.db.messages.find((m) => m.role === "assistant")!;
+    old.status = "error";
+    state.reserveOk = false;
+    const res = await POST(req({ provider: "anthropic", modelId: "anthropic-default", conversationId: first[0].conversationId, retry: true }));
+    expect(res.status).toBe(402);
+    expect(state.fake!.db.messages.filter((m) => m.role === "assistant")).toEqual([old]);
+  });
+
+  it("an edit refused for the allowance keeps the old question and the old reply", async () => {
+    state.live = true;
+    const first = await readEvents(await POST(req({ provider: "anthropic", modelId: "anthropic-default", content: "what is 2+2" })));
+    state.reserveOk = false;
+    const res = await POST(req({ provider: "anthropic", modelId: "anthropic-default", conversationId: first[0].conversationId, retry: true, edit: true, content: "what is 3+3" }));
+    expect(res.status).toBe(402);
+    const msgs = state.fake!.db.messages;
+    expect(msgs.filter((m) => m.role === "user").map((m) => m.content)).toEqual(["what is 2+2"]);
+    expect(msgs.filter((m) => m.role === "assistant").map((m) => m.content)).toEqual(["Hi there"]);
+  });
+
+  it("a retry that is reserved replaces the old reply, and the old reply never reaches the model", async () => {
+    state.live = true;
+    const first = await readEvents(await POST(req({ provider: "anthropic", modelId: "anthropic-default", content: "Synthetic question" })));
+    state.fake!.db.messages.find((m) => m.role === "assistant")!.content = "Synthetic old reply";
+    state.events = [{ delta: "New" }, { usage: { input: 10, output: 5, reasoning: 0, cached: 0 } }];
+    await readEvents(await POST(req({ provider: "anthropic", modelId: "anthropic-default", conversationId: first[0].conversationId, retry: true })));
+    expect(state.lastArgs!.history.map((t) => t.content)).toEqual(["Synthetic question"]);
+    expect(state.fake!.db.messages.filter((m) => m.role === "assistant").map((m) => m.content)).toEqual(["New"]);
+  });
+});

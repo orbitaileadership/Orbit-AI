@@ -114,8 +114,11 @@ export async function runChatTurn({ user, supabase, request, input }: {
     if (linked.length) await supabase.from("files").update({ conversation_id: conversation.id }).in("id", linked);
   }
 
-  // ---- the student's message (or, on retry, drop the failed reply and reuse the last question)
+  // ---- the student's message (or, on retry, reuse the last question; the failed reply is dropped only after the
+  // answer is reserved, so a refused retry or edit keeps it)
   let userMessageId: string;
+  let retryAfterSeq: number | null = null; // retry: replies after this question are replaced
+  let editQuestionId: string | null = null; // edit: this question's text is rewritten once the answer is reserved
   let toolContextWasCompacted = false;
   let priorText = ""; // reply text from earlier rounds of a tool run
   if (run) {
@@ -134,11 +137,8 @@ export async function runChatTurn({ user, supabase, request, input }: {
     const { data: msgs } = await supabase.from("messages").select("id, role, seq").eq("conversation_id", conversation.id).eq("kind", "text").order("seq");
     const lastUser = [...(msgs ?? [])].reverse().find((m) => m.role === "user");
     if (!lastUser) return json({ error: "nothing_to_retry" }, 400);
-    await supabase.from("messages").delete().eq("conversation_id", conversation.id).eq("role", "assistant").gt("seq", lastUser.seq);
-    if (edit && content) {
-      const { error } = await supabase.from("messages").update({ content }).eq("id", lastUser.id);
-      if (error) return dbError(error, "save_failed");
-    }
+    retryAfterSeq = lastUser.seq;
+    if (edit && content) editQuestionId = lastUser.id;
     userMessageId = lastUser.id;
   } else {
     const { data, error } = await supabase
@@ -150,6 +150,9 @@ export async function runChatTurn({ user, supabase, request, input }: {
     userMessageId = data.id;
     await trackEvent(user.id,"message_sent",{modelId:model.id,provider,mode:conversation.mode,live:liveFor(provider)},conversation.id,`message:${data.id}`);
   }
+  // The reply's ID exists before the first paid call, so every reservation in this turn names it (parentRequestId).
+  // The reply row itself is still inserted only after the answer is reserved, so a refused turn leaves no empty reply.
+  const replyId = run ? run.replyId : randomUUID();
 
   // Profile + memories load in parallel with the rest (they don't depend on it).
   const personalP = loadPersonal(supabase);
@@ -164,8 +167,9 @@ export async function runChatTurn({ user, supabase, request, input }: {
   // Saved replies keep their hidden "Related" line (lib/chat/related.ts); it never goes back to a model, a summary or
   // retrieval, all of which read these rows.
   const rows = ((rawRows ?? []) as Row[]).map(withoutRelated).filter(
-    (m) => m.kind === "text" && m.status !== "error" && m.id !== run?.replyId && (m.content || m.attachment_ids?.length),
-  );
+    (m) => m.kind === "text" && m.status !== "error" && m.id !== run?.replyId && (m.content || m.attachment_ids?.length) &&
+      !(retryAfterSeq !== null && m.role === "assistant" && m.seq > retryAfterSeq), // the reply this retry replaces
+  ).map((m) => (m.id === editQuestionId ? { ...m, content } : m));
   const history: ChatTurn[] = rows.map((m) => ({ role: m.role, content: m.content }));
   const previousModel = [...rows].reverse().find(m=>m.role==='assistant')?.model_id;
   if (!retry && !run && previousModel && previousModel!==model.id) await trackEvent(user.id,"model_switched",{modelId:model.id,provider},conversation.id,`switch:${userMessageId}`);
@@ -249,7 +253,7 @@ export async function runChatTurn({ user, supabase, request, input }: {
       const searchHex = createHash("sha256").update(`web-search:${user.id}:${userMessageId}`).digest("hex").slice(0,32);
       const searchId = `${searchHex.slice(0,8)}-${searchHex.slice(8,12)}-${searchHex.slice(12,16)}-${searchHex.slice(16,20)}-${searchHex.slice(20)}`;
       const cost = Math.ceil(WEB_SEARCH.pricePerSearch * 1_000_000);
-      const r = await reserve(user.id, searchId, "web-search", "text", cost, {conversationId:conversation.id,userMessageId,provider:"tavily",operation:"search",unitCostUsdMicros:cost,apiModel:"basic",unitType:"request",units:1,costBasis:"estimated"});
+      const r = await reserve(user.id, searchId, "web-search", "text", cost, {conversationId:conversation.id,userMessageId,parentRequestId:replyId,provider:"tavily",operation:"search",unitCostUsdMicros:cost,apiModel:"basic",unitType:"request",units:1,costBasis:"estimated"});
       if (!r.ok) return json({ error: r.reason === "budget" ? "budget" : r.reason === "global_stop" ? "paused" : r.reason === "duplicate" ? "search_in_progress" : "reserve_failed", conversationId: conversation.id }, r.reason === "budget" ? 402 : r.reason === "duplicate" ? 409 : 503);
       try {
         const results = await webSearch(query, key, AbortSignal.any([request.signal,AbortSignal.timeout(20_000)]));
@@ -359,7 +363,7 @@ export async function runChatTurn({ user, supabase, request, input }: {
         for (const x of f ?? []) names.set(x.id as string, x.name as string);
       }
       summary = await updateSummary({
-        supabase, userId: user.id, conversationId: conversation.id, userMessageId, provider, apiKey,
+        supabase, userId: user.id, conversationId: conversation.id, userMessageId, parentRequestId: replyId, provider, apiKey,
         existing: conversation.summary, existingUpto: conversation.summary_upto,
         dropped: droppedRows.map((r) => ({ ...r, files: (r.attachment_ids ?? []).map((id) => names.get(id)).filter((n): n is string => Boolean(n)) })),
       });
@@ -367,7 +371,7 @@ export async function runChatTurn({ user, supabase, request, input }: {
   }
 
   const keptIds = new Set(rows.slice(rows.length-ctx.turns.length).map(r=>r.id));
-  const retrieval = live && (ctx.dropped || personal.memories.length>12) ? await retrieveRelevant({supabase,userId:user.id,conversationId:conversation.id,userMessageId,
+  const retrieval = live && (ctx.dropped || personal.memories.length>12) ? await retrieveRelevant({supabase,userId:user.id,conversationId:conversation.id,userMessageId,parentRequestId:replyId,
     enabled:Boolean(personal.profile?.memory_enabled),query:question,excluded:new Set([...keptIds,...selectedMemories.map(m=>m.id)]),memories:personal.memories,
     sources:[...(summary ? [{id:conversation.id,kind:"summary" as const,content:summary}] : []),
       ...rows.filter(r=>!keptIds.has(r.id)).reverse().map(r=>({id:r.id,kind:"message" as const,content:r.content}))]}) : {block:"",count:0};
@@ -417,7 +421,7 @@ export async function runChatTurn({ user, supabase, request, input }: {
   if (inputTokens > Math.min(model.contextTokens-model.maxOutputTokens,CONTEXT.maximumInputTokens)) {
     return json({error: videos.length ? "video_too_large" : "context_too_large",conversationId:conversation.id},413);
   }
-  const callMetadata = {conversationId:conversation.id,userMessageId,provider,operation:"chat" as const,inputEstimate:inputTokens,
+  const callMetadata = {conversationId:conversation.id,userMessageId,parentRequestId:replyId,provider,operation:"chat" as const,inputEstimate:inputTokens,
     contextTarget,historyDropped:ctx.dropped,retrievedCount:retrieval.count,
     usageContext:usageContext({userMessageId,question,turns:ctx.turns,system,
       toolTokens:runTokens+offeredToolAllowanceTokens,
@@ -444,18 +448,25 @@ export async function runChatTurn({ user, supabase, request, input }: {
     }
   }
 
+  // ---- retry/edit: only now, with the answer reserved, rewrite the question and drop the reply it replaces
+  if (editQuestionId) {
+    const { error } = await supabase.from("messages").update({ content }).eq("id", editQuestionId);
+    if (error) {
+      if (live) await settle(requestId, "released", 0, undefined, "save_failed");
+      return dbError(error, "save_failed");
+    }
+  }
+  if (retryAfterSeq !== null) await supabase.from("messages").delete().eq("conversation_id", conversation.id).eq("role", "assistant").gt("seq", retryAfterSeq);
+
   // ---- placeholder reply row (a tool run keeps adding to the same one), then stream
-  let replyId: string;
   if (run) {
-    replyId = run.replyId;
     await supabase.from("messages").update({ model_id: model.id, status: "partial" }).eq("id", replyId);
   } else {
-    const { data: replyRow } = await supabase
+    await supabase
       .from("messages")
-      .insert({ conversation_id: conversation.id, user_id: user.id, role: "assistant", content: "", model_id: model.id, status: "partial" })
+      .insert({ id: replyId, conversation_id: conversation.id, user_id: user.id, role: "assistant", content: "", model_id: model.id, status: "partial" })
       .select("id")
       .single();
-    replyId = replyRow?.id ?? randomUUID();
   }
 
   const encoder = new TextEncoder();
