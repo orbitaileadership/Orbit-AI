@@ -3,22 +3,44 @@ import { getModel, type ModelOption } from "@/config/models";
 import { chooseToolModel, orbitToolRoute } from "./tool-route";
 
 describe("orbitToolRoute (#146 PR 6)", () => {
+  // Clear intent only (review round 1): a link, an explicit ask, news/latest/today's/right now about the world, or a
+  // recent year or date with a factual question.
   it.each([
     "What happened in the news this week?",
     "Look it up: the latest synthetic library hours",
+    "Can you look this up for me?",
+    "Please search the web for synthetic library hours",
+    "Search for reviews of the synthetic campus cafe",
     "Can you search for sources on photosynthesis?",
+    "Check online whether the synthetic bookstore is open",
+    "Find me sources about synthetic biology",
+    "Find sources on the causes of the French Revolution",
     "Summarize https://example.com/synthetic-article",
+    "What's the latest news on the synthetic transit strike?",
+    "What's happening today in the synthetic city council?",
+    "Is the synthetic library open right now?",
+    "What is today's weather in London, Ontario?",
     "What is the current exchange rate?",
     "Who won the election in 2024?",
-    "Find me sources about synthetic biology",
+    "What changed in the tax rules on March 3, 2026?",
   ])("searches for %j", content => expect(orbitToolRoute({ content })).toEqual({ kind: "search", forced: false }));
 
   it.each([
     "Explain the chain rule with an example",
     "Help me outline an essay on Hamlet",
     "Check the argument in my paragraph",
+    "Check my latest draft for comma splices",
     "What does `const today = new Date()` do?",
     "Solve 3x + 4 = 19",
+    "Explain binary search",
+    "Search algorithms: compare BFS and DFS",
+    "What is electric current?",
+    "Explain current and voltage in a series circuit",
+    "Plan my week",
+    "Using my course deadlines, help me plan this week.",
+    "Help me with breaking this essay into sections",
+    "Write a 2024 word essay outline", // a year-like number with no factual question
+    "Plan my 2026 study schedule",
   ])("answers %j without searching", content => expect(orbitToolRoute({ content })).toEqual({ kind: "plain" }));
 
   it("Search the web forces a search; only a literal true counts", () => {
