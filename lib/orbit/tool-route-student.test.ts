@@ -18,3 +18,32 @@ describe("orbitToolRoute: plain study questions stay plain", () => {
     expect(orbitToolRoute({ content: "Using my course deadlines, help me plan this week." })).toEqual({ kind: "plain" });
   });
 });
+
+// Round 2: questions about the student's own notes or class, or with "right now" / "latest" / "news" used in an
+// everyday sense. None asks Orbit to search the web, so none should send words to Tavily or cost a tool turn.
+describe("orbitToolRoute round 2: own material and everyday wording stay plain", () => {
+  it.each([
+    "Can you search my notes for the Krebs cycle?",
+    "Could you search my uploaded slides for the definition of entropy?",
+    "look up the definition of entropy in my notes",
+    "I'm so stressed right now, help me study for my midterm",
+    "Explain the latest lecture slides",
+    "Write a news article for my journalism assignment",
+    "Explain the news value criteria in journalism",
+  ])("%s", (content) => {
+    expect(orbitToolRoute({ content })).toEqual({ kind: "plain" });
+  });
+
+  // Asks the brief names as real web asks still offer search.
+  it.each([
+    "Search the web for recent CRISPR studies",
+    "What's in the news today?",
+    "https://example.test/article summarize this",
+    "What's happening right now?",
+    "Who won the 2026 World Cup?",
+    "Find sources for my essay on climate change",
+    "Can you look up when the add/drop deadline is?",
+  ])("still searches: %s", (content) => {
+    expect(orbitToolRoute({ content }).kind).toBe("search");
+  });
+});

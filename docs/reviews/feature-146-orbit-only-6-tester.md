@@ -77,3 +77,61 @@ Setup: dev server on port 3006 started through the safe-env wrapper (live keys, 
 ## Test files added
 
 - `lib/orbit/tool-route-student.test.ts`
+
+## Round 2
+
+**2 bugs found** (1 major on cost and privacy, 1 minor). Tested at HEAD `8bc3e19`, 2026-12-21.
+
+Setup: dev server on port 3046, started through the safe-env wrapper (live keys, `TAVILY_API_KEY` and remote Supabase variables removed, `LIVE_MODELS=off`), local Supabase `http://127.0.0.1:54321`. Same synthetic accounts `orbitonly6-a@example.test` and `orbitonly6-b@example.test`. Headless Playwright (Chromium) at 375×812 (touch) and 1280×800, light and dark. Demo replies only: no live model call, no Tavily call. Scripts, screenshots and logs are in `/tmp/claude-0/s/782726663303/scratchpad/pr6r2/` (not committed). No redirect went to port 3000. The server was stopped afterwards.
+
+### R2-1. Asking Orbit to search your own notes, or everyday "right now" / "latest" / "news", still goes down the web search path (major, cost and privacy)
+
+- **Where:** `lib/orbit/tool-route.ts` lines 19–33 (`ASK` matches "can you search …" and "look up …" anywhere in the text, with no check for "my notes/slides"; `WORLD` matches a bare `right now`, `latest` after anything but a possessive, and any `news`). Seen in the composer's privacy line and `POST /api/orbit`, both sizes.
+- **Steps:**
+  1. Sign in as `orbitonly6-a@example.test` and open Orbit.
+  2. Type "Can you search my notes for the Krebs cycle?" (do not send yet).
+  3. The line "Search words go to Tavily. The results and your question go to Grok 4.7 (xAI)." appears.
+  4. Try the same with "look up the definition of entropy in my notes", "I'm so stressed right now, help me study for my midterm", "Explain the latest lecture slides", "Write a news article for my journalism assignment".
+- **Expected:** the round 1 decision is "clear intent only" and the brief asks that "search my notes for X" stays plain. A student asking Orbit to look through their own notes or slides isn't asking for the web, and "right now" / "latest lecture" / a journalism assignment aren't about world news.
+- **Actual:** all five show the Tavily privacy line and are sent as a one-AI tool turn (with search offered, so live it can cost the 2.6–3.2× tool-turn estimate and send words about the student's notes to Tavily, and it skips voting). The bare "search my notes for photosynthesis" does stay plain; only the polite "Can you / Could you search my …" form and "look up … in my notes" misfire.
+- **Test:** `lib/orbit/tool-route-student.test.ts`, block "round 2": 7 cases fail now. The same block checks that real web asks ("Search the web for recent CRISPR studies", "What's in the news today?", a link, "What's happening right now?", "Who won the 2026 World Cup?", "Find sources for my essay…", "Can you look up when the add/drop deadline is?") still search; those pass.
+
+### R2-2. "This answer reached its length limit." and its Continue button disappear after a reload or switching chats (minor)
+
+- **Where:** `components/orbit-chat.tsx` line 154 (`ToolPartialNote` needs `m.finishReason`) and line 611; `app/api/orbit/route.ts` GET (around line 48) selects no finish reason, and the `orbit-tools-v1` details carry none, so a reloaded message never has `finishReason`.
+- **Steps:**
+  1. Get a tool answer cut off at the length limit (demo replies never are; I faked the stream's `done` event with `status:"partial"`, `finishReason:"length"` in the browser, on a chat whose saved last reply really was partial).
+  2. The answer shows "This answer reached its length limit. Continue".
+  3. Reload, or open another chat and come back.
+- **Expected:** item 3 of this round: the live reply and the reloaded one look the same, so the student can still press Continue later (the server accepts Continue on any saved partial tool reply).
+- **Actual:** after reload the note reads "This answer didn't finish." and there is no Continue button, so the only way to continue is to type it. Shown by code reading plus the stubbed stream, since demo mode can't hit the length limit.
+
+### What passed
+
+- **Search rule (item 1):** stay plain, with no privacy line and the legacy voting stream (`path:"legacy"`): the "Plan my week" starter (sent, at 1280 light and 375 dark), "Explain binary search", "What is electric current?", "What's my latest assignment?", "Summarize my latest assignment", "quiz me on my latest notes", "search my notes for photosynthesis", "What is the current in a 5 ohm resistor…". Offer search: "Search the web for …", "What's in the news today?", a link, "What's happening right now?", "What's going on in the world?", "Who won the 2026 World Cup?", "Find sources for my essay", "Check online whether …". Round 1's `tool-route-student.test.ts` cases (5) now pass.
+- **Results once (item 2):** not visible in demo; `app/api/orbit/tools-route.test.ts` "an AI-requested search sends the numbered results to the AI exactly once" passes.
+- **Live matches reload (item 3):** "What's in the news today?" shows "Demo reply from Grok 4.7" while streaming and after, and the text after the reply is identical before and after a reload (1280 light, 375 dark). Stop mid-answer shows the chip, "This answer didn't finish." and "This tool isn't available yet." live and after reload (1280 light and dark, 375 light), not "[Incomplete answer]". A connection that drops after the first event (stubbed) shows the same chip and "This answer didn't finish." plus "The connection ended before Orbit finished. Refresh to check the saved answer before continuing."
+- **Notes (item 4):** demo mode shows "This tool isn't available yet." on an automatically routed search question (round 1 bug 3 is gone), and the `done` event says `search:"unavailable"`. "Orbit answered without searching the web." can't appear in demo (it needs a live AI that declines to search); `components/orbit-search.test.tsx` covers the text.
+- **Targets and focus (item 5):** chip × 44×44, "Open Usage" 99×44, Continue 84×44 at both sizes. Turning search off with the keyboard (focus ×, Enter) leaves focus on the "Message Orbit" box (1280 light/dark, 375 light). Round 1 bug 4 is gone.
+- **Continue (item 6):** with "Search the web" turned on, Continue sent `{content, thinkingLevel, startQuiz:false, conversationId, continueReply:true}` with no `web`, and the reply came from the same AI (`xai-default`, `orbit:true`, one-AI tool path, no `decision` or ballots). `done` had no `search` field, so no search was offered. Continue on a chat whose last reply is complete, or on a voting (legacy) chat, is refused with 400 `bad_request`. Tested at 1280 light/dark and 375 light.
+- **Failures:** stubbed responses, message kept in the box each time: 402 budget, "You've used your AI allowance for now. Open Usage" (opens Settings → Usage); 401, "Please sign in again."; 503, "That tool isn't available right now."; 409, "Another Orbit turn is running on your account. Wait for it to finish."; 429, "Please wait a minute before starting another turn."; 500, "Orbit could not start this turn (orbit_failed). Your message was not sent; try again." Offline: "You're offline or the connection dropped. Your message wasn't sent. Try again.", and sending again once online worked (1280 light, 375 dark).
+- **Mistakes:** double-clicking Send added one answer. Emoji and accents went through. A 24,000-character search question got "This request is too large for Orbit's context limit. Split it into smaller parts." and the text was kept.
+- **Signed out:** `GET /api/orbit?tools=search`, `GET /api/orbit?conversationId=…`, `POST /api/orbit` (plain, continueReply, run), `GET` and `DELETE /api/conversations/<id>` all returned 401 `not_signed_in`. `/` and `/?chat=<A's id>` show the public landing page, with none of A's chat.
+- **Second account:** B, using A's conversation and reply IDs: `GET /api/orbit?conversationId`, `POST` continueReply, a search question, a plain question, `web:true`, and `GET`/`PATCH`/`DELETE /api/conversations/<id>` all returned 404 `not_found`. A `run` with an empty step list got 400 before any lookup. Opening `/?chat=<A's id>` as B showed none of A's text.
+- **Layout:** no horizontal scrolling at 375 or 1280. No text under 4.5:1 in the Orbit chat in light (1280) or dark (375) after the failure runs.
+- **Four chats:** ChatGPT, Claude, Gemini and Grok each sent, regenerated (`retry:true`) and edited (`edit:true`) with 200 demo replies at 1280 and 375, as in round 1.
+- **Tests:** `safe-env.sh npx vitest run lib/orbit app/api/orbit lib/chat components/orbit-search.test.tsx app/api/chat`: 37 files, 657 passed, 7 failed (the round 2 cases above, bug R2-1).
+
+### Note (not counted)
+
+- Continue puts "Continue your previous reply from where it stopped, without repeating the completed parts." in the chat as if the student typed it. It reads oddly, but it's honest about what was sent.
+
+### Not checked in round 2
+
+- Anything with real search results (source cards, `[W#]` chips, Related questions, AI-requested search rounds, cost limits, "Orbit answered without searching the web." on screen): needs live models and Tavily, not allowed.
+- A real length-limit cut: demo replies never hit it; Continue was reached through a stubbed stream.
+- Real low or empty allowance: stubbed only, as in round 1.
+
+### Test files changed
+
+- `lib/orbit/tool-route-student.test.ts` (round 2 block added: 7 failing plain cases for R2-1, 7 passing search cases)
