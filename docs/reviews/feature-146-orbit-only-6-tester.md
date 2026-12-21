@@ -480,3 +480,33 @@ Setup: dev server on port 3049 through the safe-env wrapper (live keys, `TAVILY_
 ### Test files changed
 
 - None in round 9.
+
+## Round 10 (HEAD 177446b: the one-message search is tied to the exact text it was accepted for)
+
+No bugs found.
+
+Setup: dev server on port 3046 through the safe-env wrapper (live keys, `TAVILY_API_KEY` and remote Supabase variables removed, `LIVE_MODELS=off`), local Supabase, synthetic account `orbitonly6-a@example.test`. Headless Playwright (Chromium) at 375×812 (touch) and 1280×800, light and dark. Demo replies only: no live model call, no Tavily call. Scripts, logs and screenshots are in `/tmp/claude-0/s/782726663303/scratchpad/pr6r10/` (not committed). No redirect went to port 3000. The server was stopped afterwards.
+
+### What passed (375 light, 375 dark, 1280 light, 1280 dark)
+
+- **Item 1 (select all + paste):** accept on "google the boiling point of ethanol", Ctrl/Cmd+A, paste the essay: "Search the web: this message" chip and the Tavily line are gone at once, no suggestion (essay isn't a search), focus stays in "Message Orbit" (`shots/1-pasted-*.png`). Send → request has no `web`, `path:"legacy"`.
+- **Item 2 (type over):** accept, select all, first key "F": chip and Tavily line gone after that one key; send "Fix my essay r10" → no `web`, legacy.
+- **Item 3 (type more):** accept, End, type " at sea level please r10": chip and Tavily line stay; send → `web:true` once on the tool path (`xai-default`), chip gone; "Explain that more simply" → no `web`, legacy. Also: accepting with a trailing space ("…ethanol ") then typing "in kelvin" keeps the chip (the stored text is trimmed).
+- **Item 4 (cut short):** accept, Backspace: chip gone after the first Backspace (and still gone after 2 and 3); the suggestion button comes back because the shorter text still reads as a search. Retyping the same three letters doesn't bring the chip back (the student must accept again); send → no `web`, legacy. Typing at the start ("please google…") also clears it. Both are the conservative reading of the rule.
+- **Item 5 (failed send):** stubbed 503 after accepting: "Orbit could not start this turn. Your message was not sent; try again.", text and chip kept; Send → exactly one more POST, `web:true` tool turn, chip gone; "thanks" → plain legacy. Offline after accepting: "You’re offline or the connection dropped. Your message wasn’t sent. Try again.", text and chip kept (`shots/5-offline-*.png`); Send once online → one POST with `web:true`, chip gone. Offline fail, then typing " for chem" at the end, then Send online → chip kept through the edit, `web:true` once.
+- **Item 6:** focus stays in "Message Orbit" after accepting, pasting, typing over and each Backspace. No horizontal scrolling at any size, including a long unbroken string with accents and emoji under the chip (`shots/6-long-*.png`); the chip's remove button is 44×44. No page errors. Smoke (1280 dark, 375 light): plain Orbit send → 200 `path:"legacy"`, done; Tools → Search the web → chip, send `web:true` on the tool path, chip still on; ChatGPT send with "ñ" → `/api/chat` 200 complete demo reply.
+- **Tests:** `safe-env.sh npx vitest run components/orbit-search.test.tsx lib/orbit app/api/orbit`: 24 files, 688 passed, 0 failed.
+
+### Notes (not counted)
+
+- As in round 9: after clicking Send, focus is not back in "Message Orbit" (on Send after an offline failure, nowhere after a success or a 503). Same on `main`.
+
+### Not checked in round 10
+
+- Live search, real Tavily results and real cost: need live models and Tavily, not allowed.
+- A real phone keyboard, long-press Select all and the OS paste menu; Ctrl+A and `insertText` in touch-emulated Chromium stood in for them.
+- Prepare retry and course launch clearing in the browser (not reachable with demo replies); unit-tested only.
+
+### Test files changed
+
+- None in round 10.
