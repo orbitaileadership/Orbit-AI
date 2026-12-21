@@ -29,6 +29,11 @@ describe("orbitToolRoute (#146 PR 6)", () => {
     "Find sources for my essay on climate change",
     "What are the latest synthetic transit updates?",
     "Who is the synthetic prime minister right now?",
+    // Review round 3: an explicit web word, or a link, wins over the study-context guard; "of course" isn't a course.
+    "Of course, what's the latest news on the synthetic transit strike?",
+    "Search my notes online for more chain rule examples",
+    "google my professor's research paper",
+    "Summarize https://example.test/article for my class",
   ])("searches for %j", content => expect(orbitToolRoute({ content })).toEqual({ kind: "search", forced: false }));
 
   it.each([
@@ -57,6 +62,10 @@ describe("orbitToolRoute (#146 PR 6)", () => {
     "Explain the news value criteria in journalism",
     "Look it up in my notes",
     "Review the latest quiz results",
+    // Review round 3 (tester R3-1): the study-context guard beats "right now", "latest" and dates.
+    "Who's in my study group right now?",
+    "What's the latest on my assignment grades?",
+    "Is the exam on March 3, 2026?",
   ])("answers %j without searching", content => expect(orbitToolRoute({ content })).toEqual({ kind: "plain" }));
 
   it("Search the web forces a search; only a literal true counts", () => {
