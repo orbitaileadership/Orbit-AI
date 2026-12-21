@@ -98,3 +98,80 @@ loop may skip it, and the reviewer won't block on a missing tester report.
 ## Rounds
 
 <!-- Append each round: date, commit SHA, verdict, problems, checks run. -->
+
+### Round 1 — 2026-12-21 — commit 8785c0c (base origin/main 824c0d8)
+
+**Verdict: PASS — HUMAN REVIEW REQUIRED** (`.github/workflows/feature-channels.yml`, `scripts/feature-channels.mjs`:
+a workflow holding `SLACK_BOT_TOKEN` gains a new event that carries GitHub comment text into Slack and mentions
+Noah and Jake). Label `needs-human`, no auto-merge; Noah or Jake approves.
+
+**Scope.** `git diff --stat origin/main...HEAD`: the workflow, `scripts/feature-channels.mjs`, its test file,
+`AGENTS.md` (one line) and this review file. No harness, sample event file, log, dependency or new env name. Met.
+
+**Checklist**
+
+1. Met. `OWNER_QUESTION` is one exported HTML-comment constant; `isOwnerQuestion` compares the trimmed first
+   non-blank line (CRLF and leading whitespace tolerated). Test "counts the marker only as the first non-blank line"
+   covers line 3, `> ` quote, bold heading and null.
+2. Met. `run: owner questions` "posts one message to the saved channel…": exactly one Slack call, to `CFEAT`.
+3. Met. Mentions are built from `SLACK_FEATURE_MEMBERS`, filtered by `^U[A-Z0-9]+$`; title via `oneLine`, issue
+   link, comment link, marker removed. Test asserts exactly two `<@`, invalid IDs dropped.
+4. Met. 20 lines / 1,500 characters, then `> …` and "Full question on GitHub". Capping happens before escaping, so
+   no entity is cut; worst case after escaping stays far under Slack's limit.
+5. Met. Excerpt goes through the existing `slackEscape` (no new escaper); every listed token arrives escaped, no
+   `<!` survives, exactly two `<@`. The existing `post()` sends `unfurl_links: false`, `unfurl_media: false` and
+   no `link_names`; the run test asserts all three.
+6. Met. `trustedAuthor` needs `user.type === "User"` and OWNER/MEMBER/COLLABORATOR. Tests for NONE, CONTRIBUTOR,
+   `github-actions[bot]`, and an OWNER-associated `vercel[bot]` make zero Slack calls and log "skipped".
+7. Met. Event `issue.pull_request` skips; then the issue is re-fetched and label, state and `pull_request` are
+   re-checked. Tests for each make zero Slack calls and assert the fetch happened.
+8. Met. No-marker and `edited` tests make zero Slack calls.
+9. Met. Reuses `c.savedChannel` / `channelFromComments` (github-actions only); forged-marker test posts to the real
+   channel.
+10. Met. `ok: false` rejects with `CFEAT failed: not_in_channel`, one `chat.postMessage` call; missing channel
+    throws "no saved Slack channel" with zero Slack calls. No retry loop (`cancel-in-progress: false`, no re-run).
+11. Met. Every new `console.log`/`throw` uses only comment ID, issue number, channel ID, action and Slack error.
+    Tests spy on `console.log`/`console.error` and error messages for a distinctive body string.
+12. Met. `issue_comment` runs the default-branch workflow file; checkout stays `ref: main`,
+    `persist-credentials: false`; header comment added. The body appears only in the job-level `if:`
+    (`contains(github.event.comment.body, …)`), which is evaluated by the runner service, never in a `run:` step;
+    the script reads it from `GITHUB_EVENT_PATH`.
+13. Met. Parsed the YAML (Python `yaml.safe_load`): the `if:` is a valid expression; `contains` on the body is a
+    substring test (case-insensitive, a superset of the script's exact check), `issue.labels.*.name` is an array
+    filter so `contains` is an exact element match, and the job also requires `user.type == 'User'` and a trusted
+    `author_association` via `fromJSON`. Unrelated comments start a run whose job is skipped, so no secret is
+    issued. The `issues` branch is unconditional as before and the `pull_request` branch keeps the same-repo check.
+14. Met. Group is `feature-channels-comment-<comment id>` for `issue_comment`, so a question never shares a group
+    with issue or PR runs. This also stops the many skipped comment runs on PRs from displacing a pending
+    `pull_request` run for the same number. For other events the expression falls through to the old value.
+15. Met. `permissions:` unchanged.
+16. Met. Single-hunk AGENTS.md edit; marker string matches the constant; "Agents never post to Slack themselves"
+    is untouched and still true.
+17. Met. The test diff has no removed lines apart from the import line extended additively; all 44 tests in the
+    file pass. `run()` dispatch for `issues` and `pull_request` is unchanged.
+18. Met. Results below.
+19. Met (see Scope).
+20. Not verifiable here: needs a real Slack post after merge. Must be recorded in the handoff "Next action" as
+    **awaiting validation**.
+
+**Safeguards.** Token stays in secrets and is issued only to qualifying runs (met). No comment text in logs (met).
+Trusted-author and bot-only channel marker checks stand in for ownership (met). Billing, models, citations,
+payments, `config/`: not touched. Agents still never post to Slack (met).
+
+**Student tester.** Skipped by agreement in round 0 (no UI); not blocking.
+
+**Problems.** None blocking. Suggestions, not required:
+- `scripts/feature-channels.mjs:158` — `text.slice(0, 1500)` can split a surrogate pair (emoji) at the cut —
+  cosmetic only; `Array.from(text).slice(...)` would avoid it if anyone cares.
+- `.github/workflows/feature-channels.yml:20` — every issue or PR comment in the repo now creates a (skipped) run
+  in the Actions tab. Expected and harmless; mention it in the PR description so Noah and Jake aren't surprised.
+- Handoff must note the gap for standalone sessions without a feature channel (out of scope, per round 0).
+
+**Checks run by the reviewer** (provider, Supabase and Slack variables unset, `LIVE_MODELS=off`, no Slack call):
+- `npx vitest run scripts/feature-channels.test.mjs`: 1 file, 44 tests passed.
+- `npm run lint`: exit 0.
+- `npm run typecheck`: exit 0.
+- `npm test`: 215 files, 2568 tests passed.
+- `npm run build`: exit 0.
+
+HUMAN REVIEW REQUIRED: `.github/workflows/feature-channels.yml`, `scripts/feature-channels.mjs`.
