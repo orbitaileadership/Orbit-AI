@@ -1,6 +1,6 @@
 # Feature #145 PR 3 review: plugin and connector privacy and fixes
 
-Verdict: CHANGES_REQUESTED (round 1, 2026-12-21, `c2c860e`).
+Verdict: PASS (round 2, 2026-12-21, `ffc9f30`).
 
 ## Goal
 
@@ -135,3 +135,52 @@ Checklist status at `c2c860e`:
 Safeguards: server-side secrets met (only removes the student's own browser tokens); no content in logs met; ownership/RLS unchanged on the server and strengthened in the browser; eligibility/waitlist unchanged; reserve → call → reconcile, model substitution, citations, payments, config: not touched; no live model calls.
 
 Human review: the diff touches none of `lib/auth`, `proxy.ts`, `app/login`, `app/signup`, `app/auth`, `lib/billing`, `config/economics.ts`, `supabase/migrations`, and makes no paid calls. No HUMAN REVIEW REQUIRED for this round; classification stays **safe**.
+
+Round 2 — 2026-12-21, commit `ffc9f30` (round 2 commit `99aabee`, round 3 commit `ffc9f30`, merge of origin/main `8f471f2` in `e200f6b`; diff checked with `git diff origin/main...HEAD`): **PASS**.
+
+Checks the reviewer ran on `ffc9f30`. Each one was run with every provider key and the Supabase variables unset, and `LIVE_MODELS=off`:
+- `npm run lint`: pass. `npm run typecheck`: pass. `npm run build`: pass.
+- `npx vitest run`: 46 failed | 1562 passed | 8 expected fail (1616), all 46 in `app/api/orbit/route.test.ts`.
+  - Cause: this container also exports `ORBIT_ADAPTIVE_ENABLED=on`. The same run with `ORBIT_ADAPTIVE_ENABLED` also unset gives **160/160 files, 1608 passed | 8 expected fail, 0 failed**.
+  - CI (`feedback-checks.yml`, which runs `npm test`) passed on main's last PRs. An open PR, "Pin ORBIT_ADAPTIVE_ENABLED off in Orbit route tests", addresses the container case.
+  - Not caused by this branch.
+- Expected fails: 9 on main before PR 3, now 8 (PLUGINS-6 flipped). No new `it.skip`/`it.fails`.
+- Protected paths (`app/login lib/auth proxy.ts app/signup app/auth supabase lib/billing config/economics.ts package.json package-lock.json AGENTS.md`): no diff against origin/main.
+- The diff has no `console.`, tokens or real emails in code or tests.
+
+Round 1 problems:
+1. Double Create skill — fixed. `useSheetSave` (`components/plugins-page.tsx`) uses a `running` ref and a `busy` state, and the submit button has `disabled={busy || …}`. Tester round 3: a double Create plus Enter gives 1 PUT and 1 skill.
+2. Double sheet actions — fixed. Every sheet button and toggle is `disabled={busy}` and guarded by the ref. Tester: 1 PUT each, and a double-click on Uninstall keeps the sheet open.
+3. Zotero "+" and the pop-up failure path — fixed. A `pending` prop hands the row install's result to the sheet, which reports it. The tester ran Zotero (500, abort, offline, slow). The GitHub/pop-up catch path was not run in the harness, which has no sign-in configured. By reading, it uses the same `setPending(saved)`. Awaiting staging.
+4. "connected" toast after a failed install — fixed (`onConnected` toasts only when `ok`).
+5. Focus after a failed save — fixed. The alert has `tabIndex={-1}` and is focused when `failed` is set. The tester confirmed this after every failure.
+6. Tester report — committed in `99aabee`. Round 3 is in the working tree, uncommitted. **The updater must commit it with this file.**
+
+New in rounds 2 and 3, reviewed:
+- Sheets ignore Escape and backdrop clicks while saving; ✕ still closes. A save that fails after ✕ toasts `SAVE_FAILED` (`mounted` ref). Three quick Escapes still close the sheet, because Chrome doesn't let a page cancel repeated Escapes. The failure is still toasted, so this is acceptable.
+- `SignOutButton` (`components/sign-out-form.tsx`) shows "Signing out…" with `aria-disabled` and `aria-busy`, and ignores clicks while pending. One sign-out call per click, double click or Enter spam. Contrast while pending: 6.05:1 or higher in light and dark. Used by the account menu (new `icon` prop), Settings and the waitlist.
+- Checked by reading: the `pending` prop is cleared on every sheet close (`onClose`). `onTry` leaves the Plugins page, which unmounts it, so a stale `pending` can't reach another sheet.
+
+Checklist at `ffc9f30`:
+- Items 1–10 and 12–19 are met, with the evidence from round 1 plus the fixes above. Item 19 is met with the `ORBIT_ADAPTIVE_ENABLED` note.
+- Item 11 (PLUGINS-3) stays open, not reproduced, with no guessed fix. Accepted.
+- Item 20: due at loop step 6. The PR description must say:
+  - `Part of #145`;
+  - PLUGINS-1, 2, 4 and 6 are fixed, and PLUGINS-3 stays open (not reproduced);
+  - students reconnect apps and the folder once (decision 2);
+  - a second open tab keeps in-memory Google tokens until it reloads;
+  - every item awaiting staging.
+
+Awaiting staging (not verifiable here):
+- the real two-account switch;
+- the real sign-out redirect through `clearingFirst`;
+- the waitlist sign-out with a real session;
+- the composer toggle's failure line;
+- real third-party sign-ins and the folder handle;
+- the GitHub/pop-up failed-sign-in path;
+- Android Back for PLUGINS-3;
+- a stale second tab.
+
+Safeguards: unchanged from round 1. Every one is met or not touched. No billable or live model calls.
+
+Human review: the diff touches none of `lib/auth`, `proxy.ts`, `app/login`, `app/signup`, `app/auth`, `lib/billing`, `config/economics.ts` or `supabase/migrations`, and makes no paid calls. No HUMAN REVIEW REQUIRED. Classification: **safe**, so it goes to auto-merge once required checks pass.

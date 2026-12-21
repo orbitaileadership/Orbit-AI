@@ -65,6 +65,33 @@ Minor note, not a regression from main: after a successful keyboard Install, or 
 
 Harness: /tmp/claude-0/s/050387677479/scratchpad/tester/ (`round2.mjs`, `uninst2.mjs`, `r2misc.mjs`, `waitlist.mjs`), outside the repo.
 
+## Round 3 (student-tester, commit ffc9f30)
+
+Same harness and rules as round 2 (real Tailwind, headed Chrome, 375×812 and 1280×800, provider and Supabase variables unset, `LIVE_MODELS=off`, no dev server or database).
+
+Result: no bugs found. Round 2's bugs A and B are fixed.
+
+- **Bug A: fixed.** Double-click Uninstall with a slow failing save (two real mouse clicks 60 ms apart, and a Playwright double click): 1 PUT, the sheet stays open, the alert shows and takes focus, and Wikipedia stays installed. After the save, a backdrop click closes the sheet again.
+- **✕ during a slow failing save:** for plugin Uninstall, plugin Install, Create skill and Delete skill, the sheet closes, then the "Couldn't save that change…" toast appears, after 1 PUT.
+- **Escape during a save:** one Escape is ignored, a backdrop click is ignored, and once the save ends Escape closes the sheet and it reopens. Three Escapes in a row do close the sheet. That is Chrome's own rule: a repeated Escape with no click in between can't be cancelled, the same as `course-hub.tsx` notes. The result is still reported: on a failure the toast appears; on success nothing is lost. Not a bug.
+- **Bug B: fixed.** Waitlist `SignOutForm`, account menu and Settings, in light and dark: "Signing out…" with `aria-disabled` and `aria-busy`, not `disabled`, at opacity 1. Contrast while pending, off hover:
+
+  | Button | Light | Dark |
+  |---|---|---|
+  | Waitlist | 6.05:1 | 7.54:1 |
+  | Account menu | 17.37:1 | 16.33:1 |
+  | Settings | 18.64:1 | 17.95:1 |
+
+  A click, a double click and five quick Enters each give exactly 1 sign-out call.
+- **Regression pass: pass.**
+  - A failed row "+" install shows the toast and rolls back.
+  - A failed sheet Install shows the alert with focus on it.
+  - A double Create skill plus Enter gives 1 PUT and 1 skill.
+  - A→B tagged and untagged: nothing of A's shown or kept, 0 PUTs. A→A is kept.
+  - Vitest (browser-data, plugins/state, plugins/read, extensions): 40/40.
+
+Harness scripts: /tmp/claude-0/s/050387677479/scratchpad/tester/round3.mjs and r3signout.mjs, outside the repo.
+
 ## Awaiting validation
 
 These need a real signed-in server (staging) and were not checked here:
