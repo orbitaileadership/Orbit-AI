@@ -136,3 +136,28 @@ Problems (most serious first). Recorded feature-session decisions are items 1–
 Not blocking, noted for Noah and Jake: the faded provider logos in `OrbitBackdrop` behind the hero predate this PR; Orbit answering in the app couldn't be shown locally because `safe-env.sh` unsets `ORBIT_MODE_ENABLED`, so the "Ask Orbit" claims were checked against code only.
 
 Human review: none required by this round's diff (no auth, sign-up, billing, migration or paid-call file). If the fix for problem 3 edits `lib/auth` rather than importing from it, that is HUMAN REVIEW REQUIRED.
+
+### Round 2 — 2026-12-21 — commit 4b5e52d — PASS
+
+Reviewed `git diff origin/main...HEAD` (origin/main and local main both at `8ae4ec3`), and the fix commit `636daac` on its own (`git diff 559b2a4..636daac`). 9 files: `app/globals.css` (one rule), `components/landing-page.tsx`, `components/landing-page.test.tsx`, `components/pricing.tsx`, `docs/PUBLIC_LANDING.md`, the handoff, this review, the tester report and the PR description. All in scope; no harness, screenshot, script, log or dependency. Nothing under `lib/auth`, `config/`, `app/login`, `app/signup`, `components/auth-ui.tsx`, `proxy.ts`, `lib/billing` or `supabase/migrations` is in the diff (`git diff --stat` grep empty). `landing-page.tsx` only imports `schoolEmailsOnly` from `lib/auth/eligibility.ts`; it is a server component (no `"use client"`) and the client `Pricing` part doesn't import it, so the env read and the school-domain list stay server-side.
+
+Checks run by the reviewer (via `safe-env.sh`, live models off): `npm run lint` passed; `npm run typecheck` passed; `npm test` 159 files passed, 1,594 tests passed, 9 expected failures (#145); `npm run build` passed. Diff grep: no raw hex, `rgb()` or palette colours added; no hard-coded prices.
+
+Round 1 problems:
+1. Fixed: home logo and Privacy/Terms/Contact links use `inline-flex min-h-11 items-center` (`landing-page.tsx:70`, `:125`); test asserts the class; tester measured 44px tall at both sizes.
+2. Fixed: `app/globals.css:575` adds `animation-delay: 0s !important` to the `data-motion="reduced"` rule; test reads the CSS; tester saw no hidden frame painted.
+3. Fixed: the email line follows `schoolEmailsOnly()` and is true in both modes (checked against `isAllowedEmail` in `lib/auth/eligibility.ts`, and the tester signed up in both modes with synthetic `example.test`/`example.edu` addresses); tests render both modes with the env stubbed.
+4. Fixed: "For students" badge removed; test asserts it's absent.
+5. Fixed: intro says prices in CAD and usage in USD; trial line "US$3 of AI usage in total" from `ECONOMICS.trialAllowanceUsdMicros`; tested.
+6. Fixed: exchange-rate line in plain words with the amount from config; "Access is subject to availability" appears once (test counts it).
+7. Fixed: handoff records the decisions, the PR 11 leftovers and the product question for Jake.
+8. PR description now exists (`docs/reviews/feature-146-orbit-only-5-pr.md`).
+
+Checklist: items 1–22 met. Items 8, 9, 11 and 20, open in round 1, are now met (evidence above and tester round 2). Tester round 2 at `636daac` found no bugs. Safeguards: met as in round 1, including the truthful-copy one for the email line.
+
+Suggestions, not blocking (for the updater at step 6):
+- `docs/handoffs/2026-12-19-orbit-only.md` PR 5 section: the status ("awaiting tester retest and reviewer round 2") and "Not yet verified: phone and desktop browser checks…" are now out of date; update them with tester round 2 and this PASS.
+- `docs/reviews/feature-146-orbit-only-5-pr.md`: fill in the check results and the reviewer verdict placeholders.
+- Tester note for PR 11 (not this PR): with `SCHOOL_EMAILS_ONLY=on`, `/signup` → Other school doesn't say a school email is needed until the student is refused (`app/signup/registration-form.tsx`).
+
+Human review: none required. No auth, sign-up, eligibility, billing, migration or paid-call file is changed; the import from `lib/auth/eligibility.ts` is read-only. Safe change: auto-merge after required checks. The public wording and price framing remain a product sign-off for Noah and Jake, not a code-review gate.
