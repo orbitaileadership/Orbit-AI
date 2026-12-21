@@ -1,7 +1,7 @@
 # Task handoff — Orbit-only app (#146)
 
 - Date / owner: updated December 21, 2026 / Noah (feature session builds it)
-- Status: PR 1 (plan) merged as #149, PR 2 (new look) merged as #150. PR 3 (Orbit by default, simpler chat screen) on `feature/146-orbit-only-3`: reviewer round 1 asked for 6 fixes, all made and merged with main (#151); waiting for the tester's retest and reviewer round 2. PRs 4a–11 not started
+- Status: PR 1 (plan) merged as #149, PR 2 (new look) merged as #150. PR 3 (Orbit by default, simpler chat screen) on `feature/146-orbit-only-3`: reviewer round 1 asked for 6 fixes, all made; reviewer round 2 confirmed them and asked for 2 more (message box below the screen on short phones with a long course name, and a long word widening the page), both made and merged with main (#154, PR 5); waiting for the tester's retest and reviewer round 3. PR 5 merged as #154; see #146 for the other PRs
 - Task and acceptance criteria: issue #146. Checklists: [PR 1](../reviews/feature-146-orbit-only-1.md), [PR 2](../reviews/feature-146-orbit-only-2.md), [PR 3](../reviews/feature-146-orbit-only-3.md)
 - Repository / branch / exact commit or PR: PR 3 is `feature/146-orbit-only-3`, not pushed yet. PR 2 was `feature/146-orbit-only-2` (reviewed at `d85c629`). Find either with `gh pr list --head <branch> --state all`
 - Working tree: clean after this commit
@@ -20,7 +20,7 @@
   - Plan: costs are estimates. Answer quality with tools, real costs, the Google key and the Wolfram price are untested
 - Rollback/recovery: revert the PR. No data is affected
 - Next action and owner:
-  - Feature session: tester retests PR 3's six fixes, then reviewer round 2, then open the PR
+  - Feature session: tester retests PR 3's round 2 fixes at 375×600, 375×667, 375×812 and 1280×800, then reviewer round 3, then open the PR
   - #145 (student audit): signed in, `/chat` is a 404, because the app lives at `/` and `/chat` only redirects when signed out. Pre-existing, not PR 3; found by PR 3's tester
   - Noah: answer section 14 of the plan. Item 5 is needed before PR 6 is approved, the rest before PR 10
   - Later, outside feature PRs: add the approved plan and the 16px minimum to `docs/CURRENT_STATE.md` and `docs/DECISIONS.md`
@@ -58,11 +58,16 @@ PR 3 review round 1 fixes (feature session, following the reviewer's decisions; 
 6. Choosing a course in Orbit's sidebar keeps the attached files (Orbit uploads aren't tied to a course). New chat and opening a saved chat still clear them, and choosing a course still clears typed text, as before.
 - Also: the course row and thinking text in the Tools menu are marked as static text for screen readers, Remove is labelled with the course name, and the thinking label uses a unique id.
 
+PR 3 review round 2 fixes (feature session, following the reviewer's decisions; Noah or Jake can overrule):
+
+1. On screens under 704 px tall (for example 375×600 and 375×667) the empty screen hides the Orbit graphic and tightens its margins, so the message box, Tools, Send and the disclosure line stay on screen with a long course name. Taller screens (375×812, 1280×800) look as before. Opening Tools moves focus to Add files without scrolling the page (`focus({ preventScroll: true })`), so the menu's measured place still fits.
+2. The student's message bubble breaks one long word (`wrap-anywhere`, `USER_BUBBLE_CLASS` in `components/orbit-chat.tsx`), so a course item title with no spaces no longer makes the page wider than a phone. This was pre-existing, a #145-type find by the PR 4a tester, and is fixed in PR 3 under checklist 13.
+
 ## Left for later
 
 | Item | Where |
 |---|---|
-| Layout clean-up, "Failed to fetch" message, send error off screen on short phones | PR 3 (fixed, round 1 changes made; waiting for retest and review) |
+| Layout clean-up, "Failed to fetch" message, send error off screen on short phones, message box off screen on short phones, long word widening the page | PR 3 (fixed in rounds 1 and 2; waiting for retest and review round 3) |
 | File chip says "Indexing…" while a file is read (shared by all chats) | PR 10 |
 | Signed-in `/chat` is a 404 (app lives at `/`) | #145 |
 | Phone month view shows two letters per event, green course colours | PR 4 |
@@ -71,6 +76,13 @@ PR 3 review round 1 fixes (feature session, following the reviewer's decisions; 
 | Chat "…" menu cut off in the sidebar | #145, CHAT-3 |
 
 ## Checks
+
+PR 3, round 2 fixes, run locally on December 21, 2026 after merging main (#154), live models off:
+
+- `npm run lint`, `npm run typecheck`, `npm run build`: passed
+- `npm test`: 165 files, 1,645 tests passed, 8 expected failures from #145's bug audit
+- Tester: retest of round 2 fixes pending
+- Reviewer: changes requested in round 2 (2 items, both fixed); round 3 pending
 
 PR 3, round 1 fixes, run locally on December 21, 2026 after merging main (#151), live models off:
 

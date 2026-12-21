@@ -88,7 +88,7 @@ export function OrbitTools(p: {
   useEffect(() => { if (p.disabled) setOpen(false); }, [p.disabled]); // eslint-disable-line react-hooks/set-state-in-effect
   useEffect(() => {
     if (!open) return;
-    items()[0]?.focus();
+    items()[0]?.focus({ preventScroll: true }); // don't scroll the page after the menu was measured and placed
     const onDown = (e: PointerEvent) => { if (!root.current?.contains(e.target as Node)) setOpen(false); };
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); close(true); } };
     const onFocus = (e: FocusEvent) => { if (e.target instanceof Node && !root.current?.contains(e.target)) setOpen(false); };

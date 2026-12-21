@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_THINKING_LEVEL } from "@/config/thinking";
-import { DISCLOSURE, FILE_NOT_TEXT_TEXT, FILE_STILL_READING_TEXT, NOT_ENABLED_TEXT, OFFLINE_TEXT, OrbitChat, OrbitSendError, SUBTITLE, orbitFailureText, orbitRequestBody } from "./orbit-chat";
+import { DISCLOSURE, FILE_NOT_TEXT_TEXT, FILE_STILL_READING_TEXT, NOT_ENABLED_TEXT, OFFLINE_TEXT, OrbitChat, OrbitSendError, SUBTITLE, USER_BUBBLE_CLASS, orbitFailureText, orbitRequestBody } from "./orbit-chat";
 
 const state = { responded: false, accepted: false, completed: false, aborted: false };
 
@@ -20,6 +20,10 @@ describe("Orbit's simplified screen (#146 PR 3)", () => {
     expect(html).not.toContain("Attach documents");
     expect(html).not.toContain("Orbit thinking level");
     expect(html).not.toContain("Orbit routing");
+  });
+
+  it("breaks a long unbroken word inside the student's message bubble", () => {
+    expect(USER_BUBBLE_CLASS.split(" ")).toEqual(expect.arrayContaining(["wrap-anywhere", "min-w-0", "max-w-[85%]"]));
   });
 
   it("drops the long notes and keeps the short disclosure line word for word", () => {
