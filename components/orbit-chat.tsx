@@ -171,9 +171,13 @@ export function acceptSearchSuggestion(setSearchOnce: (text: string | null) => v
   setSearchOnce(text.trim());
   messageBox?.focus();
 }
-/** Pure: whether a send carries web: true. Search the web (standing) or an accepted suggestion (this message); never a quiz start or Continue. */
-export function searchForSend(i: { searchOn: boolean; searchOnce: boolean; quizStart: boolean; continueReply: boolean }): boolean {
-  return (i.searchOn || i.searchOnce) && !i.quizStart && !i.continueReply;
+/**
+ * Pure: whether a send carries web: true. Search the web (standing) or an accepted suggestion (this message); never a
+ * quiz start or Continue. Review round 5: a tapped Related question (related) isn't the typed text the suggestion was
+ * accepted for, so only the standing Search the web applies to it.
+ */
+export function searchForSend(i: { searchOn: boolean; searchOnce: boolean; quizStart: boolean; continueReply: boolean; related?: boolean }): boolean {
+  return (i.searchOn || (i.searchOnce && !i.related)) && !i.quizStart && !i.continueReply;
 }
 /**
  * Pure: the one-message search after a send. Cleared once the server accepted a turn that carried it, so the next
@@ -475,10 +479,11 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
     const patch=(change:Partial<Message>)=>setMessages(prev=>prev.map(m=>m.id===localReply||m.id===serverReply?{...m,...change}:m));
     const firstQuizTurn=Boolean(active&&quizReadyIds.has(active));
     const continueReply=Boolean(opts?.continueReply&&active);
-    const web=searchForSend({searchOn,searchOnce:searchOnce!==null,quizStart:firstQuizTurn,continueReply});let toolPath=false;
+    const related=asked!==undefined; // a Related question (or Continue) is not the typed text a one-message search belongs to
+    const web=searchForSend({searchOn,searchOnce:searchOnce!==null,quizStart:firstQuizTurn,continueReply,related});let toolPath=false;
     setPhase(startingPhase({web,live:usage?.live}));
     // Once the server accepts the turn, an accepted suggestion has been used: the next message is plain again.
-    const acceptTurn=()=>{accepted=true;setSearchOnce(prev=>searchOnceAfterSend(prev,{carriedWeb:web,accepted:true}));};
+    const acceptTurn=()=>{accepted=true;setSearchOnce(prev=>searchOnceAfterSend(prev,{carriedWeb:web&&!related,accepted:true}));};
     try {
       let text="";
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- each server event is checked field by field

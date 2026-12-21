@@ -228,3 +228,22 @@ describe("tester R8-1, R9-1: the one-message search belongs to the exact text it
     expect(searchOnceAfterEdit(accepted, { text: `${accepted}?`, replaced: false })).toBe(accepted);
   });
 });
+
+describe("review round 5: a tapped Related question never takes the one-message search", () => {
+  const off = { searchOn: false, searchOnce: false, quizStart: false, continueReply: false };
+  it("a Related question with only a one-message search accepted carries no web, and the search stays for the typed text", () => {
+    let once: string | null = "Latest news on synthetic topic";
+    const web = searchForSend({ ...off, searchOnce: once !== null, related: true });
+    expect(web).toBe(false);
+    once = searchOnceAfterSend(once, { carriedWeb: web, accepted: true });
+    expect(once).toBe("Latest news on synthetic topic");
+    expect(searchForSend({ ...off, searchOnce: once !== null })).toBe(true); // the typed text still searches
+  });
+  it("Tools → Search the web still applies to a Related question, without using up the one-message search", () => {
+    const related = true;
+    const web = searchForSend({ ...off, searchOn: true, searchOnce: true, related });
+    expect(web).toBe(true);
+    expect(searchOnceAfterSend("Latest news", { carriedWeb: web && !related, accepted: true })).toBe("Latest news"); // as send() passes it
+    expect(searchForSend({ ...off, searchOn: true, related: true })).toBe(true);
+  });
+});
