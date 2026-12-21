@@ -64,3 +64,31 @@ Setup: `safe-env.sh npm run dev -- -p 3055` (LIVE_MODELS=off, WAITLIST_MODE=off,
 ## Test files added or changed
 
 None.
+
+## Round 2
+
+Tested commit `636daac` (includes the merge of `origin/main` 8ae4ec3) on 2026-12-21. **No bugs found.** Both round 1 bugs are fixed.
+
+Setup: `safe-env.sh npm run dev -- -p 3055` (default mode), then `safe-env.sh env SCHOOL_EMAILS_ONLY=on npm run dev -- -p 3056`. Local Supabase only, LIVE_MODELS off, no live model calls. Headless Chromium (Playwright) at 375×812 and 1280×800, light and dark, each with and without Settings Motion "Reduced" (`localStorage["orbit.appearance"] = '{"motion":"reduced"}'`). 16 page runs in total. Harness scripts and screenshots stayed in the session scratch folder (`pr5r2/`), not in the repo. No redirect went to port 3000.
+
+| Check | Result |
+|---|---|
+| Round 1 bug 1: tap targets on phone | Fixed. Orbit AI home link 107×44, Privacy 53×44, Terms 44×44, Contact 58×44, at both sizes, both themes, both modes |
+| Round 1 bug 2: Settings Motion "Reduced" | Fixed. `data-motion="reduced"` is set before first paint; all `landing-rise` animations run with delay 0 and duration 0.01ms, and no orbit spin runs. A per-frame sampler saw opacity 0 in up to 3 animation frames, but in every run all of them came before `first-paint` (e.g. hidden frames 99–150ms, first paint at 172ms), so nothing is ever painted hidden. System reduced motion: 0 hidden frames, no animations |
+| School-email line, default mode | Shows "A listed school needs that school’s email. Not listed? Pick “Other school” to sign up with any email." True: `orbitonly5-c@example.test` via Other school went straight into the app at `/`; `orbitonly5-d@example.test` via Western University was refused with "Use your Western University email (@uwo.ca), or pick a different school." |
+| School-email line, SCHOOL_EMAILS_ONLY=on | Shows "Not listed? Pick “Other school” and use a school email from any university or college." True: `orbitonly5-c@example.test` via Other school was refused with "Orbit AI is for students: use your school email address (any university or college)."; `orbitonly5-e@example.edu` via Other school was accepted and went into the app |
+| Pricing copy | No "For students" anywhere; intro "Prices are in Canadian dollars. AI usage is measured in US dollars."; trial "7 days · US$3 of AI usage in total"; footnote "Your monthly usage is CAD $20 converted to US dollars at the current exchange rate."; "configured CAD/USD" gone; "Access is subject to availability" exactly once (hero small print) |
+| 16px and contrast on changed text | No text under 16px and nothing under 4.5:1 in any run. Changed lines at 16px: school line 6.30:1 light / 7.25:1 dark, pricing intro 9.29 / 9.98, footnote 6.69 / 7.66, footer links 9.29 / 9.98 |
+| Sideways scroll | `scrollWidth == clientWidth` (375 and 1280) in every run, both modes |
+| Regression | One h1 "Four leading AIs. One $30 plan."; Orbit graphic 176×176 with 4 logo badges (49×49); hrefs only `#main`, `/`, `#pricing`, `/login`, `/signup`, `/privacy`, `/terms`, `/contact`; Monthly CAD $30 / $40, Yearly CAD $324 / $432 (CAD $27 and $36 a month); no page errors |
+| Tests | `components/landing-page.test.tsx`, `app/page.test.tsx`, `app/design-tokens.test.ts`, `app/signup/actions.test.ts`: 41/41 pass |
+
+Notes (not bugs, outside this PR):
+
+- In SCHOOL_EMAILS_ONLY=on mode, `/signup` → Other school still says "Sign up with your email address and we’ll email you a code to confirm it." It doesn't say a school email is needed until the student is refused (`app/signup/registration-form.tsx`).
+- The strip heading "Sign up with your school email at" reads slightly at odds with "Other school … any email" in default mode, but the line below it now explains it clearly.
+- The paid cards still say "tracked in USD" next to the new intro line. That's consistent, just repeated.
+
+Not checked: a real phone, a screen reader, Orbit replies in the app (`safe-env.sh` unsets `ORBIT_MODE_ENABLED`), and live models (not allowed).
+
+Test files added or changed in round 2: none.
