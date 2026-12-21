@@ -6,7 +6,9 @@ import type { Decision } from "./voting";
 
 /** #146 PR 6: a tool turn: one AI, the tools it was offered, and any calls the reply is waiting for. No content. */
 export type ToolTurnStatus = "running" | "waiting" | "complete" | "partial" | "failed";
-export const TOOL_NOTICES = ["tools_withheld", "history_trimmed", "summary_skipped", "results_shortened"] as const;
+// files_partial (#146 PR 7a): only part of the attached files was read (passages that didn't fit, a large PDF's text
+// only, opening passages only, or a file that couldn't be read).
+export const TOOL_NOTICES = ["tools_withheld", "history_trimmed", "summary_skipped", "results_shortened", "files_partial"] as const;
 export type ToolNotice = (typeof TOOL_NOTICES)[number];
 // Fix round 6: no "not_used" state. Orbit offers the AI no search tool; only "Search the web" searches.
 export const SEARCH_STATES = ["ok", "empty", "failed", "unavailable", "skipped"] as const;
@@ -14,17 +16,23 @@ export type SearchState = (typeof SEARCH_STATES)[number];
 // Why a saved partial reply stopped, so a reload shows the same note and Continue as the live reply (review round 2).
 export const TOOL_FINISH_REASONS = ["length", "unknown"] as const;
 export type ToolFinishReason = (typeof TOOL_FINISH_REASONS)[number];
+/** #146 PR 7a: a file whose scanned or picture pages were only partly read (page cap or the question's $0.15). */
+export type PagesRead = Readonly<{ file: string; read: readonly number[]; skipped: readonly number[] }>;
 export type ToolTurnDetails = Readonly<{
   version: typeof ORBIT_TOOLS.version; modelId: string; provider: ProviderId; demo: boolean;
   tools: readonly "web_search"[]; status: ToolTurnStatus; rounds: number;
   waiting: readonly Readonly<{ id: string; name: "web_search"; argsHash: string }>[];
   notices: readonly ToolNotice[]; search?: SearchState; finishReason?: ToolFinishReason;
+  pagesRead?: readonly PagesRead[]; // optional: older records still parse
 }>;
 export type OrbitDetails = Decision | AdaptiveRun | ToolTurnDetails;
 export const isAdaptiveDetails = (details: OrbitDetails): details is AdaptiveRun => details.version === ADAPTIVE_ORBIT.version;
 export const isToolDetails = (details: OrbitDetails): details is ToolTurnDetails => details.version === ORBIT_TOOLS.version;
 const STATUSES: readonly string[] = ["running", "waiting", "complete", "partial", "failed"];
 const shortId = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= 200;
+const pageList = (v: unknown): v is number[] => Array.isArray(v) && v.length <= 500 && v.every(p => Number.isSafeInteger(p) && p > 0);
+const isPagesRead = (v: unknown): v is PagesRead[] => Array.isArray(v) && v.length <= 20 &&
+  v.every(e => e && typeof e === "object" && shortId(e.file) && pageList(e.read) && pageList(e.skipped));
 
 /** Strict: a malformed tool record is null, never a partial guess. */
 export function parseToolDetails(value: unknown): ToolTurnDetails | null {
@@ -36,12 +44,14 @@ export function parseToolDetails(value: unknown): ToolTurnDetails | null {
     !Array.isArray(r.waiting) || r.waiting.length > 8 || !r.waiting.every(w => w && typeof w === "object" && shortId(w.id) && w.name === "web_search" && typeof w.argsHash === "string" && /^[a-f0-9]{64}$/.test(w.argsHash)) ||
     !Array.isArray(r.notices) || r.notices.length > TOOL_NOTICES.length || !r.notices.every(n => (TOOL_NOTICES as readonly unknown[]).includes(n)) ||
     (r.search !== undefined && !(SEARCH_STATES as readonly unknown[]).includes(r.search)) ||
-    (r.finishReason !== undefined && !(TOOL_FINISH_REASONS as readonly unknown[]).includes(r.finishReason))) return null;
+    (r.finishReason !== undefined && !(TOOL_FINISH_REASONS as readonly unknown[]).includes(r.finishReason)) ||
+    (r.pagesRead !== undefined && !isPagesRead(r.pagesRead))) return null;
   return Object.freeze({ version: ORBIT_TOOLS.version, modelId: r.modelId, provider: r.provider, demo: r.demo, tools: Object.freeze([...r.tools]) as readonly "web_search"[],
     status: r.status as ToolTurnStatus, rounds: r.rounds as number,
     waiting: Object.freeze(r.waiting.map(w => Object.freeze({ id: w.id as string, name: "web_search" as const, argsHash: w.argsHash as string }))),
     notices: Object.freeze([...r.notices]) as readonly ToolNotice[], ...(r.search !== undefined ? { search: r.search as SearchState } : {}),
-    ...(r.finishReason !== undefined ? { finishReason: r.finishReason as ToolFinishReason } : {}) });
+    ...(r.finishReason !== undefined ? { finishReason: r.finishReason as ToolFinishReason } : {}),
+    ...(r.pagesRead !== undefined ? { pagesRead: Object.freeze((r.pagesRead as PagesRead[]).map(e => Object.freeze({ file: e.file, read: Object.freeze([...e.read]), skipped: Object.freeze([...e.skipped]) }))) } : {}) });
 }
 
 /** Client-safe version boundary: unknown/malformed records never become ballot assumptions. */

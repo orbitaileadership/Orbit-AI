@@ -41,6 +41,10 @@ export interface Material {
   visualTokens: number;  // visual pages + course images only (the passages are counted with the system prompt)
   hasFiles: boolean;
   dataFiles: string[];   // CSV/Excel/… files the Python tool can open from /data
+  // #146 PR 7a (Orbit names what it read; the four chats ignore these): per PDF, the visual pages sent and those left
+  // out (page cap, budget, or not shown), and whether only part of the files was read at all.
+  visualPages: { fileId: string; fileName: string; pages: number[]; skipped: number[] }[];
+  partial: boolean;
 }
 
 export async function gatherMaterial(
@@ -52,6 +56,7 @@ export async function gatherMaterial(
     tokenBudget?: number;
     referencedAttachmentIds?: string[]; // most recently attached batch, for an explicit generic file reference
     previousQuestion?: string; // the student's message before this one, for follow-ups like "and the second one?"
+    maxVisualPages?: number; // #146 PR 7a: Orbit sends fewer pages to fit the question's $0.15 (default MAX_VISUAL_PAGES)
   },
 ): Promise<Material> {
   const cols = "id, name, kind, status, char_count, page_count, size_bytes, project_id, conversation_id, storage_path, mime";
@@ -68,12 +73,15 @@ export async function gatherMaterial(
   const all = (data ?? []) as FileRow[];
   const files = all.filter((f) => f.kind === "document");
   const notes: string[] = [];
+  let partial = false;
   const images = await courseImages(supabase, all, opts, notes);
   const ready = files.filter((f) => f.status === "ready" || f.status === "needs_ocr");
   const unreadable = files.filter((f) => f.status === "failed").map((f) => f.name);
   const processing = files.filter((f) => f.status === "queued" || f.status === "processing");
   if (processing.length) notes.push(`${processing.map((f) => f.name).join(", ")} ${processing.length === 1 ? "is" : "are"} still being indexed. Do not claim to have read or cited their contents yet; tell the student to try again when processing finishes.`);
+  if (unreadable.length) partial = true;
   for (const f of ready) {
+    if ((f.size_bytes ?? 0) > INLINE_INDEX_BYTES) partial = true;
     if ((f.size_bytes ?? 0) > INLINE_INDEX_BYTES) notes.push(`${f.name}: background indexing captured text only. Diagrams, scans, pictures and speaker notes may not be represented; ask for a smaller PDF or screenshots when visual content matters.`);
     if ((f.image_count ?? 0) > 0) notes.push(`${f.name} contains ${f.image_count} picture${f.image_count === 1 ? "" : "s"} (diagrams, figures…) that can't be read from the file; only its text is available. If the question depends on them, ask the student to upload screenshots.`);
     if (f.mime !== "application/pdf" && f.visual_pages?.length) {
@@ -88,7 +96,7 @@ export async function gatherMaterial(
   else if (courseFiles.length) notes.push(`Files in this course: ${courseIndex(courseFiles)}. If the answer is probably in one of them but nothing below covers it, say which file and ask the student to point to the page or topic.`);
   const dataFiles = [...new Set(ready.filter((f) => DATA_FILE.test(f.name) && (f.size_bytes == null || f.size_bytes <= INLINE_INDEX_BYTES)).map((f) => f.name))];
   const imageTokens = images.length * IMAGE_TOKENS;
-  const empty = { sources: [], block: "", unreadable, notes, documents: [], images, tokens: imageTokens, visualTokens: imageTokens, hasFiles: all.length > 0, dataFiles };
+  const empty = { sources: [], block: "", unreadable, notes, documents: [], images, tokens: imageTokens, visualTokens: imageTokens, hasFiles: all.length > 0, dataFiles, visualPages: [], partial };
   if (!ready.length) return empty;
 
   const byId = new Map(ready.map((f) => [f.id, f]));
@@ -102,6 +110,7 @@ export async function gatherMaterial(
     if (tokens + t > (opts.tokenBudget ?? MATERIAL_TOKEN_BUDGET)) {
       const note = "Only selected passages fit this request. Do not claim to have reviewed the entire file; ask for a specific section if more is needed.";
       if (!notes.includes(note)) notes.push(note);
+      partial = true;
       return false;
     }
     seen.add(key);
@@ -166,6 +175,7 @@ export async function gatherMaterial(
     if((named.length && pages.length) || !byId.has(id) || picked.some(c=>c.file_id===id) || (named.length && !named.some(f=>f.id===id))) continue;
     const {data:chunks}=await supabase.from("file_chunks").select("file_id, page, chunk_index, content").eq("file_id",id).order("chunk_index").limit(6);
     for(const c of (chunks??[]) as ChunkRow[]) if(!take(c)) break;
+    partial = true;
     notes.push(`${byId.get(id)!.name}: only the opening passages were included because the question had no indexed matches. Do not claim to have reviewed the entire file.`);
   }
 
@@ -186,10 +196,16 @@ export async function gatherMaterial(
   const blocks = picked.map((c, i) => `[S${i + 1}] ${sources[i].label}\n${c.content}`);
 
   // Visual pages: scanned pages and pages with diagrams/pictures, from the files this question touches.
-  const wanted = pickVisualPages(ready, picked, wholeSmall, {...opts, referencedFileIds:named.length ? named.map(f=>f.id) : [...genericIds], requestedPages:pages});
+  const wanted = pickVisualPages(ready, picked, wholeSmall, {...opts, referencedFileIds:named.length ? named.map(f=>f.id) : [...genericIds], requestedPages:pages, maxPages:opts.maxVisualPages});
   const documents: TurnDocument[] = [];
+  const visualPages: Material["visualPages"] = [];
   let visualTokens = 0;
   for (const { file, pages, skipped } of wanted) {
+    // Pages actually sent are recorded below; anything else for this file counts as left out.
+    const entry = { fileId: file.id, fileName: file.name, pages: [] as number[], skipped: [...skipped] };
+    visualPages.push(entry);
+    if (skipped.length) partial = true;
+    if (pages.length && (!opts.pdfInput || (file.size_bytes ?? 0) > INLINE_INDEX_BYTES)) { entry.skipped = [...pages, ...skipped].sort((a, b) => a - b); partial = true; }
     if (skipped.length) notes.push(`${file.name}: ${describePages(skipped)} ${skipped.length === 1 ? "is a scanned/diagram page" : "are scanned/diagram pages"} that weren't included this time (a few pages per question). If they matter, ask the student which pages to look at.`);
     if (!pages.length) continue;
     if (!opts.pdfInput) {
@@ -202,12 +218,14 @@ export async function gatherMaterial(
     }
     const pdf = await pagesAsPdf(supabase, file, pages);
     if (!pdf) {
+      entry.skipped = [...pages, ...skipped].sort((a, b) => a - b); partial = true;
       notes.push(`${file.name}: ${describePages(pages)} couldn't be prepared as images (the PDF may be protected).`);
       continue;
     }
     const docName = `${file.name} (pages ${pages.join(", ")})`;
     documents.push({ name: docName, mime: "application/pdf", data: pdf });
     visualTokens += pages.length * PAGE_TOKENS;
+    entry.pages = [...pages];
     pages.forEach((page, i) => {
       const n = sources.length + 1;
       sources.push({ n, fileId: file.id, fileName: file.name, page, label: `${file.name}, p. ${page}`, excerpt: "(page read as an image)" });
@@ -215,7 +233,7 @@ export async function gatherMaterial(
     });
   }
   visualTokens += imageTokens;
-  return { sources, block: blocks.join("\n\n"), unreadable, notes, documents, images, tokens: tokens + visualTokens, visualTokens, hasFiles: true, dataFiles };
+  return { sources, block: blocks.join("\n\n"), unreadable, notes, documents, images, tokens: tokens + visualTokens, visualTokens, hasFiles: true, dataFiles, visualPages, partial };
 }
 
 /** "lecture3.pdf (24 pages), syllabus.docx, …" — what the course holds, for the model. */
@@ -278,11 +296,11 @@ function describePages(pages: number[]): string {
  */
 export function pickVisualPages(
   ready: FileRow[], picked: { file_id: string; page: number | null }[], small: FileRow[],
-  opts: { conversationId: string; newAttachmentIds: string[]; referencedFileIds?: string[]; requestedPages?: number[] },
+  opts: { conversationId: string; newAttachmentIds: string[]; referencedFileIds?: string[]; requestedPages?: number[]; maxPages?: number },
 ): { file: FileRow; pages: number[]; skipped: number[] }[] {
   const order = [...ready].sort((a, b) => Number(opts.referencedFileIds?.includes(b.id)) - Number(opts.referencedFileIds?.includes(a.id))
     || Number(opts.newAttachmentIds.includes(b.id)) - Number(opts.newAttachmentIds.includes(a.id)));
-  let left = MAX_VISUAL_PAGES;
+  let left = Math.max(0, Math.min(MAX_VISUAL_PAGES, opts.maxPages ?? MAX_VISUAL_PAGES));
   const out: { file: FileRow; pages: number[]; skipped: number[] }[] = [];
   for (const f of order) {
     if (f.mime !== "application/pdf") continue; // only PDF pages can be sent as images

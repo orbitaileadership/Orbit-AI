@@ -13,6 +13,9 @@ export const ORBIT = {
   inputTokens: 8_000,
   contextRows: 100,
   maxAttachments: 3,
+  // #146 PR 7a: the message box's limit. Matches the server's 5,000-token check (lib/chat/context.ts estimateTokens:
+  // about 3 characters a token), so a too-long message is caught in the box instead of after sending.
+  messageChars: 15_000,
   attachmentTokens: 2_000, // total file excerpts per turn; shared by all four voters, specialist and lead
   collaborationVotes: 3,
   helperBudgetMicros: 150_000,
@@ -75,4 +78,8 @@ export const ADAPTIVE_EXECUTION = Object.freeze({
 export const ORBIT_TOOLS = Object.freeze({
   version: "orbit-tools-v1" as const,
   searchModels: Object.freeze(["xai-default", "anthropic-default", "openai-default"] as const),
+  // #146 PR 7a (plan section 4, row 3): a file question whose PDF has scanned or picture pages goes to an AI that reads PDF
+  // pages (config/models.ts PDF_INPUT; Grok can't): Claude Sonnet 5.5, then GPT-6.1 Sol. Every other file or image
+  // question uses searchModels. Existing IDs only; no price, limit or model change.
+  pageModels: Object.freeze(["anthropic-default", "openai-default"] as const),
 });
