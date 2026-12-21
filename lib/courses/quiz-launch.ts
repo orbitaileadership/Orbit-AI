@@ -11,3 +11,9 @@ export function claimQuizSubmit(intent: QuizSubmitIntent | undefined, owner: obj
 export function consumeQuizSubmit(intent: QuizSubmitIntent | undefined) {
   if (intent) intent.consumed = true;
 }
+
+// While a course quiz launch is opening its saved chat, hold a send until that
+// chat's messages and settings have loaded, so it can't go out early.
+export function quizLaunchBlocksSend(launchConversationId: string | undefined, activeId: string | undefined, messagesLoaded: boolean, settingsLoaded: boolean) {
+  return Boolean(launchConversationId) && launchConversationId === activeId && (!messagesLoaded || !settingsLoaded);
+}
