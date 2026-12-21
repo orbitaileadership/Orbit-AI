@@ -164,9 +164,11 @@ export function SearchSuggestion({ onAccept }: { onAccept: () => void }) {
 /**
  * Review round 4 (tester R7-1): accepting the suggestion turns search on for this message only (searchOnce), never
  * the standing Tools → Search the web choice, and keeps focus on the message box (the button disappears).
+ * Tester R9-1: searchOnce holds the (trimmed) text it was accepted for, so searchOnceAfterEdit can tell when the
+ * text is no longer that message.
  */
-export function acceptSearchSuggestion(setSearchOnce: (on: boolean) => void, messageBox: { focus: () => void } | null) {
-  setSearchOnce(true);
+export function acceptSearchSuggestion(setSearchOnce: (text: string | null) => void, text: string, messageBox: { focus: () => void } | null) {
+  setSearchOnce(text.trim());
   messageBox?.focus();
 }
 /** Pure: whether a send carries web: true. Search the web (standing) or an accepted suggestion (this message); never a quiz start or Continue. */
@@ -177,16 +179,20 @@ export function searchForSend(i: { searchOn: boolean; searchOnce: boolean; quizS
  * Pure: the one-message search after a send. Cleared once the server accepted a turn that carried it, so the next
  * message is plain again; kept when the send failed before that (offline, signed out, refused), so Send searches again.
  */
-export function searchOnceAfterSend(searchOnce: boolean, send: { carriedWeb: boolean; accepted: boolean }): boolean {
-  return searchOnce && !(send.carriedWeb && send.accepted);
+export function searchOnceAfterSend(searchOnce: string | null, send: { carriedWeb: boolean; accepted: boolean }): string | null {
+  return send.carriedWeb && send.accepted ? null : searchOnce;
 }
 /**
- * Pure (tester R8-1): the one-message search belongs to the text it was accepted for. Cleared when the box is emptied
- * (only whitespace left) or its text is replaced (a starter, Prepare retry, a course launch); kept while the student
- * types more of the same message. A failed send restores the text without calling this, so Send still searches.
+ * Pure (tester R8-1, R9-1): the one-message search belongs to the exact text it was accepted for (searchOnce holds
+ * it, trimmed). Kept only while the box's text (trimmed) still starts with that text, i.e. the student is typing more
+ * of the same message. Cleared when the box is emptied, its text is replaced (a starter, Prepare retry, a course
+ * launch), pasted or typed over (select-all), or cut short. A failed send restores the same text without calling
+ * this, so Send still searches.
  */
-export function searchOnceAfterEdit(searchOnce: boolean, edit: { text: string; replaced: boolean }): boolean {
-  return searchOnce && !edit.replaced && edit.text.trim() !== "";
+export function searchOnceAfterEdit(searchOnce: string | null, edit: { text: string; replaced: boolean }): string | null {
+  if (searchOnce === null || edit.replaced) return null;
+  const text = edit.text.trim();
+  return text !== "" && text.startsWith(searchOnce) ? searchOnce : null;
 }
 /** Pure: the first status a send shows. A live send with search waits on the server's search before the answer. */
 export function startingPhase(i: { web: boolean; live: boolean | undefined }): "tool_searching" | "preparing" {
@@ -326,7 +332,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
   const [previewFileId,setPreviewFileId]=useState<string|null>(null);
   // #146 PR 6: "Search the web" stays on for this chat until the student turns it off. The server decides, not this screen.
   const [searchOn,setSearchOn]=useState(false);
-  const [searchOnce,setSearchOnce]=useState(false); // an accepted "Search the web for this?": the next message only
+  const [searchOnce,setSearchOnce]=useState<string|null>(null); // an accepted "Search the web for this?": the text it was accepted for (the next message only)
   const [searchAI,setSearchAI]=useState<{modelId:string;label:string;company:string}|null>(null);
   const [usage,setUsage]=useState<{live:boolean;allowance:number;spent:number;reserved:number;available?:number;typical?:Record<string,number>}|null>(null);
   const [usageLink,setUsageLink]=useState(false);
@@ -391,7 +397,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
   useEffect(()=>{fetch("/api/profile").then(r=>r.ok?r.json():null).then((j:{profile?:{display_name?:string}}|null)=>{if(j)setFirstName((j.profile?.display_name??"").trim().split(/\s+/)[0]??"");}).catch(()=>{});},[]);
   async function openChat(id:string,preserveInput=false) {
     if(!preserveInput)cancelLaunch();
-    const token=++view.current;setFiles([]);setLoading(true);setSidebar(false);setError("");setUsageLink(false);setSearchOn(false);setSearchOnce(false);if(!preserveInput)setInput("");
+    const token=++view.current;setFiles([]);setLoading(true);setSidebar(false);setError("");setUsageLink(false);setSearchOn(false);setSearchOnce(null);if(!preserveInput)setInput("");
     try {
       const res=await fetch(`/api/orbit?conversationId=${id}`);if(!res.ok)throw new Error();
       const data=await res.json();if(token!==view.current)return;
@@ -420,12 +426,12 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
     setCourse({id:courseLaunch.folder?.id??courseLaunch.course.id,name:courseLaunch.folder?.name??courseLaunch.course.name});
     setFolderFilter({id:courseLaunch.course.id,name:courseLaunch.course.name});
     setDraftFolder(courseLaunch.folder??null);
-    setInput(courseLaunch.prompt+(courseLaunch.startQuiz?'':courseLaunch.item?`\n\nAssignment: ${courseLaunch.item.title}\nDue: ${courseLaunch.item.due??"unconfirmed"}\n${courseLaunch.item.details}`:""));setSearchOnce(false); // a course launch replaces the text (searchOnceAfterEdit with replaced: true)
+    setInput(courseLaunch.prompt+(courseLaunch.startQuiz?'':courseLaunch.item?`\n\nAssignment: ${courseLaunch.item.title}\nDue: ${courseLaunch.item.due??"unconfirmed"}\n${courseLaunch.item.details}`:""));setSearchOnce(null); // a course launch replaces the text (searchOnceAfterEdit with replaced: true)
     if(courseLaunch.conversationId)setQuizReadyIds(previous=>{const next=new Set(previous);if(courseLaunch.startQuiz)next.add(courseLaunch.conversationId!);else next.delete(courseLaunch.conversationId!);return next;});
     if(courseLaunch.conversationId){void openChatRef.current(courseLaunch.conversationId,true);return;}
     view.current++;setActive(null);setMessages([]);setDecision(null);setDropped(false);setLoading(false);
   },[courseLaunch]);
-  function newChat(){cancelLaunch();setSearchOn(false);setSearchOnce(false);setUsageLink(false);setFiles([]);setCourse(draftFolder??folderFilter);view.current++;setLoading(false);setActive(null);setMessages([]);setDecision(null);setDropped(false);setError("");setSidebar(false);}
+  function newChat(){cancelLaunch();setSearchOn(false);setSearchOnce(null);setUsageLink(false);setFiles([]);setCourse(draftFolder??folderFilter);view.current++;setLoading(false);setActive(null);setMessages([]);setDecision(null);setDropped(false);setError("");setSidebar(false);}
   async function archiveChat() {
     if(!active||busy||loading)return;
     setLoading(true);
@@ -469,7 +475,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
     const patch=(change:Partial<Message>)=>setMessages(prev=>prev.map(m=>m.id===localReply||m.id===serverReply?{...m,...change}:m));
     const firstQuizTurn=Boolean(active&&quizReadyIds.has(active));
     const continueReply=Boolean(opts?.continueReply&&active);
-    const web=searchForSend({searchOn,searchOnce,quizStart:firstQuizTurn,continueReply});let toolPath=false;
+    const web=searchForSend({searchOn,searchOnce:searchOnce!==null,quizStart:firstQuizTurn,continueReply});let toolPath=false;
     setPhase(startingPhase({web,live:usage?.live}));
     // Once the server accepts the turn, an accepted suggestion has been used: the next message is plain again.
     const acceptTurn=()=>{accepted=true;setSearchOnce(prev=>searchOnceAfterSend(prev,{carriedWeb:web,accepted:true}));};
@@ -530,10 +536,10 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
     void sendRef.current();
   },[quizLaunch,courseLaunch,visible,busy,uploading,files,loading,active,quizReadyIds,input]);
   const empty=!messages.length&&!loading;
-  const openFolder=(folder:{id:string;name:string;parent_course_id?:string|null})=>{cancelLaunch();setSearchOnce(false);view.current++;setSidebar(false);setLoading(false);setError("");setFolderFilter({id:folder.parent_course_id??folder.id,name:courseGroups.find(c=>c.id===folder.parent_course_id)?.name??folder.name});setCourse({id:folder.id,name:folder.name});setDraftFolder(folder.parent_course_id?{id:folder.id,name:folder.name}:null);setActive(null);setMessages([]);setInput("");setDecision(null);setDropped(false);};
+  const openFolder=(folder:{id:string;name:string;parent_course_id?:string|null})=>{cancelLaunch();setSearchOnce(null);view.current++;setSidebar(false);setLoading(false);setError("");setFolderFilter({id:folder.parent_course_id??folder.id,name:courseGroups.find(c=>c.id===folder.parent_course_id)?.name??folder.name});setCourse({id:folder.id,name:folder.name});setDraftFolder(folder.parent_course_id?{id:folder.id,name:folder.name}:null);setActive(null);setMessages([]);setInput("");setDecision(null);setDropped(false);};
   const folderIcon=<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden className="shrink-0"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h3l1.5 1.5h4.5A1.5 1.5 0 0 1 14 6v5.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z" fill="none" stroke="currentColor" strokeWidth="1.3" /></svg>;
   // #146 PR 6 (fix round 6): search runs only when Search the web is on, or the suggestion is accepted for one message.
-  const searching=searchOn||searchOnce;
+  const searching=searchOn||searchOnce!==null;
   const suggest=suggestSearch({input,searchOn:searching,disabled:busy||loading});
   const searchModel=searchAI?getModel(searchAI.modelId):undefined;
   const remainingNow=usage?.live?(usage.available??usage.allowance-usage.spent-usage.reserved):Infinity;
@@ -547,11 +553,11 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
       </p>}
       {course&&<p className="mx-auto mb-2 max-w-3xl break-words px-2 text-xs text-ink-muted"><span className="mr-1.5 inline-block align-[-2px]">{folderIcon}</span><span className="font-medium text-ink">{course.name}</span> · Text from this course goes to the AIs that answer.</p>}
       <div className="orbit-composer chat-column relative mx-auto max-w-3xl rounded-[28px] border border-line bg-surface-100 p-2.5 pl-4 shadow-composer transition focus-within:border-line-strong">
-        {suggest&&<div className="mb-1 flex flex-wrap gap-2 pt-1"><SearchSuggestion onAccept={()=>acceptSearchSuggestion(setSearchOnce,messageBox.current)}/></div>}
+        {suggest&&<div className="mb-1 flex flex-wrap gap-2 pt-1"><SearchSuggestion onAccept={()=>acceptSearchSuggestion(setSearchOnce,input,messageBox.current)}/></div>}
         {searching&&<div className="mb-1 flex flex-wrap gap-2 pt-1">
           {searchOn
-            ? <SearchChip label="Search the web" removeLabel="Turn off Search the web" disabled={busy} onRemove={()=>{setSearchOnce(false);turnOffSearch(setSearchOn,messageBox.current);}}/>
-            : <SearchChip label={SEARCH_ONCE_TEXT} removeLabel="Don't search the web for this message" disabled={busy} onRemove={()=>turnOffSearch(setSearchOnce,messageBox.current)}/>}
+            ? <SearchChip label="Search the web" removeLabel="Turn off Search the web" disabled={busy} onRemove={()=>{setSearchOnce(null);turnOffSearch(setSearchOn,messageBox.current);}}/>
+            : <SearchChip label={SEARCH_ONCE_TEXT} removeLabel="Don't search the web for this message" disabled={busy} onRemove={()=>turnOffSearch(()=>setSearchOnce(null),messageBox.current)}/>}
         </div>}
         {(files.length>0||uploading)&&<div className="mb-2 flex flex-wrap gap-2 pt-1">
           {files.map(f=><FileChip key={f.id} name={f.name} kind={f.kind} state={f.status} detail={[fileNote(f),"parts of it go to the AIs that answer"].filter(Boolean).join(" · ")} onOpen={()=>setPreviewFileId(f.id)} onRemove={busy?undefined:()=>setFiles(prev=>prev.filter(x=>x.id!==f.id))}/>)}

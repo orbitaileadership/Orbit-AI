@@ -134,8 +134,8 @@ describe("fix round 6: the free rule only suggests search", () => {
   // (searchOnce), never the standing Search the web choice; the next tests check what the send carries.
   it("accepting turns search on for this message only and keeps focus on the message box", () => {
     const setOnce = vi.fn(), box = { focus: vi.fn() };
-    acceptSearchSuggestion(setOnce, box);
-    expect(setOnce).toHaveBeenCalledWith(true);
+    acceptSearchSuggestion(setOnce, "  Latest news on synthetic topic \n", box);
+    expect(setOnce).toHaveBeenCalledWith("Latest news on synthetic topic"); // the text it was accepted for, trimmed
     expect(box.focus).toHaveBeenCalledTimes(1);
   });
   it("the Tavily privacy line shows only once Search the web is on", () => {
@@ -148,22 +148,22 @@ describe("fix round 6: the free rule only suggests search", () => {
 describe("review round 4: an accepted suggestion searches one message; the search status is truthful", () => {
   const off = { searchOn: false, searchOnce: false, quizStart: false, continueReply: false };
   it("accept → the send carries web: true → once the server accepts it, the next send carries no web", () => {
-    let once = true; // accepted
-    expect(searchForSend({ ...off, searchOnce: once })).toBe(true);
+    let once: string | null = "Latest news on synthetic topic"; // accepted
+    expect(searchForSend({ ...off, searchOnce: once !== null })).toBe(true);
     once = searchOnceAfterSend(once, { carriedWeb: true, accepted: true });
-    expect(once).toBe(false);
-    expect(searchForSend({ ...off, searchOnce: once })).toBe(false);
-    expect(orbitRequestBody({ content: "Explain that more simply", thinkingLevel: DEFAULT_THINKING_LEVEL, startQuiz: false, attachmentIds: [], conversationId: "c1", web: searchForSend({ ...off, searchOnce: once }) })).not.toHaveProperty("web");
+    expect(once).toBeNull();
+    expect(searchForSend({ ...off, searchOnce: once !== null })).toBe(false);
+    expect(orbitRequestBody({ content: "Explain that more simply", thinkingLevel: DEFAULT_THINKING_LEVEL, startQuiz: false, attachmentIds: [], conversationId: "c1", web: searchForSend({ ...off, searchOnce: once !== null }) })).not.toHaveProperty("web");
   });
   it("a send that fails before the server accepts it keeps the one-message search, so Send searches again", () => {
-    expect(searchOnceAfterSend(true, { carriedWeb: true, accepted: false })).toBe(true);
+    expect(searchOnceAfterSend("Latest news", { carriedWeb: true, accepted: false })).toBe("Latest news");
   });
   it("a send that didn't carry it (Continue, quiz start) doesn't use it up", () => {
-    expect(searchOnceAfterSend(true, { carriedWeb: false, accepted: true })).toBe(true);
+    expect(searchOnceAfterSend("Latest news", { carriedWeb: false, accepted: true })).toBe("Latest news");
   });
   it("Tools → Search the web stays on after a send; it isn't the one-message state", () => {
     expect(searchForSend({ ...off, searchOn: true })).toBe(true);
-    expect(searchOnceAfterSend(false, { carriedWeb: true, accepted: true })).toBe(false);
+    expect(searchOnceAfterSend(null, { carriedWeb: true, accepted: true })).toBeNull();
     expect(searchForSend({ ...off, searchOn: true })).toBe(true); // still on for the next message
   });
   it("Continue and a quiz start never carry web", () => {
@@ -180,8 +180,8 @@ describe("review round 4: an accepted suggestion searches one message; the searc
   });
   it("cancelling the this-message search keeps focus on the message box", () => {
     const setOnce = vi.fn(), box = { focus: vi.fn() };
-    turnOffSearch(setOnce, box);
-    expect(setOnce).toHaveBeenCalledWith(false);
+    turnOffSearch(() => setOnce(null), box); // as the composer's × does
+    expect(setOnce).toHaveBeenCalledWith(null);
     expect(box.focus).toHaveBeenCalledTimes(1);
   });
   it("shows \"Searching the web…\" from send until the answer starts only when a live send carries web", () => {
@@ -192,24 +192,39 @@ describe("review round 4: an accepted suggestion searches one message; the searc
   });
 });
 
-describe("tester R8-1: the one-message search belongs to the text it was accepted for", () => {
+describe("tester R8-1, R9-1: the one-message search belongs to the exact text it was accepted for", () => {
   const off = { searchOn: false, searchOnce: false, quizStart: false, continueReply: false };
+  const accepted = "Latest news on synthetic topic";
+  const sends = (once: string | null) => searchForSend({ ...off, searchOnce: once !== null });
   it("emptying the box clears it, so the next unrelated text isn't searched", () => {
-    expect(searchOnceAfterEdit(true, { text: "", replaced: false })).toBe(false);
-    expect(searchOnceAfterEdit(true, { text: "  \n\t", replaced: false })).toBe(false);
-    const once = searchOnceAfterEdit(searchOnceAfterEdit(true, { text: "", replaced: false }), { text: "Synthetic essay draft", replaced: false });
-    expect(once).toBe(false);
-    expect(searchForSend({ ...off, searchOnce: once })).toBe(false);
+    expect(searchOnceAfterEdit(accepted, { text: "", replaced: false })).toBeNull();
+    expect(searchOnceAfterEdit(accepted, { text: "  \n\t", replaced: false })).toBeNull();
+    const once = searchOnceAfterEdit(searchOnceAfterEdit(accepted, { text: "", replaced: false }), { text: "Synthetic essay draft", replaced: false });
+    expect(once).toBeNull();
+    expect(sends(once)).toBe(false);
   });
   it("a starter (or any programmatic replace) clears it", () => {
-    expect(searchOnceAfterEdit(true, { text: "Make me a study plan", replaced: true })).toBe(false);
+    expect(searchOnceAfterEdit(accepted, { text: "Make me a study plan", replaced: true })).toBeNull();
+  });
+  it("select-all then paste (or typing over) different text clears it, so the new text isn't searched", () => {
+    const once = searchOnceAfterEdit(accepted, { text: "Synthetic essay draft: my personal reflection on…", replaced: false });
+    expect(once).toBeNull();
+    expect(sends(once)).toBe(false);
+    expect(searchOnceAfterEdit(accepted, { text: "L", replaced: false })).toBeNull(); // typed over, first key
   });
   it("typing more of the same message keeps it", () => {
-    expect(searchOnceAfterEdit(true, { text: "Latest news on synthetic topic, and more", replaced: false })).toBe(true);
-    expect(searchForSend({ ...off, searchOnce: searchOnceAfterEdit(true, { text: "x", replaced: false }) })).toBe(true);
+    const once = searchOnceAfterEdit(accepted, { text: `${accepted}, and more`, replaced: false });
+    expect(once).toBe(accepted);
+    expect(sends(once)).toBe(true);
+    expect(searchOnceAfterEdit(accepted, { text: `${accepted} `, replaced: false })).toBe(accepted); // trailing space
+  });
+  it("deleting characters from the end of the accepted text clears it", () => {
+    expect(searchOnceAfterEdit(accepted, { text: accepted.slice(0, -3), replaced: false })).toBeNull();
   });
   it("never turns it on, and a failed send still keeps it", () => {
-    expect(searchOnceAfterEdit(false, { text: "anything", replaced: false })).toBe(false);
-    expect(searchOnceAfterSend(true, { carriedWeb: true, accepted: false })).toBe(true);
+    expect(searchOnceAfterEdit(null, { text: "anything", replaced: false })).toBeNull();
+    expect(searchOnceAfterSend(accepted, { carriedWeb: true, accepted: false })).toBe(accepted);
+    // the failed-send restore puts back the same text, so editing on from it keeps the search
+    expect(searchOnceAfterEdit(accepted, { text: `${accepted}?`, replaced: false })).toBe(accepted);
   });
 });
