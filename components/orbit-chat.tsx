@@ -126,12 +126,17 @@ export function imageErrorText(code: unknown) {
   if (code === "not_signed_in") return TOOL_TEXT.signIn;
   if (code === "offline_image") return IMAGE_TEXT.offline;
   if (code === "save_failed") return IMAGE_TEXT.saveFailed;
+  if (code === "image_not_saved") return IMAGE_TEXT.notSaved;
+  if (code === "too_long") return IMAGE_TEXT.tooLong;
   if (code === "image_quiz_chat") return IMAGE_TEXT.quiz;
   if (code === "empty_message") return IMAGE_TEXT.empty;
-  if (code === "timeout") return TOOL_TEXT.timeout;
+  if (code === "timeout") return IMAGE_TEXT.timeout;
   if (typeof code === "string" && ["orbit_not_enabled", "rate_limited", "orbit_busy", "paused", "not_found", "course_unavailable", "load_failed", "reserve_failed", "trial_expired", "fx_not_configured"].includes(code)) return ERRORS[code];
   return IMAGE_TEXT.failed;
 }
+/** Pure: the Add files hint in Tools. In image mode Add files is disabled, so the hint says how to turn it back on. */
+export const addFilesHint = (i: { imageMode: boolean; count: number }) => i.imageMode ? IMAGE_TEXT.noFiles
+  : i.count >= ORBIT.maxAttachments ? `${ORBIT.maxAttachments} files added, the most for one message` : `Up to ${ORBIT.maxAttachments} text documents, like PDF or Word`;
 /** Pure: Related questions show only on answers built from web results. */
 export const hasWebResults = (m: { search?: string | null; sources?: readonly { kind?: string }[] | null; orbit_details?: unknown }) =>
   m.search === "ok" || Boolean(m.sources?.some(s => s.kind === "web")) || (() => { const d = readOrbitDetails(m.orbit_details); return Boolean(d && isToolDetails(d) && d.search === "ok"); })();
@@ -621,7 +626,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
           {uploading&&<FileChip name="Uploading" state="uploading"/>}
         </div>}
         <textarea ref={messageBox} aria-label="Message Orbit" placeholder={imageMode?IMAGE_TEXT.placeholder:empty?"Ask Orbit anything":"Reply to Orbit…"} maxLength={24000} rows={empty?2:1} value={input} disabled={busy||loading}
-          onChange={e=>{const text=e.target.value;setInput(text);setSearchOnce(prev=>searchOnceAfterEdit(prev,{text,replaced:false}));if(input.trim())setImageMode(on=>imageModeAfterEdit(on,{text,replaced:false}));}} onInput={e=>{const t=e.currentTarget;t.style.height="auto";t.style.height=`${Math.min(t.scrollHeight,200)}px`;}}
+          onChange={e=>{const text=e.target.value;setInput(text);setSearchOnce(prev=>searchOnceAfterEdit(prev,{text,replaced:false}));setImageMode(on=>imageModeAfterEdit(on,{text,replaced:false}));}} onInput={e=>{const t=e.currentTarget;t.style.height="auto";t.style.height=`${Math.min(t.scrollHeight,200)}px`;}}
           onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();void send();}}}
           className="max-h-52 w-full resize-none bg-transparent py-1.5 text-base text-ink outline-none placeholder:text-ink-subtle disabled:opacity-60"/>
         <div className="mt-1 flex items-center gap-1.5">
@@ -629,7 +634,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
           <OrbitTools disabled={busy||loading} thinking={thinkingLevel} onThinking={setThinkingLevel} search={searchOn} onSearch={setSearchOn}
             image={imageMode} onImage={chooseImage} canImage={!files.length&&!uploading}
             canAddFiles={!uploading&&!imageMode&&files.length<ORBIT.maxAttachments} onAddFiles={()=>picker.current?.click()}
-            addFilesHint={files.length>=ORBIT.maxAttachments?`${ORBIT.maxAttachments} files added, the most for one message`:`Up to ${ORBIT.maxAttachments} text documents, like PDF or Word`}
+            addFilesHint={addFilesHint({imageMode,count:files.length})}
             course={course} onClearCourse={active?undefined:()=>{setCourse(null);setFolderFilter(null);setDraftFolder(null);}}/>
           <span className="flex-1"/>
           {busy&&creating

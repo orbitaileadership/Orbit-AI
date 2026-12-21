@@ -16,9 +16,15 @@ export const IMAGE_TEXT = {
   removeMode: "Don't create an image",
   creating: "Creating image…",
   unavailable: "Image creation isn't available right now.",
-  failed: "The image couldn't be created. Try again.",
+  failed: "The image couldn't be created.", // the Try again button follows it, so the sentence doesn't say it too
+  timeout: "This took too long and stopped.",
   offline: "Couldn't reach Orbit, so the image may not have been made. Check your connection and try again.",
-  saveFailed: "The image couldn't be saved, so it may not show in this chat. Reopen the chat to check, or try again.",
+  // save_failed: the description wasn't saved, the reservation was released and no image was made.
+  saveFailed: "Your description couldn't be saved, so no image was made. Try again.",
+  // image_not_saved: the image was made (and charged) but neither it nor its reply row was saved, so a reload won't show it.
+  notSaved: "The image was made but couldn't be saved to this chat.",
+  tooLong: `Keep the description under ${ORBIT_IMAGES.maxPrompt.toLocaleString("en-US")} characters.`,
+  noFiles: "Turn off Create image to add files",
   quiz: "Create image isn't available in a quiz chat. Start a new chat to make an image.",
   empty: "Describe the image first.",
   noRoom: "Not enough allowance left for an image.",
@@ -55,8 +61,11 @@ export function claimSend(lock: { current: boolean }): boolean {
   return true;
 }
 
-/** Pure: image mode after the box's text changes. Cleared when the box is emptied or its text is replaced. */
-export const imageModeAfterEdit = (on: boolean, edit: { text: string; replaced: boolean }) => on && !edit.replaced && edit.text.trim() !== "";
+/**
+ * Pure: image mode after the box's text changes. Replacing the text (a starter, a course launch) clears it; typing,
+ * and emptying the box to reword the description, keep it (the chip, placeholder and Send label still show it's on).
+ */
+export const imageModeAfterEdit = (on: boolean, edit: { text: string; replaced: boolean }) => on && !edit.replaced;
 
 /** True for an Orbit image reply, saved (kind "image") or the demo note an image request saves. */
 export const isImageMessage = (m: { role: string; kind?: string; model_id?: string }) => m.role === "assistant" && (m.kind === "image" || Boolean(m.model_id?.endsWith("-image")));

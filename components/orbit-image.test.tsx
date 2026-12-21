@@ -6,7 +6,8 @@ import { DEFAULT_THINKING_LEVEL } from "@/config/thinking";
 import { IMAGE_MODELS } from "@/config/models";
 import { OrbitTools } from "./orbit-tools";
 import { claimSend, IMAGE_PRICE_MICROS, IMAGE_TEXT, imageModeAfterEdit, imageOutcome, isImageMessage, orbitImageBody, OrbitImageReply, sendTarget } from "./orbit-image";
-import { imageErrorText, SearchChip, TOOL_TEXT } from "./orbit-chat";
+import { ORBIT, ORBIT_IMAGES } from "@/config/orbit";
+import { addFilesHint, imageErrorText, SearchChip } from "./orbit-chat";
 
 const noop = () => {};
 const tools = (extra: Partial<Parameters<typeof OrbitTools>[0]> = {}) => renderToStaticMarkup(createElement(OrbitTools, {
@@ -73,8 +74,9 @@ describe("image mode applies to one message", () => {
     expect(imageOutcome(402, { error: "budget" })).toMatchObject({ accepted: false, code: "budget" });
     expect(imageOutcome(503, { error: "not_configured" })).toMatchObject({ accepted: false, code: "not_configured" });
   });
-  it("emptying the box or replacing its text clears it; typing keeps it", () => {
-    expect(imageModeAfterEdit(true, { text: "", replaced: false })).toBe(false);
+  it("replacing the text (a starter, a course launch) clears it; typing and emptying the box to reword keep it", () => {
+    expect(imageModeAfterEdit(true, { text: "", replaced: false })).toBe(true);
+    expect(imageModeAfterEdit(true, { text: "   ", replaced: false })).toBe(true);
     expect(imageModeAfterEdit(true, { text: "Make me a study plan", replaced: true })).toBe(false);
     expect(imageModeAfterEdit(true, { text: "A synthetic cat", replaced: false })).toBe(true);
     expect(imageModeAfterEdit(false, { text: "draw me a cat", replaced: false })).toBe(false); // never turns it on
@@ -104,7 +106,7 @@ describe("what the student sees", () => {
   it("failure: a short message and a 44px Try again on the newest reply only; never a spinner", () => {
     const html = reply({ kind: "image", content: "A synthetic cat", status: "error", error: imageErrorText("timeout") });
     expect(html).toContain('role="alert"');
-    expect(html).toContain(TOOL_TEXT.timeout);
+    expect(html).toContain(IMAGE_TEXT.timeout);
     expect(html).toMatch(/min-h-11 min-w-11[^>]*>Try again</);
     expect(html).not.toContain(IMAGE_TEXT.creating);
     expect(reply({ kind: "image", content: "x", status: "error", error: "x" }, false)).not.toContain("Try again");
@@ -120,19 +122,45 @@ describe("what the student sees", () => {
   });
 });
 
+describe("Add files in image mode", () => {
+  it("the hint says how to add files again while Create image is on", () => {
+    expect(addFilesHint({ imageMode: true, count: 0 })).toBe("Turn off Create image to add files");
+    expect(addFilesHint({ imageMode: false, count: 0 })).toBe(`Up to ${ORBIT.maxAttachments} text documents, like PDF or Word`);
+    expect(addFilesHint({ imageMode: false, count: ORBIT.maxAttachments })).toContain("the most for one message");
+    const html = tools({ image: true, onImage: noop, canAddFiles: false, addFilesHint: addFilesHint({ imageMode: true, count: 0 }) });
+    expect(html).toMatch(/role="menuitem"[^>]*disabled=""[\s\S]*Add files[\s\S]*Turn off Create image to add files/);
+  });
+});
+
 describe("image errors in plain words", () => {
   it("maps each refusal to the existing short text", () => {
     expect(imageErrorText("not_configured")).toBe("Image creation isn't available right now.");
     expect(imageErrorText("provider_disabled")).toBe(IMAGE_TEXT.unavailable);
     expect(imageErrorText("budget")).toBe("You've used your AI allowance for now.");
     expect(imageErrorText("not_signed_in")).toBe("Please sign in again.");
-    expect(imageErrorText("save_failed")).toContain("couldn't be saved");
+    expect(imageErrorText("save_failed")).toBe("Your description couldn't be saved, so no image was made. Try again.");
+    expect(imageErrorText("image_not_saved")).toBe("The image was made but couldn't be saved to this chat.");
+    expect(imageErrorText("too_long")).toBe("Keep the description under 4,000 characters.");
     expect(imageErrorText("offline_image")).toBe(IMAGE_TEXT.offline);
     expect(imageErrorText("image_quiz_chat")).toBe(IMAGE_TEXT.quiz);
     expect(imageErrorText("orbit_busy")).toContain("Another Orbit turn");
     expect(imageErrorText("rate_limited")).toContain("wait a minute");
     expect(imageErrorText("something_new")).toBe(IMAGE_TEXT.failed);
-    for (const code of ["not_configured", "budget", "save_failed", "orbit_busy", "something_new"]) expect(imageErrorText(code)).not.toMatch(/_/);
+    for (const code of ["not_configured", "budget", "save_failed", "image_not_saved", "too_long", "orbit_busy", "something_new"]) expect(imageErrorText(code)).not.toMatch(/_/);
+  });
+  it("the save messages say what happened and never send the student to reopen the chat", () => {
+    for (const code of ["save_failed", "image_not_saved"]) expect(imageErrorText(code)).not.toMatch(/reopen|may not show|check/i);
+    expect(imageErrorText("save_failed")).toMatch(/no image was made/);
+    expect(imageErrorText("image_not_saved")).toMatch(/was made/);
+    expect(IMAGE_TEXT.tooLong).toContain(ORBIT_IMAGES.maxPrompt.toLocaleString("en-US"));
+  });
+  it("a reply shown with the Try again button says 'Try again' once (the button), not in its sentence too", () => {
+    const strip = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+    for (const code of ["provider_error", "timeout", "image_not_saved"]) {
+      const html = reply({ kind: "image", content: "a lighthouse at dusk", status: "error", error: imageErrorText(code) });
+      expect(html).toContain("Try again</button>");
+      expect(strip(html).match(/try again/gi)).toHaveLength(1);
+    }
   });
   it("the low-allowance line uses the flat price from config", () => {
     expect(IMAGE_PRICE_MICROS).toBe(Math.ceil(IMAGE_MODELS.openai!.pricePerImage! * 1_000_000));

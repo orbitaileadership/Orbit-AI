@@ -27,8 +27,10 @@ export async function orbitImage(auth: Auth, body: OrbitImageBody): Promise<Resp
   // The browser doesn't choose: no provider, or OpenAI's own id. Anything else is refused, never honoured.
   if (body.provider !== undefined && body.provider !== provider) return json({ error: "bad_request" }, 400);
   if ((body.conversationId !== undefined && !isUuid(body.conversationId)) || (body.projectId !== undefined && !isUuid(body.projectId))) return json({ error: "bad_request" }, 400);
-  const prompt = typeof body.prompt === "string" ? body.prompt.trim().slice(0, 4000) : "";
+  const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
   if (!prompt) return json({ error: "empty_message" }, 400);
+  // Never cut silently: a longer description is refused before anything is reserved or saved (the box keeps it).
+  if (prompt.length > ORBIT_IMAGES.maxPrompt) return json({ error: "too_long" }, 400);
   const imageModel = IMAGE_MODELS[provider];
   const live = isLive();
   // Live: OpenAI must be set up, priced and not paused. Otherwise nothing is reserved and no other provider is tried.
@@ -69,7 +71,8 @@ export async function orbitImage(auth: Auth, body: OrbitImageBody): Promise<Resp
         return json({ error: code }, code === "budget" ? 402 : 503);
       }
     }
-    // Reserved (or demo): now save the chat and the student's description. A failed save releases the reservation.
+    // Reserved (or demo): now save the chat and the student's description. A failed save releases the reservation and
+    // answers save_failed: nothing was made or charged.
     const release = async () => { if (live) await settle(requestId, "released", 0, undefined, "save_failed"); };
     let conversation = existing;
     if (!conversation) {
@@ -109,10 +112,11 @@ export async function orbitImage(auth: Auth, body: OrbitImageBody): Promise<Resp
     const ext = generated.mime.includes("jpeg") ? "jpg" : generated.mime.includes("webp") ? "webp" : "png";
     const path = `${user.id}/${randomUUID()}.${ext}`;
     const { error: upErr } = await admin.storage.from("generated").upload(path, generated.bytes, { contentType: generated.mime });
-    if (upErr) return json({ ...base, error: "save_failed" }, 500);
+    // Made and paid for, but not saved: say so (image_not_saved), never "save_failed", which means nothing was made.
+    if (upErr) return json({ ...base, error: "image_not_saved" }, 500);
     const { data: reply, error: replyError } = await supabase.from("messages")
       .insert({ conversation_id: conversation.id, user_id: user.id, role: "assistant", kind: "image", image_path: path, content: prompt, model_id: modelId }).select("id").single();
-    if (replyError || !reply) return json({ ...base, error: "save_failed" }, 500);
+    if (replyError || !reply) return json({ ...base, error: "image_not_saved" }, 500);
     const { data: signed } = await supabase.storage.from("generated").createSignedUrl(path, 60 * 60);
     return json({ ...base, message: { id: reply.id, role: "assistant", kind: "image", content: prompt, imageUrl: signed?.signedUrl ?? null, model_id: modelId, status: "complete" } });
   } finally {

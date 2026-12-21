@@ -83,4 +83,6 @@ export const ORBIT_TOOLS = Object.freeze({
  * isn't counted in a tool turn's $0.15 / 8 calls; the flat price, the allowance and the rate limit bound it. */
 export const ORBIT_IMAGES = Object.freeze({
   provider: "openai" as const,
+  /** The longest description, in characters. A longer one is refused (400 too_long), never cut. */
+  maxPrompt: 4000,
 });

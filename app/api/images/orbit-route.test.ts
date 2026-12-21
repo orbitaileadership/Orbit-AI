@@ -32,6 +32,7 @@ vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ rpc: s.rpc,
 import { POST } from "./route";
 import { ProviderError } from "@/lib/providers/types";
 import { IMAGE_MODELS } from "@/config/models";
+import { ORBIT_IMAGES } from "@/config/orbit";
 
 const req = (body: object) => new Request("http://synthetic/api/images", { method: "POST", body: JSON.stringify({ orbit: true, prompt: "A synthetic diagram of a cell", ...body }) });
 const db = () => s.fake!.db;
@@ -57,6 +58,19 @@ beforeEach(() => {
   s.openai.mockResolvedValue({ mime: "image/png", bytes: new Uint8Array([1]), costUsdMicros: undefined });
 });
 afterEach(() => vi.unstubAllEnvs());
+
+/** Makes a messages insert fail for rows that match, like a database error; other tables and rows are untouched. */
+function failInsert(match: (row: Record<string, unknown>) => boolean) {
+  const client = s.fake!.client as { from: (t: string) => unknown };
+  const from = client.from;
+  client.from = (t: string) => {
+    const q = from(t) as { insert: (p: Record<string, unknown>) => unknown };
+    if (t !== "messages") return q;
+    const insert = q.insert.bind(q);
+    q.insert = (p) => match(p) ? { select: () => ({ single: async () => ({ data: null, error: { message: "synthetic failure" } }) }) } : insert(p);
+    return q;
+  };
+}
 
 /** Nothing written, reserved or generated. */
 function nothingHappened(messagesBefore = 0, conversationsBefore = 4) {
@@ -188,6 +202,20 @@ describe("Create image in Orbit: refusals come before any write or reservation",
     nothingHappened();
   });
 
+  it("a description over the limit is refused with too_long, never cut; one at the limit is accepted", async () => {
+    expect(ORBIT_IMAGES.maxPrompt).toBe(4000);
+    const res = await POST(req({ prompt: "é".repeat(ORBIT_IMAGES.maxPrompt + 1) }));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "too_long" });
+    nothingHappened();
+    expect(s.settle).not.toHaveBeenCalled();
+    const ok = await POST(req({ prompt: "é".repeat(ORBIT_IMAGES.maxPrompt) }));
+    expect(ok.status).toBe(200);
+    expect(s.reserve).toHaveBeenCalledTimes(1);
+    expect(db().messages.find((m) => m.role === "user")!.content).toBe("é".repeat(ORBIT_IMAGES.maxPrompt));
+    expect(s.openai.mock.calls[0][0].prompt).toHaveLength(ORBIT_IMAGES.maxPrompt);
+  });
+
   it("rate limit: 429 before any reservation", async () => {
     s.rateLimited = true;
     const res = await POST(req({}));
@@ -223,6 +251,17 @@ describe("Create image in Orbit: a failed save after reserving releases the rese
     expect(res.status).toBe(500);
     expect(await res.json()).toEqual({ error: "save_failed" });
     expect(s.settle).toHaveBeenCalledWith(s.reserve.mock.calls[0][1], "released", 0, undefined, "save_failed");
+    expect(s.settle).toHaveBeenCalledTimes(1);
+    expect(s.openai).not.toHaveBeenCalled();
+  });
+
+  it("the description can't be saved in an existing chat: save_failed with no chat id (not accepted), released, no provider call", async () => {
+    failInsert((row) => row.role === "user");
+    const res = await POST(req({ conversationId: CHAT }));
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: "save_failed" });
+    expect(s.settle).toHaveBeenCalledWith(s.reserve.mock.calls[0][1], "released", 0, undefined, "save_failed");
+    expect(s.settle).toHaveBeenCalledTimes(1);
     expect(s.openai).not.toHaveBeenCalled();
   });
 });
@@ -247,12 +286,25 @@ describe("Create image in Orbit: provider failures settle truthfully", () => {
     expect(s.xai).not.toHaveBeenCalled();
   });
 
-  it("a failed storage upload after a paid image says save_failed (the image was still settled)", async () => {
+  it("a failed storage upload after a paid image says image_not_saved, not save_failed (the image was still settled)", async () => {
     s.upload.mockResolvedValue({ error: { message: "synthetic" } });
     const res = await POST(req({ conversationId: CHAT }));
     expect(res.status).toBe(500);
-    expect(await res.json()).toMatchObject({ error: "save_failed", conversationId: CHAT });
+    expect(await res.json()).toMatchObject({ error: "image_not_saved", conversationId: CHAT });
     expect(s.settle).toHaveBeenCalledWith(expect.any(String), "settled", price, undefined, undefined, expect.any(Object));
+    expect(s.settle).toHaveBeenCalledTimes(1);
+    expect(db().messages.filter((m) => m.role === "assistant")).toHaveLength(0);
+  });
+
+  it("the image reply row can't be saved after a paid image: image_not_saved, settled (never released)", async () => {
+    failInsert((row) => row.kind === "image");
+    const res = await POST(req({ conversationId: CHAT }));
+    expect(res.status).toBe(500);
+    expect(await res.json()).toMatchObject({ error: "image_not_saved", conversationId: CHAT });
+    expect(s.upload).toHaveBeenCalledTimes(1);
+    expect(s.settle).toHaveBeenCalledWith(expect.any(String), "settled", price, undefined, undefined, expect.any(Object));
+    expect(s.settle).toHaveBeenCalledTimes(1);
+    expect(s.settle).not.toHaveBeenCalledWith(expect.any(String), "released", expect.anything(), expect.anything(), expect.anything());
   });
 
   it("each click is its own request with its own request ID (Try again never reuses one)", async () => {
