@@ -139,6 +139,7 @@ Each item says how it is proven. "Tester" means the student-tester at 375×812 a
 |---|---|---|---|---|---|
 | 0 | 2026-12-21 | (this commit) | Checklist written; no code yet | — | None of lint/typecheck/test/build (documentation only). `git diff --stat 824c0d8 HEAD` after this commit: only this file |
 | 1 | 2026-12-21 | `9cba619` | PASS, conditional on the student-tester report (item 22 not yet seen) | No blocking defect. Two suggestions (below) | lint, typecheck, test (217 files, 2,587 tests), build: all passed, run by the reviewer |
+| 2 | 2026-12-21 | `788958a` | CHANGES_REQUESTED | 1 defect: a successful save to course still clears every error under the chat, including an upload failure (below). Phone layout fixes still need the tester re-check | lint, typecheck, test (218 files, 2,607 tests), build: all passed, run by the reviewer |
 
 ## Round 1 (December 21, 2026, `9cba619`)
 
@@ -185,3 +186,43 @@ Secrets: none in client code, and the export never reads signed URLs. Logs: no n
 ### Not verifiable here
 
 Items 1–8 and 15–19 in a browser: phone and desktop, light and dark, keyboard and focus, the drawer, demo sends after a move or an import, and opening exported files. They depend on the student-tester report (item 22).
+
+## Round 2 (December 21, 2026, `788958a`)
+
+**Verdict: CHANGES_REQUESTED.** One small defect in the new error handling. Everything else in fix round 1 is correct. The two phone layout fixes can't be confirmed without a browser, so the student-tester re-check (round 2) still decides bugs 1 and 2.
+
+**Safe.** No HUMAN REVIEW REQUIRED. `git diff --stat 15b037c...HEAD -- app/api/orbit lib config proxy.ts app/login app/signup supabase package.json package-lock.json` is empty. No paid call, migration or dependency.
+
+Reviewed: `git diff 410c640..HEAD`. That is tester round 1 (`27ce0ec`), the merge of `origin/main` `15b037c` (`f20c916`) and fix round 1 (`788958a`).
+
+### Problems
+
+1. `components/orbit-chat.tsx:1049`: a successful save to course runs `setError("")`, which clears any error under the chat. That includes an upload failure from `attach` (`:895-896`), which is the only sign a file didn't upload because the file is never added. The fix round's own rule (`:824-825`) says only management text is cleared, never a send or upload error. To fix it, use `clearManageError()` there in place of `setError("");setManageError("")`. Then a save after a failed upload keeps "couldn't upload" on screen and still clears an earlier save or export failure. This predates fix round 1 (it was at `:1042` in round 1, and the reviewer missed it), but it goes against the rule this round added.
+
+### Suggestions (not blocking)
+
+- `components/orbit-chat.tsx:827-828`: `clearManageError` reads `manageError` from the render that started the action. That's fine for the current flows, which are one click and then one await. A ref, like `dictationError` at `:1083-1084`, would remove any doubt.
+
+### Points checked
+
+- **Merge `f20c916`:** no conflict hunks (`git show --cc` is empty). `git diff 27ce0ec f20c916 --stat` lists only main's 7 files, and `git diff 15b037c HEAD` on those 7 files is empty. Nothing from 8d or from main was dropped.
+- **Shared `components/course-chat-tree.tsx:18-31`:** Escape puts back the old name before blurring, so `onBlur` commits the unchanged title. In the four chats, `renameChat` (`app/chat/chat-app.tsx:651-656`) returns early when `t === old` or the title is empty, so no PATCH is sent. In Orbit, `manage.renameTitle` returns nothing for an unchanged title. Focus goes back to the row's chat button only when focus fell to `<body>`, so Orbit's own `focusRow` still wins. Enter works as before. `text-[16px]` matches the Orbit "Chats" box. The four chats' tests are unedited: `git diff 15b037c...HEAD -- '*.test.ts' '*.test.tsx'` has 0 removed lines. The tester's new `components/course-chat-tree-rename.test.tsx` passes now.
+- **Phone header (`components/orbit-chat.tsx:1257-1272`):** on phones Archive is a 44×44 icon with `aria-label` and `title` "Archive chat". From `sm` up it is the old text button. The phone gap is 2px and the padding 12px. The phone `ExportMenu` uses `align="left"`, and desktop is unchanged. The updater's estimate on paper fits 375px. A browser hasn't confirmed it (tester round 2).
+- **Search chats (`:1202`):** it uses the same `archivedCourseIds` filter as the course tree (`:1230`). `onOpen` still looks the chat up in the full list. That's harmless, because only listed IDs can be chosen.
+- **Management errors (`:824-828`):** archive and delete from the header, and export, now go through `showManageError` and `clearManageError`, which clears only when the current text is still the management text. Row-menu failures still go to the sidebar status. Save success is the exception (problem 1).
+- **Save offline (`components/orbit-manage.ts:105-107`):** the connection words show only when every failed file got no answer. A 401 still comes first.
+- **Test edit (`components/orbit-chat-manage.test.tsx:125-128`):** this is the PR's own new file. One assertion changes to the new offline text, and a mixed offline and 409 case is added. No test file from main was edited.
+- **Closing keywords:** 0 in `git log 410c640..HEAD`.
+- **Scope:** fix round 1 touches only `components/{course-chat-tree,orbit-chat}.tsx`, `components/orbit-manage.ts`, the PR's own test, the handoff and the PR description. Tester round 1 adds its report and one test. There are no harnesses, screenshots or logs.
+
+### Checks run by the reviewer
+
+All were run in `/home/user/Orbit-AI-8d` through `safe-env.sh` (`LIVE_MODELS` off, no paid calls). The tester's dev server on 3048 was left running.
+- `npm run lint`: exit 0
+- `npm run typecheck`: exit 0
+- `npm test`: exit 0, 218 test files, 2,607 tests passed
+- `npm run build`: exit 0, compiled, 43/43 static pages
+
+### Not verifiable here
+
+Tester bugs 1 and 2 (the phone Export menu position, and no sideways scroll at 375px in light and dark) need tester round 2 in a browser.
