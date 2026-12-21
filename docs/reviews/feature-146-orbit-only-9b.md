@@ -153,6 +153,7 @@ Sources: `docs/ORBIT_TOOLS_PLAN.md` sections 2 (Voice), 4 ("Which AI answers" ro
 |---|---|---|---|---|---|
 | 0 | 2026-12-21 | (this commit) | Checklist written | None yet | None (docs only; no code to check) |
 | 1 | 2026-12-21 | `d478a63` (build `fccb26d`) | CHANGES_REQUESTED | 5 (1 major, 4 minor); see "Review round 1" | lint, typecheck, test (208 files, 2,454 tests), build: all pass |
+| 2 | 2026-12-21 | `a572225` (merge `3d63af3` with main `a6c0004`, fix round 2) | PASS (ready for human review; HUMAN REVIEW REQUIRED stays) | 0 blocking; 1 minor non-blocking wording defect, 2 notes; see "Review round 2" | lint, typecheck, test (214 files, 2,541 tests), build: all pass |
 
 ## Review round 1
 
@@ -217,3 +218,69 @@ Sources: `docs/ORBIT_TOOLS_PLAN.md` sections 2 (Voice), 4 ("Which AI answers" ro
 ### HUMAN REVIEW REQUIRED
 
 This PR adds paid calls from Orbit (transcription, a voice answer, an optional search, speech) and changes the shared engine's Orbit policy. Files: `app/api/orbit/route.ts`, `lib/chat/turn.ts`, `lib/orbit/tool-route.ts`, `config/orbit.ts`, `components/orbit-chat.tsx`, `components/voice-mode.tsx`, `components/voice-button.tsx`, `lib/voice/client.ts`. It ends with `needs-human` and Slack approval after the second-model review, even after a PASS. No `lib/auth`, `lib/billing`, `config/economics.ts` or migration in the diff.
+
+## Review round 2
+
+**Verdict: PASS** (the code is ready for human review). **HUMAN REVIEW REQUIRED** stays: this PR gets `needs-human`, Slack approval and the second-model review, whatever this verdict says. The PASS assumes the student-tester's round 3 retest of fix round 2 (running in parallel) finds no new bug; if it does, the loop goes back to the updater.
+
+- Date: 2026-12-21. Commit reviewed: `a572225` (fix round 2), on top of `3d63af3` (merge of `origin/main` `a6c0004`, with PR 7a #166 and PR 7b #167). `git fetch` at the end of the review: `origin/main` hasn't moved past `a6c0004`.
+- Inputs: `git diff origin/main...HEAD`, `git log origin/main..HEAD`, the PR description, the handoff's PR 9b section, and tester rounds 1 and 2 (`docs/reviews/feature-146-orbit-only-9b-tester.md`). Tester round 3 wasn't available yet.
+
+### Checks I ran (local, `LIVE_MODELS=off`, provider keys unset, through the session's safe-env wrapper; no live or paid call; no server started)
+
+- `npm run lint`: pass (exit 0).
+- `npm run typecheck`: pass (exit 0).
+- `npm test`: pass, 214 files, 2,541 tests.
+- `npm run build`: pass (exit 0), with the existing warning "Failed to find font override values for font `Google Sans`". The tester's dev server on 3047 still answered 200 afterwards.
+
+### Scope
+
+`git diff --stat origin/main...HEAD`: 20 files. Since round 1 it adds `lib/voice/recorder.ts` with `lib/voice/recorder.test.ts` (fix round 1, defect 1), `app/api/orbit/voice-course-only-route.test.ts` (the course-only test the coordination section asked for), the tester report and four lines in `app/chat/chat-app.tsx` (below). All are in scope. No harness, screenshot, script, log, temporary config, dependency or migration. No test from `main` was edited (`git diff --diff-filter=M` lists no test file). `lib/auth`, `lib/billing`, `proxy.ts`, `app/login`, `app/signup`, `config/economics.ts`, `config/voice.ts`, `app/api/transcribe`, `app/api/speak` and `supabase/migrations` aren't in the diff. No "fix/close/resolve #<number>" wording in the commit messages (grep was empty). The diff adds no `console.`, logger, `localStorage`, `sessionStorage`, `caches`, IndexedDB or `NEXT_PUBLIC_` (grep matched only the review file's own text).
+
+### What I checked in the merge and fix round 2
+
+- **Request rules and the order of refusals** (`app/api/orbit/route.ts`). `voice` that isn't a boolean, and `voice` with `startQuiz`, are 400 at `:85`, before any read. Voice with `continueReply` or `attachmentIds` is 400 at `:579`, before any read. A quiz chat is 409 `voice_quiz_chat` at `:625`, right after the ownership read, and before course-only is worked out. That's why a quiz chat with `courseOnly: true` gets `voice_quiz_chat`. Course-only with `web` is 400 `course_only_web` at `:648`. No course, a removed section and another student's course are refused in `courseOnlyFiles` or the course read. All of these come before `toolModel`, `overRateLimit`, `claim_orbit_turn` and `runChatTurn`, so nothing is saved, leased or reserved. `voice-course-only-route.test.ts` asserts `expectNothingDone` for each one.
+- **No web with course-only.** The route refuses it (`:648`). The engine also keeps `wantsWeb` false when `course_only` (`lib/chat/turn.ts:308`). The client sends `web` only when course-only is off (`components/orbit-chat.tsx`: `web=!courseOnly&&searchForSend(...)`). The Tools toggles set `courseOnly` and `searchOn` together. Tested in the route (no `fetch` and nothing done) and in the request body test.
+- **The 1,200 cap and the reservation.** The policy uses `min(ORBIT.answerOutput, VOICE_MAX_OUTPUT)` (`route.ts:702`), and the engine applies `VOICE_MAX_OUTPUT` again to `orbitMaxOutput` (`lib/chat/turn.ts:327`). That one cap sizes the search-fit check, the summary-fit check, the reservation and `maxOutput`. The course-only test checks `maxOutput` and that the answer reservation equals `reservationMicros(haiku, inputEstimate, VOICE_MAX_OUTPUT)`, with adaptive on and off.
+- **The voice AI order, with no silent substitution.** `toolOrder(files, voice)` returns `ORBIT_TOOLS.voiceModels` before the page readers. The thinking level is skipped only for voice. If no AI is available, the turn is 503 with nothing done. If a voice AI can't read pages a turn needs, the turn is 503 before any charge (`PDF_INPUT`). Continue on a cut-off voice reply stays on the saved AI, with no thinking level, at 4,000 tokens (`savedVoice`, `:674`). The new `supportsThinkingLevel(model.apiModel)` guard on the policy changes nothing for search models: `chooseToolModel` already skips a model that doesn't take the level. When Haiku is paused, Luna answers a course-only voice turn, and the screen names the AI from the reply's `model_id`.
+- **The `quizChat`/`voiceQuiz` merge.** PR 7b's `quizChat` state is reused. `voiceQuiz` (`orbit-chat.tsx:997`) is `quizChat`, the preview's `quiz`, or a quiz ready to start. A voice send never sets `startQuiz` (`firstQuizTurn` is false for voice). The server refuses either way.
+- **`active` prop and the recorder's cancel path** (`components/voice-button.tsx:32,61`, `lib/voice/recorder.ts`). When `active` turns false, `control.stop(true)` runs. While recording, the recorder stops, `onstop` releases the tracks, and `onEnd({cancelled:true})` returns to idle with no transcription. The time limit is cleared with the recording. If the start is still waiting for `getUserMedia`, `generation` is bumped, the stream is released when it arrives, and no recorder or timer is made ("aborted"). With no control yet, nothing happens. A transcription that has already started still lands in its own box, never sent. That's acceptable: the student pressed Stop, and the PR description says so. `recorder.test.ts` covers recording-then-hidden (no live track, no transcription even after the limit) and hidden-while-asking (stream released, no recorder). Orbit passes `active={visible}` and closes its voice screen when hidden (`orbit-chat.tsx:726,1061`). Unmounting `VoiceMode` closes its microphone and speech.
+- **`app/chat/chat-app.tsx`** (`:256`, `:1509`). It adds two small things: `active={!orbitMode}` on the four chats' `VoiceButton`, and closing their voice screen when Orbit opens. It's the same consent fix as tester round 2's bug, applied the other way round (that path was already on `main`). With `orbitMode` false, the four chats behave as before. Their existing tests pass unedited. The PR description lists the change under the human-review files. This is acceptable as a bug fix that the feature needed.
+- **`voiceComposerText`.** It never shows a raw code: unknown codes give "Orbit couldn't answer that voice question. Try again." It names Search the web only when that search was on. The allowance line is followed by the composer's Open Usage link. One exception is defect 1 below.
+
+### Problems
+
+**Blocking defects:** none.
+
+**Minor defect (not blocking; fix it in the next round if there is one, or before opening the PR)**
+
+1. `components/orbit-chat.tsx:305` (`VOICE_TEXT.wait`) via `:329` and `:344` (`voiceComposerText`): a 409 `orbit_busy` voice refusal shows the voice screen's direction "…Wait a moment, then tap the circle." under the message box. The voice screen may already be closed, so there's no circle there. `voiceComposerText`'s own comment says the composer drops "Tap the circle". The test at `components/orbit-voice.test.tsx:251` checks only the capitalised "Tap the circle", so this case passes it. **Done looks like:** add a composer line for busy, for example "Orbit is still busy with this chat. Wait a moment and try again.", and make the test case-insensitive (`not.toMatch(/tap the circle/i)`).
+
+**Notes (not defects)**
+
+- If Orbit is hidden while a voice answer is being written, the voice screen unmounts without calling `onStop`. The answer finishes in the hidden chat and is saved and settled like a typed answer. The microphone and speech do stop, so consent holds. I'm only recording this so nobody reads "ends a voice conversation" as "stops the answer".
+- Some new tests check the `active` wiring in `orbit-chat.tsx` and `chat-app.tsx` by matching the source text. They're brittle, but the behaviour is covered by `recorder.test.ts` and the tester's browser retest, so I accepted them. The repo's Vitest has no DOM.
+
+### Checklist status (changes since round 1)
+
+- **A. Dictation.** 1–6 met. Round 1 defect 1 is fixed: `createDictation` sets `starting` before the `await`, a late stream is released, and each recording has its own limit. `recorder.test.ts` covers it, and tester round 2 saw one stream on a double tap. Defect 4 (stale error) is fixed with `errorAfterDictation`, and tester round 2 retested it.
+- **B. Read aloud.** 7 met (unchanged since round 1).
+- **C. Voice conversation.** 8 met: Talk is hidden and disabled while dictation runs, and the screen closes when Orbit is hidden. 9–15 met, now also in a course-only chat (Haiku, Luna on pause, 503 with nothing done, strict prompt with `VOICE_PROMPT`). 16 met: the voice screen wording was fixed in fix round 1, the composer wording in fix round 2, and the busy line is minor defect 1. 17 met by reading the diff.
+- **D. Privacy.** 18–21 met (unchanged; grep above).
+- **E. Screens.** 22: tester round 2 retested Send inside the box at 375px. Round 3 covers the fix round 2 changes at both sizes. 23 and 24 met.
+- **F. Tests and unchanged code.** 25 met, plus the course-only route test, the recorder tests and the hidden-screen tests. 26 met: no test from `main` edited, and the four chats change only through the `active` prop and the voice screen closing when Orbit opens. 27 met. 28 met at `a572225` (above). 29 met.
+- **G. Docs and release.** 30 and 31 met. The PR description's "Retest of fix round 2" line is still "_to be filled_" and must be filled from tester round 3 before the PR opens. 32 comes after PASS: `needs-human`, no auto-merge, and the second-model review recorded in the PR description and handoff.
+
+### Safeguards
+
+- Server-side secrets: met. No student content in logs or browser storage: met.
+- Ownership and RLS: met. Voice in a course-only chat refuses another student's course with 404, before anything is done (test).
+- Eligibility and early access: met (`requireAppUser` first; tests from round 1).
+- Reserve → call → reconcile: met. Round 1's orphan-recorder transcription is gone (fix round 1), and so is the hidden-screen transcription (fix round 2).
+- No silent substitution: met. There's one config order, Continue stays on the saved AI, a quiz chat is refused and never sent to voting, and course-only with web is refused, never dropped.
+- Truthful states: met. Consent: met. A double tap opens one microphone, and hiding a screen releases its microphone.
+- Payments disabled: met. Config in `config/`: met.
+
+### HUMAN REVIEW REQUIRED
+
+This PR adds paid calls from Orbit (transcription, a voice answer, an optional search, speech) and changes the shared engine's Orbit policy. Voice in a course-only chat now combines two paid paths. Files: `app/api/orbit/route.ts`, `lib/chat/turn.ts`, `lib/orbit/tool-route.ts`, `config/orbit.ts`, `components/orbit-chat.tsx`, `components/voice-mode.tsx`, `components/voice-button.tsx`, `lib/voice/recorder.ts`, `lib/voice/client.ts`, `app/chat/chat-app.tsx`. It ends with `needs-human`, no auto-merge, and Slack approval after the second-model review. A PASS doesn't replace that review. No `lib/auth`, `lib/billing`, `config/economics.ts` or migration is in the diff.
