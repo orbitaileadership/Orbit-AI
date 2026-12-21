@@ -347,14 +347,17 @@ function MenuItem({ title, hint, onClick }: { title: string; hint: string; onCli
   );
 }
 
-function Sheet({ onClose, children, label }: { onClose: () => void; children: ReactNode; label: string }) {
+/** busy = a change is saving: a stray click on the backdrop (the sheet may have just got shorter) or Escape doesn't
+ *  close it, so the result can be shown. ✕ still closes it. */
+function Sheet({ onClose, children, label, busy = false }: { onClose: () => void; children: ReactNode; label: string; busy?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const d = ref.current;
     if (d && !d.open) d.showModal();
   }, []);
   return (
-    <dialog ref={ref} aria-label={label} onClose={onClose} onClick={(e) => e.target === ref.current && onClose()}
+    <dialog ref={ref} aria-label={label} aria-busy={busy || undefined} onClose={onClose} onCancel={(e) => { if (busy) e.preventDefault(); }}
+      onClick={(e) => { if (e.target === ref.current && !busy) onClose(); }}
       className="m-auto max-h-[90dvh] w-[min(94vw,620px)] overflow-y-auto rounded-3xl border border-line bg-composer p-0 text-ink shadow-menu backdrop:bg-black/50">
       <div className="relative p-6 md:p-7">
         <button type="button" onClick={onClose} aria-label="Close" className="absolute right-4 top-4 rounded-full px-2.5 py-1 text-ink-muted hover:bg-surface-300">✕</button>
@@ -373,7 +376,7 @@ function PluginSheet({ plugin: p, ext, status, pending = null, onClose, onChange
   const signs = p.auth !== "none" && p.auth !== "server";
   const connected = !signs || status === "yes";
   const account = connected && signs ? pluginAccount(p) : null;
-  const { busy, saved, alert } = useSheetSave();
+  const { busy, saved, alert } = useSheetSave(onToast);
   useEffect(() => {
     if (pending) void saved(() => pending); // shows the result of an install started by + before this sheet opened
   }, [pending]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -387,7 +390,7 @@ function PluginSheet({ plugin: p, ext, status, pending = null, onClose, onChange
     <PluginConnect plugin={p} label={`Connect ${p.name}`} onConnected={() => void onConnected()} />
   );
   return (
-    <Sheet onClose={onClose} label={p.name}>
+    <Sheet onClose={onClose} label={p.name} busy={busy}>
       <div className="flex flex-col items-center pt-2 text-center">
         <AppLogo id={p.id} size={72} framed />
         <h2 className="mt-4 text-[24px] font-semibold tracking-tight">{p.name}</h2>
@@ -451,11 +454,16 @@ function PluginSheet({ plugin: p, ext, status, pending = null, onClose, onChange
 /** One change at a time in a sheet: its buttons are disabled while it saves, and a second click is ignored. When the
  *  account doesn't save it, the alert is shown inside the sheet (a toast would sit behind it) and takes focus, since the
  *  button that was clicked may have just been swapped back in. */
-function useSheetSave() {
+function useSheetSave(onToast: (t: string) => void) {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const running = useRef(false);
+  const mounted = useRef(true);
   const ref = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   useEffect(() => {
     if (failed) ref.current?.focus();
   }, [failed]);
@@ -466,6 +474,7 @@ function useSheetSave() {
     setFailed(false);
     try {
       const ok = await start();
+      if (!ok && !mounted.current) onToast(SAVE_FAILED); // the sheet was closed (✕) before the save failed
       setFailed(!ok);
       return ok;
     } finally {
@@ -492,10 +501,10 @@ function SkillSheet({ skill, ext, onClose, onToast, onSaved }: { skill: Skill | 
   const [description, setDescription] = useState(skill?.description ?? "");
   const [instructions, setInstructions] = useState(skill?.instructions ?? "");
   const row = skill ? ext.ext.skills.find((s) => s.id === skill.id) : undefined;
-  const { busy, saved, alert } = useSheetSave();
+  const { busy, saved, alert } = useSheetSave(onToast);
   const field = "w-full rounded-xl border border-line-strong bg-surface-000 px-3.5 py-2 text-sm outline-none focus:border-brand";
   return (
-    <Sheet onClose={onClose} label={skill?.name ?? "New skill"}>
+    <Sheet onClose={onClose} label={skill?.name ?? "New skill"} busy={busy}>
       <div className="flex items-center gap-4 pr-8">
         {skill ? <SkillTile skill={skill} size={64} /> : <span className="grid h-16 w-16 place-items-center rounded-[17px] border border-line text-3xl">✨</span>}
         <div>

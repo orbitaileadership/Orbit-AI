@@ -37,6 +37,34 @@ Tested commit: `c2c860e` (round 1). Round 2 fixes for the bugs below are on the 
 
 The tester should confirm these round 2 fixes in their next run.
 
+## Round 2 (student-tester, commit 99aabee)
+
+Same mocked-route harness with real Tailwind, headed Chrome, 375×812 and 1280×800, provider and Supabase variables unset, `LIVE_MODELS=off`. No database, no live calls.
+
+Result: 2 bugs found (both minor). Round 1's three bugs are fixed.
+
+- **Round 1 bug 1 (double Create skill): fixed.** A double click and five quick Enters each send one PUT and make one skill, with a 1.2 s save that succeeds or fails. Same for Save (edit), Delete, plugin Install/Uninstall/"Use in chats", and built-in skill Install/Uninstall/toggle: 1 PUT every time, and the control is disabled while saving.
+- **Round 1 bug 2 (silent Zotero failure): fixed.** Zotero "+" with PUT 500, a network abort, browser offline mode, or a slow 500: the sheet opens with the alert and focus on it, and Zotero isn't installed. Closing and reopening shows no stale alert. A slow successful save shows no alert and installs Zotero. The GitHub/pop-up path wasn't run (not configured here).
+- **Round 1 bug 3 (focus on body after a failure): fixed.** After every failed save above, focus is on the `role=alert` inside the sheet.
+- **Sign-out pending look.** Menu and Settings are disabled with `aria-busy`; a second click while pending doesn't start a second sign-out. Pending text contrast is 4.84:1 (light) and 5.97:1 (dark), measured on the hover background. The waitlist `SignOutForm` (rendered in the harness inside `AuthShell`) falls below 4.5:1 while pending; see bug B.
+- **Privacy regression pass: pass.** A→B tagged and untagged: nothing of A's shown or kept, 0 PUTs. A→A: kept. Menu and Settings sign-out clear every listed key, IndexedDB and the MSAL cookie. Sign-out still runs if storage throws or IndexedDB hangs (about 1.6 s). Vitest: browser-data, plugins/state, plugins/read and extensions: 40/40 pass.
+
+### Round 2 bugs
+
+**A. Double-clicking Uninstall in a plugin sheet closes the sheet, and a failed save then says nothing (minor).** Both sizes. `components/plugins-page.tsx` `PluginSheet` Uninstall plus the `Sheet` backdrop click.
+1. Install Wikipedia.
+2. Make PUT `/api/extensions` slow and failing (1.2 s, then 500).
+3. Open Wikipedia and double-click Uninstall.
+
+Expected: the sheet stays open and shows the alert.
+Actual: the first click removes Uninstall and "Use in chats" at once, so the sheet gets shorter and the second click lands on the backdrop, which closes the sheet. The save then fails and is rolled back with no alert and no toast. Wikipedia stays installed, but the student has seen the sheet close as if it worked. A single click, or Enter spam, shows the alert correctly.
+
+**B. Waitlist Sign out text is too faint while pending (minor).** `components/sign-out-form.tsx` `SignOutButton` with `linkButtonClass` (`text-brand`, opacity 0.6 when disabled). It measures 2.78:1 on white (light) and 3.32:1 on #0a0a0a (dark), against the 4.5:1 target. WCAG exempts disabled controls, but the feature brief asks for 4.5:1. Note also that the class string carries both `disabled:opacity-45` and `disabled:opacity-60`; 0.6 was the one applied.
+
+Minor note, not a regression from main: after a successful keyboard Install, or a "Use in chats" toggle with Space, focus drops to the page body, because the focused control is disabled or replaced while saving.
+
+Harness: /tmp/claude-0/s/050387677479/scratchpad/tester/ (`round2.mjs`, `uninst2.mjs`, `r2misc.mjs`, `waitlist.mjs`), outside the repo.
+
 ## Awaiting validation
 
 These need a real signed-in server (staging) and were not checked here:

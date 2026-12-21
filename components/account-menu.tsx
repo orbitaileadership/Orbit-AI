@@ -66,10 +66,8 @@ export function AccountMenu({ email, onSettings, signOut, compact = false, isAdm
             </>
           )}
           <form action={clearingFirst(signOut)}>
-            <SignOutButton role="menuitem" className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm hover:bg-surface-300">
-              <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden className="shrink-0"><path d="M6 3H3.5A1 1 0 0 0 2.5 4v8a1 1 0 0 0 1 1H6M10 5l3 3-3 3M13 8H6" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" /></svg>
-              Sign out
-            </SignOutButton>
+            <SignOutButton role="menuitem" className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm hover:bg-surface-300"
+              icon={<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden className="shrink-0"><path d="M6 3H3.5A1 1 0 0 0 2.5 4v8a1 1 0 0 0 1 1H6M10 5l3 3-3 3M13 8H6" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" /></svg>} />
           </form>
         </div>
       )}
