@@ -319,7 +319,7 @@ Screen readers and contrast were not checked. The small targets without a bug id
 1. Create a course and type a name.
 2. Add an item, leave its title blank, and press Confirm course.
 - Expected: the field is marked. Actual: "Please check the course fields and dates before saving." names no field and shows at the top, 385 px above the screen on phone.
-- Test: `app/api/courses/course-audit-create.test.ts` (passes; covers the API refusal, not the screen). Fix: PR 4.
+- Test: `app/api/courses/course-audit-create.test.ts` (passes; covers the API refusal, not the screen). Fixed in #146 PR 4a: Confirm marks the field, names the item and moves focus to it (`lib/courses/draft-check.test.ts`, `components/course-workspace.test.tsx`).
 
 **COURSE-3. Course screens show "Failed to fetch".** `components/course-workspace.tsx:14`, `components/course-calendar.tsx:16`, and the quiz and section screens. Screen size not recorded for each action.
 1. Lose the connection.
@@ -455,7 +455,7 @@ Screen readers and contrast were not checked. The small targets without a bug id
 **COURSE-4. Course tabs run off the screen.** Phone.
 1. Open a course at 375 px.
 - Expected: it's clear there are more tabs. Actual: "Course details" is fully off screen until you scroll sideways.
-- Test: none (needs real layout). Fix: listed for #146.
+- Test: none (needs real layout). Fixed in #146 PR 4a: four tabs (Overview, Assignments, Quiz, Details) share the row at 375 px (`components/course-hub.test.tsx` checks the labels; layout checked in the browser).
 
 **COURSE-5. Delete confirmation refuses "-" for an en dash.** `components/course-hub.tsx:30`.
 1. Name a course with "–".
@@ -477,7 +477,7 @@ Screen readers and contrast were not checked. The small targets without a bug id
 **COURSE-8. Manual create and edit talk about extraction.** Screen size not recorded.
 1. Create a course manually.
 - Expected: wording for manual entry. Actual: "Review your course... Check every extracted field".
-- Test: none (wording). Fix: listed for #146.
+- Test: none (wording). Fixed in #146 PR 4a: manual create and edit have their own wording (`components/course-workspace.test.tsx`).
 
 **PLUGINS-5. The Add menu doesn't close with Escape or a tap outside.** Both sizes. `components/plugins-page.tsx:118-127`.
 1. Press Add.
