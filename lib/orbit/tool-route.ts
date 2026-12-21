@@ -29,6 +29,10 @@ const WEB_ASK = new RegExp([
   String.raw`\b(?:cite|online) sources\b`,
 ].join("|"), "i");
 const SAYS_WEB = /\b(?:the )?(?:web|online|internet)\b|\bgoogle\b/i;
+// A web word is explicit only with an ask verb ("Search my notes online…", "google my professor's paper"); on its own
+// it's a topic ("Explain how the internet works", "Is online learning effective?").
+const GOOGLE_VERB = /(?:^\W*|\b(?:you|please|to|and|just|then)\s+)google\b/i;
+const ASK_VERB = /\b(?:search(?:es|ing)?|look(?:ing)?|find|check(?:ing)?)\b/i;
 // Study-context guard (review round 3 decision): a message about the student's own or course material stays plain
 // unless it also says the web (above). Why conservative: a missed web ask costs the student one tap on "Search the
 // web"; a false match sends their own-work words to Tavily and costs a tool turn. Not bare "study"/"studies" ("the
@@ -65,9 +69,10 @@ const FACTUAL_QUESTION = /^\W*(?:who|what|when|where|which|how (?:many|much)|did
 export function orbitToolRoute(i: { content: string; web?: boolean }): ToolRoute {
   if (i.web === true) return { kind: "search", forced: true };
   const text = i.content.replace(/`[^`]*`/g, " ").trim(); // code the student pasted isn't a request to search
-  // Order (review round 3): explicit web words, or a link (the plain path can't open one) → search; study context →
+  // Order (review round 3): explicit web words with an ask verb, or a link (the plain path can't open one) → search; study context →
   // plain; then the other clear signals → search; else plain.
-  if (LINK.test(text) || SAYS_WEB.test(text) || WEB_ASK.test(text)) return { kind: "search", forced: false };
+  const saysWeb = GOOGLE_VERB.test(text) || (SAYS_WEB.test(text) && ASK_VERB.test(text));
+  if (LINK.test(text) || saysWeb || WEB_ASK.test(text)) return { kind: "search", forced: false };
   if (STUDY_CONTEXT.test(text) || TA.test(text)) return { kind: "plain" };
   const clear = SEARCH_ASK.test(text) || WORLD.test(text) || (RECENT_DATE.test(text) && FACTUAL_QUESTION.test(text));
   return clear ? { kind: "search", forced: false } : { kind: "plain" };

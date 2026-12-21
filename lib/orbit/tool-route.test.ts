@@ -66,6 +66,11 @@ describe("orbitToolRoute (#146 PR 6)", () => {
     "Who's in my study group right now?",
     "What's the latest on my assignment grades?",
     "Is the exam on March 3, 2026?",
+    // A web word without an ask verb is a topic, not a request to search.
+    "Explain how the internet works",
+    "What is web development?",
+    "Is online learning effective?",
+    "Compare online and in-person classes",
   ])("answers %j without searching", content => expect(orbitToolRoute({ content })).toEqual({ kind: "plain" }));
 
   it("Search the web forces a search; only a literal true counts", () => {
