@@ -1,11 +1,11 @@
 // #146 PR 6: the Search the web item, the tool chip and the plain words a tool turn uses. Pure render, no network.
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_THINKING_LEVEL } from "@/config/thinking";
 import { ORBIT_TOOLS } from "@/config/orbit";
 import { OrbitTools, SEARCH_HINT_OFF, SEARCH_HINT_ON } from "./orbit-tools";
-import { orbitContinuationBody, orbitRequestBody, searchPrivacyText, spokenAnswer, TOOL_NOTICE_TEXT, TOOL_TEXT, ToolChip, toolErrorText } from "./orbit-chat";
+import { CONTINUE_TEXT, LeadChip, orbitContinuationBody, orbitRequestBody, SEARCH_STATE_TEXT, searchPrivacyText, spokenAnswer, streamedToolDetails, TOOL_NOTICE_TEXT, TOOL_TEXT, ToolChip, toolErrorText, ToolPartialNote, turnOffSearch } from "./orbit-chat";
 import { OrbitVotePanel } from "./orbit-vote-panel";
 import type { ToolTurnDetails } from "@/lib/orbit/details";
 
@@ -70,5 +70,36 @@ describe("Related questions", () => {
     expect(hasWebResults({ orbit_details: details })).toBe(true);
     expect(hasWebResults({ orbit_details: { ...details, search: "failed" } })).toBe(false);
     expect(hasWebResults({})).toBe(false);
+  });
+});
+
+describe("review round 1: live replies match reloaded ones, targets and focus", () => {
+  it("a streamed tool reply carries its details, so the chip shows live (demo labelled) before any reload", () => {
+    const running = streamedToolDetails({ details: { ...details, demo: true, status: "running", search: undefined } });
+    expect(running).toMatchObject({ status: "running", demo: true });
+    expect(renderToStaticMarkup(createElement(LeadChip, { decision: running!, status: "streaming", content: "" }))).toContain("Demo reply from Grok 4.7");
+    expect(streamedToolDetails({})).toBeUndefined();
+    expect(streamedToolDetails({ details: { version: ORBIT_TOOLS.version, modelId: "xai-default" } })).toBeUndefined(); // malformed
+  });
+  it("a stopped or cut-off tool reply says it didn't finish, live as after a reload", () => {
+    expect(renderToStaticMarkup(createElement(ToolPartialNote, { last: true, disabled: false, onContinue: () => {} })).replace(/&#x27;/g, "'")).toContain(TOOL_TEXT.notFinished);
+    const cut = renderToStaticMarkup(createElement(ToolPartialNote, { finishReason: "length", last: true, disabled: false, onContinue: () => {} }));
+    expect(cut).toContain("reached its length limit");
+    expect(cut).toMatch(/<button[^>]*class="[^"]*min-h-11[^"]*min-w-11[^"]*"[^>]*>Continue<\/button>/);
+    expect(renderToStaticMarkup(createElement(ToolPartialNote, { finishReason: "length", last: false, disabled: false, onContinue: () => {} }))).not.toContain("Continue");
+  });
+  it("Continue stays on the tool path: it asks the server to continue, and never forces a search", () => {
+    const body = orbitRequestBody({ content: CONTINUE_TEXT, thinkingLevel: "auto", startQuiz: false, attachmentIds: [], conversationId: "c", web: true, continueReply: true });
+    expect(body).toEqual({ content: CONTINUE_TEXT, startQuiz: false, conversationId: "c", continueReply: true });
+  });
+  it("turning off Search the web keeps focus on the message box", () => {
+    const setOn = vi.fn(), box = { focus: vi.fn() };
+    turnOffSearch(setOn, box);
+    expect(setOn).toHaveBeenCalledWith(false);
+    expect(box.focus).toHaveBeenCalledTimes(1);
+  });
+  it("says so when the AI answered without searching", () => {
+    expect(SEARCH_STATE_TEXT.not_used).toBe("Orbit answered without searching the web.");
+    expect(SEARCH_STATE_TEXT.unavailable).toBe(TOOL_TEXT.notSetUp);
   });
 });
