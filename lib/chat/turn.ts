@@ -350,6 +350,14 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
     }
   }
   if (request.signal.aborted) return json({error:"cancelled",conversationId:conversation.id},499);
+  // Orbit: the free rule chose the search path (not "Search the web"), but search can't run here. Say so truthfully, the
+  // same way as when the student forced it (review round 1, tester bug 3).
+  if (orbit?.offerSearch && !wantsWeb && !web && !searchCall && !searchState && !conversation.course_only && (!live || !searchKey())) {
+    searchState = "unavailable";
+    webNotes.push(!live
+      ? "This question may need a web search, but Orbit AI is in demo mode, so no search ran. Say so in one sentence."
+      : "This question may need a web search, but web search isn't set up yet (no search key), so none ran. Say so in one sentence and answer from what you know, clearly marked as not from a search.");
+  }
   if (web?.failed) webNotes.push("The web search failed this time. Say so in one sentence, and answer from what you know, clearly marked as not from a search.");
   if (orbit && (wantsWeb || web) && !searchState) searchState = web?.failed ? "failed" : web ? (web.results.length ? "ok" : "empty") : "unavailable";
   const webSources: Source[] = (web?.results ?? []).map((w, i) => ({
@@ -366,6 +374,9 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
     result.output = output;
     result.status = currentSearch && !web?.failed ? "ok" : "error";
   }
+  // Orbit sends the numbered results once, as the web_search tool result; the system prompt keeps only the citation
+  // instructions (review round 1). The four chats still also put them in <web_results>, as on main.
+  const webOnceInTool = Boolean(orbit && run && searchCall && webBlock);
   const allSources = [...material.sources, ...webSources];
 
   // ---- quiz progress (this chat + earlier quizzes in the course). quiz_state comes with migration 0006.
@@ -388,8 +399,8 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
   const promptBase = {
     modelLabel: model.label, personal: personalPrompt(personal.profile, selectedMemories), projectName: project?.name, projectInstructions: project?.instructions,
     mode: conversation.mode as StudyMode, quiz: quizText, quizFormat: activeStudyInstructions?.format, material: material.block, courseOnly: conversation.course_only,
-    hasFiles: material.hasFiles, unreadable: material.unreadable, notes: [...material.notes, ...webNotes], web: webBlock,
-    voice,
+    hasFiles: material.hasFiles, unreadable: material.unreadable, notes: [...material.notes, ...webNotes], web: webOnceInTool ? "" : webBlock,
+    webInToolResult: webOnceInTool, voice,
   };
   const stepsUsed = run?.steps.length ?? 0;
   const codeOn = body.code === true;
@@ -428,7 +439,10 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
   const fixedTokens = estimateTokens([systemPrompt(promptBase), activeStudyInstructions?.prompt, folderText].filter(Boolean).join("\n\n")) + imageCount * IMAGE_TOKENS + material.visualTokens + offeredToolAllowanceTokens;
   // Tool evidence shares the same allowance as the question, instructions, summary and history.
   // Always protect the newest question; large tool results are excerpted automatically before history selection.
-  const toolBudget = Math.max(0, Math.min(CONTEXT.toolInputTokens, inputCeiling - fixedTokens - estimateTokens(question) - SUMMARY_TOKENS - CONTEXT.retrievalTokens - CONTEXT.toolSafetyTokens));
+  // Orbit: the search round's results get no more room than round 1 kept for them (toolHeadroom: SEARCH_RESULT_TOKENS),
+  // so the final answer can't be refused with orbit_turn_budget after a paid search. Longer results are shortened and
+  // the AI and student are told (results_shortened).
+  const toolBudget = Math.max(0, Math.min(CONTEXT.toolInputTokens, ...(orbit ? [SEARCH_RESULT_TOKENS] : []), inputCeiling - fixedTokens - estimateTokens(question) - SUMMARY_TOKENS - CONTEXT.retrievalTokens - CONTEXT.toolSafetyTokens));
   const toolContext = fitToolContext(run?.steps ?? [], toolBudget);
   if (!toolContext) return json({ error: "context_too_large", conversationId: conversation.id }, 413);
   const toolContextCompacted = toolContextWasCompacted || toolContext.compacted;
@@ -612,7 +626,7 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
       send({
         t: "meta", conversationId: conversation.id, title: conversation.title, userMessageId, replyId, modelId: model.id,
         dropped: ctx.dropped, toolContextCompacted, summaryIncomplete, summarized: Boolean(ctx.dropped && summary), mode: conversation.mode, courseOnly: conversation.course_only,
-        attachmentIds: linked, ...(orbit ? { orbit: true, notices: orbitDetails("running").notices, demo: !live } : {}),
+        attachmentIds: linked, ...(orbit ? { orbit: true, notices: orbitDetails("running").notices, demo: !live, details: orbitDetails("running") } : {}),
       });
 
       let text = priorText;
@@ -650,6 +664,8 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
       const incomplete=finish==="length" || finish==="unknown";
       const wantsTools = !failure && !stopped && !incomplete && finish!=="blocked" && calls.length > 0;
       let status = failure ? "error" : stopped || wantsTools || incomplete ? "partial" : "complete";
+      // Search was offered and the AI answered without it: say so (review round 1, tester bug 3).
+      if (orbit && automaticSearch && tools && !failure && !wantsTools && !searchState) searchState = "not_used";
       // References only point at passages that were really sent: made-up [S#] markers are removed from the saved text.
       // Quiz results: the server keeps the score; the marker lines are removed from the saved answer.
       // Memories: [[remember: …]] lines are saved (only when the student turned memory on) and removed from the answer.
@@ -668,8 +684,10 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
       if (status === "complete" && webBlock && !voice && related.questions.length) savedText = `${savedText}\n\n${relatedMarker(related.questions)}`;
       const sources = citedSources(savedText, allSources);
       const ground = grounding(allSources, sources);
+      // The same details are saved and streamed, so the live reply matches the reloaded one (chip, "didn't finish").
+      const savedDetails = orbit ? orbitDetails(failure ? "failed" : wantsTools ? "waiting" : status === "complete" ? "complete" : "partial", wantsTools ? calls : []) : null;
       await supabase.from("messages").update({ content: savedText, status, ...(study?.cards.length && status==="complete" ? {study_cards:study.cards}:{}), sources: ground === "none" ? null : sources,
-        ...(orbit ? { orbit_details: orbitDetails(failure ? "failed" : wantsTools ? "waiting" : status === "complete" ? "complete" : "partial", wantsTools ? calls : []) } : {}) }).eq("id", replyId);
+        ...(savedDetails ? { orbit_details: savedDetails } : {}) }).eq("id", replyId);
       if (orbit && status === "complete") await supabase.from("conversations").update({ model_id: model.id }).eq("id", conversation.id);
       await supabase.from("conversations").update({ updated_at: new Date().toISOString() }).eq("id", conversation.id);
       if (quiz?.results.length && status==="complete" && finish!=="blocked") {
@@ -693,9 +711,10 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
       for(const feature of [conversation.mode!=="chat"?conversation.mode:null,tools?.length?"tools":null,wantsWeb?"web_search":null].filter(Boolean)) {
         await trackEvent(user.id,"feature_used",{feature:feature!,provider,live},conversation.id,`feature:${requestId}:${feature}`);
       }
-      if (failure) send({ t: "error", code: failure.code });
-      else if (wantsTools) send({ t: "tool_calls", replyId, text: text.slice(priorText.length).trim(), calls });
-      else send({ t: "done", status, finishReason:finish, sources, grounding: ground, content: savedText, ...(orbit ? { notices: orbitDetails("complete").notices, ...(searchState ? { search: searchState } : {}) } : {}), ...(status==="error"?{error:STUDY_WIDGET_ERROR_TEXT}:{}), ...(conversation.mode === "quiz" ? { quiz: quizState } : {}), ...(remembered.length ? { remembered } : {}) });
+      const streamedDetails = savedDetails ? { details: savedDetails } : {};
+      if (failure) send({ t: "error", code: failure.code, ...streamedDetails });
+      else if (wantsTools) send({ t: "tool_calls", replyId, text: text.slice(priorText.length).trim(), calls, ...streamedDetails });
+      else send({ t: "done", status, finishReason:finish, sources, grounding: ground, content: savedText, ...(orbit ? { notices: orbitDetails("complete").notices, ...(searchState ? { search: searchState } : {}), ...streamedDetails } : {}), ...(status==="error"?{error:STUDY_WIDGET_ERROR_TEXT}:{}), ...(conversation.mode === "quiz" ? { quiz: quizState } : {}), ...(remembered.length ? { remembered } : {}) });
       try {
         controller.close();
       } catch {}

@@ -11,6 +11,9 @@ describe("tool turn details (#146 PR 6)", () => {
     expect(parsed && isToolDetails(parsed)).toBe(true);
     expect(parseToolDetails(good)).toEqual(good);
   });
+  it("accepts not_used: search was offered and the AI answered without it (review round 1)", () => {
+    expect(parseToolDetails({ ...good, status: "complete", waiting: [], search: "not_used" })).toMatchObject({ search: "not_used" });
+  });
   it.each([
     ["unknown status", { ...good, status: "done" }],
     ["unknown tool", { ...good, tools: ["fetch_page"] }],

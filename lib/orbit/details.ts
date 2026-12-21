@@ -8,7 +8,8 @@ import type { Decision } from "./voting";
 export type ToolTurnStatus = "running" | "waiting" | "complete" | "partial" | "failed";
 export const TOOL_NOTICES = ["tools_withheld", "history_trimmed", "summary_skipped", "results_shortened"] as const;
 export type ToolNotice = (typeof TOOL_NOTICES)[number];
-export const SEARCH_STATES = ["ok", "empty", "failed", "unavailable", "skipped"] as const;
+// not_used: search was offered and the AI answered without it (review round 1).
+export const SEARCH_STATES = ["ok", "empty", "failed", "unavailable", "skipped", "not_used"] as const;
 export type SearchState = (typeof SEARCH_STATES)[number];
 export type ToolTurnDetails = Readonly<{
   version: typeof ORBIT_TOOLS.version; modelId: string; provider: ProviderId; demo: boolean;

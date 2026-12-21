@@ -108,6 +108,7 @@ export function systemPrompt(o: {
   unreadable?: string[];
   notes?: string[];
   web?: string;             // numbered web search results [W#] (lib/search/web.ts)         // visual material that wasn't shown (lib/chat/material.ts)
+  webInToolResult?: boolean; // #146 PR 6, Orbit: the numbered results are in the web_search tool result, sent once
   retrieved?: string;
   summary?: string | null;  // summary of earlier messages that no longer fit
   voice?: boolean;          // voice conversation: the answer is read aloud
@@ -144,14 +145,15 @@ export function systemPrompt(o: {
   }
   if (o.voice) parts.push(VOICE_PROMPT);
   else if (o.mode !== "quiz") parts.push("If the student asks for flashcards, give them as a two-column Markdown table with the header \"Front | Back\", so they can export them to Anki or Quizlet.");
-  if (o.web) {
+  if (o.web || o.webInToolResult) {
     parts.push(
-      "Web search results are below, numbered [W1], [W2]…. When you use one, cite it right after the claim as [W1] etc. " +
+      (o.web ? "Web search results are below, numbered [W1], [W2]…. " : "Web search results are in the web_search tool result, numbered [W1], [W2]…. ") +
+        "When you use one, cite it right after the claim as [W1] etc. " +
         "Keep web and course material apart: course passages are [S#], web results are [W#]; if they disagree, say so and say which is " +
         "the student's course material. Only cite results you actually used; never invent links or sources. Prefer recent, reliable sources, " +
         "and mention when information may be out of date.",
     );
-    parts.push(`<web_results>\n${o.web}\n</web_results>`);
+    if (o.web) parts.push(`<web_results>\n${o.web}\n</web_results>`);
     // Follow-up questions for the "Related" list (not in voice: spoken replies stay short). See lib/chat/related.ts.
     if (!o.voice) parts.push(RELATED_INSTRUCTION);
   }
