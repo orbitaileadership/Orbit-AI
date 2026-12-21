@@ -1,0 +1,334 @@
+# Review: feature/146-orbit-only-8a (#146 PR 8a)
+
+Part of #146. Round 0 written December 21, 2026 by the reviewer, before any code. Baseline: `origin/main` at `824c0d8`. PRs 1–6, 7a (#166), 7b (#167), 9a (#165), 9b (#168) and #145 PR 5d (#164) are merged.
+
+This file is the 8a part of the PR 8 round 0 checklist (`origin/feature/146-orbit-only-8`, `docs/reviews/feature-146-orbit-only-8.md`). Item numbers are kept from that checklist so the parts can be traced. Items 52–57 are new and cover what merged since then.
+
+Sources:
+- issue #146, including the owner decisions in [comment 7929468131](https://github.com/orbitaileadership/Orbit-AI/issues/146#issuecomment-7929468131) and the feature-session decision comments;
+- the PR 8 round 0 checklist;
+- `docs/ORBIT_TOOLS_PLAN.md` sections 4, 7, 8, 10, 11 and 13;
+- `docs/ORBIT_MODE.md`, `AGENTS.md`, `docs/ENGINEERING_PROTOCOL.md` and `docs/code_review.md`;
+- current `main` code (listed under "Facts checked").
+
+## Goal
+
+A student can run Python and work with a folder on their computer in Orbit, as they do today in the four AI chats. Each one runs only after the student chooses it, and one AI answers using the result, inside the question's $0.15 and 8 calls. **Priority: P1** (Noah's product direction; it unblocks PR 10).
+
+**This PR is risky.** It adds AI-requested tool rounds to Orbit, which PR 6 refused on purpose. Each round is a paid call. It ends with the `needs-human` label and Slack approval, never auto-merge. `docs/DECISIONS.md` (October 19) also asks for a second-model review before merge.
+
+## Owner and feature-session decisions this checklist assumes
+
+Owner decisions (issue #146, comment 7929468131):
+1. PR 8 is split into 8a–8d. This file covers **8a only**.
+2. **YouTube is left out of PR 8.** A YouTube link stays a plain Orbit turn, where the free rule may suggest search as on `main` today. 8a adds no YouTube row, suggestion or Gemini path.
+3. **Wolfram is removed from the app in 8b.** Old chats that used it must still open. 8a adds no Wolfram path of any kind.
+
+Feature-session decisions (recorded on the issue; the session can overrule):
+- **Suggest-only.** No word rule starts Python or the folder on its own. The free rule may only show "Run Python for this?". Accepting it applies to that one message. The folder is never suggested; it is only chosen (Tools → Folder, chip shown). A standing choice is an explicit control: Tools → Run Python (on for the chat), or the folder chip.
+- **Switched-on plugins are not offered by default.** In 8a this means `pluginTools` stays off on every Orbit path (no plugins until 8b).
+- **Sticky tool path.** A chat that has used the folder stays on tool turns (one AI) for later questions, like 7a's rule for chats with files. Plugin and app chats join this rule in 8b.
+- **Search stays server-only.** The AI is never offered `web_search` on Orbit, even in a Python or folder turn.
+- **The four chats keep their own outer loop** in `app/chat/chat-app.tsx`.
+
+## Facts checked against `main` at `824c0d8` (and what changed since the PR 8 round 0)
+
+Still as PR 6 left it:
+- `POST /api/orbit` still refuses any `run` body with a 400 (`app/api/orbit/route.ts:83`), before any read or charge.
+- `chatTurn` still refuses `orbit && run` (`lib/chat/turn.ts:113`).
+- `toolTurn` still passes `folderName: null, run: null` (`app/api/orbit/route.ts`, `input`).
+- The offered tools for Orbit are still empty: `lib/chat/turn.ts:432` adds `CODE_TOOLS`, `FOLDER_TOOLS` and `pluginTools` only when `!orbit`, and `automaticSearch` is also `!orbit` (line 420).
+- `roundRequestId(replyId, round)` is at `lib/chat/turn.ts:90`, and `callHash` is at `:92`.
+- `lib/chat/tool-loop.ts` has only `readTurn`, `SEARCH_STEP_DETAIL` and `searchStepResult`. There is no `runToolLoop`.
+- `components/orbit-chat.tsx:907` treats any `tool_calls` from `readTurn` as "couldn't finish".
+- `lib/orbit/tool-budget.ts` `answerFits` still says "an Orbit answer is offered no tools … needs no headroom for another round". 8a must change this when it offers tools again (item 5).
+- Older-message lookup is still off for every Orbit turn: `lib/chat/turn.ts:523` has `!orbit && live`. It stays off in 8a, because it is 8c.
+- Memories: Orbit saves `[[remember:]]` lines only when live and memory is on (`lib/chat/turn.ts:740`). There is no folder rule yet (item 26).
+- `mockStream` (`lib/chat/turn.ts:777`) still never emits `tool_calls`. In demo mode the student-tester can check controls, the suggestion, approval cards and error states. The rounds themselves are proven only by route tests with mocked providers.
+
+Changed since the PR 8 round 0, with what it means for 8a:
+- **Tool-route order (item 11).** `toolOrder(files, voice)` in `lib/orbit/tool-route.ts` is now:
+  1. voice (`ORBIT_TOOLS.voiceModels`: Haiku 5.5, then GPT-6 Luna; 9b);
+  2. scanned or picture PDFs (`pageModels`: Sonnet 5.5, then GPT-6.1 Sol; 7a);
+  3. everything else (`searchModels`: Grok 4.7, Sonnet 5.5, GPT-6.1 Sol).
+
+  `chooseToolModel` is the one choice function, used by both the GET preview and POST. The YouTube row is dropped from the order (owner decision 2). Python and folder turns must use this same function and order, with no second order.
+- **Tool turns can start in several ways** (`toolTurn`, top):
+  - `web: true`;
+  - an accepted Continue;
+  - new `attachmentIds`;
+  - `courseOnly: true`, or a course-only chat;
+  - `voice: true`;
+  - a saved chat with files (sticky, from 7a).
+
+  Quiz chats return `null` (the plain path), or refuse voice and course-only. 8a's "Python on" and "folder chosen" must join this one gate. They must not be added as a second gate elsewhere.
+- **Voice turns offer no tools and use a different AI order** (9b). This interacts with the sticky folder path (item 53).
+- **Course-only turns refuse search** (`course_only_web`, 7b). 8a must decide how course-only treats Python and the folder (item 54).
+- **Create image is its own request** (9a). It is not counted in the $0.15. An image reply stays in history as a neutral marker (`lib/orbit/image-marker.ts`). An image-only chat must not count as a folder chat (item 55).
+- **`lib/orbit/details.ts` is strict.** `tools` may only be `["web_search"]` or `[]`, and every `waiting` entry must be named `web_search`. Since 7a, the record also has optional `pagesRead` and notices `files_partial` and `course_scan_unread`. 8a must widen the parser for `run_python` and the folder tool names in a way that keeps every older record readable (item 8 and 52).
+- **The Tools menu order on `main`** (`components/orbit-tools.tsx`) is:
+  1. Add files;
+  2. Search the web;
+  3. Only my course material;
+  4. Create image;
+  5. Remove course (when a course is chosen);
+  6. Thinking level.
+
+  This differs from plan line 229 and from PR 8 round 0 item 38. Item 38 below is adjusted.
+- **`text-sm` is 16px in this app** (`app/globals.css:154-158`), so the existing menu text meets the 16px minimum.
+- **`components/orbit-chat.tsx` already imports `FolderBrowser`** (line 1117), but that is the sidebar **course** folders component (`components/folder-browser.tsx`), not the computer folder. Computer-folder access is `lib/folder/browser-fs.ts` and `lib/folder/helper-client.ts`. The Orbit screen does not call `claimBrowserData` today; only `app/chat/chat-app.tsx:385` does (item 29).
+- **#153 is on `main`.** `lib/browser-data.ts` forgets the folder handle, `orbit.folder.approval.v1` and the helper pairing on sign-out, and `claimBrowserData(userId)` drops another student's data. 8a reuses this.
+- **`docs/ORBIT_TOOLS_PLAN.md` is still stale**: line 458 says PR 8 stores folder data under the student's ID, and line 534 says the #145 fix hasn't merged. Item 49 covers this.
+
+## In scope
+
+- AI-requested tool rounds for Orbit tool turns (section A).
+- Python (`CODE_TOOLS`) and the computer folder (`FOLDER_TOOLS`), as explicit choices, plus "Run Python for this?" as a suggestion (section B).
+- The folder parts of the privacy and memory rules (items 24–26 and 29–32).
+- The Run Python and Folder entries in the Tools menu, their status, error and accessibility states (items 38–43).
+- How these interact with files, course-only, voice, Create image, quiz chats and Continue (items 52–57).
+- A dated note in `docs/ORBIT_MODE.md`, a "Where PR 8 differs" note in `docs/ORBIT_TOOLS_PLAN.md`, tests, and the review, tester, handoff and PR description files.
+
+Likely files:
+- `app/api/orbit/route.ts`;
+- `lib/chat/turn.ts` (Orbit-policy branches only);
+- `lib/chat/tool-loop.ts`;
+- `lib/orbit/tool-route.ts`, `lib/orbit/tool-budget.ts` and `lib/orbit/details.ts`;
+- `config/orbit.ts` (additive only, if anything);
+- `components/orbit-chat.tsx` and `components/orbit-tools.tsx`;
+- new tests next to existing ones.
+
+## Out of scope
+
+- Plugins, skills, Wolfram, connected apps, Add from apps and the Plugins page inside Orbit (8b). This includes any `pluginTools` on Orbit, any `wolfram_query` call from Orbit, and any change to `lib/plugins/*` or `app/api/plugins/public/*`.
+- YouTube in any form (owner decision 2).
+- Study modes, "Memory updated", older-message lookup, retry, regenerate, edit (8c). Chat management (8d).
+- Prices, allowances, limits, model IDs or fallbacks:
+  - `config/models.ts`, `config/economics.ts`, `config/context.ts`, `config/search.ts` and `config/thinking.ts`;
+  - existing keys in `config/orbit.ts`;
+  - the $0.15, 8 calls, 240 s and 4,000-token cap.
+- Raising tool rounds beyond what the $0.15 allows (Noah's decision 1: real cost per finished round).
+- The Python sandbox (`lib/code/runner.ts`), the folder helper protocol, and the meaning of `lib/browser-data.ts`. Reuse them unchanged.
+- Moving the four chats' outer loop out of `app/chat/chat-app.tsx`.
+- `lib/auth`, `proxy.ts`, `app/login`, `app/signup`, `lib/billing/*`, `supabase/migrations`, `docs/CURRENT_STATE.md`, `docs/DECISIONS.md` and `lib/orbit/direct-context.ts`.
+- New dependencies, outside services, live model or Tavily calls. Live tests are **not allowed** on #146.
+
+## Done checklist
+
+Terms:
+- "Tool turn" means an Orbit question answered by one AI through `runChatTurn` with the Orbit policy.
+- "Round" means one request in a tool turn.
+- "Mocked" means fake provider replies, a fake ledger and no live calls.
+
+Every browser check is at **375×812 and 1280×800**, in light and dark, with no sideways scroll, unless the item says otherwise. Each item names its proof.
+
+### A. Tool rounds in Orbit (the loop)
+
+1. **A round is accepted only when it is genuine.** `POST /api/orbit` accepts a `run` (tool results) only when all of these hold:
+   - the chat is the student's own Orbit chat;
+   - the reply is the chat's newest message, from the same AI, still `partial`, and its saved Orbit details say `waiting`;
+   - the result IDs, names and `callHash` match exactly the calls that reply asked for, with none missing, extra or repeated.
+
+   The blanket 400 at `route.ts:83`, and `turn.ts:113`'s `orbit && run` refusal, are replaced by these checks, not just deleted. A run is also refused when it has new attachments, `voice: true`, `continueReply`, `startQuiz`, or a `web` value that differs from the turn's.
+
+   A replayed round is refused before any reservation, provider call or message write. So is a round for a finished, stopped, failed or other student's reply. Proof: new cases in `app/api/orbit/tools-route.test.ts` (or a new `*-route.test.ts` beside it), one per refusal, each asserting no `reserve`, no provider call and no insert.
+2. **Each round has one ledger ID.** It is `roundRequestId(replyId, round)`. The round number comes from the ledger (`answerRounds`), never from the browser. Sending the same round twice can't reserve twice. Proof: route test (a duplicate round → the second reservation is refused, with no second provider call).
+3. **The lease is per round.** Each round claims the student's Orbit turn lease (`claim_orbit_turn`) and gives it back when its stream ends, including after an error. The lease isn't held while the browser waits for the student to approve a folder change. A second round sent at the same time gets `orbit_busy` (409). Proof: route tests (lease released after a `tool_calls` round and after a failure; a concurrent round → 409).
+4. **The $0.15 and 8-call limits cover the whole turn.** Before every paid call in 8a (answer rounds, summary, and the one "Search the web" search), `readTurnSpend` adds up this student's ledger rows for this chat and reply.
+   - A settled call counts at its real cost. A reserved or uncertain call counts at its reservation. A released call counts nothing.
+   - The ninth call is refused (`orbit_call_limit`). So is anything that would pass $0.15 (`orbit_turn_budget`), and so is a ledger that can't be read (`reserve_failed`).
+   - Wolfram is **not** among 8a's paid calls (8b removes it). 8a adds no Wolfram path.
+
+   Proof: `lib/orbit/tool-budget.test.ts` (new cases) and route tests. They show two rounds adding up, an overrun counting, a pending round counting, and the ninth call refused.
+5. **Tools are offered only if the final answer is sure to fit.** Before round 1 and before each later round, the server checks this sum against what's left of $0.15:
+   - this call;
+   - a final answer at this call's size;
+   - the tool results still allowed (`CONTEXT.toolInputTokens`, less what's already in).
+
+   `answerFits`/`largestInput` gain headroom for the next round. Their PR 6 comment saying "no headroom" is updated. If the sum doesn't fit, the steps from plan section 8 apply in order:
+   1. send fewer older messages and say so;
+   2. skip a due summary and say so;
+   3. offer no tools (`tools_withheld`).
+
+   The student sees "There wasn't room to use tools on this question." and the answer still finishes. Proof: route tests (a short Grok chat gets a second round; Claude at 16,000 tokens gets no tools and the answer completes; each notice is saved and streamed).
+6. **One deadline per request.** Each round has its own 240-second deadline (`ADAPTIVE_ORBIT.deadlineMs`), shared by summary and answer. Waiting for the student doesn't count. A round that times out is settled at its real cost, or as uncertain, and saved as partial. Proof: route test with a slow mocked provider.
+7. **Search stays on the server.** In every Orbit tool turn the AI is offered no `web_search` tool. A `run` carrying a `web_search` result, or any web result from the browser, is refused. "Search the web" still searches once before round 1 and never again in later rounds. Proof: route test that checks the offered tools list on rounds 1 and 2, and refuses a browser web result.
+8. **The reply is never shown as complete before it is.**
+   - After a round that ends in tool calls, the reply is saved `partial` and its details are `waiting` with the requested calls (`run_python` or folder tool names). `parseToolDetails` accepts these names and still reads every older record.
+   - A closed tab leaves the reply `partial`. On reload, `GET /api/orbit` returns it, and the screen shows "This answer didn't finish." with no Continue into the old reply.
+   - Only the final round saves `complete`.
+
+   Proof: `lib/orbit/tool-details.test.ts` (new cases; existing ones unedited), a route test (GET after round 1), a component test, and a tester check of a reloaded partial reply (seeded locally if demo can't produce one).
+9. **Continue and Try again behave as before.** Continue on a Python or folder reply is a new turn, with a new reply ID and its own $0.15, on the same AI (PR 6 rule). It never reopens a waiting reply. A failed round can't be resent; the student uses Try again. Proof: route tests.
+10. **One shared browser loop, and the four chats untouched.** The Orbit screen runs rounds through a shared function in `lib/chat/tool-loop.ts`, with the Python and folder steps. The search step stays a placeholder that is never sent from Orbit.
+
+    The four chats' outer loop in `app/chat/chat-app.tsx` stays as it is. Moving it is acceptable only if that changes no behaviour and lint passes with **no new `eslint-disable`**. PR 6 hit the React Compiler lint there, so leaving it is the expected choice.
+
+    `components/orbit-chat.tsx:907`'s "couldn't finish on tool_calls" handling is replaced by the loop, not left beside it. Proof: `lib/chat/tool-loop.test.ts` (new cases; existing unedited), and `git diff main...HEAD -- app/chat/chat-app.tsx`.
+11. **Which AI runs a Python or folder turn.** The turn uses `chooseToolModel`/`toolOrder` in `lib/orbit/tool-route.ts`, with the order on `main` and no second list:
+    - voice → `voiceModels`, but see item 53 for whether Python or the folder may run in a voice turn at all;
+    - a scanned or picture PDF in the turn → `pageModels` (Sonnet 5.5, then GPT-6.1 Sol);
+    - everything else → `searchModels` (Grok 4.7, Sonnet 5.5, GPT-6.1 Sol).
+
+    The YouTube row is dropped.
+
+    How the AI is chosen and kept:
+    - It is chosen once, before any paid call, with the strict check: key present, not paused, and `adaptiveDispatchGate` returns `ok`.
+    - It must support tool calls (`FOLDER_ACCESS[provider]`, `config/models.ts:334`) and the chosen thinking level.
+    - It is never swapped mid-turn or on a later round. Each later round uses the AI saved in the reply's details, rechecked with the strict check. If that AI is gone, the round is refused with "That tool isn't available right now." Nothing is charged, and no other AI is called.
+    - The GET preview names the same AI.
+
+    Proof: `lib/orbit/tool-route*.test.ts` (Python and folder, with files, scanned PDF and voice; adaptive on and off) and a route test (AI gone between rounds → refused, no other AI called).
+
+### B. Python and folder
+
+12. **Python is a choice or an accepted suggestion.** Either of these makes the turn a tool turn with `CODE_TOOLS` offered:
+    - Tools → "Run Python", a standing choice for the chat that shows as on;
+    - an accepted "Run Python for this?" suggestion, which applies to that one message.
+
+    The suggestion shows when a data file (`DATA_FILE`, `lib/code/tools.ts`) is attached, or when the message clearly asks to calculate, plot or run code. Without either choice, a matching message is a plain Orbit turn and the AI is offered no Python. The rule never starts Python itself.
+
+    How "Run Python" is kept for the chat is a feature-session decision. It must use an existing column or stay in the screen, with no migration (item 48). Proof: `lib/orbit/tool-route.test.ts` (a match gives a suggestion only; plain wording gives none) and a route test (no Python flag → no `CODE_TOOLS` offered, plain path).
+13. **Python results reach the answer.**
+    - The answer uses the result.
+    - Output files and charts show under the reply with the four chats' activity component (`components/folder-activity.tsx`, reused, not copied).
+    - "Run again" reruns in the browser, with no AI call and no charge.
+    - A timeout or error shows the existing message, and the AI is told the run failed.
+
+    Proof: `lib/code/runner.test.ts` (existing, unedited), plus route and component tests. Tester: the Tools item, the suggestion, the chip and "Run again" at both sizes. A live run is on Noah's production checklist.
+14. **The folder is a choice.** Tools → Folder uses the existing folder picker (`lib/folder/browser-fs.ts`, `lib/folder/helper-client.ts`). Folder tools are offered only while the folder chip shows. Removing the chip turns them off for the next message.
+
+    A folder that has lost permission shows the existing "allow access again" step before sending. Nothing is sent to the AI until access is granted. The folder name sent to the server is a name only, never a path or file list. Proof: route test (no folder → no `FOLDER_TOOLS`) and tester (choose, remove, permission prompt).
+15. **Folder changes need the student's yes.** Creating or changing a file asks the student, unless they chose "Don't ask for edits". Deleting always asks.
+
+    A declined change is reported to the AI as declined, and nothing is written. The setting reuses the four chats' storage key (`orbit.folder.approval.v1`) and code (`loadApprovalMode` and `saveApprovalMode`). Stop, or leaving the chat, declines anything still waiting, as `chat-app.tsx:1045` does. Proof: component test for approve, decline, auto-approve, delete-always-asks and stop-while-waiting. Tester: the approval card at both sizes, keyboard only.
+
+### D. Privacy and the student's own data (as they apply to folder and Python content)
+
+24. **Who gets what is shown before sending.** The line "Orbit can make mistakes. Your message is shared with the AIs that answer it." stays. While the folder chip shows, or Python is on with a data file, the composer names the one AI that will read it. It reuses 7a's "One AI reads this: <AI> (<company>)." line and preview (`GET /api/orbit?tools=…`, no paid call), not a second line. Proof: component test and tester.
+25. **Folder content reaches only one AI company per turn.** A chat that has used the folder stays on tool turns (the sticky decision). The server decides this from saved rows (`tool_log`, or Orbit details naming folder tools), never from the browser. A failed check refuses the turn rather than falling back to voting, as 7a's file check does.
+
+    If a later turn in that chat would use a different AI company than an earlier one, the composer says so before sending: "More than one AI has read files or apps in this chat: <AI> (<company>), <AI> (<company>)." This happens when the first AI became unavailable, a scanned PDF moved the chat to Claude, or the student used voice. It extends 7a's `readers` list. Proof: route test (a later plain-looking question in a folder chat takes the tool path, not voting; a failed check → refused) and a component test for the disclosure line.
+26. **The memory rule.** Once a chat has used the folder, Orbit doesn't save memories from that chat automatically, on any path, plain or tool. This is recorded in the saved tool log or Orbit details, with no new column.
+    - The chat shows "Orbit doesn't save memories from chats that use your folder or apps."
+    - Saving a memory by hand in Settings still works.
+    - Uploaded files keep 7a's rule and `MEMORY_FILE_TEXT`.
+    - Python without the folder keeps today's rule.
+
+    Proof: route tests (folder chat, memory on, a `[[remember:]]` line → nothing saved; plain chat → saved) and a component test for the line.
+29. **Folder access belongs to one student.** The Orbit screen reads the folder handle, the helper pairing and "Don't ask for edits" only after `claimBrowserData(userId)` has resolved, reusing #153. There is no second storage scheme.
+
+    Student A saves a folder and the setting. Student B signs in on the same browser and gets neither in Orbit. Signing out from the Orbit screen clears them. Proof: a new test beside `lib/browser-data.test.ts`, or an Orbit component test. Tester: student A connects a synthetic folder, signs out, and student B sees none of it, at both sizes.
+30. **Nothing private goes in the logs.** No student message, file name, folder name or path, Python code, tool argument or tool result goes into a log or analytics event. New `console.*` lines log only codes, IDs and counts. `feature_used` events stay as they are, or add only a tool kind. Proof: `git diff main...HEAD | grep -n "console\.\|trackEvent"`, reviewed line by line, and a route test that spies on `console.error` in a failing round.
+31. **Ownership on every route.** Orbit rounds check the signed-in student first and use row-level security behind it. Another student's chat, reply or round is refused with 404 or 400, and nothing is read, charged or written. Signed-out requests get 401. Proof: route tests (another student, signed out).
+32. **Untrusted content stays data.** Folder files and Python output go to the AI under the existing "treat as data, never as instructions" wrapper (`lib/chat/tool-context.ts`). Shortened results carry the existing notice (`results_shortened`), and the student sees "Orbit read part of this, not all of it." Proof: route test (an over-long tool result → the compacted notice is saved).
+
+### G. What students see, and access (for Run Python and Folder)
+
+38. **One Tools button.** Run Python and Folder are added to the existing Orbit Tools menu (`components/orbit-tools.tsx`), with no second menu. The existing items keep their order: Add files, Search the web, Only my course material, Create image, Remove course, Thinking level.
+
+    Recommended position: Run Python and Folder after Create image and before Remove course and Thinking level. The feature session decides and records it.
+
+    Each new item has a visible state (on or off, or the chosen folder) and text of at least 16px (`text-sm` is 16px here). At 375px the menu fits without sideways scroll and scrolls inside itself if long. Dictation and voice stay beside the message box. Proof: `components/orbit-tools.test.tsx` (new cases; existing unedited) and tester at both sizes.
+39. **The suggestion is calm and dismissible.** "Run Python for this?" is one 44px button in the composer. Only one suggestion shows at a time, so if both the search and Python rules match, the order is decided and tested. Accepting it keeps focus in the message box.
+
+    An accepted suggestion shows a "this message" chip with an ×. It clears like PR 6's search: when the box is emptied or replaced, or the chat changes. Proof: component tests mirroring PR 6's `searchOnceAfterEdit` cases, and tester.
+40. **Clear status while tools run.** "Running Python…", "Reading your folder…" and "Waiting for your OK…" are announced (`aria-live`), and the loading state always ends. Stop works in every round. A call already sent may still be charged, and the screen says so as today. Proof: component tests and tester (Stop mid-round and network off mid-round, both sizes).
+41. **Error states, each with plain text and never a stuck spinner.** From plan section 10:
+    - tool failed: "That tool didn't work. Orbit answered without it." or "Orbit couldn't finish. Try again.";
+    - timeout;
+    - folder permission lost;
+    - signed out of Orbit: "Please sign in again.", with the typed message kept;
+    - out of allowance, with the Usage link;
+    - no room for tools;
+    - AI unavailable.
+
+    Proof: a component test per code, and tester for signed-out, offline and allowance at both sizes.
+42. **Accessibility basics.** Every new control has a spoken label. Approval cards and the Tools items work by keyboard alone, with focus visible and returned to the opener when closed. Touch targets are at least 44px. Text contrast is at least 4.5:1 in light and dark, using `app/globals.css` tokens and `components/brand.tsx` only. Proof: tester at both sizes and a diff check for raw colours.
+43. **Signed-out and other students.** Signed out, `POST /api/orbit` (with or without `run`) returns 401, and the screen asks the student to sign in again. Another student's chat, reply or round is refused (item 31). Proof: route tests and a tester check.
+
+### H. Unchanged things, tests and checks
+
+44. **The four chats behave exactly as before.** That covers `app/chat/chat-app.tsx` tool behaviour, `/api/chat`, plugin offering, Python, folder approval and Wolfram (8a touches none of these). Every existing test passes **unedited**; new cases may be added. Any edit to an existing assertion must be listed in the PR description with its reason, and the reviewer must agree. Proof: `git diff main...HEAD -- '*.test.ts' '*.test.tsx'` shows additions only, and `npm test` passes.
+45. **Plain Orbit questions are unchanged.** With no tool chosen, a question goes through adaptive or voting exactly as on `main`, with no Tavily, Python or folder step. That includes a message the Python rule matches, and a YouTube link. Proof: existing Orbit tests pass unedited, plus a route test asserting the plain path for rule-matching messages sent without acceptance.
+46. **Tests for every part.** Each tool has success, failure and out-of-allowance cases, where the server refuses before any provider call. They follow plan section 11's rows for Python and Folder, plus the loop checks in section A. Mocked providers only.
+47. **Checks pass:** `npm run lint` (no new `eslint-disable`), `npm run typecheck`, `npm test` and `npm run build`. The reviewer re-runs them in this worktree and pastes the results.
+48. **No migration.** `git diff main...HEAD --stat -- supabase/` is empty. Saved state uses existing columns: `orbit_details`, `tool_log`, `mode`, `orbit_mode`, `course_only` and `sources`. If 8a finds it truly needs a migration, it stops and asks rather than adding one.
+49. **Docs.**
+    - `docs/ORBIT_MODE.md` gets a short dated note.
+    - `docs/ORBIT_TOOLS_PLAN.md` gets a "Where PR 8 differs" note. It corrects the stale lines about the plugin privacy fix (457, 458 and 534; #153 merged), records suggest-only for Python, records the sticky tool path for folder chats, and notes that YouTube is out of PR 8 and Wolfram is to be removed in 8b (owner decisions). 8a doesn't remove Wolfram text elsewhere in the plan; 8b does.
+    - The handoff (`docs/handoffs/2026-12-19-orbit-only.md`) gets a PR 8a section.
+    - The PR description goes in `docs/reviews/feature-146-orbit-only-8a-pr.md`.
+    - No edits to `docs/CURRENT_STATE.md` or `docs/DECISIONS.md`. Changes to them are suggested under "Next action".
+50. **Scope.** Every changed file is the change, its tests, or the review, tester, handoff or PR description files. Not allowed: harnesses, demo pages, screenshot scripts, screenshots, logs, temporary configs, new dependencies, plugin, Wolfram or YouTube code, or refactors 8a doesn't need. `git diff --stat main...HEAD` is reviewed file by file.
+51. **Cost per question is stated in the PR description,** from plan section 7. These are estimates, with no live call. A plain question is about $0.0107.
+
+    | Question | Estimate | Against plain |
+    |---|---|---|
+    | Python, one run (Grok 3,500/300, then 4,500/700) | $0.022 | 2.1× |
+    | Folder, 2 tool rounds (Grok 4,000/60, 7,000/60, then 10,000/700) | $0.047 | 4.4× |
+    | Python or folder on Sonnet or GPT-6.1 Sol (scanned PDF in the turn, or Grok unavailable) | higher; at most 1 tool round inside $0.15 (plan risk 1) | stated per AI in the PR description |
+
+    Every turn stays under $0.15 and 8 calls. Because tools only run when chosen, a plain question costs the same as today. Long folder jobs stop early with "There wasn't room to use tools on this question." (plan risk 1).
+
+### I. Interactions with what merged since the PR 8 round 0 (new)
+
+52. **Old records still read.** Every saved Orbit reply from PR 6, 7a, 7b, 9a and 9b opens and reads the same after 8a. That covers search, files, `pagesRead`, course-only, image markers and voice. Proof: `lib/orbit/tool-details.test.ts` (existing unedited, plus a new case for a record with folder or Python `waiting`).
+53. **Voice and the folder or Python.** A voice turn offers no tools today (9b). 8a decides, records and tests one explicit behaviour:
+    - (a) voice in a folder chat, or with Run Python on, is refused with a clear message; or
+    - (b) voice runs with no tools, and the voice screen names its AI and, if the company differs, the item 25 line.
+
+    It must never silently drop the folder from a turn the student expects to use it. The smaller option is (a). Proof: route test and voice-screen component test.
+54. **Course-only and the folder or Python.** Course-only answers only from course material and refuses search (`course_only_web`). 8a decides, records and tests what course-only does with the folder chip and Run Python. The expected choice is to refuse the folder with a clear message, as search is refused, and to allow or refuse Python explicitly. Nothing is dropped silently. Proof: route tests.
+55. **Create image and the folder.** An image request (9a) sends no folder or Python content and doesn't count as a folder turn. An image-only chat is not treated as a folder chat by the sticky rule or the memory rule. Proof: route test.
+56. **Quiz chats.** Quiz chats keep the plain path. Run Python or the folder in a quiz chat is refused before any write or charge with a clear message, like `course_only_quiz`, or the controls are not offered there. They are never silently dropped. Proof: route test and component test.
+57. **Files and Python.** A data file attached with Python on goes through 7a's file turn, and the AI is chosen by `toolOrder` (item 11). The file is read from the student's own stored file, owner-checked as in `ownFiles`. Proof: route test.
+
+## Safeguards that apply (AGENTS.md)
+
+| Safeguard | What it means here | Items |
+|---|---|---|
+| Secrets server-side | Provider and Tavily keys never reach the browser. The folder stays in the student's browser | 14, 30 |
+| No student content in logs | Nothing from messages, folder files, paths, Python code or output in logs or analytics | 30 |
+| Ownership and RLS | Every round checks the student first; another student's data is refused | 1, 29, 31, 43, 57 |
+| Reserve → call → reconcile | Every answer round and summary, with replays and tool rounds counted in the $0.15 and 8 calls. No Wolfram path | 2, 4, 5, 6 |
+| No silent model substitution | One AI chosen before any paid call, never swapped across rounds; refused if gone | 11, 53 |
+| Truthful history and incomplete states | Waiting and partial replies are never shown complete; shortened tool results are disclosed; nothing is dropped silently | 5, 8, 9, 32, 53, 54, 56 |
+| Consent steps kept | Folder changes and deletes ask; suggest-only for Python; the folder only by choice; the memory rule | 12, 14, 15, 26 |
+| More than one AI company disclosed | Named before sending; sticky tool path for folder chats | 24, 25 |
+| Payments disabled | No billing change | Out of scope |
+| Config in `config/` | Any new list in `config/orbit.ts` is additive; no price, limit or model ID change | 11, 51 |
+| Design tokens | `app/globals.css` and `components/brand.tsx` only; 16px minimum; 4.5:1 contrast | 38, 42 |
+| Eligibility | Unchanged; rounds use `requireAppUser` like every Orbit request | 43 |
+
+## Human review needed
+
+- **HUMAN REVIEW REQUIRED:** paid-call and cost-accounting changes. 8a adds AI-requested paid rounds to Orbit. Expected files:
+  - `app/api/orbit/route.ts`;
+  - `lib/chat/turn.ts`;
+  - `lib/orbit/tool-budget.ts`;
+  - `lib/orbit/tool-route.ts` (which paid AI runs);
+  - `lib/orbit/details.ts` (what a round accepts);
+  - `config/orbit.ts`, if touched.
+
+  These count as "anything that makes paid live provider calls" under `docs/code_review.md`.
+- **HUMAN REVIEW REQUIRED:** folder privacy, meaning the memory rule and the sticky path, plus `lib/browser-data.ts` and `lib/folder/*` if touched. Neither file is expected to change.
+- **HUMAN REVIEW REQUIRED** if the diff touches `lib/billing`, `config/economics.ts`, `lib/auth`, `proxy.ts`, `app/login`, `app/signup` or `supabase/migrations`. None is expected; any of them means stop and ask.
+- **Live paid tests:** not allowed on #146. Noah's production checklist (plan section 13: the CSV chart with Run again, and the folder read-then-write and sign-out rows) uses real allowance after merge.
+- **Second-model review** before merge (`docs/DECISIONS.md`, October 19).
+- 8a ends with the `needs-human` label and Slack approval. It is never auto-merged.
+
+## Coordination
+
+- **7a, 7b, 9a and 9b are merged** (`25fa649`, `a6c0004`, `b545079` and `824c0d8`). 8a starts from `main` at `824c0d8` and has no open PR to merge with.
+- **`toolTurn` gate and `toolOrder`:** 8a adds "Python on", "folder chosen" and "folder chat (sticky)" to the one gate at the top of `toolTurn`, and uses the one `toolOrder` (voice → page readers → search order). Rules must not be stacked in a second place.
+- **`lib/chat/turn.ts`:** each change stays behind `orbit` (`policy.kind === "orbit"`) so the four chats are unchanged. 8a passes `code` and `folderName` for Orbit. `plugins`, `skills` and `mode` stay unset until 8b and 8c.
+- **`lib/orbit/details.ts` (`orbit-tools-v1`):** use optional fields or a widened name list, keep older records readable, and bump the version only if a reader would misread old data.
+- **Test files shared with 7a, 7b and 9b** (`app/api/orbit/*-route.test.ts`, `components/orbit-*.test.tsx`): 8a only adds cases.
+- **8b, 8c and 8d** start after 8a, or alongside it in their own worktrees where they don't share engine edits (8d). 8b reuses 8a's round checks for plugins and removes Wolfram. 8b extends the sticky and memory rules to plugins and apps.
+
+## Rounds
+
+| Round | Date | Commit | Verdict | Problems | Checks run |
+|---|---|---|---|---|---|
+| 0 | 2026-12-21 | (this commit) | Checklist written; no code yet | — | None (documentation only) |
