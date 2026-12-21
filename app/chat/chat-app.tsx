@@ -24,6 +24,8 @@ import { SourceList, type Source } from "@/components/answer-text";
 import { WebSourcesRow } from "@/components/web-sources";
 import { RelatedQuestions, relatedFor } from "@/components/related-questions";
 import { ACCEPT_ATTR, fileNote, uploadFile, type UploadedFile } from "@/lib/files/upload-client";
+import { attachLimitMessage, fileSignature, planAttachments } from "@/lib/files/attachments";
+import { folderErrorTarget, folderNotice, removeFile } from "@/lib/files/messages";
 import { FolderDialog } from "@/components/folder-dialog";
 import { ExportMenu, type ExportOption } from "@/components/export-menu";
 import { CopyAnswer, Markdown } from "@/components/markdown";
@@ -83,13 +85,14 @@ type Message = {
   toolLog?: ToolLogEntry[]; // saved file actions, as loaded from the server
   remembered?: string[]; // memories this answer saved (Settings → Memory)
 };
-type Pending = { key: string; file?: UploadedFile; name: string; uploading: boolean; progress?: number; error?: string };
+type Pending = { key: string; file?: UploadedFile; name: string; sig?: string; uploading: boolean; progress?: number; error?: string };
 type ChatSettings = { mode: StudyMode; courseOnly: boolean; web?: boolean; summarized?: boolean; summaryIncomplete?: boolean; quiz?: QuizState | null };
 type ConvSummary = { id: string; title: string; modelId: string; projectId: string | null; sectionFolderId?: string | null; updatedAt: string };
 type Project = { id: string; name: string; instructions: string; parent_course_id?: string | null };
 type Usage = import("@/components/usage-meter").UsageData & { live: boolean; liveProviders?: ProviderId[]; allowance: number; spent: number; reserved: number; typical?: Record<string, number>; allowanceCad?: number | null; usdCadRate?: number | null; expiresAt?: string | null };
 
 const APP_KEY = "polar.app.v1";
+const NEW_FOLDER = "new"; // folder id used for the create dialog's errors
 const SIDEBAR_KEY = "orbit.sidebar.collapsed";
 const DRAFT = "draft"; // messages key for a chat that hasn't been saved yet
 const tmpId = () => `tmp-${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`;
@@ -194,9 +197,15 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
   const [projectDialog, setProjectDialog] = useState<null | { editing?: Project }>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [pending, setPending] = useState<Pending[]>([]); // files attached to the next message
+  const pendingRef = useRef<Pending[]>([]); // read by attachFiles, so two quick picks can't pass the limit
+  useEffect(() => { pendingRef.current = pending; }, [pending]);
+  // A folder's error, shown only inside that folder's dialog (above its backdrop). NEW_FOLDER = the create dialog.
+  const [folderError, setFolderError] = useState<{ folderId: string; text: string } | null>(null);
+  const openFolderRef = useRef<string | null>(null); // the folder whose dialog is open now, read when a slow action ends
+  useEffect(() => { openFolderRef.current = projectDialog ? projectDialog.editing?.id ?? NEW_FOLDER : null; }, [projectDialog]);
   const [settings, setSettings] = useState<Record<string, ChatSettings>>({});
   const [courseFiles, setCourseFiles] = useState<Record<string, UploadedFile[]>>({});
-  const [courseUploading, setCourseUploading] = useState<string[]>([]);
+  const [courseUploading, setCourseUploading] = useState<{ folderId: string; name: string }[]>([]);
   const [folder, setFolder] = useState<FolderLink | null>(null); // folder the student connected (browser folder access)
   const [folderOnline, setFolderOnline] = useState(false); // false = the browser wants permission again
   const [folderDialog, setFolderDialog] = useState(false);
@@ -624,6 +633,8 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
   function openCourse(p: Project) {
     if (!projects[provider].some(folder => folder.id === p.id)) { onCourses?.(); return; }
     setProjectDialog({ editing: p });
+    openFolderRef.current = p.id;
+    setFolderError(null);
     loadCourseFiles(p.id);
   }
 
@@ -633,12 +644,13 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
       method: editing ? "PATCH" : "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(editing ? v : { ...v, provider }),
-    });
-    if (!res.ok) {
-      const e = (await res.json().catch(() => ({}))) as { message?: string };
-      alertLine(e.message ?? "Couldn't save the folder. Try again.");
+    }).catch(() => null);
+    if (!res?.ok) {
+      const e = (res ? await res.json().catch(() => ({})) : {}) as { message?: string };
+      folderProblem(editing?.id ?? NEW_FOLDER, editing?.name ?? v.name, e.message ?? (res ? "Couldn't save the folder. Try again." : "Couldn't save the folder. Check your connection and try again."));
       return;
     }
+    setFolderError(null);
     const { project } = (await res.json()) as { project: Project };
     // Each app has its own courses.
     setProjects((prev) => ({
@@ -657,9 +669,9 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
   }
 
   async function deleteProject(id: string) {
-    const res = await fetch(`/api/projects/${id}`, { method: "DELETE" });
-    if (!res.ok) {
-      alertLine("Couldn't delete the folder. Try again.");
+    const res = await fetch(`/api/projects/${id}`, { method: "DELETE" }).catch(() => null);
+    if (!res?.ok) {
+      folderProblem(id, projects[provider].find((p) => p.id === id)?.name ?? "Folder", res ? "Couldn't delete the folder. Try again." : "Couldn't delete the folder. Check your connection and try again.");
       return;
     }
     setProjects((prev) => Object.fromEntries(PROVIDERS.map((pv) => [pv, prev[pv].filter((p) => p.id !== id)])) as Record<ProviderId, Project[]>);
@@ -671,9 +683,14 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
 
   // ---------------------------------------------------------------- files
   async function attachFiles(list: File[]) {
-    for (const f of list.slice(0, 10)) {
-      const key = tmpId();
-      setPending((prev) => [...prev, { key, name: f.name, uploading: true }]);
+    // Every picker (files, drop, paste, GitHub, Drive, OneDrive, mail, Notion, Zotero) comes through here.
+    const plan = planAttachments(pendingRef.current, list);
+    if (plan.refused) alertLine(attachLimitMessage(plan.refused));
+    const chips: Pending[] = plan.accepted.map((f) => ({ key: tmpId(), name: f.name, sig: fileSignature(f), uploading: true }));
+    pendingRef.current = [...pendingRef.current.filter((x) => !plan.replaced.includes(x.key)), ...chips];
+    setPending((prev) => [...prev.filter((x) => !plan.replaced.includes(x.key)), ...chips]);
+    for (const [i, f] of plan.accepted.entries()) {
+      const key = chips[i].key;
       const out = await uploadFile(f, userId, undefined, fraction =>
         setPending(prev => prev.map(x => x.key === key ? { ...x, progress: Math.round(fraction * 100) } : x)));
       setPending((prev) => prev.map((x) => (x.key !== key ? x : !("id" in out) ? { ...x, uploading: false, error: out.error } : { ...x, uploading: false, file: out })));
@@ -717,12 +734,26 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
     if (activeProjectId) void loadCourseFiles(activeProjectId);
   }, [activeProjectId, loadCourseFiles]);
 
-  async function uploadCourseFiles(projectId: string, list: File[]) {
+  // Sends a folder's error to its own open dialog, or to the page notice (named by folder) once that dialog is closed.
+  function folderProblem(folderId: string, folderName: string, text: string) {
+    if (folderErrorTarget(openFolderRef.current, folderId) === "dialog") setFolderError({ folderId, text });
+    else alertLine(folderNotice(folderName, text));
+  }
+
+  async function uploadCourseFiles(folder: Project, list: File[]) {
+    const projectId = folder.id;
+    setFolderError(null);
+    const failed: string[] = [];
     for (const f of list.slice(0, 20)) {
-      setCourseUploading((prev) => [...prev, f.name]);
+      const item = { folderId: projectId, name: f.name };
+      setCourseUploading((prev) => [...prev, item]);
       const out = await uploadFile(f, userId, projectId);
-      setCourseUploading((prev) => prev.filter((n) => n !== f.name));
-      if (!("id" in out)) alertLine(`${f.name}: ${out.error}`);
+      setCourseUploading((prev) => prev.filter((x) => x !== item));
+      if (!("id" in out)) {
+        const line = `${f.name}: ${out.error}`;
+        failed.push(line);
+        folderProblem(projectId, folder.name, folderErrorTarget(openFolderRef.current, projectId) === "dialog" ? failed.join(" ") : line);
+      }
       else setCourseFiles((prev) => ({ ...prev, [projectId]: [out, ...(prev[projectId] ?? [])] }));
     }
   }
@@ -740,15 +771,19 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
     alertLine(saved.length === ids.length ? `Saved to ${course.name}. Every chat in this course can use ${saved.length === 1 ? "it" : "them"}.` : "Couldn't save some files. Try again.");
   }
 
-  async function deleteCourseFile(projectId: string, fileId: string) {
-    const res = await fetch(`/api/files/${fileId}`, { method: "DELETE" }).catch(() => null);
-    if (res?.ok) setCourseFiles((prev) => ({ ...prev, [projectId]: (prev[projectId] ?? []).filter((f) => f.id !== fileId) }));
+  async function deleteCourseFile(folder: Project, fileId: string) {
+    const projectId = folder.id;
+    const problem = await removeFile(fileId);
+    if (problem) { folderProblem(projectId, folder.name, problem); return; }
+    setFolderError((e) => (e?.folderId === projectId ? null : e));
+    setCourseFiles((prev) => ({ ...prev, [projectId]: (prev[projectId] ?? []).filter((f) => f.id !== fileId) }));
   }
 
   const [notice, setNotice] = useState<string | null>(null);
   function alertLine(text: string) {
     setNotice(text);
-    setTimeout(() => setNotice((n) => (n === text ? null : n)), 6000);
+    // Longer notices (a folder and file name plus the reason) stay up longer: 6 s at least, about 70 ms a character, 15 s at most.
+    setTimeout(() => setNotice((n) => (n === text ? null : n)), Math.min(15_000, Math.max(6_000, text.length * 70)));
   }
 
   // Voice conversations send through the latest send() once any earlier reply has finished.
@@ -1861,17 +1896,18 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
         open={projectDialog !== null}
         initial={projectDialog?.editing}
         files={projectDialog?.editing ? courseFiles[projectDialog.editing.id] : undefined}
-        uploading={courseUploading}
-        onClose={() => setProjectDialog(null)}
+        uploading={courseUploading.filter((u) => u.folderId === projectDialog?.editing?.id).map((u) => u.name)}
+        error={folderError && folderError.folderId === (projectDialog?.editing?.id ?? NEW_FOLDER) ? folderError.text : undefined}
+        onClose={() => { setProjectDialog(null); openFolderRef.current = null; setFolderError(null); }}
         onSave={saveProject}
         onDelete={projectDialog?.editing ? () => deleteProject(projectDialog.editing!.id) : undefined}
-        onUpload={projectDialog?.editing ? (list) => uploadCourseFiles(projectDialog.editing!.id, list) : undefined}
-        onDeleteFile={projectDialog?.editing ? (fid) => deleteCourseFile(projectDialog.editing!.id, fid) : undefined}
+        onUpload={projectDialog?.editing ? (list) => uploadCourseFiles(projectDialog.editing!, list) : undefined}
+        onDeleteFile={projectDialog?.editing ? (fid) => deleteCourseFile(projectDialog.editing!, fid) : undefined}
         onOpenFile={(id) => setPreviewFileId(id)}
       />
       <DocumentPreview fileId={previewFileId} onClose={() => setPreviewFileId(null)} />
       {notice && (
-        <div role="status" className="fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-full bg-ink px-4 py-2 text-sm text-surface-000 shadow-menu">{notice}</div>
+        <div role="status" className="fixed inset-x-4 bottom-6 z-50 mx-auto w-fit max-w-md rounded-2xl bg-ink px-4 py-2 text-center text-sm text-surface-000 shadow-menu">{notice}</div>
       )}
     </div>
     {settingsDialog}

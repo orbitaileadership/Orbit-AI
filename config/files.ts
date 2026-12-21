@@ -4,3 +4,5 @@ export const MAX_DOCUMENT_UPLOAD_BYTES = 20 * 1024 * 1024;
 export const INLINE_INDEX_BYTES = 20 * 1024 * 1024;
 /** Supabase recommends resumable uploads above 6 MiB. */
 export const RESUMABLE_UPLOAD_BYTES = 6 * 1024 * 1024;
+/** Files a student can attach to one chat message. The chat composer and POST /api/chat both use it. */
+export const MAX_MESSAGE_ATTACHMENTS = 10;

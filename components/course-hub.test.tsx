@@ -235,6 +235,17 @@ describe("Archived course page (student-tester)", () => {
   });
 });
 
+// #145 FILES-12: folder errors render inside the dialog (above its backdrop), not as a page toast behind it.
+it("ProjectDialog shows a folder file error inside the dialog", () => {
+  const html = renderToStaticMarkup(createElement(ProjectDialog, {
+    open: true, initial: { name: "Synthetic folder", instructions: "" }, files: [], onClose: noop, onSave: async () => {},
+    onUpload: noop, error: "Synthetic_essay.doc: Old Word files (.doc) aren't supported. Save it as .docx or PDF.",
+  })).replace(/&#x27;/g, "'");
+  const dialog = html.slice(html.indexOf("<dialog"), html.indexOf("</dialog>"));
+  expect(dialog).toContain('role="alert"');
+  expect(dialog).toContain("Old Word files (.doc) aren't supported.");
+});
+
 // #146 PR 4a: one New course button, four course tabs, phone month view, course colour only on calendar events.
 type Node = { type?: unknown; props?: Record<string, unknown> } | Node[] | string | number | null | undefined | boolean;
 /** Calls CourseHub inside a probe component so its hooks run, then returns the element tree it rendered. */
