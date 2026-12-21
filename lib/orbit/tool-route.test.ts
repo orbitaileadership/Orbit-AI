@@ -24,18 +24,12 @@ describe("orbitToolRoute (#146 PR 6)", () => {
     "Who won the election in 2024?",
     "What changed in the tax rules on March 3, 2026?",
     // Review round 2: own material still searches when the message also says the web, online or internet.
-    "Can you search my notes and the web for entropy?",
-    "Could you look up my textbook's topic online?",
-    "Find sources for my essay on climate change",
     "What are the latest synthetic transit updates?",
     "Who is the synthetic prime minister right now?",
     // Review round 3: an explicit web word, or a link, wins over the study-context guard; "of course" isn't a course.
     "Of course, what's the latest news on the synthetic transit strike?",
-    "Search my notes online for more chain rule examples",
-    "google my professor's research paper",
     "Summarize https://example.test/article for my class",
     // Review round 4 (tester R4-1/R4-2): explicit web phrases only; find-sources allows up to three words before "sources".
-    "Can you search my notes and also online for more on mitosis?",
     "Can you google when the synthetic reading week is?",
     "Find me scholarly sources on sleep deprivation",
     "find me 3 sources on climate change",
@@ -89,6 +83,20 @@ describe("orbitToolRoute (#146 PR 6)", () => {
     expect(orbitToolRoute({ content: "Explain the chain rule", web: true })).toEqual({ kind: "search", forced: true });
     expect(orbitToolRoute({ content: "Explain the chain rule", web: "true" as unknown as boolean })).toEqual({ kind: "plain" });
   });
+});
+
+// Decision round 5: own material and writing prompts stay plain. The order is now "Search the web" → link → study
+// guard → writing prompt → explicit web phrase → world signal → plain, so these earlier search cases flip to plain.
+// The student can still turn on "Search the web" by hand.
+describe("Decision round 5: own material and writing prompts stay plain", () => {
+  it.each([
+    "Can you search my notes and the web for entropy?", // step 3: "my notes" is own material
+    "Could you look up my textbook's topic online?", // step 3: "my textbook" is own material
+    "Find sources for my essay on climate change", // step 3: "my essay" is own material
+    "Search my notes online for more chain rule examples", // step 3: "my notes" is own material
+    "google my professor's research paper", // step 3: "professor", "paper" are course material
+    "Can you search my notes and also online for more on mitosis?", // step 3: "my notes" is own material
+  ])("%s", content => expect(orbitToolRoute({ content })).toEqual({ kind: "plain" }));
 });
 
 describe("chooseToolModel", () => {

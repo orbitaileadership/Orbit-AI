@@ -41,7 +41,6 @@ describe("orbitToolRoute round 2: own material and everyday wording stay plain",
     "https://example.test/article summarize this",
     "What's happening right now?",
     "Who won the 2026 World Cup?",
-    "Find sources for my essay on climate change",
     "Can you look up when the add/drop deadline is?",
   ])("still searches: %s", (content) => {
     expect(orbitToolRoute({ content }).kind).toBe("search");
@@ -74,11 +73,9 @@ describe("orbitToolRoute round 3: other words for the student's own work stay pl
     "whats the news today",
     "any news on the TTC strike?",
     "What's the current price of bitcoin?",
-    "Can you search my notes and also online for more on mitosis?",
     "Look online for practice problems on integrals",
     "What are the latest studies on caffeine and sleep?",
     "Who is the prime minister of Canada right now?",
-    "Find me some articles on climate change for my essay",
   ])("still searches: %s", (content) => {
     expect(orbitToolRoute({ content }).kind).toBe("search");
   });
@@ -129,15 +126,11 @@ describe("orbitToolRoute round 4: a web word as the topic, not the place to sear
 
   // Real web asks from the round 4 brief, and more first-year wording, that offer search.
   it.each([
-    "Search my notes online for more chain rule examples",
-    "google my professor's research paper",
     "Summarize https://example.test/article for my class",
-    "Find me some articles on climate change for my essay",
     "who is the prime minister right now",
     "Can you google when Western's reading week is?",
     "check online if the library is open",
     "search the internet for scholarships for first-year students",
-    "Can you check online for my course textbook price?",
     "what are the top headlines today",
   ])("still searches: %s", (content) => {
     expect(orbitToolRoute({ content }).kind).toBe("search");
@@ -214,19 +207,30 @@ describe("orbitToolRoute round 5: the student's own material named with a web wo
     "go online and find the bus schedule for route 2",
     "look on google for good study cafes near campus",
     "search google scholar for papers on sleep and memory",
-    "search online for my prof's office hours",
     "could u search online for scholarships",
   ])("still searches: %s", (content) => {
     expect(orbitToolRoute({ content }).kind).toBe("search");
   });
 
-  // Web asks with more than four words between the verb and "online", or four before "articles", now stay plain.
-  // "Can you search for reviews of my prof online" offered search in round 4.
+});
+
+// Decision round 5: own material and writing prompts stay plain. The feature session changed the order to "Search the
+// web" → link → study guard → writing prompt → explicit web phrase → world signal → plain. These earlier search
+// expectations conflict with it and flip to plain; the student can still turn on "Search the web" by hand. R5-3
+// (longer-gap web asks) is accepted as plain by design.
+describe("Decision round 5: own material and writing prompts stay plain", () => {
   it.each([
-    "Can you search for reviews of my prof online",
-    "search up the latest iPhone price online",
-    "Find me five peer reviewed journal articles about microplastics",
-  ])("longer web ask searches: %s", (content) => {
-    expect(orbitToolRoute({ content }).kind).toBe("search");
+    "Find sources for my essay on climate change", // round 2; step 3: "my essay" is own material
+    "Can you search my notes and also online for more on mitosis?", // round 3; step 3: "my notes" is own material
+    "Find me some articles on climate change for my essay", // rounds 3 and 4; step 3: "my essay" is own material
+    "Search my notes online for more chain rule examples", // round 4; step 3: "my notes" is own material
+    "google my professor's research paper", // round 4; step 3: "professor", "paper" are course material
+    "Can you check online for my course textbook price?", // round 4; step 3: "my course textbook" is course material
+    "search online for my prof's office hours", // round 5; step 3: "prof" is in the study guard
+    "Can you search for reviews of my prof online", // round 5 R5-3; step 3: "prof" (also a longer gap, accepted)
+    "search up the latest iPhone price online", // round 5 R5-3; step 7: five words before "online", accepted by design
+    "Find me five peer reviewed journal articles about microplastics", // round 5 R5-3; step 7: four words before "articles", accepted by design
+  ])("%s", (content) => {
+    expect(orbitToolRoute({ content })).toEqual({ kind: "plain" });
   });
 });

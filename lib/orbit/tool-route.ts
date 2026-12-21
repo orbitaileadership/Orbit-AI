@@ -34,26 +34,36 @@ const WEB_ASK = new RegExp([
   String.raw`\b(?:search|look|check) (?:the web|the internet|online|google)\b(?!\s+(?:quiz(?:zes)?|class(?:es)?|courses?|exams?|tests?|assignments?|lectures?|homework|portal|submissions?|docs?|drive)\b)`,
   String.raw`\bgo online and\b`,
   String.raw`\b(?:can|could|would|will) you (?:please )?check online\b`,
-  // find-sources: up to three words between "find (me)" and the sources word, none of them the student's own
-  // ("find me 3 sources", "Find me peer reviewed sources"; not "find my papers")
-  String.raw`\bfind (?:me )?(?:(?!(?:my|our|your|the|this|that|these|those)\b)[\w'’-]+\s+){0,3}?(?:sources|articles|references|citations|studies|papers)\b`,
-  String.raw`\b(?:cite|online) sources\b`,
+  // find-sources as an imperative only (decision round 5): at the start, or after "can/could/would/will you",
+  // "please" or "I need you to"; up to three words between "find (me)" and the sources word, none of them the
+  // student's own ("find me 3 sources", "Find me peer reviewed sources"; not "find my papers"). Bare "cite sources" or
+  // "online sources" is a topic ("What does it mean to cite sources in APA?"), not a request.
+  String.raw`(?:^\W*|\b(?:can|could|would|will) (?:you|u) (?:please )?|\bplease |\bi need you to )find (?:me )?(?:(?!(?:my|our|your|the|this|that|these|those)\b)[\w'’-]+\s+){0,3}?(?:sources|articles|references|citations|studies|papers)\b`,
 ].join("|"), "i");
 // "google" as an imperative verb ("google my professor's paper", "can you google …"), never Google the company or
 // product ("Is Google a good company?", "Google Docs").
 const GOOGLE_VERB = /(?:^\W*|\b(?:you|please|to|and|just|then)\s+)google\b(?!\s+(?:docs?|drive|sheets|slides|forms|maps|scholar|classroom|chrome|calendar|meet|search|is|was|has|uses?|changed|works?)\b|['’]s\b)/i;
-// Study-context guard (review round 3 decision): a message about the student's own or course material stays plain
-// unless it also says the web (above). Why conservative: a missed web ask costs the student one tap on "Search the
+// Study-context guard (decision round 5, superseding rounds 3–4): a message about the student's own or course
+// material stays plain on the free rule, even with "online", "the web", "google" or "find sources" in it; the student
+// can still turn on "Search the web" by hand. Why conservative: a missed web ask costs the student one tap on "Search the
 // web"; a false match sends their own-work words to Tavily and costs a tool turn. Not bare "study"/"studies" ("the
 // latest studies on caffeine"), "deadline", "library", "article" or "news"; not "of course".
 const STUDY_CONTEXT = new RegExp([
   String.raw`\b(?:notes?|slides?|lectures?|essays?|papers?|pdfs?|documents?|docs?|files?|uploads?|uploaded|syllabus|syllabi)\b`,
-  String.raw`\b(?:study guides?|study groups?|labs?|textbooks?|readings?|chapters?|assignments?|homework|problem sets?)\b`,
+  String.raw`\b(?:study guides?|study groups?|labs?|textbooks?|chapters?|assignments?|homework|problem sets?|reading lists?)\b`,
+  String.raw`\breadings?\b(?!\s+(?:week|break)\b)`, // not "reading week"`
   String.raw`\b(?:quiz(?:zes)?|midterms?|exams?|finals?|grades?|marks?|class(?:es)?|tutorials?|transcripts?)\b`,
   String.raw`(?<!\bof )\bcourses?\b`,
   String.raw`\b(?:profs?|professors?|instructors?)\b`,
 ].join("|"), "i");
 const TA = /\bTAs?\b/; // case-sensitive: "TA", not "ta"
+// Not the student's own: a bare plural asked "for" with no my/the/this ("look online for cheap textbooks", "search
+// google scholar for papers on sleep"). Removed before the guard runs; the rest of the message is still checked.
+const GENERIC_MATERIAL = /\bfor (?:(?!(?:my|our|your|his|her|their|the|this|that|these|those)\b)[\w'’-]+\s+){0,2}?(?:textbooks|papers)\b(?!\s+(?:i|we)\b)/gi;
+// Writing and explaining prompts (decision round 5): "Write …", "Explain …", "Describe …", "Define …", "Compare …",
+// "What does … mean", "Why …", "How does/do/is …" ask Orbit to write or explain, even when the topic is the web
+// ("How do I find reliable sources online?", "Write a story where a kid has to search the web").
+const WRITING = /^\W*(?:(?:write|explain|describe|define|compare|why)\b|what does\b[^?.!]*\bmean\b|how (?:does|do|is)\b)/i;
 // Not world news: "news article", "news value", "news story for my assignment".
 const NOT_WORLD_NEWS = String.raw`(?!\s+(?:values?|articles?|stor(?:y|ies)|reports?|writing|pieces?|criteria|releases?|anchors?|outlets?|media|cycle|genre|style|format|lede|leads?|headlines?|literacy|sources?|writers?))`;
 const WORLD = new RegExp([
@@ -78,12 +88,16 @@ const FACTUAL_QUESTION = /^\W*(?:who|what|when|where|which|how (?:many|much)|did
 export function orbitToolRoute(i: { content: string; web?: boolean }): ToolRoute {
   if (i.web === true) return { kind: "search", forced: true };
   const text = i.content.replace(/`[^`]*`/g, " ").trim(); // code the student pasted isn't a request to search
-  // Order (review rounds 3–4): an explicit web phrase, or a link (the plain path can't open one) → search; study context
-  // → plain; then the other clear signals → search; else plain.
-  if (LINK.test(text) || WEB_PLACE.test(text) || WEB_ASK.test(text) || GOOGLE_VERB.test(text)) return { kind: "search", forced: false };
-  if (STUDY_CONTEXT.test(text) || TA.test(text)) return { kind: "plain" };
-  const clear = SEARCH_ASK.test(text) || WORLD.test(text) || (RECENT_DATE.test(text) && FACTUAL_QUESTION.test(text));
-  return clear ? { kind: "search", forced: false } : { kind: "plain" };
+  // Order (decision round 5, superseding rounds 3–4): "Search the web" (above) → search; a link (the plain path can't
+  // open one) → search; the student's own or course material → plain; a writing or explaining prompt → plain; an
+  // explicit web phrase → search; news, latest, right now or a recent date about the world → search; else plain.
+  if (LINK.test(text)) return { kind: "search", forced: false };
+  const guarded = text.replace(GENERIC_MATERIAL, " ");
+  if (STUDY_CONTEXT.test(guarded) || TA.test(guarded)) return { kind: "plain" };
+  if (WRITING.test(text)) return { kind: "plain" };
+  if (WEB_PLACE.test(text) || WEB_ASK.test(text) || GOOGLE_VERB.test(text) || SEARCH_ASK.test(text)) return { kind: "search", forced: false };
+  const world = WORLD.test(text) || (RECENT_DATE.test(text) && FACTUAL_QUESTION.test(text));
+  return world ? { kind: "search", forced: false } : { kind: "plain" };
 }
 
 // Continue on a cut-off tool answer (review round 2): the student's bubble and saved message are just "Continue"; the
