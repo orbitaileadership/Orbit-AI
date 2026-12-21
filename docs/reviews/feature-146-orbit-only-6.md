@@ -307,3 +307,71 @@ Suggestion (not blocking):
 - Server-side secrets: met. No student content in logs: met (test). Ownership/RLS: met on this branch (Continue checks chat ownership and the newest reply first); problem 2 is needed to keep #161's ownership fix after the merge. Eligibility/early access: met (test). Reserve → call → reconcile: met at every call site, including Continue and the capped round 2. No silent substitution: met (Continue and continuations stay on the saved AI or are refused). Truthful citations and incomplete states: met live; problem 3 for after reload. Payments disabled: met. Config in `config/`: met. Privacy of what goes to Tavily: problem 1.
 
 **HUMAN REVIEW REQUIRED:** `lib/chat/turn.ts` (paid Tavily and AI tool rounds for Orbit, round-2 tool-result cap, reserve-before-delete for the four live chats), `lib/orbit/tool-budget.ts` (ledger reads, $0.15/8-call checks, headroom), `app/api/orbit/route.ts` (tool-turn routing, Continue, model choice and lease), `lib/chat/summary.ts` and `lib/chat/retrieval.ts` (reservation metadata). A later PASS doesn't replace that review or the second-model review.
+
+### Round 3 — 2026-12-21, HEAD `5805579`
+
+**Verdict: CHANGES_REQUESTED.** As in rounds 1 and 2, this PR is **HUMAN REVIEW REQUIRED** whatever the next verdict (new paid Tavily and AI tool rounds in Orbit; cost accounting; reserve-before-delete for the four live chats). It also needs the second-model review, then `needs-human` and Slack approval, never auto-merge.
+
+New commits since round 2: `0fa0540` (merge `origin/main` `f34e9dc`: #160, #161), `ae6930b` (rule), `f39214e` (saved finish reason), `382f17a` (Continue bubble, split checks), `c3a0b79` (docs), `5805579` (tester round 3). I read `git diff 0fa0540 c3a0b79` for every non-doc file and the merge's resolution in `lib/chat/turn.ts`.
+
+#### Checks I ran (safe-env wrapper: live models, provider keys, Tavily key and remote Supabase removed; no live calls)
+
+- `npm run lint`: passed (exit 0).
+- `npm run typecheck`: passed (exit 0).
+- `npm test`: **failed**, 1 of 185 files: 1,960 passed, 1 expected failure, 11 failing, all in the round 3 block of `lib/orbit/tool-route-student.test.ts` (tester R3-1). Every other file passed, including #161's `app/api/chat/route.ownership.test.ts` and the new tests in `app/api/orbit/tools-route.test.ts`, `components/orbit-search.test.tsx` and `lib/orbit/tool-details.test.ts`. (The updater's 1,952 was counted before the tester's round 3 block was added.)
+- `npm run build`: passed (exit 0).
+
+#### Scope
+
+Still only the change, its tests and the review, tester, handoff and PR description files. No harnesses, screenshots, logs, temporary configs or dependency changes; the tester's scripts and screenshots stay in the scratchpad. `lib/auth`, `proxy.ts`, `app/login`, `app/signup`, `lib/billing/*`, `config/economics.ts` and `supabase/migrations` untouched by this branch's own commits; `config/` unchanged since round 1.
+
+#### Round 2 problems
+
+1. Free rule: **partly fixed.** All seven round 2 cases now stay plain and the round 2 search cases still search, but the same kind of misfire remains with other words for the student's own work (problem 1 below).
+2. Merge `origin/main` and keep #161's folder check: **fixed.** `lib/chat/turn.ts:131-139`: on the new-chat path, when `!orbit`, the folder is looked up with `.eq("user_id", user.id)` and a missing or foreign one returns 404 `not_found` before the conversation insert (`:140`) and before any reservation (first `reserve` is far below, after context building). Orbit checks its course in `app/api/orbit/route.ts:111` (voting) and `:395-397` (tool turn) before `runChatTurn`, returning 404 `course_unavailable`. `app/api/chat/route.ts` does nothing paid before `runChatTurn`. #161's ownership test passes unedited; tester saw 404s and no new row in all four chats and Orbit.
+3. Saved finish reason: **fixed.** `TOOL_FINISH_REASONS = ["length", "unknown"]` (`lib/orbit/details.ts:15`); `parseToolDetails` rejects any other value or a non-string and older records without the field still parse (tests). `turn.ts:699` saves it only for a partial reply that wasn't a failure or a Stop. GET returns it inside `orbit_details` (no new column, no migration; route test). The screen reads `m.finishReason ?? orbit_details.finishReason` (`toolFinishReason`, component test). Tester confirmed after reload at both sizes.
+4. Continue bubble: **fixed.** The screen sends and shows "Continue"; the route accepts `continueReply: true` only with exactly that text (`app/api/orbit/route.ts:367-368`, refused 400 before any call or reservation, tested), saves "Continue" as the user row and passes `CONTINUE_INSTRUCTION` as `policy.systemNote`, which is never saved (route test checks the DB and the model request).
+5. (Suggestion) split the Continue checks: **done.**
+
+#### Cost and access checks on the round 2 code
+
+- **systemNote is counted:** it is in `fixedTokens` (`turn.ts:448`, used for history fitting) and in `system` (`turn.ts:532`), whose `estimateTokens(system)` is part of `inputTokens` before the answer is reserved. So the Continue instruction is inside the reservation and the input ceiling. **Met.**
+- **Continue cost path:** unchanged from round 2 (owned Orbit chat, newest reply partial with valid details on a still-available saved AI, `web` off, `offerSearch: false`, new reply ID → normal reserve → call → reconcile with allowance, rate limit, lease, $0.15 and 8-call checks). A wrong text is refused before `reserve` (test). **Met.**
+- **finishReason parsing:** fixed list, strict parser, no client-supplied value reaches the DB (set only from the provider's finish in `turn.ts`). **Met.**
+- **#161 placement:** before any insert or reservation (above). **Met.**
+
+#### Feature-session decision recorded (2026-12-21)
+
+To stop adding regex cases round by round, the free rule becomes conservative: a **study-context guard** wins over every search signal except an explicit web word. If the message mentions the student's own or course material — a broad list of study nouns, with or without my/our/the — it stays plain unless it also says web / online / internet / google / "find sources". Dates, years, "latest" and "right now" never override the guard. Missing some real web asks is acceptable: the student can turn on "Search the web" by hand. The guard list lives in code next to the rule (not `config/`), with a short comment saying why. My reading of "find sources", needed for cases already in the tests: the existing find-sources family (`WEB_ASK`: find (me) (some) sources / articles / references / citations, cite sources, online sources, search the web/online/the internet/google, check/look online) counts as explicit web; otherwise "Find me some articles on climate change for my essay" (round 3 search case) would turn plain.
+
+#### Problems (most serious first)
+
+Required:
+
+1. `lib/orbit/tool-route.ts:33-38`, `:63-67` — questions about the student's own material still take the paid search path and send their words to Tavily (tester R3-1, 11 failing cases, plus "Who's in my study group right now?" and "What's the latest on my assignment grades?"): `OWN_MATERIAL` needs my/our or uploaded/attached and lacks essay, PDF, outline, study guide, lab, midterm; it only guards `SEARCH_ASK`, so `RECENT_DATE`+`FACTUAL_QUESTION` ("my 2025 midterm", "the March 3, 2026 lecture") and `WORLD`'s `latest … version` and `who … right now` branches ignore it. **Implement the decision above.** Done looks like:
+   - (a) one `STUDY_CONTEXT` guard next to the rule, with a short comment (why: a missed web ask costs the student one tap on "Search the web"; a false match sends their own-work words to Tavily and costs a tool turn). Its nouns, singular and plural, with or without my/our/the/this/these: notes, slides, lecture, essay, paper, PDF, document/doc, file, upload, syllabus, course outline, study guide, lab (lab manual/report), textbook, reading, chapter, assignment, homework, problem set, quiz, midterm, exam, final(s), grade(s)/mark(s), class, course (but not "of course"), tutorial, study group, prof/professor/TA/instructor, transcript. Not bare "study"/"studies" (so "the latest studies on caffeine" still searches), not "deadline", "library", "article" or "news";
+   - (b) the decision order is: forced `web: true` → search; else explicit web (`SAYS_WEB` or the find-sources family in `WEB_ASK`) → search; else `STUDY_CONTEXT` → plain; else the existing signals (link, `SEARCH_ASK`, `WORLD`, recent date + factual question) → search; else plain. `OWN_MATERIAL` is then redundant: remove it rather than keep two lists. The screen's privacy line keeps using the same function, so it follows automatically;
+   - (c) `lib/orbit/tool-route-student.test.ts` passes **unedited**: the round 3 block (11 plain, 8 search) and the earlier round 1 and round 2 blocks;
+   - (d) `lib/orbit/tool-route.test.ts` keeps every existing case (all of them already agree with the guard) and gains plain cases for "Who's in my study group right now?", "What's the latest on my assignment grades?", "Is the exam on March 3, 2026?" and "Of course, what's the latest news on the synthetic transit strike?" as a search case (so "of course" doesn't trip the guard), plus one case per explicit-web word with a study noun ("Search my notes online for more chain rule examples", "google my professor's research paper" → search);
+   - (e) all four checks pass; tester re-runs R3-1 at both sizes (privacy line absent, `path:"legacy"` when sent).
+   No other file needs to change for this.
+
+Suggestion (not blocking):
+
+2. `lib/orbit/tool-route.ts` — a pasted link with a study noun ("Summarize https://… for my class") would turn plain under the decision as written, and the plain path can't open the link. Consider counting a link as explicit web too; the feature session decides, and records it on the issue if it does.
+
+#### Checklist status (changes since round 2)
+
+- Item 6 (free rule): **not met** (problem 1).
+- Item 25 (reload the same): **met** (saved finish reason; tests and tester).
+- Item 34 (cut-off with Continue): **met** live and after reload.
+- Item 37 (another student's data): **met**, now including #161's folder check in the moved code (test and tester).
+- Items 38, 39 (disclosure, what goes to Tavily): **met** for what is sent; problem 1 decides which questions are sent.
+- Item 46 (scope): **met**. Item 47 (checks): **not met** (`npm test` fails on problem 1). Item 48 (tester): **not met** (R3-1 open).
+- All other items: unchanged from round 2 (**met**).
+
+#### Safeguards
+
+- Server-side secrets: met. No student content in logs: met (no `console.*` added; ledger metadata IDs only). Ownership/RLS: met, including #161's folder check before insert/reserve. Eligibility/early access: met. Reserve → call → reconcile: met at every call site, including Continue with its system note counted. No silent substitution: met. Truthful citations and incomplete states: met live and after reload. Payments disabled: met. Config in `config/`: met (the guard noun list is routing text, not a model ID, price, limit or flag; the feature session put it in code on purpose). Privacy of what goes to Tavily: problem 1.
+
+**HUMAN REVIEW REQUIRED:** `lib/chat/turn.ts` (paid Tavily and AI tool rounds for Orbit, round-2 tool-result cap, Continue system note, #161 folder check, reserve-before-delete for the four live chats), `lib/orbit/tool-budget.ts` (ledger reads, $0.15/8-call checks, headroom), `app/api/orbit/route.ts` (tool-turn routing, Continue, model choice and lease), `lib/chat/summary.ts` and `lib/chat/retrieval.ts` (reservation metadata). A later PASS doesn't replace that review or the second-model review.
