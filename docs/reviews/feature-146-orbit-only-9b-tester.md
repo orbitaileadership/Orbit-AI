@@ -186,3 +186,116 @@ Same as round 1: dev server from `/home/user/Orbit-AI-9b` on port 3047 through t
 ### Test files added or changed
 
 None. The bug is about component mounting and timers, which the repo's node-only Vitest can't render. The scratch harness above shows it.
+
+## Round 3
+
+Tester: student-tester subagent, 2026-12-21, HEAD `a572225` (fix round 2, after merging PR 7a and PR 7b).
+
+**2 bugs found** (both minor), plus 3 notes and 1 problem outside this PR. The round 2 major bug is fixed in both directions: leaving a screen while dictating releases the microphone, and nothing is transcribed afterwards, even past the recording limit.
+
+### Setup
+
+Dev server from `/home/user/Orbit-AI-9b` on port 3047 through the session's safe-env wrapper (`LIVE_MODELS=off`, provider keys unset), with local Supabase only. I reused the synthetic accounts `student9b1@example.test` (A) and `student9b2@example.test` (B). Rows I added to local Supabase: a ready course file `chem-lecture-synthetic.txt` (one synthetic passage) in A's course "CHEM 1301 Synthetic", and a course "PHYS 1028 Synthetic B" for B. I used headless Chrome with Playwright and a fake microphone. Sizes were 1280×800, 375×812 touch and 375×600 touch, in light and dark. `/api/transcribe` was always stubbed. `/api/orbit` refusals and offline were stubbed. The course-only voice turns, typed turns, image demo, server refusals and ownership checks used the real routes (demo replies). In the harness I shortened only the 5-minute recording cap, to 8 s. No live or paid call was made. Scratch files (scripts, logs, screenshots) are in `/tmp/claude-0/s/782726663303/scratchpad/pr9b-r3/` and are not committed. I stopped only my own server's processes, by PID.
+
+### Bugs
+
+#### 1. After closing voice for "busy", the message box says "tap the circle". Minor (copy).
+
+- **Where:** Orbit composer alert after the voice screen closes, every size and theme. `VOICE_TEXT.wait` (`components/orbit-chat.tsx` about line 305) is returned by `voiceErrorText` for `orbit_busy` and passed through `voiceComposerText` unchanged. Fix round 2's own test only checks for "Tap the circle" with a capital T, so it misses this.
+- **Steps:**
+  1. Sign in and open Orbit with another Orbit answer running on the same account (for example in a second tab or browser).
+  2. Tap "Talk with Orbit" and ask a question. The voice screen shows "Orbit is still busy with this chat. Wait a moment, then tap the circle."
+  3. Tap End.
+- **Expected:** The message box doesn't mention the voice screen's circle. It also says what is actually busy: the server's `orbit_busy` is account-wide (the typed text says "Another Orbit turn is running on your account").
+- **Actual:** The message box shows "Orbit is still busy with this chat. Wait a moment, then tap the circle." There is no circle once voice is closed. I also hit a real `orbit_busy` by running two browsers on the same account, and the busy turn was in a different chat, so "this chat" was wrong too.
+- **Test:** `components/orbit-voice-r3.test.tsx` fails on `orbit_busy` only (the other codes pass).
+
+#### 2. Voice in a course-only chat tells the student to turn on Search the web. Minor (copy).
+
+- **Where:** The voice screen in a chat with "Only my course material" on, at every size and theme. `voiceNotes` (`components/orbit-chat.tsx` about line 371) always adds `VOICE_TEXT.short`.
+- **Steps:**
+  1. Open the course "CHEM 1301 Synthetic" in Orbit.
+  2. Tools > Only my course material. The composer says "Search the web is off while Only my course material is on."
+  3. Tap "Talk with Orbit".
+- **Expected:** No suggestion that can't be followed. Ideally a line saying voice answers come only from your course files, since nothing else on the voice screen says so.
+- **Actual:** "Voice gives short, quick answers. Turn on Search the web if you need recent facts." Search the web can't be on in this chat (the server refuses it with 400 `course_only_web`). The voice screen never mentions the course. Behind it, the composer's course line says "One AI reads your course material: Grok 4.7 (xAI)." while voice says "One AI answers: Claude Haiku 5.5 (Anthropic).". Both are accurate (typed and voice use different AIs), but a student may find it confusing. Screenshot: `co-phone-dark-812-voice-answered.png`.
+- **Test:** none. `voiceNotes` has no course-only input, so this can't be stated without changing its signature.
+
+### Notes (not counted as bugs)
+
+- **A four-AI transcription in flight is lost when the student comes back (existing behaviour).** Steps: in Claude, tap "Ask by voice", tap Stop, then open Orbit while it says "Transcribing…". The words land in Claude's hidden box and never in Orbit's, which is correct. But tapping Claude again runs `pickProvider` (`app/chat/chat-app.tsx` about line 600), which clears the box. So the transcribed words, and any typed draft, disappear with no message, after a paid transcription. A plain Claude > Orbit > Claude round trip also clears a typed draft. That's the same on `main`, so it's not caused by this PR. The Orbit direction is fine: "orbit draft words 1" was kept in Orbit's box while Claude was shown, and focus stayed in Claude's box.
+- **Leaving Orbit while voice is "Thinking…" keeps the answer running.** The voice screen closes and the microphone is released. The request isn't aborted. The answer is saved in the chat as normal text and isn't spoken while another chat is shown. End while thinking aborts instead. A real tap can't do this, because the voice screen covers the rail at every size (`elementFromPoint` confirms), so I used a DOM click. This is reasonable, but it's different from End.
+- **Keyboard Cancel still drops focus to `<body>`.** This is the same as round 2 and was left unchanged on purpose.
+
+### Outside this PR (found in passing)
+
+- **Ctrl+K (⌘K) in Orbit makes the whole page unclickable until Escape is pressed.** Major for desktop keyboard users, but not caused by PR 9b. The shortcut in `app/chat/chat-app.tsx` (about line 237) opens the four chats' "Search chats" `<dialog>` as a modal. That dialog sits inside the hidden four-chat screen, so nothing appears, but the modal makes everything else inert: clicks land on `<html>`. Steps: open Orbit, press Ctrl+K, then click anything. Nothing happens until Escape. With the voice screen open, Ctrl+K then Escape closes the voice screen and leaves the page blocked by the invisible dialog. Screenshots: `ck-plain.png`, `ck-1.png`, `ck-2.png`.
+
+### What passed
+
+**1. Leave Orbit while dictating** (1280×800 light and dark, 375×812 dark, 375×600 light). These were checked with the recording cap shortened to 8 s:
+- Recording, then tap Claude: the stream goes to `ended` at once. No Stop or Cancel is shown in Claude, and no alert appears. 9.5 s later there were 0 transcriptions, Claude's box was empty, Orbit's box was empty, and "Dictate a message" was back.
+- The same with the microphone prompt still pending (`getUserMedia` delayed 2.5 s): the late stream is released at once, with 0 transcriptions.
+- Voice conversation open in Orbit, then leave (DOM click, see the note above): the dialog closes, the stream ends, and there are 0 transcriptions and 0 `/api/orbit` POSTs over 8 s. Returning shows Orbit without the dialog, with "Talk with Orbit" available.
+
+**2. The reverse** (the same sizes): "Ask by voice" recording in Claude, then open Orbit: the stream ends, with no Stop in Orbit and 0 transcriptions past the cap. The pending microphone case is also released. With Claude's "Voice conversation" open, opening Orbit closes it, the stream ends, and there were 0 transcriptions and 0 `/api/chat` POSTs over 8 s.
+
+**3. Transcription in flight** (the same sizes): Orbit Stop, then switch to Claude while "Transcribing…": the words land only in Orbit's box ("orbit draft words 1"). Claude's "claude draft" was untouched and focus stayed in Claude's box. Claude Stop, then switch to Orbit: Orbit's box was unchanged. For Claude's box, see the first note. No `/api/orbit` or `/api/chat` POST came from any dictation.
+
+**4. Voice in a course-only chat** (1280×800 light, 375×812 dark, 375×600 light):
+- Turning on Search the web and then Only my course material leaves Search off, with the note "Search the web is off while Only my course material is on."
+- The voice request body was `{"content":…,"voice":true,"projectId":…,"courseOnly":true}`, with no `web`. The response meta had `courseOnly: true` and Haiku. The voice screen had no Tavily line, and there were 0 Tavily requests.
+- The chat was saved with `course_only: true` in the course. The reply came from `anthropic-haiku-5-5` with `orbit_details.tools: []` and `rounds: 0`. The chip "My course material only" shows afterwards. There was no sideways scroll (1280 and 375).
+- The demo reply can't show the strict course prompt. That's covered by `app/api/orbit/voice-course-only-route.test.ts`, which passes.
+- **Refusals (real route, as A).** Conversations, messages, ledger rows and turn leases were 24/116/0/0 before and after:
+  - Course-only voice in a chat with no course: 400 `course_only_no_course`. The same in a new draft with no course: 400.
+  - A's quiz chat: 409 `voice_quiz_chat`.
+  - B's course: 404 `course_unavailable`.
+  - `web` with course-only (in a draft or the saved course-only chat): 400 `course_only_web`.
+  - `courseOnly: "yes"`: 400. With `startQuiz`: 400.
+- **As B:** voice in A's course-only chat returned 404 `not_found`, voice with A's course returned 404 `course_unavailable`, and the preview of A's chat returned 404. A's counts didn't change.
+- **Signed out:** 401.
+- Charging can't be seen in demo mode, because demo turns write no ledger rows.
+- **Voice-screen refusals** for `course_only_no_course` and `section_unavailable` show PR 7b's text on the voice screen and in the message box.
+
+**5. Message-box wording after closing voice** (1280×800 light and dark, 375×812 dark, 375×600 light). Every refusal was shown on the voice screen, with no re-listen, then End:
+- `orbit_turn_budget`, `orbit_call_limit`, `context_too_large`, and a streamed `orbit_turn_budget` error:
+  - Search off: "That question is too big for a voice answer. Try a shorter question."
+  - Search on (`"web":true`): the same, with ", or turn off Search the web." added.
+- `not_configured` and `orbit_tool_unavailable`: "Voice answers aren't available right now. Try again later."
+- `timeout`: "That voice answer took too long and stopped. Try again."
+- `orbit_call_failed` and `weird_code`: "Orbit couldn't answer that voice question. Try again."
+- `budget`: "You've used your AI allowance for now." with Open Usage next to it, which opens Usage.
+- No raw code appeared in any normal case.
+- Quiz, 401, 429 and offline keep their own lines. The typed draft "my typed draft" was kept every time, and focus returned to Talk with Orbit.
+- Message-box contrast was 18.64 in light and 17.95 in dark. Voice-screen error contrast was 7.84 in dark.
+- One raw-code line ("Orbit could not finish this turn (orbit_turn_budget)…") appeared only when two of my browsers shared an account and the stub wrapped a real 409 body inside a 200 stream. That can't happen with the real server, so I don't count it.
+
+**6. Regression pass**
+- **Double tap.** Desktop, in Orbit and Claude: `dblclick` opens `getUserMedia` once. After Stop or Cancel the stream is `ended`, with no transcription past the cap. Phone: two taps 49 ms apart opened it once, and Cancel released it.
+- **Talk hidden while dictating.** It's absent while recording and while "Transcribing…" shows, and it comes back afterwards (4 size and theme combinations).
+- **Send fits.** At 375, Send is at 312–348 inside a box at 16–359 while idle, recording and transcribing. Cancel and Stop are 44×44. At 1280, Send is at 1159–1195 inside 438–1206. `scrollWidth` matches the viewport.
+- **Stale errors clear.** The offline dictation error clears as soon as the next dictation starts, and the retry adds "back online". A new 502 still shows "Couldn't turn that into text. Try again." Focus moves to Stop after starting dictation.
+- **Files (PR 7a).**
+  - A `.txt` chip stays through dictation ("Read my notes and summarise it").
+  - The typed send carried `attachmentIds` and the reply read the file.
+  - A voice turn in that chat sent no `attachmentIds` (`{"content":…,"voice":true,"conversationId":…,"courseOnly":false}`) and was answered by Haiku.
+  - An empty `.txt` shows "This file is empty…".
+- **Images (PR 7a).** Create image posts `/api/images` with `orbit: true`. The image appears, with no Read aloud and no alert.
+- **Course-only typed turn (PR 7b)**, at 375×812 dark: the body had `courseOnly: true`, the meta `courseOnly: true` and Grok, and the course line and chip showed. There was no sideways scroll.
+- **Failed network.**
+  - Typed: an offline send shows "You're offline or the connection dropped. Your message wasn't sent. Try again." and keeps "Offline question r3 café 🌱" in the box. Retry answered.
+  - Voice: offline shows the same on the voice screen ("Paused"). Tapping the circle retried and was answered.
+- **Signed out.** These return 401: `GET /api/orbit?tools=voice` (with or without a chat id), `GET` and `POST /api/speak`, `POST /api/transcribe` (no provider call), and the voice `POST /api/orbit`. `/chat` redirects to `http://localhost:3047/login`. No redirect went to port 3000.
+- **Unit tests.** `npx vitest run` on `components/orbit-voice.test.tsx`, `components/orbit-voice-r3.test.tsx`, `lib/voice`, `app/api/orbit/voice-route.test.ts`, `app/api/orbit/voice-course-only-route.test.ts`, `lib/orbit/tool-route-voice.test.ts`, `app/api/transcribe` and `app/api/speak`: 9 files, 110 passed. The 1 failure is the new `orbit_busy` test (bug 1).
+
+### Not checked, and why
+
+- Live transcription, live voice answers (the strict course prompt in a real answer), live search and real cloud speech. They need live models, and live tests aren't allowed on #146.
+- Real charging. Demo turns don't reserve, so the "nothing charged" part of the refusals rests on the ledger staying at 0 and on the route tests.
+- Leaving with the voice screen open through a real tap: it isn't possible, because the screen covers the rail. I checked it by DOM click.
+- A real phone and OS-level microphone prompts: I used Playwright touch emulation and a fake device. Audible browser voices: headless Chrome has none.
+
+### Test files added or changed
+
+- Added `components/orbit-voice-r3.test.tsx` (composer wording after voice, in any letter case). It fails on `orbit_busy` because of bug 1. I kept it as it is.
