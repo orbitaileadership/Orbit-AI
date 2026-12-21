@@ -60,7 +60,7 @@ describe("GET /api/orbit with a created image", () => {
   });
 
   it("a row saved before PR 9 (no kind, no image path) still opens as text, with no signing", async () => {
-    s.fake!.db.messages = s.fake!.db.messages.filter(m => m.id !== "img").map(({ kind: _kind, ...m }) => m);
+    s.fake!.db.messages = s.fake!.db.messages.filter(m => m.id !== "img").map(m => { const old = { ...m }; delete old.kind; return old; });
     const { messages } = await (await get()).json();
     expect(messages).toHaveLength(3);
     expect(messages.every((m: object) => !("imageUrl" in m))).toBe(true);
