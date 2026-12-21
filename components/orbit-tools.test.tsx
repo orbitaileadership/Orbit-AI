@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_THINKING_LEVEL } from "@/config/thinking";
-import { ORBIT_THINKING_OPTIONS, OrbitTools, THINKING_NOTE, thinkingLabel } from "./orbit-tools";
+import { DOUBLE_TAP_MS, isDoubleTap, ORBIT_THINKING_OPTIONS, OrbitTools, THINKING_NOTE, placeMenu, thinkingLabel } from "./orbit-tools";
 
 const noop = () => {};
 const render = (extra: Partial<Parameters<typeof OrbitTools>[0]> = {}) => renderToStaticMarkup(createElement(OrbitTools, {
@@ -47,5 +47,43 @@ describe("Orbit's Tools button", () => {
 
   it("can be disabled while an answer runs", () => {
     expect(render({ disabled: true })).toMatch(/<button[^>]*disabled=""[^>]*aria-haspopup="menu"/);
+  });
+
+  it("keeps static text out of the menu's items and uses a unique label id", () => {
+    const html = render({ defaultOpen: true, course: { name: "Synthetic Biology 101" }, onClearCourse: noop });
+    expect(html).toMatch(/<div role="presentation"[^>]*>.*Synthetic Biology 101/);
+    expect(html).toContain('aria-label="Remove course Synthetic Biology 101"');
+    expect(html).not.toContain('id="orbit-thinking-label"');
+    const id = /role="group" aria-labelledby="([^"]+)"/.exec(html)?.[1];
+    expect(id).toBeTruthy();
+    expect(html).toContain(`<p role="presentation" id="${id}"`);
+  });
+
+  it("ignores the second half of a double tap", () => {
+    expect(DOUBLE_TAP_MS).toBe(400);
+    expect(isDoubleTap(true, 2, 150)).toBe(true); // double click: second click keeps it open
+    expect(isDoubleTap(true, 1, 150)).toBe(true); // double tap reported as two single taps
+    expect(isDoubleTap(true, 1, 900)).toBe(false); // a later single tap closes
+    expect(isDoubleTap(true, 0, 50)).toBe(false); // keyboard Enter/Space still toggles
+    expect(isDoubleTap(false, 1, 50)).toBe(false); // a closed menu always opens
+  });
+});
+
+describe("Where the Tools menu opens", () => {
+  // Phone 375x600: 56px header, chat area to the bottom of the screen.
+  const area = { top: 56, bottom: 600 };
+  it("opens upward when the whole menu fits between the header and the button", () => {
+    expect(placeMenu(area, { top: 480, bottom: 516 }, 300)).toEqual({ up: true, max: 408 });
+  });
+  it("opens downward when it only fits below, and never under the header", () => {
+    const place = placeMenu(area, { top: 200, bottom: 236 }, 300);
+    expect(place.up).toBe(false);
+    expect(place.max).toBeGreaterThanOrEqual(300);
+  });
+  it("picks the bigger side and scrolls inside when it fits neither way", () => {
+    expect(placeMenu(area, { top: 300, bottom: 336 }, 400)).toEqual({ up: false, max: 248 });
+    const up = placeMenu(area, { top: 320, bottom: 356 }, 400);
+    expect(up).toEqual({ up: true, max: 248 });
+    expect(320 - 8 - up.max).toBeGreaterThanOrEqual(56); // its top edge stays below the header
   });
 });

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
 import { THINKING_LEVELS, type ThinkingLevel } from "@/config/thinking";
 import { ClipIcon } from "./tools-menu";
 
@@ -13,6 +13,36 @@ export const ORBIT_THINKING_OPTIONS: { value: OrbitThinking; label: string }[] =
 ];
 export const thinkingLabel = (value: OrbitThinking) => ORBIT_THINKING_OPTIONS.find((o) => o.value === value)?.label ?? value;
 export const THINKING_NOTE = "Higher thinking can take longer and use more of your allowance.";
+/** A second tap or click this soon after opening is part of a double tap, so it doesn't close the menu again. */
+export const DOUBLE_TAP_MS = 400;
+/** True for the second tap or click of a double tap. Keyboard activation (detail 0) is never ignored. */
+export const isDoubleTap = (open: boolean, detail: number, msSinceOpen: number) => open && detail > 0 && msSinceOpen < DOUBLE_TAP_MS;
+const GAP = 8; // the menu's mb-2/mt-2 gap to the button, plus room to the edge
+
+/**
+ * Where the menu fits. `top`/`bottom` are the visible area (below the header, inside any scroll box), `button` the Tools
+ * button's top and bottom, `need` the menu's full height. Opens upward when it fits there, else downward when it fits
+ * there, else toward the bigger side and scrolls inside.
+ */
+export function placeMenu(area: { top: number; bottom: number }, button: { top: number; bottom: number }, need: number) {
+  const above = button.top - area.top - 2 * GAP, below = area.bottom - button.bottom - 2 * GAP;
+  const up = need <= above ? true : need <= below ? false : above >= below;
+  return { up, max: Math.max(120, Math.min(480, up ? above : below)) };
+}
+
+/** The part of the screen the menu may use: under the chat header and inside the nearest scrolling box. */
+function visibleArea(from: HTMLElement) {
+  let top = 0, bottom = window.innerHeight;
+  const header = from.closest("main")?.querySelector(":scope > header");
+  if (header) top = Math.max(top, header.getBoundingClientRect().bottom);
+  for (let el = from.parentElement; el; el = el.parentElement) {
+    if (!/(auto|scroll|hidden)/.test(getComputedStyle(el).overflowY)) continue;
+    const r = el.getBoundingClientRect();
+    top = Math.max(top, r.top); bottom = Math.min(bottom, r.bottom);
+    break;
+  }
+  return { top, bottom };
+}
 
 /**
  * Orbit's one Tools button. It holds only what Orbit does today: add files, the chosen course, and thinking level.
@@ -33,19 +63,27 @@ export function OrbitTools(p: {
   const [place, setPlace] = useState<{ up: boolean; max: number }>({ up: true, max: 480 });
   const root = useRef<HTMLDivElement>(null), button = useRef<HTMLButtonElement>(null), menu = useRef<HTMLDivElement>(null);
 
+  const openedAt = useRef(0);
+  const thinkingId = useId();
+
   const items = () => Array.from(menu.current?.querySelectorAll<HTMLButtonElement>("[data-tools-item]:not(:disabled)") ?? []);
   const close = (focusButton: boolean) => { setOpen(false); if (focusButton) button.current?.focus(); };
 
-  function toggle() {
-    // Open upward when the box is low on the screen, downward when it's high, and never off-screen.
-    const r = root.current?.getBoundingClientRect();
-    if (r) {
-      const above = r.top - 16, below = window.innerHeight - r.bottom - 16;
-      const up = above >= below;
-      setPlace({ up, max: Math.max(200, Math.min(480, up ? above : below)) });
-    }
-    setOpen((o) => !o);
+  function toggle(e: ReactMouseEvent) {
+    // A tap or click (detail > 0) right after opening is the second half of a double tap: keep the menu open.
+    // Keyboard Enter/Space (detail 0) and a later single tap still toggle.
+    if (isDoubleTap(open, e.detail, performance.now() - openedAt.current)) return;
+    if (!open) openedAt.current = performance.now();
+    setOpen(!open);
   }
+
+  // Once the menu is drawn, measure it and the space around the button, then open whichever way it fits.
+  useLayoutEffect(() => {
+    const m = menu.current, r = root.current?.getBoundingClientRect();
+    if (!open || !m || !r || !root.current) return;
+    const need = m.scrollHeight + (m.offsetHeight - m.clientHeight);
+    setPlace(placeMenu(visibleArea(root.current), r, need));
+  }, [open, p.course?.name]);
 
   useEffect(() => { if (p.disabled) setOpen(false); }, [p.disabled]); // eslint-disable-line react-hooks/set-state-in-effect
   useEffect(() => {
@@ -100,14 +138,14 @@ export function OrbitTools(p: {
           </button>
 
           {p.course && (
-            <div className="flex items-center gap-3 px-3 py-2">
+            <div role="presentation" className="flex items-center gap-3 px-3 py-2">
               <span className={icon}><BookIcon /></span>
               <span className="min-w-0 flex-1">
                 <span className="block text-xs text-ink-muted">Course</span>
                 <span className="block break-words text-sm font-medium text-ink">{p.course.name}</span>
               </span>
               {p.onClearCourse && (
-                <button type="button" role="menuitem" data-tools-item onClick={() => { const clear = p.onClearCourse!; close(true); clear(); }}
+                <button type="button" role="menuitem" data-tools-item aria-label={`Remove course ${p.course.name}`} onClick={() => { const clear = p.onClearCourse!; close(true); clear(); }}
                   className="min-h-11 shrink-0 rounded-full px-3 text-sm font-medium text-ink-muted transition hover:bg-surface-300 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand">
                   Remove
                 </button>
@@ -115,9 +153,9 @@ export function OrbitTools(p: {
             </div>
           )}
 
-          <div role="group" aria-labelledby="orbit-thinking-label" className="px-1 pb-1 pt-2">
-            <p id="orbit-thinking-label" className="px-2 text-sm font-medium text-ink">Thinking level: {thinkingLabel(p.thinking)}</p>
-            <p className="px-2 pb-2 text-xs text-ink-muted">{THINKING_NOTE}</p>
+          <div role="group" aria-labelledby={thinkingId} aria-describedby={`${thinkingId}-note`} className="px-1 pb-1 pt-2">
+            <p role="presentation" id={thinkingId} className="px-2 text-sm font-medium text-ink">Thinking level: {thinkingLabel(p.thinking)}</p>
+            <p role="presentation" id={`${thinkingId}-note`} className="px-2 pb-2 text-xs text-ink-muted">{THINKING_NOTE}</p>
             <div className="grid grid-cols-4 gap-1">
               {ORBIT_THINKING_OPTIONS.map((o) => (
                 <button key={o.value} type="button" role="menuitemradio" aria-checked={p.thinking === o.value} data-tools-item

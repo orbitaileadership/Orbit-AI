@@ -8,8 +8,7 @@ import { FileChip } from "./file-chip";
 // Cause: the chip's screen-reader status (`sr-only`, which is `position: absolute`) has no positioned parent inside the
 // chat's scroll area, so it is laid out relative to <main> far below the screen and makes the page itself taller than the
 // screen. PR 3's new `scrollIntoView` on the error line then scrolls the page to fit it.
-// The fix may live in the chip (a positioned root, as below) or in how Orbit brings the error into view; update this test
-// to match whichever fix is chosen.
+// Fix: the chip root is `relative`, so the status stays inside the chip.
 const render = () => renderToStaticMarkup(<FileChip name="synthetic-notes.txt" kind="document" state="ready" />);
 
 describe("FileChip inside a scrolling chat", () => {
@@ -17,7 +16,7 @@ describe("FileChip inside a scrolling chat", () => {
     expect(render()).toContain('role="status"');
   });
 
-  it.fails("keeps its absolutely positioned status inside the chip, so it can't make the page taller than the screen", () => {
+  it("keeps its absolutely positioned status inside the chip, so it can't make the page taller than the screen", () => {
     const root = /^<div[^>]*class="([^"]*)"/.exec(render())?.[1] ?? "";
     expect(root.split(/\s+/)).toContain("relative");
   });

@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_THINKING_LEVEL } from "@/config/thinking";
-import { DISCLOSURE, OFFLINE_TEXT, OrbitChat, OrbitSendError, SUBTITLE, orbitFailureText, orbitRequestBody } from "./orbit-chat";
+import { DISCLOSURE, FILE_NOT_TEXT_TEXT, FILE_STILL_READING_TEXT, NOT_ENABLED_TEXT, OFFLINE_TEXT, OrbitChat, OrbitSendError, SUBTITLE, orbitFailureText, orbitRequestBody } from "./orbit-chat";
 
 const state = { responded: false, accepted: false, completed: false, aborted: false };
 
@@ -32,6 +32,20 @@ describe("Orbit's simplified screen (#146 PR 3)", () => {
   it("uses short plain words on the empty screen and header", () => {
     expect(html).toContain(SUBTITLE);
     for (const word of [/routing/i, /participating/i, /legacy/i, /bounded/i, /Up to 4 AIs/]) expect(html).not.toMatch(word);
+  });
+
+  it("explains file and switched-off problems in plain words", () => {
+    expect(FILE_NOT_TEXT_TEXT).toBe("Orbit can read text files like PDF or Word. For images or scanned pages, use ChatGPT, Claude, Gemini or Grok.");
+    expect(FILE_STILL_READING_TEXT).toBe("A file is still being read. Send once it shows Ready.");
+    for (const text of [FILE_NOT_TEXT_TEXT, FILE_STILL_READING_TEXT, NOT_ENABLED_TEXT]) {
+      expect(text).not.toMatch(/index/i);
+      expect(text).not.toMatch(/single-AI/i);
+      expect(text).not.toMatch(/app menu/i);
+    }
+    expect(FILE_NOT_TEXT_TEXT).not.toMatch(/Orbit can read images/i);
+    // The phone switcher is at the top; the computer rail is on the left.
+    expect(NOT_ENABLED_TEXT).toContain("at the top of the screen on a phone");
+    expect(NOT_ENABLED_TEXT).toContain("in the bar on the left on a computer");
   });
 });
 
