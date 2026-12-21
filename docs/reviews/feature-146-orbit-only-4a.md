@@ -107,3 +107,42 @@ None expected. This PR must not touch auth or sign-up, billing or budgets, migra
 
 | Date | Commit | Verdict | Problems | Checks run |
 |---|---|---|---|---|
+| 2026-12-21 | 03eebca | CHANGES_REQUESTED | 5 tester bugs plus 2 of the reviewer's (see Round 1) | lint, typecheck, test (161 files, 1,605 passed, 9 expected fail), build: all pass |
+
+### Round 1 — 2026-12-21, commit 03eebca (build 038561a, tester report 03eebca)
+
+**Verdict: CHANGES_REQUESTED**
+
+**Feature session decision, recorded here:** the 4a updater fixes all five tester bugs in this PR, because they are small and sit in 4a's own files. The reviewer agrees. Bug 2 is #145 COURSE-3, which this checklist listed as out of scope. The audit already says "Fix: PR 4", so fixing the save paths here is a small scope change the feature needs (AGENTS.md, Features step 7). It must be noted on the issue and in the handoff. The disabled Connect Google and Connect Outlook buttons at 3.67:1 (light) stay as they are. The reviewer agrees: WCAG 1.4.3 exempts text in inactive controls, and the buttons look disabled and carry a "not configured" title. They were also already like this before 4a.
+
+**Checks I ran** (all through `safe-env.sh`, so `LIVE_MODELS=off` and no provider keys or remote Supabase):
+- `npm run lint`: exit 0, no warnings.
+- `npm run typecheck`: exit 0.
+- `npm test`: 161 files passed; 1,605 tests passed, 9 expected fail (the #145 `it.fails`, unchanged).
+- `npm run build`: exit 0.
+
+**Scope:** `git diff --stat main...HEAD` lists 17 files. Each is the change (course hub, workspace, calendar, quiz, ui, the two CSS files, `lib/courses/draft-check.ts`), its tests, the dated note in `docs/COURSE_WORKSPACE.md`, the audit doc, the handoff, this review and the tester report. There are no harnesses, screenshots, logs, configs or dependencies, and no edits to `app/api/`, `config/`, `lib/auth`, `proxy.ts`, `lib/billing`, `supabase/migrations` or `app/chat/chat-app.tsx`.
+
+**Problems, most serious first** (line numbers are at 03eebca):
+
+1. `components/course-workspace.tsx:150`: "Enter course manually instead" runs `setRevision(null);setDraft(empty())` inside the revised-syllabus dialog, so a student updating a course ends up with a blank "New course" form and can make a duplicate course (tester bug 3). **Done looks like:** when `revision` is set, the button is hidden or opens Edit course for that course. Add a component test that the revision dialog doesn't lead to a blank New course draft.
+2. `components/course-workspace.tsx:16` (`api()`) and `components/course-calendar.tsx:16` (`localApi()`): a network failure shows the raw "Failed to fetch" on manual create, Edit course and saving an event (tester bug 2, #145 COURSE-3 for these paths). **Done looks like:** wrap the `fetch` in a catch that gives the plain offline wording the delete and archive paths already use (`course-workspace.tsx:106`/`:119`: "You're offline, so nothing was saved. Reconnect, then try again." or "Orbit couldn't be reached…"). Reuse that wording in one place rather than a third copy. The form keeps its values. Add a component test with `fetch` rejecting. Update COURSE-3 in `docs/STUDENT_FEATURE_AUDIT.md` to say which paths are fixed in 4a and which remain (quiz and section screens, if they are not covered).
+3. `components/course-hub.css:10` with the new phone rule at `:269`: in the empty and archived-only states at 375px, about 95px of blank space sits between New course and the page heading (tester bug 1, caused by 4a). **Done looks like:** `align-content: start` (or `grid-template-rows: auto 1fr`) on `.hub-layout` at phone width, with the drawer-open layout unchanged. The tester re-measures the gap at 375×812 in the empty and archived-only states.
+4. `components/course-hub.css:33` (`.hub-icon-button` 36×36) and the `.calendar-view button` rule in `components/course-workspace-revamp.css:6`: on phone, the calendar Previous and Next buttons are 36px and the Day, Week, Month and Agenda buttons are 38px tall (tester bug 4). **Done looks like:** at most 700px wide, the calendar toolbar's Previous, Next and view buttons are at least 44×44. Scope the rule to `.calendar-toolbar`, because `.hub-icon-button` is also used in the file grid. The tester re-measures with no sideways scroll at 375px.
+5. `components/course-hub.tsx:23` (`TaskRow`): the type badge is followed by the kind text, so rows read "Assignment Assignment" (tester bug 5). **Done looks like:** the kind text doesn't repeat the badge (show it only with `showCourse`, or only when it differs from the badge). Add a component test that a task row's text doesn't contain the type twice.
+6. Checklist item 13 (action inventory) can't be checked yet. **Done looks like:** `docs/reviews/feature-146-orbit-only-4a-pr.md` has the before/after table of every course, quiz and calendar action. It must list the removed duplicates: sidebar and header "Create course", the "Start with a syllabus" and "Create a course" quick actions, and the empty-state create buttons, all now New course. It must also cover the "Connect or export" section, the "Open" button on saved quizzes (changed from primary to secondary style) and the "Course details" → Details tab. I will compare it against the diff in the next round.
+7. Handoff and issue: record the decisions on bug 2 (COURSE-3 partly in 4a) and on the disabled Connect contrast in `docs/handoffs/2026-12-19-orbit-only.md` and as an issue comment.
+
+**Suggestions (not blocking):**
+- The "…" course menu has `role="menu"`, but the arrow keys don't move between its items (this predates 4a). Either drop `role="menu"` or add arrow keys, in 4b or later.
+- `docs/COURSE_WORKSPACE.md:5` ends with a trailing space.
+
+**Checklist status at 03eebca:**
+- Met (component tests plus tester evidence): 1, 4, 5, 6, 7, 8, 9, 10, 11 (only calendar event code uses `--course-color` and `courseColor(`: `course-calendar.tsx:37`, `course-workspace-revamp.css:10,63`), 12, 15, 16, 17, 18, 19 (409 message shown, no saving code changed), 20, 21, 22 (dots are `aria-hidden` and the count carries the meaning; I found no raw hex or palette colours in the added lines; the disabled-control exception is above), 25, 26.
+- Met in substance: 3. `settings-dialog.tsx:508` "New course in the sidebar" is still true on desktop, and on phone New course shows above the page.
+- Not met: 2 (manual path works; problem 1 breaks the revision path into a create), 14 (met, apart from the arrow-key suggestion), 23 (met), 24 (problems 2 and 3).
+- Not verifiable here: syllabus review → confirm, Check source on extracted items, revision comparison and real quiz cards, because they need live models, which this feature doesn't allow. 13 waits for the PR description (problem 6).
+
+**Safeguards:** no new secrets, logging, routes, billable calls, model choice changes, payment or `config/` changes. Ownership and RLS were checked by the tester with two synthetic accounts (item 25).
+
+**Human review:** none. The diff touches no auth, sign-up, billing, budgets or migrations and makes no live paid calls. This is a safe change that ends with auto-merge once it passes.
