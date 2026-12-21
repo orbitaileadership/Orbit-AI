@@ -120,10 +120,12 @@ export async function readExportFile(file: File): Promise<ParsedExport> {
   let text: string;
   if (/\.zip$/i.test(file.name) || file.type.includes("zip")) {
     const { default: JSZip } = await import("jszip");
-    const zip = await JSZip.loadAsync(file);
+    // The zip library's own errors (with its documentation link) aren't something a student can act on.
+    const unreadable = () => new Error("Couldn't read that .zip. Choose the export file from ChatGPT or Claude again.");
+    const zip = await file.arrayBuffer().then((bytes) => JSZip.loadAsync(bytes)).catch(() => { throw unreadable(); });
     const entry = zip.file(/(^|\/)conversations\.json$/i)[0];
     if (!entry) throw new Error("No conversations.json in that .zip. Is it the export from ChatGPT or Claude?");
-    text = await entry.async("string");
+    text = await entry.async("string").catch(() => { throw unreadable(); });
   } else text = await file.text();
   let json: unknown;
   try {
