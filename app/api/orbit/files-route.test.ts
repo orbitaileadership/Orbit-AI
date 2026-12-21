@@ -487,3 +487,15 @@ describe("D. GET ?tools=files names the one AI before sending", () => {
     expect(two.files).toMatchObject({ modelId: "anthropic-default" }); // the chat now has a scan
   });
 });
+
+// #146 PR 7a student-tester round 1: quiz chats keep the plain (voting) path, so a text file there is read by the voters
+// and the lead, not by one AI. The preview must not tell the student "One AI reads this: Grok 4.7 (xAI)" for it.
+describe("tester round 1: the GET preview in a quiz chat", () => {
+  it("does not name one AI for a text file in a quiz chat (it goes to the voters)", async () => {
+    const conversationId = quiz(), doc = textDoc();
+    const res = await get(`tools=files&conversationId=${conversationId}&ids=${doc.id}`);
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.files?.modelId).toBeUndefined();
+  });
+});
