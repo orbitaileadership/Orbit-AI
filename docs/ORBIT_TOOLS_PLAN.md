@@ -146,6 +146,12 @@ The **policy** is the only new idea in the engine. It holds the chosen AI, the t
 
 No new dependency is needed.
 
+### Where PR 6 differs from this plan (December 21, 2026)
+
+- **The browser loop.** `lib/chat/tool-loop.ts` holds the reader, the search step and `runToolLoop`. The Orbit screen uses `runToolLoop`; the four chats' screen (`app/chat/chat-app.tsx`) uses the reader and search step but keeps its own outer loop. Moving that loop into the shared function made the React Compiler lint analyse the whole chat screen and fail on older code there, which is out of scope. PR 8 can finish the move when it adds the Python, plugin and folder steps.
+- **Older-message lookup is off on tool turns** until PR 8, so no extra paid embedding call runs inside the $0.15. Long chats still get their summary.
+- **The summary check is an estimate.** Before a due long-chat summary, the turn checks the most a summary can reserve (`summaryBoundMicros`) against the $0.15. If it doesn't fit, the summary is skipped for this answer and the student is told. The summary still reserves and settles through its own path and carries the reply ID, so its real cost counts afterwards.
+
 ## 4. How a tool turn works
 
 1. The server checks sign-in, access and ownership, as today.
