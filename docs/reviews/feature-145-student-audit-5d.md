@@ -210,3 +210,63 @@ The suggestions from round 1 were not taken (`clearPassword`, the internal Next 
 3. Re-run all four checks and tester items 1–6.
 4. Write item 19 (CHAT-7 and CHAT-9 fixed in `docs/STUDENT_FEATURE_AUDIT.md`; handoff with the password decision, the reset-form follow-up, the focus-after-Back follow-up and the awaiting-staging list).
 5. Then a final reviewer round on `git diff origin/main...HEAD`.
+
+### Round 3 (final, item 18) — 2026-12-21 — commit `93a11b0` against `origin/main` `5364505` (#159 merged) — **PASS, HUMAN REVIEW REQUIRED**
+
+**Verdict: PASS.** Every checklist item is met. The checks pass, and the student-tester found no open bugs (round 3).
+
+**HUMAN REVIEW REQUIRED** for `app/login/login-form.tsx`, `app/signup/signup-form.tsx` and `components/auth-action.ts` (used only by those forms). The PR also edits #159's tests `app/login/login-form.test.tsx` and `app/signup/registration-form.test.tsx`. A **second-model review is required before merge** (AGENTS.md: auth changes). Open the PR with `needs-human` and no auto-merge. This PASS doesn't replace that human review.
+
+**Checks run by the reviewer at `93a11b0`** (env scrubbed, `LIVE_MODELS=off`):
+- `npm run lint`: exit 0.
+- `npm run typecheck`: exit 0.
+- `npm test`: 195 files, **2222 passed**.
+- `npm run build`: exit 0.
+- `npx vitest run app/login app/signup app/reset components/auth-action.test.ts components/auth-forms.test.tsx components/auth-ui.test.tsx`: 8 files, 54 passed.
+- `origin/main` is an ancestor of `HEAD`.
+
+**Scope:** `git diff --stat origin/main...HEAD` lists 11 files:
+- the two forms;
+- `components/auth-action.ts` and its test;
+- `components/auth-forms.test.tsx`;
+- the two edited #159 tests;
+- `docs/STUDENT_FEATURE_AUDIT.md`, the handoff, this review and the tester report.
+
+Nothing in `actions.ts`, `lib/auth`, `config/`, `proxy.ts`, `app/auth`, `components/auth-ui.tsx`, `package*.json` or `supabase/`. No `console`, `localStorage` or `sessionStorage` added. No dependencies, harness files, screenshots or configs. #159's restyle is kept as merged.
+
+**The edits to #159's tests are minimal and still test the form contract.** In each file, one test changes `expect(h.action).toBe(<serverAction>)` to call the wrapped action and check two things: it returns the server action's state, and it forwarded the same `(prev, FormData)`. That is the only way to check the action now that 5d wraps it. It is arguably stronger, because it proves the form's action reaches the real server action. Every field, attribute, hidden-value and intent assertion is unchanged, and both files still pass. The login test stubs `HTMLInputElement` because `clearPassword` uses `instanceof`, which isn't defined in node. Suggestion, not blocking: move `vi.unstubAllGlobals()` into `afterEach` or `finally`, so a failed assertion doesn't leave the stub in place for later tests in that file.
+
+**Checklist (final):**
+- 1–5: met (unit tests and tester round 3 at both sizes, light and dark, with #159's styles).
+- 6: met in unit tests and the harness. Real navigation is awaiting staging.
+- 7: met. The password sweep is clean.
+- 8–13: met.
+- 14: met. Alert contrast is 6.04 (light) and 7.05 (dark), and the code box gets focus. Focus drops to `<body>` after Back or Change email and while pending, the same as on `main`; the handoff lists it as a follow-up.
+- 15–17: met.
+- 18: met (above).
+- 19: met. CHAT-7 and CHAT-9 are marked fixed in the audit's bug entries and table. The handoff records the password decision, the code-kept decision, the keyed forms, the edits to #159's tests, the follow-ups (reset form, focus, no `app/error.tsx`) and the awaiting-staging list.
+
+**Doc nits (fix when writing the PR description; no new round needed):**
+- `docs/STUDENT_FEATURE_AUDIT.md`, CHAT-7 "Fixed in PR 5d" line: "including the code steps,," has a double comma.
+- Add "Real server-action failures and real Supabase are awaiting staging." to that entry. The handoff already says it.
+
+**Safeguards:** all met.
+- No client env access.
+- No logging of form values.
+- Eligibility, early access and waitlist rules stay on the server.
+- No billing or model calls.
+- Payments untouched.
+- The connection message doesn't claim that nothing was sent.
+- Redirects are rethrown.
+- Passwords are never in state, storage, the URL or logs.
+
+**Awaiting staging** (the PR description must list these):
+- a real server-action request that fails, including one that reached the server and then dropped;
+- real Supabase sign-in, sign-up and code verify;
+- real navigation after `redirect("/")`;
+- a submit made before the page hydrates being replayed.
+
+**Next:**
+1. The updater commits the tester's round-3 section and this round, and writes `docs/reviews/feature-145-student-audit-5d-pr.md` with `Part of #145`, a HUMAN REVIEW REQUIRED section naming the files above, the second-model review requirement, the password decision for Noah or Jake to confirm, and the awaiting-staging list.
+2. Open the PR with `needs-human` and no auto-merge.
+3. Don't push after the Slack approval post. Any later push needs a person to merge on GitHub.

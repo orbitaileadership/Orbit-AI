@@ -104,3 +104,35 @@ Test files added or changed: none.
 - Still awaiting staging: real server-action round trips, real Supabase, real navigation after redirect.
 
 Test files added or changed by the tester: none.
+
+## Round 3 — commit 93a11b0 (includes main 5364505 with #159 and #163)
+
+**No bugs found.** Harness rebuilt against 93a11b0 (real restyled `login-form.tsx`, `registration-form.tsx`,
+`auth-ui.tsx`, `app/globals.css`); action stubs still mirror `app/login/actions.ts` / `app/signup/actions.ts`, which
+are unchanged. Scripts `login.mjs`, `signup.mjs`, `r2.mjs`, `leak.mjs`, new `r3layout.mjs`; outputs `*-r3.out`,
+screenshots `shots/r3-*.png`. 375×812 and 1280×800, light and dark.
+
+- **Items 1–6:** `login.mjs` and `signup.mjs` output is identical to round 2 (port numbers aside). Connection failure
+  on Sign in, Verify, Send a new code, Back (login) and Create account, Verify, Send a new code, Change email (sign-up):
+  exact message ("Orbit couldn’t be reached. Check your connection, then try again." / offline "You’re offline.
+  Reconnect, then try again."), step, school, email, both passwords and typed code kept, buttons re-enabled, no
+  "Failed to fetch". Retry sends one call per submit; double-click while pending sends one call; Enter sends the
+  right intent; each button sends its intent. `redirect("/")` reaches the boundary as `NEXT_REDIRECT;replace;/;307;`
+  (sign-in, code verify, sign-up), `notFound()` as `NEXT_HTTP_ERROR_FALLBACK;404`; no connection message.
+- **Bug 1 / Bug 2:** code box empty on arrival (sign-up and unverified sign-in) with focus in it; password and confirm
+  empty after Back / Change email; Verify sends only the typed code. Still fixed.
+- **Password sweep:** no non-`password` input ever held the typed password; none in storage, URL, cookies,
+  attributes or console.
+- **Item 9:** password cleared after "Email or password is incorrect." and the not-allowed error (email kept); kept
+  after a connection failure.
+- **Item 10:** school change hides only the details error (no empty alert box), typed values stay, error doesn't
+  return on switching back; the server's error still shows for the new school; code-step error stays.
+- **Layout/contrast with #159's styles:** no sideways scroll; alert fully on screen (also with a long synthetic
+  email); alert contrast 6.04 light / 7.05 dark; every visible enabled text in the form area ≥ 4.5:1; every form
+  control, link and school tile ≥ 44 px tall and on screen. Only flag was the desktop aside's "One AI for school."
+  gradient text, which the script can't measure (transparent fill with a background-clip gradient); on screen it
+  reads clearly in both themes (`shots/r3-login-fail-1280-dark.png`). Not from this PR.
+- Unit tests: `npx vitest run components/auth-action.test.ts components/auth-forms.test.tsx components/auth-ui.test.tsx app/login app/signup` → 7 files, 52 tests passed.
+- Still awaiting staging: real server-action round trips, real Supabase, real navigation after redirect.
+
+Test files added or changed by the tester: none.
