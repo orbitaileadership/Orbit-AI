@@ -181,3 +181,106 @@ Try again does the right thing: it resends in a new chat, and in an existing cha
 ## Test files added or changed
 
 None. I added no `*.test.ts(x)`: all four bugs are layout or UI flow, or sit in a function that isn't exported. The harness evidence for each is listed above.
+
+## Round 2: retest at cd0f7bd
+
+**No bugs found.** All four round-1 bugs are fixed, and nothing regressed after the merge of origin/main f34e9dc (#158, #160, #161).
+
+Same harness and rules as round 1, rebuilt against `cd0f7bd`. New scripts in `/tmp/claude-0/s/050387677479/scratchpad/tester-pr5b/`: `t-r2.mjs`, `t-r2b.mjs`, `t-model-save.mjs`, `t-tap.mjs` and `mock6touch.mjs`. `mock6.mjs` gained an offline chat-list reload, an HTML 500 after saving, and a coded `budget` refusal.
+
+The vitest subset (`lib/chat components/chat-row-menu components/sidebar-section components/model-menu app/api/chat app/api/conversations`) gave 19 files, 246 tests passed.
+
+| Item | 375×812 | 1280×800 |
+|---|---|---|
+| CHAT-2 1a–1g | PASS | PASS |
+| Delete (item 3) | PASS | PASS |
+| Model save (item 7) | PASS | PASS |
+| R1 "More models" | PASS | PASS |
+| R2 HTML 500 before `meta` | PASS | PASS |
+| R3 chat list reload | PASS | PASS |
+| R4 focus after clicking or tapping Send | PASS | PASS |
+
+### CHAT-2 1a–1g on the merged commit
+
+Every case behaves as in round 1:
+
+- **Q2 and its file offline:** a double-click sends one resend (`retry: false`, 1 attachment), the server holds Q2 once, and A1 stays.
+- **Saved before the drop:** one GET check, then one `retry: true`.
+- **Not saved:** a check, then one resend.
+- **The check fails offline:** "Couldn't check whether your message was saved…" and 0 POSTs.
+- **New chat offline:** Try again creates the chat, and it shows in the sidebar.
+- **Drop after `meta`:** `retry: true` with the chat id.
+- **New chat, stream drops before its id:** no Try again button.
+- **A 401 from `/api/chat`:** goes to sign-in.
+
+The only wording change is in 1e. It now reads "…Your message may have been saved, so your Chats list is being reloaded. If the chat is there, open it instead of sending again."
+
+### Delete (item 3)
+
+- Cancel sends 0 DELETEs, in the Chats list and in the course tree.
+- Offline and 500 show plain messages, and the chat stays in the list.
+- OK deletes in both lists.
+- A 401 goes to sign-in.
+- No unhandled rejections and no sideways scroll.
+
+### Model save (item 7)
+
+- **Slow save:** nothing is sent while it saves, the menu is disabled and the text stays in the box. Then the message goes to `openai-astra`, labelled "Switched to GPT-6 Astra".
+- **Failed save:** shows "Couldn't save the model change. Try again.", the picker stays on Sol, and the message goes to `openai-default`.
+
+### R1: "More models"
+
+Checked in a new chat and in an open chat, in all four apps. Every menu panel (including the desktop flyout) is inside the viewport. Every option is reachable after scrolling it into view in the list (none unreachable), and a real mouse click on the first option picks it.
+
+- **New chat at 375:** the panel opens downward. ChatGPT's panel runs from 413 to 802 (viewport 812), and the list scrolls inside it.
+- **Open chat:** the panel opens upward.
+
+| Case | Option clicked |
+|---|---|
+| ChatGPT, new chat, 375 | GPT-6 Sol (unreachable in round 1) |
+| Claude, new chat, 375 | Haiku 4.5 (unreachable in round 1) |
+| Gemini | 3.8 Flash at 375 / 3.6 Flash at 1280 |
+| Grok | Grok 4.5 at 375 / Grok 4.7 at 1280 |
+
+The "‹ More models" back row on phone is now inside the scrolling list, so it scrolls away and back with the list.
+
+### R2: HTML 500 before `meta`
+
+**New chat:** reads "Something went wrong before the reply started. Your message may have been saved, so your Chats list is being reloaded. If the chat is there, open it instead of sending again."
+- No "Your chat is saved".
+- No Try again button.
+- One reload of the chat list.
+- One POST in total.
+
+**Open chat:** reads "Something went wrong before the reply started. Your message may have been saved. Try again: it checks first, so it won’t be sent twice." A double-click on Try again gave one GET check, then one POST:
+- server never saved Q2: a resend with `retry: false`, Q2 on the server once;
+- server saved Q2 before failing: a regenerate with `retry: true`, Q2 once and once in the thread.
+
+**Coded refusals** keep their own text:
+- `budget`: "You don't have enough budget left for a GPT-6.1 Sol answer, so this reply was paused. Your chat is saved." with Switch to Luna and Try again.
+- `message_too_long`: "That message is too long. Try splitting it up."
+
+### R3: chat list reload (case E2)
+
+**Server saved the new chat, then the stream broke before its id:**
+- The list reloads exactly once.
+- The sidebar then lists "Synthetic new nometa saved" above the older chat, so the text matches what the student sees.
+- No Try again button and no error notice.
+
+**Reload while offline:** the notice "Couldn't reload your chats. Check your connection, then reload the page." The list still shows the older chat, so it isn't wiped, and there are no unhandled errors.
+
+### R4: focus after Send
+
+With a mouse click on Send for the first message, `document.activeElement` is the message box (`TEXTAREA`, aria-label "Message") at both sizes. With a touch-emulated context at 375 (`hasTouch`, `isMobile`) and `tap()` on Send, it is also the message box. Enter still keeps the focus, after New chat too.
+
+### Still open, and awaiting staging
+
+The three small accessibility notes from round 1 were not re-checked and are unchanged: Escape focus in a row menu, collapsed rows still tabbable, and New chat focus. All predate this PR.
+
+Awaiting staging, as in round 1:
+- a real offline/online cycle against the real server;
+- RLS for rename, delete and move with two synthetic accounts;
+- live "Always search first", with and without a key;
+- real phones. iOS Safari's handling of focus on a tapped button can't be emulated in Chrome.
+
+No live calls, so no cost. No test files added in round 2.

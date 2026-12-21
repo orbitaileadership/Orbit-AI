@@ -148,7 +148,7 @@ One handoff for the whole feature, updated with each PR.
     - The `save_failed` image text says "Reopen the chat to check", but if the chat was never created there is nothing to reopen. And when the image was made and paid for but storage failed, Try again pays for a new image.
   - Reviewer PASS on `435cc2c`; tester round 2: no bugs. Merged `origin/main` `154b000` (#146 PR 4b); the only conflict was the Memory tab in `components/settings-dialog.tsx`, where both changes were kept. After the merge: `npm run lint` exit 0; `npm run typecheck` exit 0; `npm test`: 178 files, 1792 passed, 1 expected failure, 0 failed; `npm run build` exit 0. PR description: `docs/reviews/feature-145-student-audit-5c-pr.md`. Merges by auto-merge once required checks pass.
   - Merge note (15c): PR 5b also edits `app/api/chat/route.ts`. Whichever PR merges second merges `main` first and re-runs the four checks.
-- PR 5b, chat and web search bugs (2026-12-21; round 1 changes built on top of merged `origin/main` `f34e9dc`, awaiting the reviewer):
+- PR 5b, chat and web search bugs (2026-12-21; reviewer PASS on `cd0f7bd` in round 2, safe change; PR opened with auto-merge, description `docs/reviews/feature-145-student-audit-5b-pr.md`):
   - Branch `feature/145-student-audit-5b` from `origin/main` `d2607f7`. Checklist: `docs/reviews/feature-145-student-audit-5b.md`.
   - Status per bug (four chats = `app/chat/chat-app.tsx`):
     - CHAT-2 fixed. `lib/chat/resend.ts` decides what Try again does. It regenerates only when the server sent `meta` (the question is saved). Otherwise, in an open chat, it reloads the chat (`GET /api/conversations/[id]`) and regenerates only if the question is saved without a complete answer. If it isn't, the question and its files are sent again as a new turn. A new chat with nothing saved is sent again as a new chat. If a new chat's stream broke before its id arrived, there is no Try again, and the message says to check the chats. Offline says "Your message wasn't sent", never "Your chat is saved" or "Failed to fetch". `/api/chat` retry, reserve and settle code is unchanged.
@@ -185,12 +185,23 @@ One handoff for the whole feature, updated with each PR.
     - R6: tester report committed.
     - Suggestion not taken: a saved-question count check in `savedQuestionPlan`. It needs a complete answer saved without `meta` reaching the browser, which can't happen because `meta` is sent before any text. Left as is (smaller).
     - Checks after the merge and fixes (env prefix): `npm run lint` exit 0; `npm run typecheck` exit 0; `npm test` 181 files, 1819 passed, 0 failed; `npm run build` exit 0 (same scratch copy with hard-linked `node_modules`; `Google Sans` font warning only). Harness at both sizes: an HTML 500 then Try again resends Q2 once; a coded refusal keeps its text; a new chat whose stream broke before its id shows no Try again, reloads the list once, and the saved chat appears; clicking Send keeps focus in the box.
-  - Left for later (on `main` before this PR, from the tester): Escape in a chat row's "…" menu leaves focus on the page body instead of the "…" button, and New chat doesn't put focus in the message box.
+  - Round 2: reviewer PASS on `cd0f7bd` (no HUMAN REVIEW REQUIRED). Reviewer checks: lint 0, typecheck 0, `npm test` 181 files and 1819 passed with 0 failed, build 0 (`Google Sans` font warning only). The tester re-ran everything at both sizes on `cd0f7bd` and found no bugs. That covered CHAT-2 1a–1g, delete, model save, R1–R4, and a touch tap on Send.
+  - Final status: CHAT-2, 3, 4, 5, 8, 10, 11, PLUGINS-8, move-to-folder messages and first-message focus are fixed. CHAT-6 was re-confirmed (fixed by #157). `origin/main` was still `f34e9dc` when the PR opened, so no further merge was needed. The optional tidy (moving `failedPlan()` out of the `patchReply` updater) wasn't done, so the code is exactly what the reviewer passed.
+  - Decisions (posted on #145):
+    - Error stays in the thread.
+    - Try again matches the saved question.
+    - The `webSkipped` notice is live only.
+    - `CHAT_TITLE_MAX_CHARS` = 120 lives in `config/context.ts`.
+    - `menuPlacement` sets the model menu's direction and height.
+    - `refusalText` says "may have been saved".
+    - `reloadChatList` is used instead of `setConvs(null)`.
+    - The question-count check wasn't taken.
+  - Left for later (accessibility notes, on `main` before this PR, from the tester): Escape in a chat row's "…" menu leaves focus on the page body instead of the "…" button, and New chat doesn't put focus in the message box.
   - Awaiting staging:
-    - a real offline/online cycle against the real server;
-    - rename, delete and move against Supabase RLS;
+    - a real offline/online cycle against the real server (was a dropped request saved?);
+    - rename, delete and move against Supabase RLS with two real accounts;
     - live "Always search first" with and without a search key;
-    - real phones.
+    - focus after the first message on a real iOS Safari and Android Chrome (keyboard behaviour).
   - Database: no migration. Release: not deployed.
   - Rollback: revert the squash commit. No data or schema changes.
 - Next action and owner:

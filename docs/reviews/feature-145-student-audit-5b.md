@@ -125,6 +125,7 @@ Env prefix for every command: `env -u XAI_API_KEY -u GEMINI_API_KEY -u OPENAI_AP
 |---|---|---|---|---|
 | 2026-12-21 | `d2607f7` (round 0, base) | n/a (checklist written) | n/a | `npm test` with the env prefix: 172 files, 1718 passed, 5 expected fail, 0 failed |
 | 2026-12-21 | `da18703` (round 1) | CHANGES_REQUESTED | 6 required (R1–R6), 2 suggestions; see "Round 1" below | lint 0, typecheck 0, `npm test` 174 files / 1738 passed / 4 expected fail / 0 failed, build 0 (`Google Sans` font warning only), all with the env prefix. `git merge-tree HEAD origin/main`: conflicts |
+| 2026-12-21 | `cd0f7bd` (round 2; merge `980edb6` with `origin/main` `f34e9dc`) | PASS | none blocking; 1 suggestion | lint 0, typecheck 0, `npm test` 181 files / 1819 passed / 0 failed, build 0 (`Google Sans` font warning only), all with the env prefix |
 
 ### Round 1 (2026-12-21, `da18703`)
 
@@ -205,3 +206,53 @@ There is no harness, screenshot, script, log, `.env*` or dependency, and `packag
 - Tester's pre-existing notes (Escape in a row menu leaves focus on `BODY`; New chat doesn't focus the box) are on `main` already and can go in the handoff's "left for later".
 
 **Human review:** not triggered. Nothing under `lib/auth`, `proxy.ts`, login or signup, `lib/billing`, `config/economics.ts` or `supabase/migrations` changed. The `app/api/chat/route.ts` change adds no call and leaves reserve, settle, retry and budget code unchanged (checked line by line). Re-check after the R5 merge.
+
+### Round 2 (2026-12-21, `cd0f7bd`)
+
+**Verdict: PASS.**
+
+**Checks (reviewer, env prefix, at `cd0f7bd`):**
+- `npm run lint`: exit 0.
+- `npm run typecheck`: exit 0.
+- `npm test`: 181 files, 1819 passed, 0 failed.
+- `npm run build`: exit 0, with the `Google Sans` font warning only. It built in this worktree as is.
+
+**Scope:** `git diff --stat origin/main...HEAD` lists 19 files:
+- the round-1 set;
+- `components/model-menu.tsx` and `components/model-menu.test.ts`;
+- the committed tester report.
+
+There is no harness, script, screenshot, log, `.env*` or dependency. The merge `980edb6` brings only `origin/main` (#158, #160, #161). Against `origin/main`, `app/api/chat/route.ts` is still the same 3-line `webSkipped` change, with no edit to reserve, settle, retry or budget code.
+
+**Round-1 required changes:**
+
+| | Status | Evidence |
+|---|---|---|
+| R1 | Met | `menuPlacement` opens the menu up or down, whichever has more room, and caps its height to that room. The list scrolls inside the panel, and the desktop flyout uses the same height. Tests: `components/model-menu.test.ts`. Tester round 2: new and open chats in all four apps at both sizes, every option reachable and clickable, including the ones unreachable in round 1. |
+| R2 | Met | `refusalText` (`lib/chat/resend.ts`): a refusal with no code before `meta` says "may have been saved" and is treated as uncertain (plan `check` or `unknown`). Coded refusals keep their text. Unit tests, plus tester R2 at both sizes. |
+| R3 | Met | `reloadChatList` fetches `/api/conversations?provider=…`. If that fails it keeps the shown list and says "Couldn't reload your chats…", and a 401 goes to sign-in. The updater's reason for not using `setConvs(null)` (it empties the list offline and auto-opens `list[0]`, replacing the error) is sound and is in the handoff. Tester R3 at both sizes. |
+| R4 | Met | `fromComposer` on the form's submit, plus a check that focus is inside the composer form. Tester R4: click and tap at both sizes. |
+| R5 | Met | Merged. 5c's `imageError`/`errorText` changes and 5b's `failedPlan`/`tryAgain` both kept, and both sets of conversation route tests are there. Checks above pass, and the tester re-ran CHAT-2 1a–1g, delete and model save on the merged commit with no regressions. |
+| R6 | Met for round 1 | The tester report is committed. Its round-2 section is uncommitted and must be committed with the handoff before the PR opens (it is an allowed file). |
+
+**Checklist:** items 1–25 are met. The evidence is the round-1 table plus the R1–R5 rows above: 1, 4, 15 and 19 are now met, and 24 was re-run here. Item 26 (handoff, PR description, `Part of #145`, auto-merge) is the updater's next step.
+
+**Safeguards:** all met.
+- Reserve → call → reconcile is unchanged, and one press makes one `/api/chat` call.
+- No model substitution: tester model save, slow and failed.
+- Ownership: PATCH 404 test.
+- No new logging and no key details.
+- No "saved" claim unless the question was saved.
+- Payments untouched.
+- The title limit is in `config/context.ts`.
+
+**Suggestion (not blocking):** `app/chat/chat-app.tsx:1024` calls `failedPlan()` inside the `patchReply` updater. In the one case it would return `unknown` (an `error` event before `meta` in a new chat), it starts `reloadChatList` from inside a state updater, which React may run twice. The server sends `meta` before any `error` event, so this shouldn't happen. Computing the plan before `patchReply`, as the other two call sites do, would be tidier. The question-count suggestion from round 1 was declined with a reason in the handoff, and I accept that.
+
+**Human review:** not required. No change under `lib/auth`, `proxy.ts`, login or signup, `lib/billing`, `config/economics.ts` or `supabase/migrations`, and no new or changed paid call path. This is a safe change: auto-merge after the PR opens, per AGENTS.md step 7.
+
+**Awaiting staging (not provable here):**
+- a real offline/online cycle against the server;
+- RLS with two real accounts;
+- live "Always search first" with and without a search key;
+- real iOS/Android focus and keyboard behaviour.
+
