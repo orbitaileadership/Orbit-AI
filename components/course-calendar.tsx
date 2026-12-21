@@ -3,6 +3,7 @@ import { useEffect,useRef,useState,useSyncExternalStore } from 'react';
 import type { Course,CourseItem } from '@/lib/courses/types';
 import { addDays,calendarIcs,dateKey,validateEvent,browserLocalTime,localTimeCandidates,resolveLocalTime,type CalendarEvent } from '@/lib/courses/calendar';
 import { attendeeEmails,calendarConfigured,remoteCalendars,remoteEvents,writeRemoteEvent,type CalendarProvider,type RemoteCalendar,type RemoteEvent } from '@/lib/connectors/course-calendar';
+import { courseFetch, unsavedResult } from '@/lib/courses/network';
 import { HubIcon } from './course-hub-icons';
 import { courseColor } from './course-ui';
 const phoneQuery='(max-width: 700px)';
@@ -14,7 +15,7 @@ const download=(content:string,name:string,type:string)=>{const url=URL.createOb
 export { download as downloadCourseFile };
 const time=(s:string)=>new Date(s).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'});
 async function localApi(method:string,body?:object,query=''){
- const r=await fetch('/api/course-calendar'+query,{method,headers:{'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});const d=await r.json().catch(()=>({}));
+ const r=await courseFetch('/api/course-calendar'+query,{method,headers:{'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})},unsavedResult(method));const d=await r.json().catch(()=>({}));
  if(!r.ok)throw new Error(d.error==='event_conflict'?'This event changed elsewhere. Refresh before saving.':d.error==='invalid_event'?'Check the event title, dates and time range.':'Calendar events could not load or save. Calendar storage may need its approved database update. Your course deadlines remain available.');return d;
 }
 function EventEditor({entry,day,courses,calendars,provider,calendarId,defaultCourseId,onClose,onSave,onDelete,busy,error}:{entry:Entry|null;day:string;courses:Course[];calendars:RemoteCalendar[];provider:CalendarProvider|null;calendarId:string;defaultCourseId?:string;onClose:()=>void;onSave:(e:CalendarEvent,target:string,attendees:string[],meeting:boolean)=>void;onDelete:()=>void;busy:boolean;error:string}){

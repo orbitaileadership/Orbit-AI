@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { Course } from "@/lib/courses/types";
-import { ArchiveCourseDialog, CourseHub, DeleteCourseDialog, courseNameMatches } from "./course-hub";
+import { ArchiveCourseDialog, CourseHub, DeleteCourseDialog, TaskRow, courseNameMatches } from "./course-hub";
 import { shownCourseEvents } from "./course-calendar";
 import { standaloneFolders } from "./folder-browser";
 import { ProjectDialog } from "./project-dialog";
@@ -326,5 +326,34 @@ describe("Course colour only on calendar events", () => {
       expect(outsideCalendar).not.toContain("--course-color");
       expect(outsideCalendar).not.toContain("--viz-");
     }
+  });
+});
+
+// #146 PR 4a, tester bug 5: a task row read "Assignment Assignment" (badge, then the kind again).
+describe("Task row", () => {
+  const c = course("c1", "Synthetic Biology 1001");
+  const row = (item: Partial<import("@/lib/courses/types").CourseItem>, showCourse = false) => renderToStaticMarkup(createElement(TaskRow, {
+    course: c, showCourse, onOpen: noop,
+    item: { title: "Synthetic Lab 1", kind: "assignment", due: null, weight: "", details: "", sourceId: null, status: "todo", ...item },
+  })).replace(/<[^>]+>/g, " ");
+  const count = (text: string, word: RegExp) => text.match(word)?.length ?? 0;
+
+  it("names the type once", () => {
+    expect(count(row({}), /assignment/gi)).toBe(1);
+    expect(count(row({ kind: "exam" }), /exam/gi)).toBe(1);
+    expect(count(row({ kind: "assignment", eventType: "assignment", weight: "10%" }), /assignment/gi)).toBe(1);
+    expect(row({ weight: "10%" })).toContain("10%");
+  });
+
+  it("adds the kind when the badge is a more specific type", () => {
+    const text = row({ kind: "exam", eventType: "midterm" });
+    expect(text).toContain("midterm");
+    expect(count(text, /exam/gi)).toBe(1);
+  });
+
+  it("shows the course name on the dashboard", () => {
+    const text = row({ weight: "15%" }, true);
+    expect(text).toContain("Synthetic Biology 1001 · 15%");
+    expect(count(text, /assignment/gi)).toBe(1);
   });
 });

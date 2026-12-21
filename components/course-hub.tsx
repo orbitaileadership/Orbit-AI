@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Course, CourseChat, CourseFile, CourseItem, CourseLaunch } from '@/lib/courses/types';
-import { CourseBadge, DateTile, ProgressBar, StatusPill, courseProgress, daysUntil, dueLabel, groupByDue } from './course-ui';
+import { CourseBadge, DateTile, KIND_LABEL, ProgressBar, StatusPill, courseProgress, daysUntil, dueLabel, groupByDue } from './course-ui';
 import { AssignmentWorkspace } from './assignment-workspace';
 import { HubIcon, type IconName } from './course-hub-icons';
 import { Wordmark } from './brand';
@@ -19,8 +19,11 @@ function Search({ value, onChange, label }: { value: string; onChange: (s: strin
 function ViewToggle({ value, onChange }: { value: 'grid' | 'list'; onChange: (v: 'grid' | 'list') => void }) {
   return <div className="hub-toggle" aria-label="View layout">{(['grid', 'list'] as const).map(v => <button key={v} type="button" aria-label={`${v === 'grid' ? 'Grid' : 'List'} view`} aria-pressed={value === v} onClick={() => onChange(v)}><HubIcon name={v} size={17} /></button>)}</div>;
 }
-function TaskRow({ course, item, showCourse, onOpen }: { course: Course; item: CourseItem; showCourse?: boolean; onOpen: () => void }) {
-  return <button type="button" className="hub-task" onClick={onOpen}><DateTile due={item.due} urgent={item.status !== 'done' && !!item.due && daysUntil(item.due) <= 1} /><span className="hub-grow"><strong>{item.title}</strong><small><span className="section-type-badge" data-kind={item.eventType ?? item.kind}>{item.eventType ?? item.kind}</span>{showCourse ? course.name : item.kind === 'exam' ? 'Exam' : 'Assignment'}{item.weight ? ` · ${item.weight}` : ''}</small></span><span className="hub-task-meta"><StatusPill status={item.status} /><small>{item.status === 'done' ? 'Completed' : dueLabel(item)}</small></span><HubIcon name="arrow" size={16} /></button>;
+/** One task: the type badge, then the course name (on the dashboard) or the kind only when the badge doesn't already say it. */
+export function TaskRow({ course, item, showCourse, onOpen }: { course: Course; item: CourseItem; showCourse?: boolean; onOpen: () => void }) {
+  const badge = item.eventType ?? item.kind, kind = KIND_LABEL[item.kind];
+  const meta = [showCourse ? course.name : badge.toLowerCase() === kind.toLowerCase() ? '' : kind, item.weight].filter(Boolean).join(' · ');
+  return <button type="button" className="hub-task" onClick={onOpen}><DateTile due={item.due} urgent={item.status !== 'done' && !!item.due && daysUntil(item.due) <= 1} /><span className="hub-grow"><strong>{item.title}</strong><small><span className="section-type-badge" data-kind={item.eventType ?? item.kind}>{item.eventType ?? item.kind}</span>{meta}</small></span><span className="hub-task-meta"><StatusPill status={item.status} /><small>{item.status === 'done' ? 'Completed' : dueLabel(item)}</small></span><HubIcon name="arrow" size={16} /></button>;
 }
 
 /**

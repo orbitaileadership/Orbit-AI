@@ -96,7 +96,7 @@ The P1 count includes TOOLS-4, which is a missing feature rather than a defect. 
 | Journey | Phone | Desktop | Wrong input | Failed network | Signed-out | Another student's data | Notes |
 |---|---|---|---|---|---|---|---|
 | Empty state | works | works | n/a | COURSE-3 | 401; page shows landing | empty list | |
-| Create manually | works with valid input; COURSE-2 | works with valid input; COURSE-2 | COURSE-2 | COURSE-3; form kept, retry works | 401 | COURSE-6 | Double-click makes one course (desktop) |
+| Create manually | works with valid input; COURSE-2 | works with valid input; COURSE-2 | COURSE-2 | COURSE-3 (fixed in #146 PR 4a); form kept, retry works | 401 | COURSE-6 | Double-click makes one course (desktop) |
 | Create from a syllabus | works up to the model call | works up to the model call | works: PNG and empty file (desktop) | not checked | 401 | 404 | Extraction needs a live model |
 | Edit course, add section | works | not checked | not checked | not checked | 401 | 409, nothing changed | |
 | Graded sections and progress | works | view works; progress not checked | n/a | COURSE-3 | 401 | 404 | |
@@ -104,7 +104,7 @@ The P1 count includes TOOLS-4, which is a missing feature rather than a defect. 
 | Section chat, new | CHAT-1, COURSE-9 | CHAT-1 | n/a | not checked | not checked in this area (chat API 401) | 404 | |
 | Section chat, existing | works | not checked | n/a | not checked | not checked in this area (chat API 401) | 404 | Demo reply cites the section file |
 | Quiz | launch works; quiz itself not checked | launch works; quiz itself not checked | n/a | COURSE-3 | 401 | 404 | Every demo quiz ends in "The model couldn't create the interactive study set. Try again." |
-| Calendar and events | works: create, edit, delete | create works; edit and delete not reported | works: end before start, blank title | COURSE-3; form kept, retry works | 401 | empty list; changes 409, nothing changed | |
+| Calendar and events | works: create, edit, delete | create works; edit and delete not reported | works: end before start, blank title | COURSE-3 (fixed in #146 PR 4a); form kept, retry works | 401 | empty list; changes 409, nothing changed | |
 | Archive | works | works | n/a | works: clear message, retry works (phone) | 401 | 404 | |
 | Restore | works | works | n/a | works: clear message, retry works (desktop) | 401 | 404 | Section, file and chats were intact |
 | Delete | works | works | COURSE-5 | works: clear message, retry works (desktop) | 401 | 404 | Section file removed, chat kept |
@@ -326,6 +326,7 @@ Screen readers and contrast were not checked. The small targets without a bug id
 2. Create or load courses, change progress, upload a resource, start a quiz, or save an event.
 - Expected: plain wording, as archive and delete have. Actual: "Failed to fetch". Nothing was lost, and the retries tried (create, upload, event, quiz) worked.
 - Test: none (DOM; helpers aren't exported). Fix: PR 4.
+- **Partly fixed in #146 PR 4a.** Every request in `components/course-workspace.tsx` (`api()`: loading courses, create by hand, Edit course, add section, progress, syllabus import and confirm, removing a resource) and `components/course-calendar.tsx` (`localApi()`: loading, saving and deleting events) now goes through `lib/courses/network.ts`, which says "You’re offline, so nothing was saved. Reconnect, then try again." (or "Orbit couldn’t be reached…" when the browser thinks it is online). Archive and delete use the same wording. The form keeps what was typed. Test: `lib/courses/network.test.ts`. **Still open:** uploading a resource or syllabus (`lib/files/upload-client.ts`), starting or loading a quiz (`components/course-quiz.tsx`). Google and Outlook calendar requests already had their own plain wording.
 
 **COURSE-9. The menu still covers the screen after Start chat.** Phone. `chat-app.tsx:1481`.
 1. Open menu > Courses > a section > Chats.

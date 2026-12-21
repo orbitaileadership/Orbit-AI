@@ -269,6 +269,8 @@
   .courses-hub[data-page=hub] .hub-sidebar:not(.is-open) { display: flex; padding: 16px 20px 0; border: 0; background: transparent; }
   .courses-hub[data-page=hub] .hub-sidebar:not(.is-open) > :not(.hub-new) { display: none; }
   .courses-hub[data-page=hub] .hub-sidebar:not(.is-open) .hub-new { margin: 0; padding: 12px 17px; justify-content: center; }
+  /* Rows keep their content height, so no blank space opens under New course when the page is short. */
+  .courses-hub[data-page=hub] .hub-layout:has(> .hub-sidebar:not(.is-open)) { align-content: start; }
 }
 @media (max-width: 520px) {
   .courses-hub[data-page=hub] .hub-sidebar:not(.is-open) { padding: 16px 16px 0; }
