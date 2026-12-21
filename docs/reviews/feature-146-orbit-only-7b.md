@@ -152,3 +152,90 @@ Before merge, Noah checks in production (plan section 13): in a course, a questi
 | Date | Commit | Verdict | Problems | Checks run |
 |---|---|---|---|---|
 | 2026-12-21 | (round 0, base `25fa649`) | Checklist written | None yet. #143 open, so plain-path `[S#]` and `lib/orbit/direct-context.ts` stay out. Decisions D1–D8 open for the feature session | None (no code yet) |
+| 2026-12-21 | `e3fd904` (build `8415353`, tester `e3fd904`) | CHANGES_REQUESTED | 2 major (scanned course file chosen for but never sent; chat that left its course can't send), 1 major-adjacent (partial-reading notices never shown on course-only turns without attachments), 2 minor (stale AI on course line; quiz chat chip). Details in Round 1 below | lint pass, typecheck pass, test FAIL (2 failing of 2,436: the tester's two cases), build pass |
+
+### Round 1 — December 21, 2026, commit `e3fd904`
+
+**Verdict: CHANGES_REQUESTED.** HUMAN REVIEW REQUIRED stays (see the end of this round).
+
+`git fetch origin`: `origin/main` is still `25fa649`; it has not moved. Diff `origin/main...HEAD`: 13 files, +1,091 / −46.
+
+#### Checks I ran (through `safe-env.sh`: LIVE_MODELS off, no provider keys, no dev server, no paid calls)
+
+- `npm run lint`: pass (exit 0).
+- `npm run typecheck`: pass (exit 0).
+- `npm test`: **fail**, exit 1. 208 files (2 failed, 206 passed); 2,436 tests (2 failed, 2,434 passed). The two failures are the tester's deliberate cases: `components/orbit-course-only-tester.test.tsx` (problem 2 below) and `app/api/orbit/course-only-route.test.ts` "tester round 1: a scanned course syllabus with course-only on" (problem 1 below). Everything else passes.
+- `npm run build`: pass (exit 0).
+
+#### Scope
+
+Every file is in scope: `app/api/orbit/route.ts`, `components/orbit-chat.tsx`, `components/orbit-tools.tsx`, `lib/chat/context.ts` (D5), `lib/chat/turn.ts` (one line), `docs/ORBIT_MODE.md`, the handoff, this review, the tester report, the PR description and three test files. No harnesses, screenshots, scripts, logs, temporary configs or new dependencies. `git diff origin/main...HEAD -- lib/orbit/direct-context.ts lib/orbit/direct.ts lib/orbit/voting.ts lib/orbit/call.ts app/api/chat app/chat components/tools-menu.tsx app/api/images supabase config lib/billing lib/auth proxy.ts app/login app/signup` is empty. No existing test file is edited (the diff only adds files). No `console.` or `trackEvent(` added. No GitHub closing keyword in the docs.
+
+#### Problems, most serious first (real defects)
+
+1. `app/api/orbit/route.ts:589` (and the preview at `:497`), with `lib/chat/material.ts:299-325` — **a scanned course file decides the AI but is never sent, and nobody is told.** D4 counts every scoped course file in `chooseToolModel`, so a `needs_ocr` syllabus sends every course-only question to Claude Sonnet 5.5 and the course line says "One AI reads your course material: Claude Sonnet 5.5 (Anthropic)". But `pickVisualPages` only sends scanned pages of a chat attachment or of a file the question names, and a scanned file has no text chunks, so for most questions nothing from it is sent: the AI gets "nothing in their files matched" and the student pays Claude's price for a turn that read nothing, with no notice (tester bug 2, seen in the browser and in the failing route test). **Decision (smaller, cheaper, Orbit-only, no change to the shared `pickVisualPages`):** do not send every scanned course page on every question (that would put about $0.05 and up to 8 pages on every course-only question, including unrelated ones, and change the four chats' material code). Instead:
+   - (a) In the course-only AI choice, count a `needs_ocr` course file (one that is not a chat attachment) only when the question names it, using the existing exported `namedFiles` from `lib/chat/material.ts` (the same matcher `gatherMaterial` uses to decide `referencedFileIds`). A ready course PDF with `visual_pages` keeps counting, as in 7a (its pages are sent when a passage on that page matches). Chat files keep 7a's rule unchanged. The preview (`filesPreview`) and the POST must use the same function so the line and the send agree; the preview has no question, so it names the AI for an unnamed question.
+   - (b) When a course-only turn has a scoped scanned course file whose pages were not sent, the AI is told so in its prompt (for example "<file> is a scanned file with no searchable text and wasn't read for this question; if the answer may be in it, say so and suggest asking about it by name or page") and the student sees a notice on the reply (7a's `files_partial`, or a new `TOOL_NOTICES` entry with its own short text; an added notice must still parse in older records, `lib/orbit/details.ts`). Orbit-only: put the AI note in `app/api/orbit/route.ts` (for example through `orbit.systemNote`, combined with Continue's) or behind the Orbit policy in `lib/chat/turn.ts`; if it goes into shared `lib/chat/material.ts`, the four chats' change is listed in the PR description and every existing `lib/chat/*.test.ts` passes unedited.
+   - **Done looks like:** route tests: (i) scanned syllabus, unnamed question → AI is Grok (`xai`), the system prompt names the scanned file as not read, the reply's saved notices include the notice; (ii) "what does <syllabus name> say on page 1" → Claude, page sent as `[S1]` with its page; (iii) Claude unavailable on (ii) → Sol; neither → 503 with nothing charged; (iv) the preview for an unnamed question names Grok. The tester's case at `app/api/orbit/course-only-route.test.ts:396-414` passes; its `expect(... ).toEqual(["anthropic"])` line may be changed to match this decision (it is this round's tester test, not a `main` test), and nothing else in that file is edited. `docs/ORBIT_MODE.md` and the handoff's D4 and cost lines say "a scanned course file counts only when the question names it; otherwise the student is told it wasn't read". If the feature session prefers a different fix, it records the decision on #146 and in the handoff and meets the same truthfulness bar: the named AI is the one that reads what is sent, and a course file that wasn't read is said to the AI and to the student.
+
+2. `components/orbit-chat.tsx:687` and `:718` (`courseOnly: offered ? courseOnly : undefined`) with `app/api/orbit/route.ts:526` — **a chat that left its course with course-only on can never send again.** After the student presses × (as the refusal tells them), `offered` is false, so no `courseOnly: false` is sent; the server still reads the saved `course_only = true` and refuses 400 `course_only_no_course` forever, and a reload brings the chip back (tester bug 1). **Done looks like:** the screen sends `courseOnly: false` on the first send after the student turns it off in any non-quiz chat whose setting was on when it was opened (for example keep the saved value from GET/`meta` and send a boolean when `offered || savedOn`); the server then saves it off (the existing D8 update or the engine) and the question takes its normal path. `components/orbit-course-only-tester.test.tsx` passes unedited, plus a route test: chat with `project_id: null`, `course_only: true`, POST with `courseOnly: false` → 200 plain turn, `course_only` saved false, no reservation refused. Optional hardening (suggestion, not required): the server could also treat a saved `course_only` on a chat with no course as off instead of refusing a send that omits the field.
+
+3. `lib/chat/turn.ts:609-612` — **checklist item 10 not met: partial-reading notices never reach the student on a course-only turn without attachments.** `pagesRead` and `files_partial` are computed only when `fileTurn` (some message in the chat has `attachment_ids`). A course-only chat that only reads course files never shows "Orbit read part of your files…" or the pages read, even when passages were cut to fit, a large course PDF was read as text only, the page cap skipped pages, or (problem 1) a scanned file wasn't read. The AI gets the notes; the student doesn't. **Done looks like:** under the Orbit policy, a course-only turn computes `pagesRead`/`files_partial` like a file turn (for example `const fileTurn = rows.some(...) || (orbit && conversation.course_only)`), the four chats unchanged (`orbit` is unset for them); a route test with a course file over the passage budget (or a page cap) and no attachments saves and streams the notice, and a reload (GET) shows it.
+
+4. `components/orbit-chat.tsx:592-599`, `:628`, `:797` and the course-launch reset at `:626` — **the previous chat's AI stays on the course line until the new preview loads** (tester bug 3: the line named Grok (xAI) for 3–4 s in a chat that would send to Claude; a send in that window went to an AI the line didn't name). `fileAI` is never cleared when another chat, a new chat, a folder or a course launch opens, and `forCourse` stays true. **Done looks like:** `fileAI` is cleared (`setFileAI(null)`) wherever the view changes (open chat, new chat, open folder, course launch, clear course), or the stored preview is keyed to the query it answered and ignored when it doesn't match; until the new preview answers, the line shows "Text from this course goes to the AIs that answer." (no AI named). A pure-helper test if the keyed approach is used; tester re-checks with the delayed preview.
+
+5. `components/orbit-chat.tsx:598` and `:832` — **a quiz chat with `course_only = true` shows the chip and "No AI can read your course material right now…"** (tester bug 4, database-only state, but the line is untrue: the send correctly goes to the plain quiz path). **Done looks like:** in a quiz chat (GET `quiz: true`, or a quiz start) the screen treats course-only as off: no chip, no course-only line, no `courseOnly=1` preview (for example `setCourseOnly(data.courseOnly===true&&data.quiz!==true)`, or GET returns `courseOnly: false` for a quiz chat); a pure-helper or route test pins it.
+
+#### Suggestions (not blocking)
+
+- `app/api/orbit/route.ts:406-427` `courseFiles` restates `gatherMaterial`'s scope rules (`lib/chat/turn.ts:268-270`, `lib/chat/material.ts:62-68`). I read both for the three shapes (section or folder → own files plus parent syllabus; course with `course_data` → chat files plus its syllabus; other course → all its files) and they agree today, with `courseFiles` adding `user_id` on every query. The risk is drift: a later scope change to one and not the other would name the wrong AI. The handoff already lists it as a known risk; a one-line cross-reference comment at `materialFor` in `lib/chat/turn.ts` (Orbit-only comment, no behaviour change) would help the next editor. Not required.
+- Cost of D4 for ready course PDFs with `visual_pages` (a text syllabus with one diagram page sends every course-only question to Claude even when that page isn't matched): accepted as 7a's rule, but write it in the PR description's cost section and the handoff's known risks.
+- Handoff: replace "Tester to ask one deadline question" with the tester's result (D6: the syllabus passage was cited `[1]`; the course details still go unnumbered, so a real AI may answer a deadline without `[S#]`; needs live models). Record the unrelated-question keyword match ("Final exam" for a FIFA question, the shared `search_chunks` ranking) as a known limit for Noah's production check, not a 7b change.
+- Outside this diff, pre-existing: the phone "Open menu" button is about 26px, and a section chat opened from the sidebar names the parent course on the course line. Leave for a separate PR.
+
+#### Checklist status
+
+| Item | Status | Evidence |
+|---|---|---|
+| 1 Offered where it makes sense | Met except problem 5 | `components/orbit-course-only.test.tsx` "A. the Tools item"; tester: 306×88 item, 44×44 ×, keyboard, both sizes |
+| 2 Exclusive with search | Met | `exclusiveTools` tests; tester both orders; suggestion hidden (`orbit-chat.tsx` `suggest`) |
+| 3 Saved with the chat | **Not met** (problem 2) | Route tests for on/saved/off pass; GET returns `courseOnly`; fails for a chat that left its course |
+| 4 One AI, adaptive on/off | Met | `course-only-route.test.ts:116` (`it.each(["off","on"])`), follow-up and Continue cases |
+| 5 Refused before anything saved/charged | Met | `course-only-route.test.ts:175-235` with zero inserts, no `claim_orbit_turn`; tester devtools |
+| 6 Ownership | Met | `:238` second student's course and file; tester B with A's IDs → 404; `courseFiles` `user_id` on every query |
+| 7 Right AI named before sending | **Not met** (problems 1, 4) | Grok/Claude/Sol/none tests pass, but the named AI doesn't read the scanned file it was chosen for, and a stale AI shows on chat switch |
+| 8 Says so when not covered; D5 | Met in code, live answer unverified | `:308`, `:319`, `:330`; D5 changes only the course-only "nothing matched" branch (shared, stated in the PR description) |
+| 9 Truthful `[S#]` | Met | `:252` section chat, invented `[S9]` stripped, sources saved, GET returns them; tester reload |
+| 10 Honest about partial reading | **Not met** (problems 1, 3) | AI notes present (`:339` processing file), student notice missing without attachments |
+| 11 Reserve → call → reconcile | Met | `:348` one reserve + one settle with `parentRequestId`, no search; no provider call outside `runChatTurn` in the diff (`route.ts` adds DB reads only) |
+| 12 Stop, failure, incomplete | Met | `:362`, `:370`, `:381`; error texts in `ERRORS`; tester 401/402/503/offline/Stop/timeout |
+| 13 Plain, files, quiz unchanged | Met | Excluded paths empty in the diff; existing tests unedited and passing |
+| 14 No student content in logs | Met | No `console.`/`trackEvent(` added; error bodies carry codes only |
+| 15 Phone and desktop | Met | Tester: no sideways scroll, 16px text, contrast 9.29/9.98, 44px targets, focus to message box; token classes only (`text-ink-muted`, `text-brand`, `bg-surface-*`) |
+| 16 Tests | Partly met | 24 + 13 cases cover the list; missing cases named in problems 1–3, 5 |
+| 17 Scope and size | Met | See Scope above |
+| 18 No migration, payments off, config | Met | `supabase/` and `config/` not in the diff |
+| 19 Checks pass | **Not met** | `npm test` 2 failing (the tester's cases) |
+| 20 Tester report, no open bugs | **Not met** | 4 open bugs (problems 1, 2, 4, 5) |
+| 21 Second-model review | Not done yet | Required before the PR is marked ready; record it here |
+| 22 Docs | Partly met | `docs/ORBIT_MODE.md` note and handoff present; D4 text, D6 result and cost line need the updates in problem 1 and the suggestions |
+
+#### Safeguards
+
+- Server-side secrets: met (no key or provider call in client code).
+- No student content in logs: met.
+- Ownership and RLS: met (owner filters on every new query; section scope never widens, `section_unavailable` 409).
+- Reserve → call → reconcile: met; no new paid call.
+- No silent model substitution: met (chosen before any paid call; Continue keeps the AI; none → 503, nothing charged).
+- No silent drops: met for `web` (refused, not dropped); **not met** for the scanned course file (problem 1) and student-facing partial notices (problem 3).
+- Truthful disclosures: **not met** while the course line names an AI for material it won't see (problem 1) or a stale AI (problem 4).
+- Payments disabled, config in `config/`: met.
+- `lib/orbit/direct-context.ts` untouched while #143 is open: met (empty diff).
+
+#### HUMAN REVIEW REQUIRED
+
+Whatever the next verdict, this PR is `needs-human`:
+- `app/api/orbit/route.ts` (paid-call routing for course-only turns, which AI reads course files, course ownership) — **HUMAN REVIEW REQUIRED**
+- `lib/chat/turn.ts` (shared billable engine; D5 line, and problem 3's change) — **HUMAN REVIEW REQUIRED**
+- `lib/chat/context.ts` (shared prompt, also used by the four chats) — **HUMAN REVIEW REQUIRED**
+- Plus the second-model review of the paid-call routing (item 21) before the PR is marked ready.
