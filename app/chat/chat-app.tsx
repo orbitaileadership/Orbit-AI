@@ -46,7 +46,8 @@ import { actionDraft, isPluginAction, isPluginTool, PLUGIN_BY_ID, pluginLinks, P
 import { AppLogo } from "@/components/app-logos";
 import { pluginConfigured } from "@/lib/plugins/connect";
 import { runPluginTool } from "@/lib/plugins/run";
-import { activeSkills, useExtensions } from "@/lib/plugins/state";
+import { activeSkills, SAVE_FAILED, useExtensions } from "@/lib/plugins/state";
+import { claimBrowserData } from "@/lib/browser-data";
 import { NotionDialog, YouTubeDialog, ZoteroDialog } from "@/components/connector-dialogs";
 import { notionSignInConfigured } from "@/lib/connectors/notion-client";
 import { googleConfigured, googleDriveConfigured, pickFromGoogleDrive } from "@/lib/connectors/google-drive";
@@ -206,7 +207,7 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
   const [page, setPage] = useState<"chat" | "plugins">("chat");
   const [pluginsTab, setPluginsTab] = useState<"plugins" | "skills">("plugins");
   const openPlugins = (tab: "plugins" | "skills" = "plugins") => { cancelLaunch(); setPluginsTab(tab); setPage("plugins"); setSidebarOpen(false); };
-  const extensions = useExtensions();
+  const extensions = useExtensions(userId);
   // @-mentions: "@GitHub" in the message box makes the AI use that plugin for this message (like the apps).
   const [mentions, setMentions] = useState<PluginId[]>([]);
   const [mention, setMention] = useState<{ query: string; at: number; index: number } | null>(null);
@@ -350,14 +351,16 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
     setOrbitMode(start.orbit);
     setReady(true);
     loadUsage();
+    // Folder data saved for another student (or before it was tagged) is dropped first (lib/browser-data.ts).
+    const claimed = claimBrowserData(userId);
     setApprovalMode(loadApprovalMode());
     // The connected folder is remembered; the browser may want the student to allow it again (asked on next send).
-    loadFolder().then(async (link) => {
+    claimed.then(loadFolder).then(async (link) => {
       if (!link) return;
       setFolder(link);
       setFolderOnline((await permission(link.handle, false)) === "granted");
     });
-  }, [loadUsage]);
+  }, [loadUsage, userId]);
 
   useEffect(() => {
     // Wait until the saved choice is restored, or we'd overwrite it (React runs effects twice in dev).
@@ -1319,7 +1322,7 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
       cloud={cloudSources}
       onManageApps={() => openPlugins("plugins")}
       plugins={installedTools.map((pl) => ({ id: pl.id, name: pl.name, enabled: extensions.ext.plugins.find((x) => x.id === pl.id)?.enabled !== false }))}
-      onTogglePlugin={(id, on) => extensions.enablePlugin(id as PluginId, on)}
+      onTogglePlugin={(id, on) => void extensions.enablePlugin(id as PluginId, on).then((ok) => { if (!ok) alertLine(SAVE_FAILED); })}
       imageLabel={imageModel?.label ?? null} imageMode={imageMode} onImageMode={setImageMode}
       mode={chatSettings.mode} onMode={(m) => setChatSettings({ mode: m })}
       courseOnly={chatSettings.courseOnly} onCourseOnly={(v) => setChatSettings({ courseOnly: v, ...(v ? { web: false } : {}) })}

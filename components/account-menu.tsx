@@ -1,9 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { clearingFirst } from "@/lib/browser-data";
+import { SignOutButton } from "./sign-out-form";
 
 // Bottom-left account button (like other AI apps): opens a menu with Settings and Sign out.
 // compact = just the round initial (desktop app rail); otherwise initial + email (phone sidebar).
+// Sign out first forgets this browser's plugins and connector sign-ins (lib/browser-data.ts), then runs signOut.
 export function AccountMenu({ email, onSettings, signOut, compact = false, isAdmin = false }: {
   email: string;
   isAdmin?: boolean; // server-decided; /admin/analytics re-checks on the server
@@ -62,11 +65,9 @@ export function AccountMenu({ email, onSettings, signOut, compact = false, isAdm
             </a>
             </>
           )}
-          <form action={signOut}>
-            <button role="menuitem" className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm hover:bg-surface-300">
-              <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden className="shrink-0"><path d="M6 3H3.5A1 1 0 0 0 2.5 4v8a1 1 0 0 0 1 1H6M10 5l3 3-3 3M13 8H6" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" /></svg>
-              Sign out
-            </button>
+          <form action={clearingFirst(signOut)}>
+            <SignOutButton role="menuitem" className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm hover:bg-surface-300"
+              icon={<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden className="shrink-0"><path d="M6 3H3.5A1 1 0 0 0 2.5 4v8a1 1 0 0 0 1 1H6M10 5l3 3-3 3M13 8H6" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" /></svg>} />
           </form>
         </div>
       )}

@@ -8,7 +8,7 @@ import { connectPopup, disconnect, loadServerReady, pluginAccount, pluginConfigu
 import { githubSignInConfigured } from "@/lib/connectors/github";
 import { connectGitHub, githubConnectReady, githubConnectReadyNow, githubInstallUrl } from "@/lib/connectors/github-connect";
 import { parseSkillMd, SKILL_LIMITS, type Skill } from "@/lib/plugins/skills";
-import { allSkills, type useExtensions } from "@/lib/plugins/state";
+import { allSkills, SAVE_FAILED, type useExtensions } from "@/lib/plugins/state";
 
 // Plugins & Skills, laid out like ChatGPT's: Plugins | Skills tabs, search, Installed, Public / Personal, then
 // Popular and category lists with a + to install. Installing asks to connect the app (its own sign-in screen).
@@ -32,6 +32,7 @@ export function PluginsPage({ ext, appName, onTry, initialTab = "plugins", isAdm
   const [q, setQ] = useState("");
   const [view, setView] = useState<View>({ kind: "home" });
   const [open, setOpen] = useState<PluginId | null>(null);
+  const [pending, setPending] = useState<Promise<boolean> | null>(null); // an install started by + before its sheet opened
   const [skillOpen, setSkillOpen] = useState<Skill | "new" | null>(null);
   const [connections, setConnections] = useState(false);
   const [status, setStatus] = useState<Partial<Record<PluginId, Status>>>({});
@@ -63,28 +64,29 @@ export function PluginsPage({ ext, appName, onTry, initialTab = "plugins", isAdm
   // One click, like the apps: + installs and goes straight to the app's own sign-in page (no extra steps).
   async function install(p: PluginInfo) {
     if (!pluginConfigured(p)) return setOpen(p.id); // not available yet: explain instead of installing something that can't work
-    ext.installPlugin(p.id, true);
+    const saved = ext.installPlugin(p.id, true);
     // No awaiting before the pop-up opens, or the browser may block it.
     const signIn = p.auth === "github" ? githubSignInConfigured && githubConnectReadyNow() : usesPopup(p) && pluginConfigured(p);
-    if (p.auth === "zotero") return setOpen(p.id); // needs a pasted key
-    if (!signIn || status[p.id] === "yes") return setToast(`${p.name} installed`);
+    if (p.auth === "zotero") { setPending(saved); return setOpen(p.id); } // needs a pasted key; the sheet reports a failed save
+    if (!signIn || status[p.id] === "yes") return setToast((await saved) ? `${p.name} installed` : SAVE_FAILED);
     try {
       if (p.auth === "github") await connectGitHub();
       else await connectPopup(p);
       await refresh();
-      setToast(`${p.name} connected`);
+      setToast((await saved) ? `${p.name} connected` : SAVE_FAILED);
     } catch {
       await refresh();
-      setOpen(p.id); // sign-in was closed or failed: show the plugin with its Connect button
+      setPending(saved);
+      setOpen(p.id); // sign-in was closed or failed: show the plugin with its Connect button (and a failed save)
     }
   }
 
   function addSkillFile(f: File | undefined) {
     if (!f) return;
-    void f.text().then((t) => {
+    void f.text().then(async (t) => {
       const s = parseSkillMd(t);
       if (!s) return setToast("That file isn't a skill (needs a name and instructions).");
-      ext.saveSkill(s);
+      if (!(await ext.saveSkill(s))) return setToast(SAVE_FAILED);
       setTab("skills");
       setScope("personal");
       setToast(`Added “${s.name}”`);
@@ -223,7 +225,7 @@ export function PluginsPage({ ext, appName, onTry, initialTab = "plugins", isAdm
                     <div className="mt-2 grid grid-cols-1 gap-x-10 md:grid-cols-2">
                       {list.map((s) => (
                         <Row key={s.id} logo={<SkillTile skill={s} size={56} />} title={s.name} text={s.description || "Your skill"} onOpen={() => setSkillOpen(s)}
-                          added={skillOn.has(s.id)} onAdd={() => { ext.installSkill(s.id, true); setToast(`${s.name} installed`); }} />
+                          added={skillOn.has(s.id)} onAdd={async () => setToast((await ext.installSkill(s.id, true)) ? `${s.name} installed` : SAVE_FAILED)} />
                       ))}
                     </div>
                   ) : scope === "personal" && !q ? null : <Empty title="No skills found" text="Try another word." />}
@@ -235,7 +237,7 @@ export function PluginsPage({ ext, appName, onTry, initialTab = "plugins", isAdm
       </div>
 
       {open && (
-        <PluginSheet plugin={PLUGINS.find((p) => p.id === open)!} ext={ext} status={status[open] ?? "no"} onClose={() => setOpen(null)}
+        <PluginSheet plugin={PLUGINS.find((p) => p.id === open)!} ext={ext} status={status[open] ?? "no"} pending={pending} onClose={() => { setOpen(null); setPending(null); }}
           onChanged={() => void refresh()} onTry={(t) => { setOpen(null); onTry(t); }} onToast={setToast} isAdmin={isAdmin} />
       )}
       {skillOpen && (
@@ -345,14 +347,17 @@ function MenuItem({ title, hint, onClick }: { title: string; hint: string; onCli
   );
 }
 
-function Sheet({ onClose, children, label }: { onClose: () => void; children: ReactNode; label: string }) {
+/** busy = a change is saving: a stray click on the backdrop (the sheet may have just got shorter) or Escape doesn't
+ *  close it, so the result can be shown. ✕ still closes it. */
+function Sheet({ onClose, children, label, busy = false }: { onClose: () => void; children: ReactNode; label: string; busy?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const d = ref.current;
     if (d && !d.open) d.showModal();
   }, []);
   return (
-    <dialog ref={ref} aria-label={label} onClose={onClose} onClick={(e) => e.target === ref.current && onClose()}
+    <dialog ref={ref} aria-label={label} aria-busy={busy || undefined} onClose={onClose} onCancel={(e) => { if (busy) e.preventDefault(); }}
+      onClick={(e) => { if (e.target === ref.current && !busy) onClose(); }}
       className="m-auto max-h-[90dvh] w-[min(94vw,620px)] overflow-y-auto rounded-3xl border border-line bg-composer p-0 text-ink shadow-menu backdrop:bg-black/50">
       <div className="relative p-6 md:p-7">
         <button type="button" onClick={onClose} aria-label="Close" className="absolute right-4 top-4 rounded-full px-2.5 py-1 text-ink-muted hover:bg-surface-300">✕</button>
@@ -362,8 +367,8 @@ function Sheet({ onClose, children, label }: { onClose: () => void; children: Re
   );
 }
 
-function PluginSheet({ plugin: p, ext, status, onClose, onChanged, onTry, onToast, isAdmin = false }: {
-  isAdmin?: boolean; plugin: PluginInfo; ext: Ext; status: Status; onClose: () => void; onChanged: () => void; onTry: (t: string) => void; onToast: (t: string) => void;
+function PluginSheet({ plugin: p, ext, status, pending = null, onClose, onChanged, onTry, onToast, isAdmin = false }: {
+  isAdmin?: boolean; plugin: PluginInfo; ext: Ext; status: Status; pending?: Promise<boolean> | null; onClose: () => void; onChanged: () => void; onTry: (t: string) => void; onToast: (t: string) => void;
 }) {
   const row = ext.ext.plugins.find((x) => x.id === p.id);
   const isInstalled = Boolean(row);
@@ -371,11 +376,21 @@ function PluginSheet({ plugin: p, ext, status, onClose, onChanged, onTry, onToas
   const signs = p.auth !== "none" && p.auth !== "server";
   const connected = !signs || status === "yes";
   const account = connected && signs ? pluginAccount(p) : null;
+  const { busy, saved, alert } = useSheetSave(onToast);
+  useEffect(() => {
+    if (pending) void saved(() => pending); // shows the result of an install started by + before this sheet opened
+  }, [pending]); // eslint-disable-line react-hooks/exhaustive-deps
+  const onConnected = async () => {
+    // The connection is real either way; "connected" is only said when the plugin is also installed.
+    const ok = isInstalled || (await saved(() => ext.installPlugin(p.id, true)));
+    onChanged();
+    if (ok) onToast(`${p.name} connected`);
+  };
   const connect = (
-    <PluginConnect plugin={p} label={`Connect ${p.name}`} onConnected={() => { if (!isInstalled) ext.installPlugin(p.id, true); onChanged(); onToast(`${p.name} connected`); }} />
+    <PluginConnect plugin={p} label={`Connect ${p.name}`} onConnected={() => void onConnected()} />
   );
   return (
-    <Sheet onClose={onClose} label={p.name}>
+    <Sheet onClose={onClose} label={p.name} busy={busy}>
       <div className="flex flex-col items-center pt-2 text-center">
         <AppLogo id={p.id} size={72} framed />
         <h2 className="mt-4 text-[24px] font-semibold tracking-tight">{p.name}</h2>
@@ -394,13 +409,14 @@ function PluginSheet({ plugin: p, ext, status, onClose, onChanged, onTry, onToas
               {p.auth === "github" && status === "limited" && <p className="text-xs text-ink-subtle">Public repositories already work without connecting.</p>}
             </>
           ) : !isInstalled ? (
-            <button type="button" onClick={() => { ext.installPlugin(p.id, true); onToast(`${p.name} installed`); }} className="rounded-full bg-brand px-6 py-2.5 text-sm font-medium text-on-brand">Install</button>
+            <button type="button" disabled={busy} onClick={async () => { if (await saved(() => ext.installPlugin(p.id, true))) onToast(`${p.name} installed`); }} className="rounded-full bg-brand px-6 py-2.5 text-sm font-medium text-on-brand disabled:opacity-50">Install</button>
           ) : (
             <p className="flex items-center gap-2 text-sm font-medium">
               <span className="h-2 w-2 rounded-full bg-success" />
               {signs ? `Connected${account ? ` as ${account}` : ""}` : "Ready to use"}
             </p>
           )}
+          {alert}
           {connected && signs && (
             <div className="flex gap-4 text-sm text-ink-muted">
               {p.auth === "github" && githubInstallUrl() && <a href={githubInstallUrl()} target="_blank" rel="noreferrer" className="underline underline-offset-[3px] hover:text-ink">Choose repositories</a>}
@@ -413,7 +429,7 @@ function PluginSheet({ plugin: p, ext, status, onClose, onChanged, onTry, onToas
       {isInstalled && configured && p.tools.length > 0 && (
         <label className="mt-6 flex cursor-pointer items-center justify-between gap-3 rounded-2xl bg-surface-100 px-4 py-3 text-sm">
           <span>Use in chats<span className="block text-xs text-ink-subtle">The AI uses it when it helps. Type @ to pick it for a message.</span></span>
-          <input type="checkbox" checked={row?.enabled !== false} onChange={(e) => ext.enablePlugin(p.id, e.target.checked)} className="h-5 w-9 shrink-0 cursor-pointer appearance-none rounded-full bg-surface-300 transition before:block before:h-4 before:w-4 before:translate-x-0.5 before:rounded-full before:bg-surface-000 before:shadow before:transition checked:bg-brand checked:before:translate-x-[18px]" />
+          <input type="checkbox" checked={row?.enabled !== false} disabled={busy} onChange={(e) => { const on = e.target.checked; void saved(() => ext.enablePlugin(p.id, on)); }} className="h-5 w-9 shrink-0 cursor-pointer appearance-none rounded-full bg-surface-300 transition before:block before:h-4 before:w-4 before:translate-x-0.5 before:rounded-full before:bg-surface-000 before:shadow before:transition checked:bg-brand checked:before:translate-x-[18px]" />
         </label>
       )}
       {p.note && <p className="mt-3 text-center text-xs text-ink-subtle">{p.note}</p>}
@@ -428,11 +444,46 @@ function PluginSheet({ plugin: p, ext, status, onClose, onChanged, onTry, onToas
       </Section>
       <p className="mt-5 text-xs leading-relaxed text-ink-subtle">{p.permissions.join(" · ")}. Your sign-in stays in this browser.</p>
       {isInstalled && (
-        <button type="button" onClick={async () => { ext.installPlugin(p.id, false); await disconnect(p); onChanged(); onToast(`${p.name} uninstalled`); onClose(); }}
-          className="mt-4 text-sm font-medium text-danger hover:underline">Uninstall</button>
+        <button type="button" disabled={busy} onClick={async () => { if (!(await saved(() => ext.installPlugin(p.id, false)))) return; await disconnect(p); onChanged(); onToast(`${p.name} uninstalled`); onClose(); }}
+          className="mt-4 text-sm font-medium text-danger hover:underline disabled:opacity-50">Uninstall</button>
       )}
     </Sheet>
   );
+}
+
+/** One change at a time in a sheet: its buttons are disabled while it saves, and a second click is ignored. When the
+ *  account doesn't save it, the alert is shown inside the sheet (a toast would sit behind it) and takes focus, since the
+ *  button that was clicked may have just been swapped back in. */
+function useSheetSave(onToast: (t: string) => void) {
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const running = useRef(false);
+  const mounted = useRef(true);
+  const ref = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  useEffect(() => {
+    if (failed) ref.current?.focus();
+  }, [failed]);
+  const saved = async (start: () => Promise<boolean>) => {
+    if (running.current) return false;
+    running.current = true;
+    setBusy(true);
+    setFailed(false);
+    try {
+      const ok = await start();
+      if (!ok && !mounted.current) onToast(SAVE_FAILED); // the sheet was closed (✕) before the save failed
+      setFailed(!ok);
+      return ok;
+    } finally {
+      running.current = false;
+      setBusy(false);
+    }
+  };
+  const alert = failed ? <p ref={ref} tabIndex={-1} role="alert" className="mt-3 text-sm text-danger outline-none">{SAVE_FAILED}</p> : null;
+  return { busy, saved, alert };
 }
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -450,9 +501,10 @@ function SkillSheet({ skill, ext, onClose, onToast, onSaved }: { skill: Skill | 
   const [description, setDescription] = useState(skill?.description ?? "");
   const [instructions, setInstructions] = useState(skill?.instructions ?? "");
   const row = skill ? ext.ext.skills.find((s) => s.id === skill.id) : undefined;
+  const { busy, saved, alert } = useSheetSave(onToast);
   const field = "w-full rounded-xl border border-line-strong bg-surface-000 px-3.5 py-2 text-sm outline-none focus:border-brand";
   return (
-    <Sheet onClose={onClose} label={skill?.name ?? "New skill"}>
+    <Sheet onClose={onClose} label={skill?.name ?? "New skill"} busy={busy}>
       <div className="flex items-center gap-4 pr-8">
         {skill ? <SkillTile skill={skill} size={64} /> : <span className="grid h-16 w-16 place-items-center rounded-[17px] border border-line text-3xl">✨</span>}
         <div>
@@ -461,10 +513,10 @@ function SkillSheet({ skill, ext, onClose, onToast, onSaved }: { skill: Skill | 
         </div>
       </div>
       {editable ? (
-        <form className="mt-5 space-y-3" onSubmit={(e) => {
+        <form className="mt-5 space-y-3" onSubmit={async (e) => {
           e.preventDefault();
           if (!name.trim() || !instructions.trim()) return;
-          ext.saveSkill({ id: skill?.id, name, description, instructions });
+          if (!(await saved(() => ext.saveSkill({ id: skill?.id, name, description, instructions })))) return; // the text stays in the form (or a save is already running)
           onToast(skill ? "Skill saved" : `Added “${name.trim()}”`);
           onSaved();
           onClose();
@@ -480,10 +532,11 @@ function SkillSheet({ skill, ext, onClose, onToast, onSaved }: { skill: Skill | 
               placeholder="e.g. Use Canadian spelling. Give feedback as bullet points. Never rewrite my paragraphs; point to what to change." className={`mt-1 resize-y ${field}`} />
             <span className="mt-1 block text-right text-xs text-ink-subtle">{instructions.length}/{SKILL_LIMITS.instructions}</span>
           </label>
+          {alert}
           <div className="flex items-center gap-3">
-            <button type="submit" disabled={!name.trim() || !instructions.trim()} className="rounded-full bg-brand px-5 py-2.5 text-sm font-medium text-on-brand disabled:opacity-50">{skill ? "Save" : "Create skill"}</button>
+            <button type="submit" disabled={busy || !name.trim() || !instructions.trim()} className="rounded-full bg-brand px-5 py-2.5 text-sm font-medium text-on-brand disabled:opacity-50">{skill ? "Save" : "Create skill"}</button>
             {skill && (
-              <button type="button" onClick={() => { ext.deleteSkill(skill.id); onToast("Skill deleted"); onClose(); }} className="text-sm font-medium text-danger hover:underline">Delete</button>
+              <button type="button" disabled={busy} onClick={async () => { if (!(await saved(() => ext.deleteSkill(skill.id)))) return; onToast("Skill deleted"); onClose(); }} className="text-sm font-medium text-danger hover:underline disabled:opacity-50">Delete</button>
             )}
           </div>
         </form>
@@ -494,16 +547,17 @@ function SkillSheet({ skill, ext, onClose, onToast, onSaved }: { skill: Skill | 
               <>
                 <label className="flex flex-1 cursor-pointer items-center justify-between gap-3 text-sm">
                   <span>Use in chats</span>
-                  <input type="checkbox" checked={row.enabled} onChange={(e) => ext.installSkill(skill!.id, true, e.target.checked)} className="h-5 w-9 cursor-pointer appearance-none rounded-full bg-surface-300 transition before:block before:h-4 before:w-4 before:translate-x-0.5 before:rounded-full before:bg-surface-000 before:shadow before:transition checked:bg-brand checked:before:translate-x-[18px]" />
+                  <input type="checkbox" checked={row.enabled} disabled={busy} onChange={(e) => { const on = e.target.checked; void saved(() => ext.installSkill(skill!.id, true, on)); }} className="h-5 w-9 cursor-pointer appearance-none rounded-full bg-surface-300 transition before:block before:h-4 before:w-4 before:translate-x-0.5 before:rounded-full before:bg-surface-000 before:shadow before:transition checked:bg-brand checked:before:translate-x-[18px]" />
                 </label>
               </>
             ) : (
-              <button type="button" onClick={() => { ext.installSkill(skill!.id, true); onToast(`${skill!.name} installed`); }} className="rounded-full bg-brand px-5 py-2.5 text-sm font-medium text-on-brand">Install</button>
+              <button type="button" disabled={busy} onClick={async () => { if (await saved(() => ext.installSkill(skill!.id, true))) onToast(`${skill!.name} installed`); }} className="rounded-full bg-brand px-5 py-2.5 text-sm font-medium text-on-brand disabled:opacity-50">Install</button>
             )}
           </div>
+          {alert}
           <p className="mt-5 text-[16px] leading-relaxed">{skill!.description}</p>
           <Section title="Instructions the AI follows"><p className="whitespace-pre-wrap rounded-2xl border border-line p-4 text-sm leading-relaxed text-ink-muted">{skill!.instructions}</p></Section>
-          {row && <button type="button" onClick={() => { ext.installSkill(skill!.id, false); onToast(`${skill!.name} uninstalled`); onClose(); }} className="mt-5 text-sm font-medium text-danger hover:underline">Uninstall</button>}
+          {row && <button type="button" disabled={busy} onClick={async () => { if (!(await saved(() => ext.installSkill(skill!.id, false)))) return; onToast(`${skill!.name} uninstalled`); onClose(); }} className="mt-5 text-sm font-medium text-danger hover:underline disabled:opacity-50">Uninstall</button>}
         </>
       )}
     </Sheet>
