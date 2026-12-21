@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { PREVIEW_GONE, REMOVE_FAILED, REMOVE_OFFLINE, downloadProblem, previewProblem, removeFile } from "./messages";
+import { PREVIEW_GONE, REMOVE_FAILED, REMOVE_OFFLINE, downloadProblem, folderErrorTarget, folderNotice, previewProblem, removeFile } from "./messages";
 
 // #145 FILES-4 and FILES-10. Synthetic ids only.
 const id = "11111111-1111-4111-8111-111111111111";
@@ -40,5 +40,24 @@ describe("preview and download problems (FILES-10)", () => {
       expect(downloadProblem(status)).not.toMatch(/fetch|error|\d{3}/i);
     }
     expect(downloadProblem(null)).toMatch(/connection/);
+  });
+});
+
+// #145 PR 2 round 2: a slow folder upload that fails after its dialog closed, or while another folder is open.
+describe("where a folder error goes", () => {
+  const history = "44444444-4444-4444-8444-444444444444";
+  const biology = "55555555-5555-4555-8555-555555555555";
+  it("shows it in the dialog only when that folder's dialog is open", () => {
+    expect(folderErrorTarget(history, history)).toBe("dialog");
+  });
+  it("falls back to the page notice when the dialog is closed", () => {
+    expect(folderErrorTarget(null, history)).toBe("notice");
+    expect(folderErrorTarget(undefined, history)).toBe("notice");
+  });
+  it("never puts one folder's error in another folder's dialog", () => {
+    expect(folderErrorTarget(biology, history)).toBe("notice");
+  });
+  it("names the folder in the notice", () => {
+    expect(folderNotice("Synthetic History", "essay-draft.pdf: We couldn't read this PDF.")).toBe("Synthetic History: essay-draft.pdf: We couldn't read this PDF.");
   });
 });

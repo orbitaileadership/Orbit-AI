@@ -102,7 +102,7 @@ export async function uploadFile(original: File, userId: string, projectId?: str
     }).catch(() => null);
     if (!res) return { error: SAVE_STEP_FAILED };
     const out = (await res.json().catch(() => ({}))) as { file?: UploadedFile; error?: string; message?: string };
-    if (!res.ok || !out.file) return { error: out.message ?? "We couldn't process that file. Try again, or upload it as PDF." };
+    if (!res.ok || !out.file) return { error: out.message ?? (/\.pdf$/i.test(file.name) ? "We couldn't process that PDF. Try again." : "We couldn't process that file. Try again, or upload it as PDF.") };
     try { if (resumeKey) window.localStorage.removeItem(resumeKey); } catch { /* No persistent upload state. */ }
     return out.file;
   };

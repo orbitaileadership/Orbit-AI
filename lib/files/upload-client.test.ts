@@ -39,4 +39,12 @@ describe("upload messages", () => {
     const out = await uploadFile(new File(["synthetic notes"], "notes.txt", { type: "text/plain" }), "student");
     expect("error" in out && out.error).not.toMatch(/save_failed|500/);
   });
+  it("doesn't tell a PDF to become a PDF when the server gives no message", async () => {
+    vi.mocked(createBrowserSupabase).mockReturnValue({
+      storage: { from: () => ({ upload: async () => ({ error: null }) }) },
+    } as unknown as ReturnType<typeof createBrowserSupabase>);
+    vi.stubGlobal("fetch", async () => Response.json({ error: "server_error" }, { status: 500 }));
+    const out = await uploadFile(new File(["%PDF-synthetic"], "notes.pdf", { type: "application/pdf" }), "student");
+    expect("error" in out && out.error).toBe("We couldn't process that PDF. Try again.");
+  });
 });

@@ -28,3 +28,12 @@ export function previewProblem(status: number | null): { message: string; retry:
 export function downloadProblem(status: number | null): string {
   return status === null ? DOWNLOAD_OFFLINE : status === 404 ? PREVIEW_GONE : DOWNLOAD_FAILED;
 }
+
+/**
+ * Where a folder's error goes when it arrives (FILES-12): into that folder's dialog if it is the one open,
+ * otherwise the page notice, named by folder. Never into another folder's dialog.
+ */
+export function folderErrorTarget(openFolderId: string | null | undefined, folderId: string): "dialog" | "notice" {
+  return openFolderId === folderId ? "dialog" : "notice";
+}
+export const folderNotice = (folderName: string, text: string) => `${folderName}: ${text}`;

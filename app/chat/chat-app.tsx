@@ -24,7 +24,7 @@ import { WebSourcesRow } from "@/components/web-sources";
 import { RelatedQuestions, relatedFor } from "@/components/related-questions";
 import { ACCEPT_ATTR, fileNote, uploadFile, type UploadedFile } from "@/lib/files/upload-client";
 import { attachLimitMessage, fileSignature, planAttachments } from "@/lib/files/attachments";
-import { removeFile } from "@/lib/files/messages";
+import { folderErrorTarget, folderNotice, removeFile } from "@/lib/files/messages";
 import { FolderDialog } from "@/components/folder-dialog";
 import { ExportMenu, type ExportOption } from "@/components/export-menu";
 import { CopyAnswer, Markdown } from "@/components/markdown";
@@ -91,6 +91,7 @@ type Project = { id: string; name: string; instructions: string; parent_course_i
 type Usage = import("@/components/usage-meter").UsageData & { live: boolean; liveProviders?: ProviderId[]; allowance: number; spent: number; reserved: number; typical?: Record<string, number>; allowanceCad?: number | null; usdCadRate?: number | null; expiresAt?: string | null };
 
 const APP_KEY = "polar.app.v1";
+const NEW_FOLDER = "new"; // folder id used for the create dialog's errors
 const SIDEBAR_KEY = "orbit.sidebar.collapsed";
 const DRAFT = "draft"; // messages key for a chat that hasn't been saved yet
 const tmpId = () => `tmp-${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`;
@@ -197,10 +198,13 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
   const [pending, setPending] = useState<Pending[]>([]); // files attached to the next message
   const pendingRef = useRef<Pending[]>([]); // read by attachFiles, so two quick picks can't pass the limit
   useEffect(() => { pendingRef.current = pending; }, [pending]);
-  const [folderError, setFolderError] = useState(""); // shown inside the folder dialog, above its backdrop
+  // A folder's error, shown only inside that folder's dialog (above its backdrop). NEW_FOLDER = the create dialog.
+  const [folderError, setFolderError] = useState<{ folderId: string; text: string } | null>(null);
+  const openFolderRef = useRef<string | null>(null); // the folder whose dialog is open now, read when a slow action ends
+  useEffect(() => { openFolderRef.current = projectDialog ? projectDialog.editing?.id ?? NEW_FOLDER : null; }, [projectDialog]);
   const [settings, setSettings] = useState<Record<string, ChatSettings>>({});
   const [courseFiles, setCourseFiles] = useState<Record<string, UploadedFile[]>>({});
-  const [courseUploading, setCourseUploading] = useState<string[]>([]);
+  const [courseUploading, setCourseUploading] = useState<{ folderId: string; name: string }[]>([]);
   const [folder, setFolder] = useState<FolderLink | null>(null); // folder the student connected (browser folder access)
   const [folderOnline, setFolderOnline] = useState(false); // false = the browser wants permission again
   const [folderDialog, setFolderDialog] = useState(false);
@@ -629,7 +633,8 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
   function openCourse(p: Project) {
     if (!projects[provider].some(folder => folder.id === p.id)) { onCourses?.(); return; }
     setProjectDialog({ editing: p });
-    setFolderError("");
+    openFolderRef.current = p.id;
+    setFolderError(null);
     loadCourseFiles(p.id);
   }
 
@@ -642,10 +647,10 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
     }).catch(() => null);
     if (!res?.ok) {
       const e = (res ? await res.json().catch(() => ({})) : {}) as { message?: string };
-      setFolderError(e.message ?? (res ? "Couldn't save the folder. Try again." : "Couldn't save the folder. Check your connection and try again."));
+      folderProblem(editing?.id ?? NEW_FOLDER, editing?.name ?? v.name, e.message ?? (res ? "Couldn't save the folder. Try again." : "Couldn't save the folder. Check your connection and try again."));
       return;
     }
-    setFolderError("");
+    setFolderError(null);
     const { project } = (await res.json()) as { project: Project };
     // Each app has its own courses.
     setProjects((prev) => ({
@@ -666,7 +671,7 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
   async function deleteProject(id: string) {
     const res = await fetch(`/api/projects/${id}`, { method: "DELETE" }).catch(() => null);
     if (!res?.ok) {
-      setFolderError(res ? "Couldn't delete the folder. Try again." : "Couldn't delete the folder. Check your connection and try again.");
+      folderProblem(id, projects[provider].find((p) => p.id === id)?.name ?? "Folder", res ? "Couldn't delete the folder. Try again." : "Couldn't delete the folder. Check your connection and try again.");
       return;
     }
     setProjects((prev) => Object.fromEntries(PROVIDERS.map((pv) => [pv, prev[pv].filter((p) => p.id !== id)])) as Record<ProviderId, Project[]>);
@@ -729,14 +734,26 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
     if (activeProjectId) void loadCourseFiles(activeProjectId);
   }, [activeProjectId, loadCourseFiles]);
 
-  async function uploadCourseFiles(projectId: string, list: File[]) {
-    setFolderError("");
+  // Sends a folder's error to its own open dialog, or to the page notice (named by folder) once that dialog is closed.
+  function folderProblem(folderId: string, folderName: string, text: string) {
+    if (folderErrorTarget(openFolderRef.current, folderId) === "dialog") setFolderError({ folderId, text });
+    else alertLine(folderNotice(folderName, text));
+  }
+
+  async function uploadCourseFiles(folder: Project, list: File[]) {
+    const projectId = folder.id;
+    setFolderError(null);
     const failed: string[] = [];
     for (const f of list.slice(0, 20)) {
-      setCourseUploading((prev) => [...prev, f.name]);
+      const item = { folderId: projectId, name: f.name };
+      setCourseUploading((prev) => [...prev, item]);
       const out = await uploadFile(f, userId, projectId);
-      setCourseUploading((prev) => prev.filter((n) => n !== f.name));
-      if (!("id" in out)) { failed.push(`${f.name}: ${out.error}`); setFolderError(failed.join(" ")); }
+      setCourseUploading((prev) => prev.filter((x) => x !== item));
+      if (!("id" in out)) {
+        const line = `${f.name}: ${out.error}`;
+        failed.push(line);
+        folderProblem(projectId, folder.name, folderErrorTarget(openFolderRef.current, projectId) === "dialog" ? failed.join(" ") : line);
+      }
       else setCourseFiles((prev) => ({ ...prev, [projectId]: [out, ...(prev[projectId] ?? [])] }));
     }
   }
@@ -754,10 +771,11 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
     alertLine(saved.length === ids.length ? `Saved to ${course.name}. Every chat in this course can use ${saved.length === 1 ? "it" : "them"}.` : "Couldn't save some files. Try again.");
   }
 
-  async function deleteCourseFile(projectId: string, fileId: string) {
+  async function deleteCourseFile(folder: Project, fileId: string) {
+    const projectId = folder.id;
     const problem = await removeFile(fileId);
-    setFolderError(problem ?? "");
-    if (problem) return;
+    if (problem) { folderProblem(projectId, folder.name, problem); return; }
+    setFolderError((e) => (e?.folderId === projectId ? null : e));
     setCourseFiles((prev) => ({ ...prev, [projectId]: (prev[projectId] ?? []).filter((f) => f.id !== fileId) }));
   }
 
@@ -1877,13 +1895,13 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
         open={projectDialog !== null}
         initial={projectDialog?.editing}
         files={projectDialog?.editing ? courseFiles[projectDialog.editing.id] : undefined}
-        uploading={courseUploading}
-        error={folderError || undefined}
-        onClose={() => { setProjectDialog(null); setFolderError(""); }}
+        uploading={courseUploading.filter((u) => u.folderId === projectDialog?.editing?.id).map((u) => u.name)}
+        error={folderError && folderError.folderId === (projectDialog?.editing?.id ?? NEW_FOLDER) ? folderError.text : undefined}
+        onClose={() => { setProjectDialog(null); openFolderRef.current = null; setFolderError(null); }}
         onSave={saveProject}
         onDelete={projectDialog?.editing ? () => deleteProject(projectDialog.editing!.id) : undefined}
-        onUpload={projectDialog?.editing ? (list) => uploadCourseFiles(projectDialog.editing!.id, list) : undefined}
-        onDeleteFile={projectDialog?.editing ? (fid) => deleteCourseFile(projectDialog.editing!.id, fid) : undefined}
+        onUpload={projectDialog?.editing ? (list) => uploadCourseFiles(projectDialog.editing!, list) : undefined}
+        onDeleteFile={projectDialog?.editing ? (fid) => deleteCourseFile(projectDialog.editing!, fid) : undefined}
         onOpenFile={(id) => setPreviewFileId(id)}
       />
       <DocumentPreview fileId={previewFileId} onClose={() => setPreviewFileId(null)} />
