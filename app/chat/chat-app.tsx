@@ -1203,7 +1203,9 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
     patchMessages(key, (m) => [...m, { id: replyTmp, role: "assistant", kind: "image", content: prompt, modelId: `${provider}-image`, status: "streaming" }]);
     let currentKey = key;
     startRun(key);
-    const fail = (code: string) => patchMessages(currentKey, (list) => list.map((x) => (x.id === replyTmp ? { ...x, status: "error", error: errorText(code, imageModel?.label ?? "Image model", theme.appName) } : x)));
+    // save_failed can come before or after the image was made, so don't claim the chat (or the image) was saved.
+    const imageError = (code: string) => code === "save_failed" ? "The image couldn't be saved, so it may not show in this chat. Reopen the chat to check, or try again." : errorText(code, imageModel?.label ?? "Image model", theme.appName);
+    const fail = (code: string) => patchMessages(currentKey, (list) => list.map((x) => (x.id === replyTmp ? { ...x, status: "error", error: imageError(code) } : x)));
     try {
       // A dropped connection must not leave "Creating image…" on screen. No automatic retry: Try again is a new click.
       const res = await fetch("/api/images", {
@@ -1222,7 +1224,7 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
         list.map((x) =>
           x.id !== replyTmp ? x
             : out.message ? out.message
-            : { ...x, status: "error", error: errorText(out.error ?? "unknown", imageModel?.label ?? "Image model", theme.appName) },
+            : { ...x, status: "error", error: imageError(out.error ?? "unknown") },
         ),
       );
     } catch {
@@ -1642,15 +1644,17 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
           </button>
           {activeProject && (
             <button onClick={() => openCourse(activeProject)} title={activeProjectIsFolder ? "Folder settings and files" : "Course workspace"}
-              className="flex min-w-0 items-center gap-2 rounded-full px-3 py-1.5 text-sm text-ink-muted hover:bg-surface-200 hover:text-ink">
+              className="flex min-w-16 items-center gap-2 rounded-full px-2 py-1.5 text-sm text-ink-muted hover:bg-surface-200 hover:text-ink sm:min-w-0 sm:px-3">
               <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden className="shrink-0"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h3l1.5 1.5h4.5A1.5 1.5 0 0 1 14 6v5.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z" fill="none" stroke="currentColor" strokeWidth="1.3" /></svg>
               <span className="truncate">{activeProject.name}</span>
             </button>
           )}
-          {/* Phones too: the folder chip truncates so Export and the app switcher always fit. */}
+          {/* Phones get the icon-only Export with its menu opening rightwards, so the menu stays on screen and the folder
+              chip keeps room for its name. Wider screens keep the labelled button. */}
           {canExport && (
             <div className="ml-auto shrink-0">
-              <ExportMenu label="Export" options={chatOptions()} align="right" />
+              <div className="sm:hidden"><ExportMenu compact label="Export" options={chatOptions()} /></div>
+              <div className="hidden sm:block"><ExportMenu label="Export" options={chatOptions()} align="right" /></div>
             </div>
           )}
           <div className={`${canExport ? "" : "ml-auto "}shrink-0 md:hidden`}>

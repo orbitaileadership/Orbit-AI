@@ -113,15 +113,15 @@ One handoff for the whole feature, updated with each PR.
   - Awaiting staging: a real expired session redirecting to `/` then the login page; a real resumable upload over 6 MB going offline mid-transfer; POST with a second real account's folder id against real RLS; the phone menu on a real iOS Safari and Android Chrome.
   - Database: no migration. Release: not deployed.
   - Rollback: revert the squash commit. No data or schema changes.
-- PR 5c, memory, voice, images, export, import and folders (2026-12-21; round 1 built, in review, not merged):
-  - Branch `feature/145-student-audit-5c` from `origin/main` `b14eb5a`. Checklist and review: `docs/reviews/feature-145-student-audit-5c.md`. Tester report and PR description to follow (`-tester.md`, `-pr.md`).
+- PR 5c, memory, voice, images, export, import and folders (2026-12-21; round 2 built, in review, not merged):
+  - Branch `feature/145-student-audit-5c` from `origin/main` `b14eb5a`. Checklist and review: `docs/reviews/feature-145-student-audit-5c.md`. Tester report: `docs/reviews/feature-145-student-audit-5c-tester.md`. PR description to follow (`-pr.md`).
   - What changed:
     - TOOLS-10: `POST /api/images`, `POST /api/chat` (new chat only) and `PATCH /api/conversations/:id` look up the folder or course with `user_id = auth.user.id` first. Another student's or a missing one answers 404 `not_found` before any insert or `reserve`. In both POST routes the check sits in the new-conversation block, above the insert; no reserve, settle, retry or budget line changed.
     - TOOLS-6: `DELETE /api/memories/:id` filters by user, returns the deleted id, and answers 404 when nothing was deleted. Settings > Memory treats that 404 as already gone.
     - TOOLS-3: Add memory uses a ref lock and shows "Adding…" while it saves. TOOLS-9: the Memory toggle updates only `memory_enabled` in the Profile draft, so unsaved Profile edits stay.
     - TOOLS-7: a damaged or fake .zip, or an entry that can't be read, says "Couldn't read that .zip. Choose the export file from ChatGPT or Claude again." The zip is now read from `file.arrayBuffer()`, which works the same in browsers and also lets node tests read real zips.
     - TOOLS-2: a rejected image request shows "Couldn't reach Orbit, so the image may not have been made. Check your connection and try again." A failed image (the last message) has Try again, which resends the same prompt once per click in the chat the first answer created. There is no automatic retry. `errorText` gained `not_found`. The chat error box is now `role="alert"`.
-    - TOOLS-5: whole-chat Export shows on phones too. The folder chip truncates and the app switcher keeps its place.
+    - TOOLS-5: whole-chat Export shows on phones too (icon-only there, see round 2). The folder chip truncates and the app switcher keeps its place.
     - TOOLS-11: Resume or the circle after a blocked microphone asks for it again (one request at a time; a stream that arrives after the screen closed is released). TOOLS-12: the voice screen focuses the circle, keeps Tab inside, ends on Escape (window capture, so no other Escape handler runs), and returns focus to the Voice button or the message box.
     - TOOLS-13: `ProjectDialog` field ids come from `useId()`.
     - TOOLS-8: already fixed by PR 2. Code re-checked; no change.
@@ -129,8 +129,18 @@ One handoff for the whole feature, updated with each PR.
     - Image Try again removes the failed reply and resends without adding a second prompt bubble. If the server had already saved the first prompt, a reload shows the prompt twice (the server has no image retry flag, and the image route stays unchanged).
     - Try again is offered only on the last message of the chat, like the text retry, which always resends the last question.
     - A folder lookup database error answers 500 `load_failed` (chat and PATCH through `dbError`).
-  - Checks (local, `LIVE_MODELS=off`, provider, Supabase and `ORBIT_ADAPTIVE_ENABLED` variables unset): `npm run lint` exit 0; `npm run typecheck` exit 0; `npm test`: 176 files, 1765 passed, 1 expected failure (TOOLS-6 and TOOLS-7 flipped), 0 failed; `npm run build` passed. The build ran in a scratch copy with a real `node_modules` folder, because Turbopack refuses the worktree's `node_modules` symlink ("points out of the filesystem root").
+  - Checks (local, `LIVE_MODELS=off`, provider, Supabase and `ORBIT_ADAPTIVE_ENABLED` variables unset): `npm run lint` exit 0; `npm run typecheck` exit 0; `npm test`: 176 files, 1765 passed, 1 expected failure (TOOLS-6 and TOOLS-7 flipped), 0 failed; `npm run build` passed (round 1 in a scratch copy, because Turbopack refused the worktree's `node_modules` symlink; round 2 in the worktree).
   - Awaiting: the student-tester's phone and desktop checks; on staging, two real accounts against real RLS, and real iOS Safari and Android Chrome microphone prompts.
+  - Round 2 (tester report `docs/reviews/feature-145-student-audit-5c-tester.md`, 4 minor bugs on `d394996`):
+    - Bug 1 and bug 2: on phones (below `sm`) Export is the icon-only button and its menu opens to the right, so at 375 px it spans x = 151 to 359. The folder chip has a 64 px minimum and less padding on phones, so it keeps a truncated name ("Che…", 93 px). Desktop is unchanged (labelled button, menu at 1056 to 1264).
+    - Bug 3: the pending microphone request belongs to one `Listener` and is cleared in cleanup, so the StrictMode remount in dev no longer reuses the first mount's answer ("blocked"). The first mount's stream is still released.
+    - Bug 4: Resume uses `aria-disabled` while "Starting…" shows (a click does nothing), so focus stays on it.
+    - Optional item done: a failed image save (`save_failed`) now says "The image couldn't be saved, so it may not show in this chat. Reopen the chat to check, or try again." The text path and `/api/images` are unchanged.
+    - Re-run on the updater's copy of the tester harness (headed Chrome, xvfb): Export at 375 and 1280 with no, short and long folder names (no sideways scroll, menu on screen, download and switcher work); voice in StrictMode on and off at both sizes (granted, reject then Resume, reject twice, slow double Resume, focus and Tab, 1 live stream, 0 transcribe calls).
+    - Checks in the worktree (real `node_modules` now): `npm run lint` exit 0; `npm run typecheck` exit 0; `npm test`: 176 files, 1765 passed, 1 expected failure, 0 failed; `npm run build` exit 0 (the usual `Google Sans` font warning).
+  - Known limits (not fixed):
+    - After a reload, the prompt can show twice when Try again resent a prompt the server had already saved. The clean fix needs a retry flag in `/api/images`, which needs human review. The tester judged it acceptable.
+    - The existing Export menu hint text is 3.23:1 on the ChatGPT theme's `--ink-subtle`, which is older than this PR.
   - Merge note (15c): PR 5b also edits `app/api/chat/route.ts`. Whichever PR merges second merges `main` first and re-runs the four checks.
   - Database: no migration. Release: not deployed.
   - Rollback: revert the squash commit. No data or schema changes.

@@ -49,7 +49,8 @@ export function VoiceMode({ open, onClose, appName, modelLabel, reply, onSend, o
   const orb = useRef<HTMLButtonElement>(null);
   const screen = useRef<HTMLDivElement>(null);
   const micOpen = useRef(false); // the microphone stream is open (asking again after a block needs a new open())
-  const micOpening = useRef<Promise<boolean> | null>(null);
+  // The pending request belongs to one Listener: a remount (React StrictMode in dev) must not reuse the old one's answer.
+  const micOpening = useRef<{ listener: Listener; request: Promise<boolean> } | null>(null);
 
   const listener = useRef<Listener | null>(null);
   const speaker = useRef<Speaker | null>(null);
@@ -154,7 +155,8 @@ export function VoiceMode({ open, onClose, appName, modelLabel, reply, onSend, o
     const l = listener.current;
     if (!l) return Promise.resolve(false);
     if (micOpen.current) return Promise.resolve(true);
-    micOpening.current ??= l.open().then(
+    if (micOpening.current?.listener === l) return micOpening.current.request;
+    const request = l.open().then(
       () => {
         // The screen closed (or reopened) while the browser was asking: release this stream.
         if (!alive.current || listener.current !== l) { l.close(); return false; }
@@ -162,8 +164,9 @@ export function VoiceMode({ open, onClose, appName, modelLabel, reply, onSend, o
         return true;
       },
       () => { l.close(); return false; },
-    ).finally(() => { micOpening.current = null; });
-    return micOpening.current;
+    ).finally(() => { if (micOpening.current?.request === request) micOpening.current = null; });
+    micOpening.current = { listener: l, request };
+    return request;
   }, []);
 
   const afterMic = useCallback((ok: boolean) => {
@@ -230,6 +233,7 @@ export function VoiceMode({ open, onClose, appName, modelLabel, reply, onSend, o
       sp.stop();
       l.close();
       micOpen.current = false;
+      micOpening.current = null;
       listener.current = null;
       speaker.current = null;
     };
@@ -370,9 +374,9 @@ export function VoiceMode({ open, onClose, appName, modelLabel, reply, onSend, o
       </div>
 
       <div className="flex items-center gap-4">
-        <button type="button" onClick={phase === "paused" ? resume : pause} disabled={phase === "starting"}
+        <button type="button" onClick={phase === "starting" ? undefined : phase === "paused" ? resume : pause} aria-disabled={phase === "starting"}
           aria-label={phase === "paused" ? "Resume" : "Pause"} title={phase === "paused" ? "Resume" : "Pause"}
-          className="grid h-14 w-14 place-items-center rounded-full bg-surface-200 text-ink hover:bg-surface-300 disabled:opacity-50">
+          className="grid h-14 w-14 place-items-center rounded-full bg-surface-200 text-ink hover:bg-surface-300 aria-disabled:opacity-50">
           {phase === "paused" ? (
             <svg viewBox="0 0 20 20" width="22" height="22" aria-hidden><rect x="7.25" y="2.75" width="5.5" height="9.5" rx="2.75" fill="none" stroke="currentColor" strokeWidth="1.6" /><path d="M4.5 9.5a5.5 5.5 0 0 0 11 0M10 15v2.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>
           ) : (
