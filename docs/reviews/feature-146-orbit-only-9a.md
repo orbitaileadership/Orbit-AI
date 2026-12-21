@@ -168,3 +168,79 @@ PR 7a (files and images on one AI, branch `feature/146-orbit-only-7a`, worktree 
 | Round | Date | Commit | Verdict | Problems | Checks run |
 |---|---|---|---|---|---|
 | 0 | 2026-12-21 | (this commit) | Checklist written | None yet | None (docs only; no code to check) |
+| 1 | 2026-12-21 | de8829d | CHANGES_REQUESTED (+ HUMAN REVIEW REQUIRED) | 5 required fixes (tester bugs 1–5), no safety defects | lint pass, typecheck pass, test 1 failed / 2,264 passed (the tester's failing test), build pass |
+
+## Review round 1
+
+**Verdict: CHANGES_REQUESTED.** HUMAN REVIEW REQUIRED as well (paid OpenAI image calls from Orbit; see below).
+
+- Date: 2026-12-21. Commit: `de8829d` on `feature/146-orbit-only-9a`. `origin/main` fetched: still `5364505`, already merged into the branch (main hasn't moved).
+- Inputs: `git diff origin/main...HEAD` (21 files), `git log origin/main..HEAD` (7 commits), the tester report `docs/reviews/feature-146-orbit-only-9a-tester.md` (round 1, 5 minor bugs).
+
+### Checks run by the reviewer (safe env: keys and production Supabase unset, `LIVE_MODELS=off`, no live or paid calls)
+
+| Check | Result |
+|---|---|
+| `npm run lint` | pass (exit 0) |
+| `npm run typecheck` | pass (exit 0) |
+| `npm test` | **1 failed**, 2,264 passed, 198 files. The failure is the tester's deliberate `components/orbit-image.tester.test.tsx` (bug 1). Everything else passes, including the unedited `app/api/images/route.test.ts` and `route.ownership.test.ts`. |
+| `npm run build` | pass (exit 0); no `NEXT_PUBLIC_` in the diff |
+
+### Scope
+
+Every file is the change, its tests, or the review/tester/handoff/PR description files. No harness, screenshot, script, log, dependency, migration, `lib/billing`, `config/economics.ts`, `config/models.ts`, `lib/auth`, `proxy.ts`, login or signup change. The edits to existing tests are additions only (`app/api/orbit/tools-route.test.ts` +18). `config/orbit.ts` is additive (`ORBIT_IMAGES`). Met.
+
+### Safeguards (from the code, `lib/orbit/image.ts`)
+
+- **Reserve → call → reconcile:** met. Order is flag → provider → ids → prompt → config/key/pause → ownership (`user_id` + `orbit_mode`) → quiz → course → rate limit → lease → **reserve** → save chat and prompt (release on a failed save, `:73`, `:79`, `:83`) → generate → `failureState(e)` on error (`:101`) → settle at the flat price with provider cost basis (`:105`). Over the allowance → 402 before any write. No `parentRequestId`, so it isn't counted inside the $0.15 / 8-call turn limit, as the checklist says. Tests in `app/api/images/orbit-route.test.ts` cover order, released, uncertain, budget, rate limit, failed save.
+- **Lease:** met. `claim_orbit_turn` (5-minute lease, longer than the 110 s image timeout) → 409 `orbit_busy`, released in `finally`.
+- **Ownership, flag, quiz:** met. Another student's chat, a four-AI chat, a missing chat, a bad id, another student's course → 404/400 before any write; quiz chat → 409 `image_quiz_chat`. GET signs only paths under the student's own folder (`lib/orbit/image-urls.ts`) after the existing `user_id` + `orbit_mode` check.
+- **No substitution:** met. Provider fixed by `ORBIT_IMAGES.provider` in config; any other browser `provider` → 400; no key / paused / no price → 503 with no other adapter.
+- **History:** met. Image rows reach later plain, adaptive and tool turns as a neutral marker (`lib/orbit/image-marker.ts`), never as an assistant answer, never dropped; the four chats' history is unchanged (`orbit` null).
+- **Logs and keys:** met. No `console.`/logger lines added; keys only via `apiKeyFor` on the server.
+- **Design tokens, contrast, 44px:** met for the new controls (chip ×, Try again, Open Usage at `min-h-11`; tester measured 6.05:1 and higher). Send and Tools at 36px are PR 3's controls, not new here (see "Not blocking").
+- **Payments:** untouched.
+
+### Checklist A (9a)
+
+| Item | Status | Evidence |
+|---|---|---|
+| A1 explicit control, one message | met, **rule amended** (fix 3) | `sendTarget`, tests in `components/orbit-image.test.tsx`; tester both sizes |
+| A2 OpenAI only, from config | met | `lib/orbit/image.ts:26-37`; route tests (xai → 400, no key, paused, no price) |
+| A3 ownership, Orbit-only, flag | met | route tests; tester against real local routes |
+| A4 reserve → call → reconcile | met | see Safeguards |
+| A5 what the student sees | **not met** (fixes 1, 2, 5) | duplicate "Try again"; `save_failed` wording untrue; silent 4,000 cut |
+| A6 stays after reload | met | `app/api/orbit/image-history.test.ts`; tester reloaded a real image row |
+| A7 later answers not misled | met | marker tests on plain and tool paths; choice stated in handoff |
+| A8 not while an answer runs | met | `busy` on the client, the lease on the server; tester |
+| A9 privacy line | met | test and tester |
+| A10 cost stated | met | PR description and handoff: $0.04 flat, about 3.8×. Low-allowance line not seen live (demo), covered by a unit test |
+| D21–D24, E25–E27, F28–F32, G33–G35 (image rows) | met, except F31 (one failing test until fix 1) | as above |
+
+### Decisions on the tester's bugs
+
+1. **Duplicate "Try again":** fix now (one string).
+2. **`save_failed` wording:** confirmed from code. Before generation (`lib/orbit/image.ts:79`, `:83`) the reservation is released and nothing is made; after generation (`:112`, `:115`) the image is paid for and nothing is saved, so a reload never shows it. "Reopen the chat to check" is untrue in every case. Fix now (truthful states).
+3. **Emptying the box turns image mode off:** change it. The mode is switched on only by an explicit Tools action and stays visible (chip, placeholder, Send label), so keeping it while the box is emptied is still explicit; turning it off silently sends the reworded description as a normal paid question, which is not what the student asked for. **Item A1 is amended:** emptying the box no longer clears image mode; replacing the text (starter, course launch), ×, an accepted send, New chat, opening a chat and choosing a course still do. The feature session records this on the issue.
+4. **Add files disabled with no reason:** fix now (one hint string).
+5. **Silent 4,000-character cut:** fix now for Orbit. This is a new route, the fix is a few lines, and PR 10 removes the four chats, so a follow-up would only ever be for Orbit. The four chats keep their behaviour.
+
+### Required changes (most serious first)
+
+1. `lib/orbit/image.ts:112` and `:115` with `components/orbit-image.tsx:21` — `save_failed` tells the student to reopen the chat to find an image that was never saved — use two codes: before generation (`:79`, `:83`, released, not accepted) say e.g. "Your description couldn't be saved, so no image was made. Try again."; after generation (`:112`, `:115`, e.g. `image_not_saved`) say e.g. "The image was made but couldn't be saved to this chat." Neither may mention reopening the chat. Tests in `app/api/images/orbit-route.test.ts` (both codes, and the existing settle and release states unchanged) and `components/orbit-image.test.tsx` (wording).
+2. `lib/orbit/image.ts:30` — a description over 4,000 characters is cut silently, and the limit is a literal — move the limit to `config/orbit.ts` (`ORBIT_IMAGES.maxPrompt: 4000`, additive) and refuse a longer description with 400 `too_long` before anything is reserved or saved (the text and image mode stay, as for other refusals). Map it in `imageErrorText` to e.g. "Keep the description under 4,000 characters." Optionally also block Send in image mode on the client. Route test: 4,001 characters → 400, zero reservations, zero inserts; 4,000 → accepted.
+3. `components/orbit-chat.tsx:624` and `components/orbit-image.tsx:59` — emptying the box silently turns image mode off — keep image mode when the box is emptied (amended A1 above); a replacement (starter, course launch) still clears it. Update the "emptying the box or replacing its text clears it" test in `components/orbit-image.test.tsx:76` to the new rule.
+4. `components/orbit-image.tsx:19` — "The image couldn't be created. Try again." followed by the Try again button reads "Try again" twice — change the text to "The image couldn't be created." and make `components/orbit-image.tester.test.tsx` pass (keep it, or move its case into `components/orbit-image.test.tsx` and delete the tester file).
+5. `components/orbit-chat.tsx:632` — in image mode Add files is disabled but its hint still describes text documents — when `imageMode` is on, the hint says e.g. "Turn off Create image to add files". Component test for the hint.
+
+After these: `npm run lint`, `npm run typecheck`, `npm test` (all passing, no failing tester test) and `npm run build`, then a short tester re-check of items 1–5 at 375×812 and 1280×800.
+
+### Not blocking (suggestions or follow-ups)
+
+- **36px Send and Tools on phones:** PR 3's existing controls; this PR only reuses them (the disabled "Create image" Send copies the same size). Not blocking 9a. Worth a small follow-up for the composer controls (item 25 asks 44px).
+- **Try again after a provider failure saves the description twice:** listed out of scope in the checklist (a failed image leaves the prompt row, also in the four chats). Not blocking; it doesn't charge twice (each click is one reservation). Follow-up.
+- A new chat whose prompt row fails to save after the chat row was created leaves an empty Orbit chat (released, no charge). Harmless; no change needed.
+
+### HUMAN REVIEW REQUIRED
+
+HUMAN REVIEW REQUIRED: `lib/orbit/image.ts` and `app/api/images/route.ts` (new Orbit path making paid live OpenAI image calls, reserve/settle), plus the history changes in `app/api/orbit/route.ts` and `lib/chat/turn.ts` (context sent to paid answers). This PR ends with `needs-human` and Slack approval, never auto-merge, and needs the second-model review for paid-call changes before merge. A PASS from this reviewer won't replace that.
