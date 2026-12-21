@@ -1,7 +1,7 @@
 # Task handoff — Post feature questions for Noah and Jake to the feature Slack channel
 
 - Date / owner: 2026-12-21 / Noah (engineering), Jake (product); built by the Claude Code updater subagent.
-- Status: awaiting review (HUMAN REVIEW REQUIRED, `needs-human`), then awaiting validation after merge.
+- Status: merged as #169 after Slack approval; live Slack check passed on 2026-12-21.
 - Task and acceptance criteria: The owner asked that any questions a feature session has for them appear in Slack.
   A comment on an open `feature` issue whose first non-blank line is `<!-- orbit-owner-question -->`, written by a
   trusted human (OWNER, MEMBER or COLLABORATOR, `user.type == "User"`), is posted to that feature's saved Slack
@@ -40,10 +40,9 @@
 - Rollback/recovery: revert the PR's squash commit on `main`; no data or settings to undo. In an emergency, disable
   the `Feature channels` workflow in the Actions tab.
 - Next action and owner:
-  - (a) After merge, with Noah's or Jake's go-ahead, post one real marker comment on an open feature issue and
-    check that it arrives in that feature's Slack channel with both mentioned and a working link. Also post a
-    comment without the marker and check that nothing is posted. Owner: Noah, or the next feature session with his
-    go-ahead. Until then this is **awaiting validation**.
+  - (a) Done 2026-12-21: with the owner's go-ahead, one marker comment on #146 reached #orbit-only and mentioned
+    Noah and Jake (confirmed by the owner); the test comment was then deleted. Still unchecked: that a comment
+    without the marker posts nothing (covered by unit tests only).
   - (b) Gap: sessions with no feature issue (standalone PRs like this one) still have no Slack route for questions.
     Owner: Noah/Jake to decide whether to add one (for example `#orbit-releases`).
   - (c) Reviewer's non-blocking suggestions: use `Array.from(text).slice(...)` so an emoji isn't split at the
@@ -51,5 +50,4 @@
     acceptable. Owner: Noah, optional.
   - Shared docs: if accepted, `docs/CURRENT_STATE.md` could note that feature-session questions reach the feature
     Slack channel. Not edited here.
-- Authorization still needed: Noah or Jake must approve the PR (Slack `approve` or GitHub merge); go-ahead for the
-  live check in (a).
+- Authorization still needed: none.
