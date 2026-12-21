@@ -1,0 +1,217 @@
+# Tester report: feature/146-orbit-only-4b (#146 PR 4b)
+
+7 bugs found. All are minor and none is a blocker. Three of them come from this PR's changes (1, 5a, 6). The rest were already there before this PR but break checklist items 14, 16 or 19, or are outside 4b's files.
+
+- **Commit tested:** `d64664d` in `/home/user/Orbit-AI-4b`. Dev server ran on port 3047 through `safe-env.sh` against local Supabase at `127.0.0.1:54321`, with `LIVE_MODELS=off`.
+- **Live model calls:** none. Every reply was a demo reply.
+- **Accounts:** two synthetic accounts.
+  - `orbitonly4b-a@example.test` was seeded with Wikipedia installed, one personal skill, 3 memories and one course (`PSYC 1000 - Intro to Psychology`).
+  - `orbitonly4b-b@example.test` had no seed data.
+- **Browser:** headless Chromium (Playwright), run by scripts outside the repo in `/tmp/claude-0/s/782726663303/scratchpad/pr4b/`. Screenshots are in `.../pr4b/shots/`. No real phone was used.
+- **Sizes and themes:** 375×812 (touch) and 1280×800, light and dark. Chat text size Large was checked on the Plugins page and in Settings. The default chat is ChatGPT, so the `openai` provider theme is what students see on these screens.
+
+## Bugs
+
+### 1. Billing says "Both plans include…" while the second plan is hidden (minor, from this PR)
+- **Where:** Settings > Billing, both sizes. `components/settings-dialog.tsx` ~line 412.
+- **Steps:**
+  1. Sign in as A.
+  2. Open Settings > Billing.
+- **Expected:** with the details section closed, the visible text makes sense on its own.
+- **Actual:** the only plan shown is "ORBIT STUDENT CAD $30 / month", and the next line says "Both plans include CAD $20 converted to USD in usage each month." The Regular plan that "both" refers to is inside the closed "Yearly and Regular prices" section.
+- The numbers are the same as before and come from `ECONOMICS`: $324/year ($27/month), Regular $40/month or $432/year, $20 allowance, 7-day trial with USD $3. "Coming soon" is disabled with the title "Payments aren't turned on yet", and the Payments row says "you won't be charged".
+
+### 2. Settings > Courses lists folders, and its empty state points to a button that isn't in the sidebar (minor; checklist item 14 not met; the text predates this PR)
+- **Where:** Settings > Courses, both sizes. `components/settings-dialog.tsx:519`. The list comes from `projects[provider]` in `app/chat/chat-app.tsx:1425`.
+- **Steps:**
+  1. Sign in as A, who has the course "PSYC 1000" in the sidebar.
+  2. Open Settings > Courses. It says: `No courses in ChatGPT yet. Create one with "New course" in the sidebar.`
+  3. Close Settings. Click sidebar > Folders > New folder, enter "Study group — Économie 🌍" and create it.
+  4. Open Settings > Courses again.
+- **Expected:** the tab lists the student's courses, and the sentence points to a control that makes one appear here.
+- **Actual:**
+  - The sidebar has no "New course" button; "New course" is inside the Courses hub.
+  - A course made with "New course" never appears in this tab.
+  - After step 3 the tab lists the folder "Study group — Économie 🌍", and its Edit button opens **"Folder settings"**.
+  - So the heading "Course instructions" and the empty-state sentence are both wrong for a student.
+- **What this PR changed here:** the Edit button is 63×44 with the name "Edit Study group — Économie 🌍". That part works.
+
+### 3. Phone Settings strip: Tab moves focus onto tabs that are mostly off-screen (minor, keyboard)
+- **Where:** Settings at 375×812, the sideways section strip (`settings-dialog.tsx` ~line 221).
+- **Steps:**
+  1. At 375 wide, open Settings. Focus starts in Search.
+  2. Press Tab 5 times.
+- **Expected:** the focused tab scrolls fully into view.
+- **Actual:**
+  - Focus lands on "Usage", but only 23 of its 100 px are visible and the strip doesn't scroll (`scrollLeft=0`). The focus ring is cut off at the screen edge (screenshot `shots/strip-kbd-usage.png`).
+  - "Memory" has the same problem (22 of 114 px visible), and "Import AI data" shows 126 of 157 px.
+  - Chrome only scrolls a focused element into view when it is completely hidden, so tabs that are partly visible stay cut off.
+  - Pressing Enter does fix it: the new `scrollIntoView` effect brings the current tab into view (`scrollLeft=76`).
+  - Touch is fine: a drag scrolls the strip (0 → 318 px) and a tap selects the tab.
+- **Suggested fix:** scroll on focus too, not only when the current tab changes.
+
+### 4. Focus doesn't go back to the opening control on close (minor; checklist item 16; the close code wasn't changed by this PR)
+Each case below was measured as the focused element right after closing.
+- **Plugin sheets:** closing with ✕ or by tapping or clicking outside puts focus on `BODY`. Escape does return focus to the row or the Soon button.
+- **Settings:** Escape, ✕ and outside click all put focus on `BODY` at both sizes. The control that opened it is a menu item in the account menu, which has already closed.
+- **Composer dialogs:** Tools > Add from apps > GitHub, Zotero and YouTube put focus on `BODY` after Escape.
+- **These do return focus:** Search chats (to "Search chats"), Archived chats (to "Archived chats"), New folder (to "New folder"), and the Add menu (to Add).
+- **Steps for the sheet case:**
+  1. Open Plugins.
+  2. Tap Gmail's "Soon".
+  3. Tap the backdrop (or press ✕).
+  4. The next Tab starts from the top of the page.
+
+### 5. Text under 4.5:1 contrast in the ChatGPT theme (minor; checklist item 19)
+In the `openai` theme `--ink-subtle` is `#8f8f8f`. Ratios measured from computed styles:
+
+| Where | Text | Light | Dark |
+|---|---|---|---|
+| **a. Plugins > Add menu, first item (new in this PR)** | "Write instructions in your own words" | **2.74:1** | **3.52:1** |
+| Add menu, second item | "A SKILL.md or .txt file" | 3.23:1 | 4.08:1 |
+| Every plugin sheet | "Try asking" heading and the permissions line ("… Your sign-in stays in this browser.") | 3.23:1 | 4.08:1 |
+| Archived chats | "No archived chats." | 3.23:1 | |
+| GitHub dialog | "Public repositories work without signing…" | 3.23:1 | |
+| Zotero dialog | "read-only" | 2.94:1 | |
+| YouTube dialog | "Only Gemini can watch videos…" | 3.23:1 | |
+
+- **Why 5a is new:** the menu now focuses its first item when it opens, and the new `focus:bg-surface-300` puts that item's hint on `#ececec`.
+- **What's older:** everything after 5a is the provider-theme `ink-subtle` problem that the #138 checklists already noted.
+- **What passes:** the Plugins page itself, the Soon buttons and all of Settings. For example, Soon is `#5d5d5d` on white in light and `#b4b4b4` on `#212121` in dark, both well above 4.5:1.
+
+### 6. "Yearly and Regular prices" and "How your budget works" no longer look tappable (minor, from this PR)
+- **Where:** Settings > Billing, and Settings > Usage when the meter is shown.
+- **Cause:** the PR added `flex` to both `<summary>` elements. In Chrome that removes the disclosure triangle, so the closed section reads as a plain grey line with nothing to show it opens (screenshot `shots/settings-Billing-375-light-a.png`).
+- **What still works:** tapping, Enter and Space all open and close it, and it is 293×44.
+- **Suggested fix:** keep a visible chevron or marker.
+
+### 7. One "Western" is left in the composer's app list (minor; outside 4b's files)
+- **Where:** `app/chat/chat-app.tsx:697`, in the OneDrive entry under Tools > Add from apps: `hint: "Western or personal files"`.
+- **When students see it:** right now the row says "Coming soon" because Microsoft sign-in isn't set up. Once it is, every student will see "Western".
+- **Scope:** that file belongs to PR 3, so 4b can't change it. It should be fixed in PR 3 or a later PR.
+- **What 4b fixed:** the Outlook and OneDrive rows and sheets on the Plugins page no longer say "Western", and neither does any other text on that page.
+
+## Things I noticed (not counted as bugs in 4b)
+- **Phone controls 4b didn't change that are under 44 px** (checklist item 21 only covers changed controls):
+  - plugin sheet "Use in chats" toggle 36×20, Uninstall 66×24, and the Disconnect text link;
+  - Billing "Coming soon" 138×40 (disabled);
+  - New folder dialog Cancel 85×40;
+  - sidebar "New folder" icon 28×28.
+- **Accented search:** "WIKIPÉDIA" or "Wikipédia" finds nothing ("No plugins found"); "wiki" works.
+- **Duplicate skill uploads:** uploading the same SKILL.md again makes another copy of "Résumé helper ✍️" without any warning. A ended up with three.
+- **Another student's memory ID:** account B calling `DELETE /api/memories/<A's memory id>` gets `200 {ok:true}`. Nothing is deleted: A's memory was still there afterwards. "Not found" would be the clearer reply.
+- **Back button:** the browser's Back from a plugin section view (for example Research) leaves Plugins for the chat. This is the known, still-open PLUGINS-7.
+- **Demo mode Usage:** Usage shows "Usage limits · Demo mode / Replies are sample answers right now, so nothing is used." with no meter. So I couldn't check the meter, trial end or "How your budget works" text live. Nothing on the tab says "unlimited".
+
+## Results by flow
+
+| # | Flow | 375 | 1280 | Notes |
+|---|---|---|---|---|
+| 1 | Add menu: Escape closes and focuses Add | pass | pass | Focus goes to "Add" and `aria-expanded` becomes false |
+| 1 | Add menu: tap or click outside closes | pass | pass | Mouse leave no longer closes it |
+| 1 | Add menu: Tab out closes | pass | pass | Tab, Tab moves to Search plugins; Shift+Tab, Shift+Tab moves to Connections. Shift+Tab onto Add keeps it open, which is right because Add is inside the menu's area |
+| 1 | Add menu: keyboard | pass | pass | Enter or Space opens it and the first item gets focus. Up, Down, Home and End work and wrap. Double-clicking Add opens and closes it |
+| 1 | Create skill, Upload skill | pass | pass | The file picker accepts `.md,.txt`. A valid SKILL.md shows "Added “Résumé helper ✍️”". A .txt with no name says "That file isn't a skill (needs a name and instructions)." So does a 400 KB random .txt |
+| 2 | Soon on Gmail, Outlook, Notion, Wolfram and the rest (13 buttons) | 73×44 | 73×44 | 16px. Names like "Gmail isn't available yet — see details". Each opens the Coming soon sheet |
+| 3 | GitHub sheet | pass | pass | "Public repositories" appears exactly once ("Public repositories already work. Signing in to GitHub isn't set up on this server yet.") |
+| 4 | Outlook and OneDrive rows and sheets | pass | pass | No "Western". Outlook: "school or work Microsoft accounts". OneDrive: "school, work or personal" |
+| 5 | Every action in the PR table | pass | pass | See the next table |
+| 5 | Failed save while offline | pass | pass | See the next table |
+| 6 | Settings, every tab | pass | pass | See the Settings table |
+| 7 | Dialogs | pass | pass | See the Dialogs table (focus return: bug 4) |
+| 8 | Signed out | pass | pass | See "Access and isolation" |
+
+### Plugin and skill actions (A, 375 dark and 1280 light)
+
+| Action | Result |
+|---|---|
+| Plugins and Skills tabs | pass |
+| Search: "wiki", "  github  " | pass |
+| Search: "zzzz 🙃 é" | shows "No plugins found / Try another name, like GitHub or Gmail." |
+| Search: 500 characters | no sideways scroll |
+| Open a plugin; section view (Research) | pass |
+| Connections (44×44) | the sheet lists every sign-in plugin. Connect is 98×44 and opens GitHub's sheet |
+| Install with + (44×44) | shows "Crossref installed"; a double-click sends one PUT |
+| Installed ✓ | pass |
+| Install button in the arXiv sheet | pass, shows "arXiv installed" |
+| Uninstall | pass, shows "Wikipedia uninstalled" |
+| Use in chats, off and on | pass |
+| Try asking | puts the prompt in the composer: "What does Wikipedia say about the Krebs cycle? Link the article." |
+| Built-in skill (Flashcard maker): Install, Use in chats, Uninstall | pass |
+| Personal skill: create | pass. Create is disabled when empty or only spaces. Emoji and accents are kept, and a long name is capped at 60 characters |
+| Personal skill: edit and Save | pass, shows "Skill saved" |
+| Personal skill: Delete | pass, shows "Skill deleted" |
+| Close: ✕ (44×44), Escape, outside tap | all close the sheet |
+| Busy lock (PUT delayed 3 s, then failed) | `aria-busy=true`; Uninstall, Install and the checkbox are disabled. Escape (twice) and an outside click don't close the sheet. ✕ does, and the failure then shows as a toast |
+| Failed save: alert | "Couldn't save that change. Check your connection and try again." takes focus (`P role=alert`) |
+| Failed save: retry | retrying after the network returns works and the alert goes away |
+| Real offline: Use in chats | the toggle is undone and the alert takes focus |
+| Real offline: Create skill | the text is kept |
+| Back online: double-clicking Create skill | saves exactly one skill |
+| Reload during a save | nothing is saved, and the screen matches the server |
+
+### Settings, every tab (A unless noted)
+
+| Tab | Result |
+|---|---|
+| **All tabs, 375** (light, dark, Large) | No sideways scroll on the page or in the dialog body; no text under 16px; 44 px tabs |
+| **All tabs, 1280** (light, dark) | No sideways scroll; no contrast failures inside Settings |
+| Strip, opened from "Usage & limits" | Usage is scrolled into view (`scrollLeft=76`). Keyboard focus: bug 3 |
+| General | Theme Dark and Light (46×44), text size Large (71×44), width Wide (66×44), motion Reduced (94×44). Each one saves to `orbit.appearance` and is still set after a reload |
+| Profile | Name "Zoë 🌸 Nguyễn", a long program name and long About text. Saving offline shows "Couldn't save. Try again." and keeps the form. Back online, a double-click on Save shows "Saved." and the server has the name. Save is 77×44 |
+| Account | A long email wraps. Sign out (96×44) shows "Signing out…" and is disabled, then goes to `/login`. Afterwards localStorage only has `polar.app.v1` |
+| Usage | "Loading…" shows briefly. Offline it shows "Couldn't load your usage. Try again" (Try again is 75×44). Back online, Try again loads it. The meter can't be seen in demo mode (see above) |
+| Billing | Bugs 1 and 6. Numbers are unchanged, "Coming soon" is disabled, and Payments says you won't be charged |
+| Privacy | fits |
+| Memory | Add works with a 300-character accented memory, and Add is disabled for spaces. Delete is 73×44. "Delete all memories" (145×44): Cancel keeps all 3; Delete all leaves 0 on the server too. B sees "No memories yet." |
+| Courses | Bug 2. Edit is 44 px tall and named "Edit <name>" |
+| Import AI data | fits, 16px |
+| Search | "zzz 😅" shows "No settings match “zzz 😅”."; "price" shows Billing |
+
+### Dialogs (fit, ✕, Escape, focus)
+
+| Dialog | 375 | 1280 | ✕ | Focus on open | Focus on close |
+|---|---|---|---|---|---|
+| Search chats | fits, no sideways scroll even with 200 characters typed | fits | 44×44 | search input | "Search chats" |
+| Archived chats | fits | fits | 44×44 | ✕ | "Archived chats" |
+| New folder / Folder settings | fits | fits | no ✕ (Cancel, Escape) | name input | "New folder" |
+| GitHub (Tools > Add from apps) | fits | fits | 44×44 | ✕ | BODY (bug 4) |
+| Zotero, YouTube | fit | fit | 44×44 | ✕ | BODY (bug 4) |
+| OneDrive, Notion, mail | not reachable | not reachable | | | |
+| Plugin sheets and Connections | 337 px wide, no sideways scroll | 620 px | 44×44 | ✕ | Escape: row; ✕ or outside: BODY (bug 4) |
+| Settings | full screen | 1040 px | 44×44 phone, 36×36 desktop | Search | BODY (bug 4) |
+
+- OneDrive, Notion and mail aren't reachable because they show "Coming soon" without sign-in keys.
+- The folder dialog's "+ Add files" button that this PR enlarged appears in Folder settings.
+
+### Access and isolation
+- **Signed out:**
+  - `/` returns 200 with the landing page and none of A's data.
+  - `/chat` redirects (307) to `/login`.
+  - These all return 401 `not_signed_in`: `GET /api/extensions`, `/api/usage`, `/api/profile` and `/api/courses`; `PUT /api/extensions`; `POST` and `DELETE /api/memories`; `PUT /api/profile`.
+  - `GET /api/memories` returns 405 because that route has no GET; memories come through `/api/profile`.
+- **Two accounts in one browser:**
+  1. A signed out from Settings > Account.
+  2. B signed in on the same browser.
+  3. B saw none of A's plugins (the Installed area says "Nothing installed yet"), skills (Personal shows only "Create a skill"), memories, profile, folders or courses.
+  4. B's Connections sheet showed only the default "Public access only" or "Coming soon" states.
+- **B using A's IDs:**
+  - `DELETE /api/memories/<A id>` returns 200 and changes nothing.
+  - `PUT /api/extensions` to uninstall A's skill ID returns 200 and only affects B's own rows.
+  - A's skill and memory were still there afterwards.
+
+## Not checked
+- **Real phones and Safari or Firefox:** only Chromium was used. Bug 3 is specific to how Chrome scrolls a focused element into view.
+- **Usage meter, trial end and "How your budget works" text:** not visible in demo mode, and the reserve-and-settle wording needs a budget row or live models. Live model tests aren't allowed for #146.
+- **Connected Google, Microsoft, Notion or GitHub accounts:** Connect and Disconnect for each sign-in type and the mail and OneDrive dialogs can't be reached without connector keys. Only GitHub's "public access" state and Zotero were checked.
+- **Light text over the dark backdrop of a page that hasn't loaded yet:** not measured.
+
+## Test files
+None added or changed. The bugs above are copy, focus and contrast problems that are easier to check in a browser. Vitest here has no DOM, and Settings sets its tab in an effect, so these screens can't be rendered on a chosen tab in a unit test.
+
+## Scratch (not committed)
+- Scripts: `/tmp/claude-0/s/782726663303/scratchpad/pr4b/*.mjs`
+- Screenshots: `/tmp/claude-0/s/782726663303/scratchpad/pr4b/shots/`
+- Dev server log: `/tmp/claude-0/s/782726663303/scratchpad/pr4b/dev.log`
+
+The dev server on port 3047 is stopped. The servers on 3003 and 3044 were not touched.
