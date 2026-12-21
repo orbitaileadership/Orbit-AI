@@ -109,6 +109,7 @@ None expected. This PR must not touch auth or sign-up, billing or budgets, migra
 |---|---|---|---|---|
 | 2026-12-21 | 03eebca | CHANGES_REQUESTED | 5 tester bugs plus 2 of the reviewer's (see Round 1) | lint, typecheck, test (161 files, 1,605 passed, 9 expected fail), build: all pass |
 | 2026-12-21 | 72114f6 | CHANGES_REQUESTED | 1: tester bug R2-1, offline save message replaced by the reload's (see Round 2) | lint, typecheck, test (162 files, 1,622 passed, 9 expected fail), build: all pass |
+| 2026-12-21 | 71f3a45 | PASS | none blocking (see Round 3) | lint, typecheck, test (165 files, 1,662 passed, 8 expected fail), build: all pass |
 
 ### Round 1 — 2026-12-21, commit 03eebca (build 038561a, tester report 03eebca)
 
@@ -187,3 +188,34 @@ None expected. This PR must not touch auth or sign-up, billing or budgets, migra
 **Safeguards:** unchanged from round 1. No secrets, logging, routes, billable calls, model choice, payment or `config/` changes. Ownership and RLS rechecked by the tester with two synthetic accounts (item 25), and signed-out APIs return 401.
 
 **Human review:** none. The diff touches no auth, sign-up, eligibility, billing, budgets or migrations and makes no live paid calls. Safe change; ends with auto-merge once it passes.
+
+### Round 3 — 2026-12-21, commit 71f3a45 (fix f06e10c, merge of origin/main 13efd4d at fd5a261, tester Round 3 71f3a45)
+
+**Verdict: PASS**
+
+**Checks I ran** at 71f3a45, all through `safe-env.sh` (`LIVE_MODELS=off`, no provider keys, no remote Supabase):
+- `npm run lint`: exit 0.
+- `npm run typecheck`: exit 0.
+- `npm test`: 165 files passed; 1,662 tests passed, 8 expected fail.
+- `npm run build`: exit 0.
+
+**Expected-failure count (item 26):** 9 → 8 comes from `main`, not from 4a. The merged `origin/main` (`13efd4d`) turned PLUGINS-6's `it.fails` in `app/api/plugins/read/route.plugins-audit.test.ts` into a passing `it`. `git diff 13efd4d...HEAD` adds, removes or flips no `it.fails` or `it.skip` in any test file. The #145 COURSE `it.fails` are unchanged. I read item 26 as "only the known `it.fails` remain", which is met.
+
+**Scope:** `git diff --stat 13efd4d...HEAD` (the merge base is `origin/main` `13efd4d`) lists the same 20 files as round 2. Each one is the change, its tests, the dated note in `docs/COURSE_WORKSPACE.md`, the audit doc, the handoff, this review, the tester report or the PR description. No harnesses, screenshots, logs, configs or dependencies. No file under `app/api/`, `config/`, `lib/auth`, `proxy.ts`, `app/login`, `app/signup`, `lib/billing` or `supabase/`, and no `package.json` change. The round 3 fix `f06e10c` touches only `components/course-workspace.tsx` (one line), `lib/courses/network.ts`, `lib/courses/network.test.ts` and the handoff.
+
+**Round 2 problem:**
+1. Offline save message replaced by the reload's (R2-1): met. The course-list reload's catch in `components/course-workspace.tsx:82` now calls `setError(current=>reloadError(current,e.message))`. `reloadError` in `lib/courses/network.ts` keeps an error that is already showing and only fills an empty one. `lib/courses/network.test.ts` covers both cases. A stale error can't stick: `act()` still clears the error before each new save. The tester saw "…so nothing was saved…" stay for 3.2 seconds on New course and Edit course at 375 and 1280, then exactly one POST or PATCH after reconnecting. A first load that fails on its own still shows "You’re offline. Reconnect, then try again." with Reload.
+
+**Tester's pre-existing find (feature session decision, recorded here):** an offline first load of Courses shows the "Your semester starts here… add your first one" empty state under the offline alert (`components/course-hub.tsx`, `HubEmpty`). It is the same on `main`, where only the wording differs, and checklist item 24 doesn't list it. The feature session leaves it for later to keep 4a small. **I agree it doesn't block.** It is still a real risk: a student could think their courses are gone and make duplicates. So it needs a tracked owner. Before the PR opens, the updater must add it to the handoff "Left for later" (`docs/handoffs/2026-12-19-orbit-only.md:57`, not there yet at 71f3a45) and to the #145 audit, with the expected fix: a "Courses couldn’t load" state, like the Quiz tab's, while the list failed to load.
+
+**Before the PR (not blocking, part of step 6):**
+- Finalize the "How it was tested" and "Review" sections of `docs/reviews/feature-146-orbit-only-4a-pr.md` from tester rounds 1 to 3 and this round, and remove the "Draft" note.
+- Update the handoff "Checks" line to the counts above (165 files, 1,662 passed, 8 expected fail).
+
+**Checklist status at 71f3a45:**
+- Met: 1 to 26, with the evidence from rounds 1 and 2 and the round 3 retest. Item 24's failed-save-offline case is now met.
+- Not verifiable here: syllabus review → confirm, Check source on extracted items, revision comparison and real quiz cards, because they need live models, which this feature doesn't allow. Also real iOS Safari and Android, because only Chromium emulation was used (the gap fix uses `:has()`, Safari 15.4+).
+
+**Safeguards:** unchanged. No secrets, logging, routes, billable calls, model choice, payment or `config/` changes. The tester rechecked ownership with two synthetic accounts (B gets 404 or 409 on A's ids, and A's data is unchanged), and signed-out course and calendar APIs return 401.
+
+**Human review:** none. The diff touches no auth, sign-up, eligibility, billing, budgets or migrations and makes no live paid calls. This is a safe change: after the updater's step 5 checks and step 6, it ends with auto-merge (step 7).
