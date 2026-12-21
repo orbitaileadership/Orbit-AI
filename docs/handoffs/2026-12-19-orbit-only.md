@@ -66,10 +66,18 @@ PR 1, run locally on December 19, 2026:
 
 ## PR 5: new home page
 
-- Branch `feature/146-orbit-only-5`, from main at `8f471f2`. Checklist: [feature-146-orbit-only-5.md](../reviews/feature-146-orbit-only-5.md). Status: built, awaiting tester and reviewer
+- Branch `feature/146-orbit-only-5`, from main at `8f471f2`. Checklist: [feature-146-orbit-only-5.md](../reviews/feature-146-orbit-only-5.md). Status: tester round 1 done (2 bugs), reviewer round 1 CHANGES_REQUESTED (items 1–7), fix round 1 built; awaiting tester retest and reviewer round 2
 - What changed: `components/landing-page.tsx` (headline "Four leading AIs. One $30 plan." from `ECONOMICS`, student-plan/CAD/not-open line, Orbit graphic, Orbit chat preview, three benefits limited to what Orbit does today, provider non-affiliation line), `components/pricing.tsx` (wording only; trial length from config; monthly usage stated), `docs/PUBLIC_LANDING.md` (dated note), new `components/landing-page.test.tsx`
 - Decisions (feature session; Noah or Jake can overrule): the provider logo row under the hero is dropped, because the Orbit graphic already shows the four logos; providers are named in the sub-line and the disclaimer. The hero small print adds "Access is subject to availability" so it doesn't promise instant access
 - Checks, run locally on December 21, 2026, live models off: lint, typecheck, build passed; `npm test` 159 files, 1,590 passed, 9 expected failures from #145
+- Fix round 1 (reviewer round 1 items 1–7, feature-session decisions; Noah or Jake can overrule):
+  - Home logo and footer links are at least 44px tall on phones (`inline-flex min-h-11 items-center`)
+  - Settings → Motion "Reduced" now also sets `animation-delay: 0s` in the shared `:root[data-motion="reduced"]` rule in `app/globals.css`, so the hero no longer starts hidden. One-rule change outside the landing CSS, matching what the system setting already does
+  - The school strip's email line follows `schoolEmailsOnly()` (imported from `lib/auth/eligibility.ts`, which is not edited): by default "a listed school needs that school's email; Other school takes any email"; with `SCHOOL_EMAILS_ONLY=on`, "Other school needs a school email from any university or college". Replaces the false "Any other email works too"
+  - The Student card's repeated "For students" badge is dropped (no new claim about who qualifies)
+  - Pricing intro says prices are in Canadian dollars and AI usage is measured in US dollars; the trial line reads "US$3 of AI usage in total" (from `ECONOMICS.trialAllowanceUsdMicros`)
+  - The exchange-rate jargon is replaced by "Your monthly usage is CAD $20 converted to US dollars at the current exchange rate" (amount from config); "Access is subject to availability" now appears once, in the hero
+- Left for PR 11 (risky: login and sign-up): `components/auth-ui.tsx` and the waitlist page still carry the old pitch
 - Not yet verified: phone and desktop browser checks, both colour modes, reduced motion, JS disabled (student-tester)
 - Database: no migration. Release: not deployed. Rollback: revert the PR
-- Next action: tester and reviewer rounds, then PR with auto-merge (safe: no auth, billing, migration or paid-call files)
+- Next action: tester retest and reviewer round 2, then PR with auto-merge (safe: no auth, billing, migration or paid-call files). Product question for Jake: who qualifies for the Student plan versus Regular; the page doesn't say, and must not invent an answer until Jake decides

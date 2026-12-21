@@ -1,13 +1,18 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ECONOMICS } from "@/config/economics";
 import { ORBIT } from "@/config/orbit";
 import { LandingPage } from "./landing-page";
 
 // The signed-out home page (#146 PR 5): the Orbit pitch, prices from config and only what Orbit does today.
-const html = renderToStaticMarkup(createElement(LandingPage));
-const text = html.replace(/<[^>]+>/g, " ").replace(/&#x27;|&apos;/g, "'").replace(/&amp;/g, "&").replace(/\s+/g, " ");
+const render = () => renderToStaticMarkup(createElement(LandingPage));
+const toText = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(/&#x27;|&apos;/g, "'").replace(/&amp;/g, "&").replace(/\s+/g, " ");
+vi.stubEnv("SCHOOL_EMAILS_ONLY", "");
+const html = render();
+const text = toText(html);
+vi.unstubAllEnvs();
 const cad = (micros: number) => micros / 1e6;
 
 describe("landing page pitch", () => {
@@ -31,6 +36,12 @@ describe("landing page pitch", () => {
     expect(text).toContain(`CAD $${cad(ECONOMICS.regularSubscriptionCadMicros)} /month`);
     expect(text).toContain(`Save ${ECONOMICS.annualDiscountPercent}%`);
     expect(text).toContain(`Includes CAD $${cad(ECONOMICS.monthlyAllowanceCadMicros)} of AI usage a month`);
+    expect(text).toContain("Prices are in Canadian dollars. AI usage is measured in US dollars.");
+    expect(text).toContain(`${ECONOMICS.trialDays} days · US$${ECONOMICS.trialAllowanceUsdMicros / 1e6} of AI usage in total`);
+    expect(text).toContain(`Your monthly usage is CAD $${cad(ECONOMICS.monthlyAllowanceCadMicros)} converted to US dollars at the current exchange rate.`);
+    expect(text).not.toContain("configured CAD/USD");
+    expect(text.match(/Access is subject to availability/g)).toHaveLength(1);
+    expect(text).not.toContain("For students");
     expect(text.match(/Paid subscriptions are not available yet\./g)).toHaveLength(2);
     expect(text).toContain(`Start with a ${ECONOMICS.trialDays}-day free trial.`);
     expect(text).toContain(`The trial ends after ${ECONOMICS.trialDays} days`);
@@ -52,6 +63,22 @@ describe("landing page pitch", () => {
   });
 });
 
+describe("landing page sign-up email line", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("by default says a listed school needs its own email and Other school takes any email", () => {
+    expect(text).toContain("A listed school needs that school’s email. Not listed? Pick “Other school” to sign up with any email.");
+    expect(text).not.toContain("Any other email works too");
+  });
+
+  it("with SCHOOL_EMAILS_ONLY=on says Other school needs a school email", () => {
+    vi.stubEnv("SCHOOL_EMAILS_ONLY", "on");
+    const onlyText = toText(render());
+    expect(onlyText).toContain("Not listed? Pick “Other school” and use a school email from any university or college.");
+    expect(onlyText).not.toContain("with any email");
+  });
+});
+
 describe("landing page structure", () => {
   it("links only to sign-up, log-in, pricing and the footer pages; no payment link", () => {
     const hrefs = new Set([...html.matchAll(/<a [^>]*href="([^"]+)"/g)].map((m) => m[1]));
@@ -64,6 +91,21 @@ describe("landing page structure", () => {
     expect(html).toMatch(/<div aria-hidden="true" class="orbit-hero relative shrink-0/);
     expect(html).toMatch(/<div aria-hidden="true" class="landing-preview /);
     expect(text).toContain("Ask Orbit…");
+  });
+
+  it("gives the home logo and footer links a 44px touch target", () => {
+    expect(html.match(/<a [^>]*aria-label="Orbit AI home"[^>]*>/)?.[0]).toContain("min-h-11");
+    const footer = html.slice(html.indexOf("<footer"));
+    for (const href of ["/privacy", "/terms", "/contact"]) {
+      const link = footer.match(new RegExp(`<a [^>]*href="${href}"[^>]*>`))?.[0] ?? "";
+      expect(link, href).toContain("min-h-11");
+    }
+  });
+
+  it("Settings → Motion \"Reduced\" also clears animation delays, so nothing starts hidden", () => {
+    const css = readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");
+    const rule = css.match(/:root\[data-motion="reduced"\] \*[^{]*\{([^}]*)\}/)?.[1] ?? "";
+    expect(rule).toContain("animation-delay: 0s !important");
   });
 
   it("keeps the Monthly and Yearly buttons as toggles", () => {

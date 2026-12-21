@@ -8,6 +8,7 @@ import { INSTITUTIONS } from "@/config/institutions";
 import { SchoolLogo } from "./school-logo";
 import { ECONOMICS } from "@/config/economics";
 import { ORBIT } from "@/config/orbit";
+import { schoolEmailsOnly } from "@/lib/auth/eligibility";
 
 const cad = (micros: number) => micros / 1e6;
 const studentPrice = cad(ECONOMICS.subscriptionCadMicros);
@@ -56,12 +57,17 @@ function AppPreview() {
 }
 
 export function LandingPage() {
+  // Must match sign-up (lib/auth/eligibility.ts): a listed school always needs its own email; "Other school" takes any
+  // email by default, or only a school email when SCHOOL_EMAILS_ONLY=on.
+  const otherSchool = schoolEmailsOnly()
+    ? "Not listed? Pick “Other school” and use a school email from any university or college."
+    : "A listed school needs that school’s email. Not listed? Pick “Other school” to sign up with any email.";
   return (
     <div className="orbit-landing min-h-dvh bg-surface-000 text-ink">
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-brand focus:p-3 focus:text-on-brand">Skip to content</a>
       <header className="sticky top-0 z-30 border-b border-line bg-surface-000/80 backdrop-blur">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-4 sm:px-8">
-          <Link href="/" aria-label="Orbit AI home"><Wordmark className="text-xl" markSize={30} /></Link>
+          <Link href="/" aria-label="Orbit AI home" className="inline-flex min-h-11 items-center"><Wordmark className="text-xl" markSize={30} /></Link>
           <nav aria-label="Main navigation" className="flex items-center gap-4 text-sm">
             <a href="#pricing" className="rounded-lg py-3 text-ink-muted hover:text-ink">Pricing</a>
             <Link href="/login" className="rounded-lg px-2 py-3 text-ink-muted hover:text-ink">Log In</Link>
@@ -93,7 +99,7 @@ export function LandingPage() {
                 </li>
               ))}
             </ul>
-            <p className="mt-6 text-xs text-ink-subtle">Any other email works too. Orbit AI isn&apos;t affiliated with or endorsed by these schools.</p>
+            <p className="mt-6 text-xs text-ink-subtle">{otherSchool} Orbit AI isn&apos;t affiliated with or endorsed by these schools.</p>
           </div>
         </section>
         <section aria-label="Why Orbit AI" className="mx-auto max-w-6xl px-5 py-16 sm:px-8">
@@ -116,7 +122,7 @@ export function LandingPage() {
       <footer className="border-t border-line">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-6 text-xs text-ink-muted sm:px-8">
           <p>© 2026 Orbit AI</p>
-          <nav aria-label="Footer" className="flex flex-wrap gap-5"><Link href="/privacy">Privacy</Link><Link href="/terms">Terms</Link><Link href="/contact">Contact</Link></nav>
+          <nav aria-label="Footer" className="flex flex-wrap gap-5">{[["/privacy", "Privacy"], ["/terms", "Terms"], ["/contact", "Contact"]].map(([href, label]) => <Link key={href} href={href} className="inline-flex min-h-11 items-center">{label}</Link>)}</nav>
         </div>
       </footer>
     </div>
