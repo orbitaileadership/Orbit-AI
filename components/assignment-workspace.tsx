@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Course, CourseItem, CourseLaunch } from '@/lib/courses/types';
-import { uploadFile } from '@/lib/files/upload-client';
+import { UPLOAD_FAILED, uploadFile } from '@/lib/files/upload-client';
+import { courseFetch, reloadError, unsavedResult } from '@/lib/courses/network';
 import { THEMES } from '@/config/themes';
 import { isProvider, PROVIDERS } from '@/config/models';
 import { ProviderLogo } from './provider-logo';
@@ -13,8 +14,9 @@ type Folder = { id: string; name: string };
 type FolderFile = { id: string; name: string; status: string; kind?: string; mime?: string; page_count?: number | null };
 type FolderChat = { id: string; title: string; provider: string | null; orbit_mode: boolean; updated_at?: string };
 
-async function call(path: string, method = 'GET') {
-  const r = await fetch(path, { method });
+/** Section workspace request (GET loads, POST creates the folder). Offline gives plain wording, never "Failed to fetch" (#145 COURSE-3). */
+export async function sectionApi(path: string, method = 'GET') {
+  const r = await courseFetch(path, { method }, unsavedResult(method));
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(data.error === 'course_changed' ? 'This course changed in another window. Reload courses and try again.' : 'Could not load this assignment workspace. Please try again.');
   return data;
@@ -50,14 +52,15 @@ export function AssignmentWorkspace({ course, item, userId, ai, onAi, openFile, 
   useEffect(() => {
     if (!active || busy) return;
     let alive = true;
-    // A response captured before an upload/delete must never replace its newer results.
-    call(base).then(d => { if (alive && !working.current) { apply(d); setLoading(false); } }).catch(e => { if (alive && !working.current) { setError(e.message); setLoading(false); } });
+    // A response captured before an upload/delete must never replace its newer results, and a failed reload after a
+    // failed upload or removal keeps that more specific message (#145 PR 4 tester BUG-1).
+    sectionApi(base).then(d => { if (alive && !working.current) { apply(d); setLoading(false); } }).catch(e => { if (alive && !working.current) { setError(current => reloadError(current, e.message)); setLoading(false); } });
     return () => { alive = false; };
   }, [base, apply, active, revision, busy]);
 
   async function ensure(): Promise<Folder> {
     if (folder) return folder;
-    const d = await call(base, 'POST');
+    const d = await sectionApi(base, 'POST');
     apply(d);
     return d.folder;
   }
@@ -75,12 +78,16 @@ export function AssignmentWorkspace({ course, item, userId, ai, onAi, openFile, 
           const out = await uploadFile(file, userId, f.id);
           if (!('id' in out)) failures.push(`${file.name}: ${out.error}`);
           else { setFiles(old => [{ id: out.id, name: out.name, status: out.status, kind: out.kind, mime: out.mime, page_count: out.pageCount }, ...old]); added++; }
-        } catch { failures.push(`${file.name}: Upload failed. Please try again.`); }
+        } catch { failures.push(`${file.name}: ${UPLOAD_FAILED}`); }
         setUploading(list.slice(n + 1).map(file => file.name));
       }
       if (failures.length) setError(failures.join(' • '));
       if (added) window.dispatchEvent(new CustomEvent('orbit:folders-changed', { detail: { filesFor: f.id } }));
-    } catch (e) { setError(e instanceof Error ? e.message : 'Upload failed. Please try again.'); }
+    } catch (e) {
+      // The section folder couldn't be created first: name the files so the student knows none of them uploaded.
+      const message = e instanceof Error ? e.message : UPLOAD_FAILED;
+      setError(message ? `${list.map(f => f.name).join(', ')}: ${message}` : '');
+    }
     finally { setUploading([]); working.current = false; setBusy(false); }
   }
   async function remove(file: FolderFile) {
@@ -89,11 +96,11 @@ export function AssignmentWorkspace({ course, item, userId, ai, onAi, openFile, 
     working.current = true;
     setBusy(true); setError('');
     try {
-      const r = await fetch(`/api/files/${file.id}`, { method: 'DELETE' });
-      if (!r.ok) throw new Error();
+      const r = await courseFetch(`/api/files/${file.id}`, { method: 'DELETE' }, unsavedResult('DELETE'));
+      if (!r.ok) throw new Error('Could not remove that file. Please try again.');
       setFiles(old => old.filter(f => f.id !== file.id));
       window.dispatchEvent(new CustomEvent('orbit:folders-changed', { detail: { filesFor: folder?.id } }));
-    } catch { setError('Could not remove that file. Please try again.'); }
+    } catch (e) { setError(e instanceof Error ? e.message : 'Could not remove that file. Please try again.'); }
     finally { working.current = false; setBusy(false); }
   }
   async function startChat() {

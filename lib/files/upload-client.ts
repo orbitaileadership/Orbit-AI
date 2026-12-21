@@ -44,6 +44,8 @@ const HINTS: Record<string, string> = {
 
 /** Shown when the file reached Storage but saving it to Orbit failed (FILES-8). */
 export const SAVE_STEP_FAILED = "Your file uploaded, but Orbit couldn't save it. Check your connection, then add the same file again.";
+/** Shown when the file didn't reach Storage (offline or the connection dropped). */
+export const UPLOAD_FAILED = "Upload failed. Check your connection and try again.";
 export const EMPTY_FILE = "This file is empty. Check that it has content and upload it again.";
 
 export function checkFile(file: File): string | null {
@@ -145,7 +147,7 @@ export async function uploadFile(original: File, userId: string, projectId?: str
     // A missing bucket or storage policy means migration 0002 hasn't been run.
     const setup = /bucket|policy|row-level|not found/i.test(uploadError);
     const limit = /too large|payload too large|exceeded.*limit|file size/i.test(uploadError);
-    return { error: setup ? "File storage isn't set up yet." : limit ? "This deployment's storage limit is below 20 MB. Ask an admin to check it." : "Upload failed. Check your connection and try again." };
+    return { error: setup ? "File storage isn't set up yet." : limit ? "This deployment's storage limit is below 20 MB. Ask an admin to check it." : UPLOAD_FAILED };
   }
   return register();
 }

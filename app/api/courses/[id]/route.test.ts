@@ -27,6 +27,18 @@ it('drops a forged folder link that is not this course\'s folder', async () => {
   expect((await save({ folderId: folder })).status).toBe(200);
   expect(saved().folderId).toBeUndefined();
 });
+// #145 COURSE-6: once a course exists, the student's own section folder keeps its link; another student's is dropped.
+it("keeps the student's own section folder and drops another student's folder in the same edit", async () => {
+  const theirs = '55555555-5555-4555-8555-555555555555', second = '66666666-6666-4666-8666-666666666666';
+  s.fake!.db.projects.push({ id: folder, user_id: 'u', is_folder: true, parent_course_id: course }, { id: theirs, user_id: 'student-b', is_folder: true, parent_course_id: course });
+  const response = await PATCH(new Request('http://localhost/api/courses/' + course, { method: 'PATCH', body: JSON.stringify({ version, draft: { name: 'Synthetic course', term: '', instructor: '', schedule: '', officeHours: '', items: [
+    { id: item, title: 'Lab report', kind: 'assignment', due: null, weight: '', details: '', sourceId: null, status: 'doing', folderId: folder },
+    { id: second, title: 'Essay', kind: 'assignment', due: null, weight: '', details: '', sourceId: null, status: 'todo', folderId: theirs },
+  ] } }) }), { params: Promise.resolve({ id: course }) });
+  expect(response.status).toBe(200);
+  const items = (s.fake!.db.projects[0].course_data as { items: { title: string; folderId?: string }[] }).items;
+  expect(items.map(i => [i.title, i.folderId ?? null])).toEqual([['Lab report', folder], ['Essay', null]]);
+});
 it('rejects evidence from another course or owner', async () => {
   s.fake!.db.files[0].project_id = file; expect((await update()).status).toBe(400);
   s.fake!.db.files[0].project_id = course; s.fake!.db.files[0].user_id = 'someone-else'; expect((await update()).status).toBe(400);
