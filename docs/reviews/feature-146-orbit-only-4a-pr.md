@@ -1,7 +1,5 @@
 Part of #146
 
-> Draft. The "How it was tested" and "Review" sections are to be finalized after the next tester and reviewer round.
-
 ## What students can now do
 
 - Start a course from one place. There is one **New course** button, which offers a syllabus upload or typing the course in by hand.
@@ -42,29 +40,51 @@ Part of #146
 - **Docs**: dated note in `docs/COURSE_WORKSPACE.md`; COURSE-2, COURSE-3 (partly), COURSE-4 and COURSE-8 updated in `docs/STUDENT_FEATURE_AUDIT.md`; the feature handoff.
 - No saved data, API route, extraction, review, source evidence, quiz start, `config/` or database change.
 
+## Fixes from the #145 audit
+
+- **COURSE-2** (Confirm looked dead with a blank item title): fixed. Confirm marks the field, says what is wrong and moves to it.
+- **COURSE-4** (course tabs ran off a phone screen): fixed. Four short tabs fit at 375px.
+- **COURSE-8** (manual create and edit talked about extraction): fixed.
+- **COURSE-3** ("Failed to fetch"): partly fixed. Course and calendar saves, loads, archive and delete now show plain wording. Uploads and quizzes still show the raw error, and an offline first load still shows the "first course" empty state (see "Left for later").
+
 ## How it was tested
 
-To be finalized after the next round.
+Run locally on December 21, 2026 at the reviewed code, up to date with `main` (`13efd4d`), with live models off and provider keys removed. Demo replies only, no paid calls.
 
 | Check | Result |
 |---|---|
-| `npm run lint` | to be finalized |
-| `npm run typecheck` | to be finalized |
-| `npm test` | to be finalized |
-| `npm run build` | to be finalized |
-| Phone (375×812) and desktop (1280×800), light and dark | Round 1: 5 minor bugs (blank gap under New course on phone, "Failed to fetch", revised-syllabus dialog making a new course, small calendar buttons, "Assignment Assignment"). All fixed in this PR; retest to be finalized |
+| `npm run lint` | Passed |
+| `npm run typecheck` | Passed |
+| `npm test` | Passed: 165 files, 1,662 tests. 8 more are the expected failures from #145's bug audit (unchanged by this PR; one fewer than before because `main` fixed PLUGINS-6) |
+| `npm run build` | Passed |
+| Phone (375×812) and desktop (1280×800), light and dark | Three tester rounds, below |
+| Offline, signed out, another student's data | Offline saves keep the form and retry once; signed-out course and calendar requests return 401; a second synthetic account gets 404 or 409 on the first account's course and events, and nothing of theirs changes |
+
+New tests: `lib/courses/draft-check.test.ts`, `lib/courses/network.test.ts`, `components/course-workspace.test.tsx` and updated course hub and calendar tests.
+
+**Student-tester findings and fixes** ([report](feature-146-orbit-only-4a-tester.md)):
+
+- Round 1: 5 minor bugs. A blank gap under New course on phone (caused by this PR); "Failed to fetch" when saving offline; the revised-syllabus dialog could start a second course; calendar Previous, Next and view buttons under 44px on phone; task rows saying the type twice ("Assignment Assignment"). The last four were already on `main`. All fixed.
+- Round 2: the round 1 fixes held, apart from one new minor bug (R2-1): saving a course offline showed "You're offline. Reconnect, then try again." without "nothing was saved", because a background reload replaced the save's message. Fixed: a failed reload no longer replaces a message that is already showing.
+- Round 3: no bugs in this PR. R2-1 retested at both sizes; quick regression of events offline, tabs, the phone month view, ownership and signed-out use all passed. One older issue noted (offline first load shows the "first course" empty state), left for later.
 
 ## Review
 
-To be finalized. Round 1: CHANGES_REQUESTED (`docs/reviews/feature-146-orbit-only-4a.md`). No human review expected: no auth, sign-up, billing, budget, migration or paid-call changes.
+Reviewer verdict: **PASS** in round 3, after CHANGES_REQUESTED in rounds 1 (the five tester bugs, the action table and recording decisions) and 2 (bug R2-1). Review: `docs/reviews/feature-146-orbit-only-4a.md`.
+
+No human review required: the change touches no login, sign-up, eligibility, billing, budgets, `config/`, API routes or database, and makes no paid model calls. Safe change, so it merges automatically once required checks pass.
 
 ## Not verified yet
 
-Syllabus review and confirm, "Check source", revision comparison and real quiz cards (these need live models, which this feature doesn't allow), Google and Outlook connect, staging, and real iOS or Android phones.
+- Live-model paths: syllabus review and confirm, "Check source", revision comparison and real quiz cards. This feature doesn't allow live model tests.
+- Real iOS and Android phones (only Chromium phone emulation was used; the phone gap fix needs Safari 15.4 or newer).
+- Google and Outlook connect (not configured locally).
+- Staging and production after deploy. Next step: check Courses and Calendar on the Vercel deploy at phone and desktop size once this merges.
 
 ## Left for later
 
 - Offline wording for uploads (resources and syllabus) and quizzes (#145 COURSE-3, still open for those paths).
+- An offline first load of Courses shows "Your semester starts here… add your first one" under the offline alert, so a student could think their courses are gone. It was already like this on `main`. Expected fix: a "Courses couldn't load" state with Reload, like the Quiz tab's. Tracked in the handoff and under COURSE-3 in the #145 audit.
 - The "…" course menu has `role="menu"` but no arrow keys (PR 4b or later).
 - The disabled Connect Google and Connect Outlook buttons are 3.67:1 in light. Disabled controls are exempt from the contrast rule, and they were like this before.
 
@@ -73,3 +93,5 @@ Syllabus review and confirm, "Check source", revision comparison and real quiz c
 Revert this PR. No data or settings need restoring.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
+https://claude.ai/code/session_01FCUyNGHFTXWuWS5F67wavg

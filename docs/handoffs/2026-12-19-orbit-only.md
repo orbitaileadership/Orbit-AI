@@ -1,7 +1,7 @@
 # Task handoff — Orbit-only app (#146)
 
 - Date / owner: updated December 21, 2026 / Noah (feature session builds it)
-- Status: PR 1 (written plan) merged as #149. PR 2 (new look) merged as #150. PR 3 in progress in another worktree. PR 4a (courses, quizzes, calendar) on `feature/146-orbit-only-4a`: round 2 changes requested (one bug), fix built and merged with `origin/main` (includes PR 5), waiting for the tester and reviewer; not pushed. PR description draft: [PR 4a](../reviews/feature-146-orbit-only-4a-pr.md). PRs 4b–11 not started
+- Status: PR 1 (written plan) merged as #149. PR 2 (new look) merged as #150. PR 3 in progress in another worktree. PR 4a (courses, quizzes, calendar) on `feature/146-orbit-only-4a`: reviewer PASS in round 3 (`a8f3cbe`), up to date with `origin/main` `13efd4d` (includes PR 5); PR opened into main with auto-merge on (safe change, no `needs-human`). PR description: [PR 4a](../reviews/feature-146-orbit-only-4a-pr.md). PRs 4b–11 not started
 - Task and acceptance criteria: issue #146. Checklists: [PR 1](../reviews/feature-146-orbit-only-1.md), [PR 2](../reviews/feature-146-orbit-only-2.md)
 - Repository / branch / exact commit or PR: PR 2 is `feature/146-orbit-only-2`; reviewed code at `d85c629`, up to date with main at `138d784`. Find it with `gh pr list --head feature/146-orbit-only-2 --state all`
 - Working tree: clean after this commit
@@ -13,13 +13,14 @@
 - Relevant source files / documents / service records: `app/globals.css`, `app/design-tokens.test.ts`, `components/orbit-hero.tsx`, and the files cited in the plan
 - Checks actually run and results; distinguish synthetic/local from live: see "Checks" below. No live model calls
 - Database state: no migration. None needed for PRs 2–10
-- Release state: PR 2 not deployed. Merging to main deploys it
+- Release state: PR 4a not deployed. It deploys when auto-merge merges it into main after required checks pass
 - Known risks or unverified behavior:
   - PR 2: not tried on real phones, with live-model flashcards or with connected accounts. The dangerous folder action button was checked with a test button, not the real card
   - Plan: costs are estimates. Answer quality with tools, real costs, the Google key and the Wolfram price are untested
-- Rollback/recovery: revert the PR. No data is affected
+- Rollback/recovery: revert the PR (for PR 4a, revert its squash commit on main). No data or settings are affected
 - Next action and owner:
-  - Feature session: start PR 3 once PR 2 merges
+  - Feature session: confirm PR 4a merges once required checks pass, tick PR 4a in #146, check Courses and Calendar on the Vercel deploy at phone and desktop size, then continue with PR 4b (and PR 3 in its own worktree)
+  - Owner of the next course PR: the offline-first-load empty state and the rest of COURSE-3 (uploads, quizzes) in "Left for later"
   - Noah: answer section 14 of the plan. Item 5 is needed before PR 6 is approved, the rest before PR 10
   - Later, outside feature PRs: add the approved plan and the 16px minimum to `docs/CURRENT_STATE.md` and `docs/DECISIONS.md`
 - Authorization still needed: Noah or Jake approval for PRs 6–11
@@ -61,6 +62,7 @@ PR 4a (feature session; Noah or Jake can overrule):
 | Layout clean-up, "Failed to fetch" message, send error off screen on short phones | PR 3 |
 | "Failed to fetch" on uploads and quizzes (#145 COURSE-3, rest of it) | Later course PR |
 | Course "…" menu has `role="menu"` without arrow keys | PR 4b or later |
+| Offline first load of Courses shows the "Your semester starts here… add your first one" empty state under the offline alert (`components/course-hub.tsx`, `HubEmpty`; already on `main`). A student could think their courses are gone and make duplicates. Fix: a "Courses couldn't load" state with Reload, like the Quiz tab's, while the list failed to load. In the #145 audit under COURSE-3 | Later course PR (PR 4b or after) |
 | Phone month view shows two letters per event, green course colours | Fixed in PR 4a |
 | Settings wording that points to "New course" | Check in PR 4b (still true after 4a) |
 | Weak grey text in the old AI themes (about 3.1 to 3.6 in light) | PR 10 |
@@ -70,23 +72,31 @@ PR 4a (feature session; Noah or Jake can overrule):
 
 ## Checks
 
+PR 4a final, at the reviewed code (`a8f3cbe`, up to date with `origin/main` `13efd4d`), run locally on December 21, 2026, live models off (`safe-env.sh`):
+
+- `npm run lint`, `npm run typecheck`, `npm run build`: passed
+- `npm test`: 165 files, 1,662 tests passed. 8 more are expected failures from #145's bug audit (9 → 8 comes from `main`, where PLUGINS-6 was fixed)
+- Tester ([report](../reviews/feature-146-orbit-only-4a-tester.md)): round 1 found 5 minor bugs, all fixed; round 2 found 1 (R2-1, caused by the round 1 fix), fixed; round 3 found none in 4a and noted the pre-existing offline-first-load empty state (in "Left for later"). Phone 375×812 and desktop 1280×800, light and dark, offline, signed out, a second synthetic account
+- Reviewer ([review](../reviews/feature-146-orbit-only-4a.md)): CHANGES_REQUESTED in rounds 1 and 2, PASS in round 3. No human review required
+- Not verified: live-model paths (syllabus review and confirm, Check source, revision comparison, real quiz cards), Google and Outlook connect, real iOS and Android phones, staging and production after deploy
+
 PR 4a round 2 fix, after merging `origin/main` (with PR 5), run locally on December 21, 2026, live models off (`safe-env.sh`):
 
 - `npm run lint`, `npm run typecheck`, `npm run build`: passed
 - `npm test`: 165 files, 1,662 tests passed. 8 more are expected failures from #145's bug audit
-- Browser retest of bug R2-1 (New course and Edit course offline at 375 and 1280): not yet (student-tester)
+- Browser retest of bug R2-1 (New course and Edit course offline at 375 and 1280): passed in tester round 3
 
 PR 4a round 1 fixes, run locally on December 21, 2026, live models off (`safe-env.sh`):
 
 - `npm run lint`, `npm run typecheck`, `npm run build`: passed
 - `npm test`: 162 files, 1,615 tests passed. 9 more are expected failures from #145's bug audit
-- Browser retest of the five tester bugs: not yet (student-tester)
+- Browser retest of the five tester bugs: done in tester round 2 (four fixed; bug 2 led to R2-1)
 
 PR 4a, run locally on December 21, 2026 before the tester and reviewer, live models off (shell variables removed with the scratch `safe-env.sh` wrapper):
 
 - `npm run lint`, `npm run typecheck`, `npm run build`: passed
 - `npm test`: 161 files, 1,605 tests passed. 9 more are expected failures from #145's bug audit
-- Browser checks at 375×812 and 1280×800: not yet (student-tester)
+- Browser checks at 375×812 and 1280×800: tester round 1 (5 minor bugs)
 
 PR 2, run locally on December 20, 2026 at `d85c629`, live models off:
 
