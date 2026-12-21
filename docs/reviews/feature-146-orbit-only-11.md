@@ -297,3 +297,69 @@ Suggestion (not blocking):
 `app/waitlist/page.tsx`, `components/auth-ui.tsx` (login, sign-up and waitlist pages; the sign-up hint reads
 `schoolEmailsOnly()` from `lib/auth/eligibility.ts`, which is not edited). A reviewer PASS will not replace Noah's or
 Jake's approval; the PR ends with `needs-human` and no auto-merge.
+
+### Round 2 — 2026-12-21 — reviewed at `e83b872` (code at `ad46590`) — PASS
+
+**Verdict: PASS** (with HUMAN REVIEW REQUIRED, see below; the PR ends with `needs-human` and no auto-merge).
+
+**What changed since round 1.** `9bf384f`: `OrbitBackdrop` takes `badges?: boolean` (default `true`) and skips the
+four logo-badge groups when it is `false`; `AuthShell` passes `badges={false}`; `components/auth-ui.test.tsx` pins
+no `<image>` and no `r="3.8"` badge circle behind auth pages, rings and glow still present, and four badges on the
+default backdrop. `410ad5e` merges `origin/main` `b14eb5a` (#157, #158); only docs conflicted (handoff, PR
+description, tester report), resolved keeping both sides. `ad46590` updates the handoff and PR description.
+`e83b872` is the tester's round 2 report.
+
+**Checks run by the reviewer at `e83b872`** (local, `safe-env.sh`, live models off):
+- `npm run lint`: passed. `npm run typecheck`: passed.
+- `npm test`: 178 files passed; 1,768 tests passed, 3 expected failures (known #145 audit `it.fails` cases).
+- `npm run build`: passed (only the existing `Google Sans` font override warning).
+
+**Branch state.** `git merge-base origin/main HEAD` = `origin/main` = `b14eb5a`, so the branch is up to date.
+Working tree clean.
+
+**Scope.** `git diff --stat origin/main...HEAD`: 16 files, the round 1 15 plus `components/brand.tsx` (10 lines, the
+optional prop). All are the change, its tests, or the handoff, review, tester report and PR description. Nothing under
+`lib/`, `config/`, `proxy.ts`, `app/auth`, `app/api`, `supabase/` or `package*.json`; no screenshots, scripts, logs,
+harnesses or configs. `OrbitBackdrop` has two callers: `components/auth-ui.tsx` (now `badges={false}`) and
+`components/landing-page.tsx` (unchanged, default `true`, so the home page renders as before).
+
+**Auth form contract still identical to `main`.** `git diff origin/main...HEAD` is empty for `app/login/actions.ts`,
+`app/signup/actions.ts`, `app/reset/actions.ts`, `app/signup/signup-form.tsx`, `app/reset/reset-form.tsx`, `lib/` and
+`proxy.ts`, and `main` did not change any auth file between `99deaa8` (round 1 base, where the contract tests were run
+against `main`) and `b14eb5a`. The round 2 code change touches only the decorative SVG. The contract tests
+(`login-form`, `registration-form`, `reset-form`, `waitlist/page`) pass in the suite above. Fields, actions, hidden
+values, intents, eligibility (`schoolEmailsOnly()` read on the server and only used for the hint) and redirects are
+unchanged.
+
+**Round 1 problems**
+1. Badges over text on desktop — met. Code: `components/brand.tsx` (`badges && NODES.map`), `components/auth-ui.tsx`
+   line 50. Test: `components/auth-ui.test.tsx` "auth backdrop" (both cases). Tester round 2: 0 badges on every auth
+   page and step at 375×812 and 1280×800, light and dark; home still 4 badges; 16px, 4.5:1, `scrollWidth` and 44px
+   sweep clean. `components/landing-page.test.tsx` passes unchanged.
+2. Behind `origin/main` — met (merged `b14eb5a`, checks re-run above; tester checked the #158 expired-session path).
+3. Stale handoff and PR description — met: both record the tester results, the badge fix, the three decisions (issue 1
+   as a trade-off for Noah to overrule, issue 3 and the `autoFocus` quirk for #145) and `needs-human` with no
+   auto-merge.
+
+**Checklist.** Items 1–18 and 20–28 stand as met in round 1 (no form, action or copy change since). Item 19 is now
+met (no badge overlap, tester measured). Item 5 and 22–24: the sign-up code step is still not verifiable locally
+(`enable_confirmations = false`); `signup-form.tsx` is unchanged and its verify markup is pinned by test. Real phones
+and a screen reader: not verified here.
+
+**Safeguards.** Unchanged from round 1: secrets, logging, eligibility, early access, RLS, payments and config all
+untouched; no model calls, so reserve/reconcile and substitution do not apply; truthful claims met; design tokens met
+(no raw colours added in round 2).
+
+**Problems.** None blocking.
+
+Suggestions (not blocking; the updater refreshes these when it writes the final handoff and PR description):
+- `docs/reviews/feature-146-orbit-only-11-pr.md` lines 51 and 68 ("Final verdict: pending", "The tester has not
+  re-run the full browser pass") and the PR 11 status line in `docs/handoffs/2026-12-19-orbit-only.md` ("waiting for
+  the reviewer's next round") are now out of date: record tester round 2 and this PASS.
+- Round 1 suggestion on the tester report's "Home `/`" import note is moot: the round 2 row no longer makes that claim.
+
+**HUMAN REVIEW REQUIRED:** `app/login/login-form.tsx`, `app/signup/page.tsx`, `app/signup/registration-form.tsx`,
+`app/waitlist/page.tsx`, `components/auth-ui.tsx` (login, sign-up and waitlist pages are under "Needs a human" in
+`docs/code_review.md`; the sign-up hint reads `schoolEmailsOnly()` from `lib/auth/eligibility.ts`, not edited).
+This PASS does not replace Noah's or Jake's approval: the PR gets the `needs-human` label, no auto-merge, and a
+person approves in Slack. Noah should also decide the two-tiles-per-row trade-off on phones.
