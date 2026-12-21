@@ -20,12 +20,21 @@ export const TOOL_FINISH_REASONS = ["length", "unknown"] as const;
 export type ToolFinishReason = (typeof TOOL_FINISH_REASONS)[number];
 /** #146 PR 7a: a file whose scanned or picture pages were only partly read (page cap or the question's $0.15). */
 export type PagesRead = Readonly<{ file: string; read: readonly number[]; skipped: readonly number[] }>;
+// #146 PR 8a: what the student chose for the turn. web_search: Search the web (the server searches; the AI is never
+// offered a search tool). run_python: Run Python. folder: their computer folder. Older records hold [] or ["web_search"].
+export const TOOL_KINDS = ["web_search", "run_python", "folder"] as const;
+export type ToolKind = (typeof TOOL_KINDS)[number];
+// The calls a reply can wait for: Python and the folder tools (the same names as lib/folder/tools.ts FOLDER_TOOLS,
+// listed here so this client-safe file stays small; a test keeps them in step). web_search stays for older records.
+export const WAITING_NAMES = ["web_search", "run_python", "list_files", "read_file", "search_files", "write_file", "edit_file", "make_folder", "move_path", "delete_path"] as const;
+export type WaitingName = (typeof WAITING_NAMES)[number];
 export type ToolTurnDetails = Readonly<{
   version: typeof ORBIT_TOOLS.version; modelId: string; provider: ProviderId; demo: boolean;
-  tools: readonly "web_search"[]; status: ToolTurnStatus; rounds: number;
-  waiting: readonly Readonly<{ id: string; name: "web_search"; argsHash: string }>[];
+  tools: readonly ToolKind[]; status: ToolTurnStatus; rounds: number;
+  waiting: readonly Readonly<{ id: string; name: WaitingName; argsHash: string }>[];
   notices: readonly ToolNotice[]; search?: SearchState; finishReason?: ToolFinishReason;
   pagesRead?: readonly PagesRead[]; // optional: older records still parse
+  steps?: string; // #146 PR 8a: a waiting reply's hash of the tool rounds already checked (lib/chat/turn.ts stepsHash)
 }>;
 export type OrbitDetails = Decision | AdaptiveRun | ToolTurnDetails;
 export const isAdaptiveDetails = (details: OrbitDetails): details is AdaptiveRun => details.version === ADAPTIVE_ORBIT.version;
@@ -33,6 +42,7 @@ export const isToolDetails = (details: OrbitDetails): details is ToolTurnDetails
 const STATUSES: readonly string[] = ["running", "waiting", "complete", "partial", "failed"];
 const shortId = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= 200;
 const pageList = (v: unknown): v is number[] => Array.isArray(v) && v.length <= 500 && v.every(p => Number.isSafeInteger(p) && p > 0);
+const HASH = /^[a-f0-9]{64}$/;
 const isPagesRead = (v: unknown): v is PagesRead[] => Array.isArray(v) && v.length <= 20 &&
   v.every(e => e && typeof e === "object" && shortId(e.file) && pageList(e.read) && pageList(e.skipped));
 
@@ -42,17 +52,19 @@ export function parseToolDetails(value: unknown): ToolTurnDetails | null {
   const r = value as Record<string, unknown>;
   if (r.version !== ORBIT_TOOLS.version || !shortId(r.modelId) || !isProvider(r.provider) || typeof r.demo !== "boolean" ||
     !STATUSES.includes(r.status as string) || !Number.isSafeInteger(r.rounds) || (r.rounds as number) < 0 || (r.rounds as number) > ADAPTIVE_ORBIT.maxCalls ||
-    !Array.isArray(r.tools) || r.tools.length > 1 || !r.tools.every(t => t === "web_search") ||
-    !Array.isArray(r.waiting) || r.waiting.length > 8 || !r.waiting.every(w => w && typeof w === "object" && shortId(w.id) && w.name === "web_search" && typeof w.argsHash === "string" && /^[a-f0-9]{64}$/.test(w.argsHash)) ||
+    !Array.isArray(r.tools) || r.tools.length > TOOL_KINDS.length || new Set(r.tools).size !== r.tools.length || !r.tools.every(t => (TOOL_KINDS as readonly unknown[]).includes(t)) ||
+    !Array.isArray(r.waiting) || r.waiting.length > 8 || !r.waiting.every(w => w && typeof w === "object" && shortId(w.id) && (WAITING_NAMES as readonly unknown[]).includes(w.name) && typeof w.argsHash === "string" && HASH.test(w.argsHash)) ||
+    (r.steps !== undefined && (typeof r.steps !== "string" || !HASH.test(r.steps))) ||
     !Array.isArray(r.notices) || r.notices.length > TOOL_NOTICES.length || !r.notices.every(n => (TOOL_NOTICES as readonly unknown[]).includes(n)) ||
     (r.search !== undefined && !(SEARCH_STATES as readonly unknown[]).includes(r.search)) ||
     (r.finishReason !== undefined && !(TOOL_FINISH_REASONS as readonly unknown[]).includes(r.finishReason)) ||
     (r.pagesRead !== undefined && !isPagesRead(r.pagesRead))) return null;
-  return Object.freeze({ version: ORBIT_TOOLS.version, modelId: r.modelId, provider: r.provider, demo: r.demo, tools: Object.freeze([...r.tools]) as readonly "web_search"[],
+  return Object.freeze({ version: ORBIT_TOOLS.version, modelId: r.modelId, provider: r.provider, demo: r.demo, tools: Object.freeze([...r.tools]) as readonly ToolKind[],
     status: r.status as ToolTurnStatus, rounds: r.rounds as number,
-    waiting: Object.freeze(r.waiting.map(w => Object.freeze({ id: w.id as string, name: "web_search" as const, argsHash: w.argsHash as string }))),
+    waiting: Object.freeze(r.waiting.map(w => Object.freeze({ id: w.id as string, name: w.name as WaitingName, argsHash: w.argsHash as string }))),
     notices: Object.freeze([...r.notices]) as readonly ToolNotice[], ...(r.search !== undefined ? { search: r.search as SearchState } : {}),
     ...(r.finishReason !== undefined ? { finishReason: r.finishReason as ToolFinishReason } : {}),
+    ...(r.steps !== undefined ? { steps: r.steps as string } : {}),
     ...(r.pagesRead !== undefined ? { pagesRead: Object.freeze((r.pagesRead as PagesRead[]).map(e => Object.freeze({ file: e.file, read: Object.freeze([...e.read]), skipped: Object.freeze([...e.skipped]) }))) } : {}) });
 }
 

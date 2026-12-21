@@ -123,3 +123,27 @@ describe("chooseToolModel", () => {
     if (chosen) expect(supportsThinkingLevel(chosen.apiModel)).toBe(true);
   });
 });
+
+describe("asksForPython (#146 PR 8a): a suggestion only, never a start", async () => {
+  const { asksForPython } = await import("./tool-route");
+  it.each([
+    "Calculate the mean of 3, 4 and 5",
+    "Can you compute the standard deviation of these marks?",
+    "Plot this data for me",
+    "Make a bar chart of my synthetic grades",
+    "Draw a histogram of the exam scores",
+    "Run this Python code",
+    "What does this code print?",
+    "Work out the average of 12, 15 and 18",
+    "Run a linear regression on the synthetic data",
+  ])("suggests Python for %j", content => expect(asksForPython(content)).toBe(true));
+  it.each([
+    "",
+    "Explain graph theory",
+    "Chart a career path in nursing",
+    "What is a histogram?",
+    "Help me plan my essay",
+    "Summarize https://www.youtube.com/watch?v=synthetic",
+    "What is in the news today?",
+  ])("doesn't for %j", content => expect(asksForPython(content)).toBe(false));
+});

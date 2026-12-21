@@ -95,3 +95,30 @@ describe("Where the Tools menu opens", () => {
     expect(320 - 8 - up.max).toBeGreaterThanOrEqual(56); // its top edge stays below the header
   });
 });
+
+import { FOLDER_TEXT, PYTHON_TEXT } from "./orbit-tools";
+describe("Run Python and Folder in Tools (#146 PR 8a)", () => {
+  it("come after Create image and before Remove course and Thinking level, each with its state", () => {
+    const html = render({ defaultOpen: true, course: { name: "Synthetic Course" }, onClearCourse: noop, onImage: noop, canImage: true, onSearch: noop, python: false, onPython: noop, folder: null, onFolder: noop });
+    const at = (text: string) => html.indexOf(text);
+    expect(at("Create image")).toBeLessThan(at(PYTHON_TEXT.item));
+    expect(at(PYTHON_TEXT.item)).toBeLessThan(at(`>${FOLDER_TEXT.item}<`));
+    expect(at(`>${FOLDER_TEXT.item}<`)).toBeLessThan(at("Remove course"));
+    expect(at("Remove course")).toBeLessThan(at("Thinking level"));
+    expect(html).toMatch(/role="menuitemcheckbox" aria-checked="false"[^>]*class="[^"]*min-h-11/);
+    expect(html).toContain(PYTHON_TEXT.hintOff);
+    expect(html).toContain(FOLDER_TEXT.hintOff);
+  });
+  it("show when Run Python is on and which folder is chosen", () => {
+    const html = render({ defaultOpen: true, python: true, onPython: noop, folder: "Synthetic notes", onFolder: noop });
+    expect(html).toMatch(/role="menuitemcheckbox" aria-checked="true"/);
+    expect(html).toContain(PYTHON_TEXT.hintOn);
+    expect(html).toContain(FOLDER_TEXT.hintOn("Synthetic notes"));
+    expect(html).toMatch(/aria-haspopup="dialog"/);
+  });
+  it("aren't listed where they aren't offered (quiz chats pass no callbacks)", () => {
+    const html = render({ defaultOpen: true, python: true, folder: "Synthetic notes" });
+    expect(html).not.toMatch(/python/i);
+    expect(html).not.toContain(FOLDER_TEXT.item + "<");
+  });
+});

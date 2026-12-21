@@ -34,3 +34,30 @@ describe("tool turn details (#146 PR 6)", () => {
     ["bad provider", { ...good, provider: "mistral" }],
   ])("refuses a record with %s", (_, value) => expect(parseToolDetails(value)).toBeNull());
 });
+
+describe("tool turn details with Python and the folder (#146 PR 8a)", () => {
+  const python = { ...good, tools: ["run_python"], waiting: [{ id: "call_py_1", name: "run_python", argsHash: "b".repeat(64) }], steps: "c".repeat(64), notices: [] };
+  it("reads a waiting Python or folder record, with the earlier rounds' hash", () => {
+    expect(parseToolDetails(python)).toEqual(python);
+    const folder = { ...python, tools: ["web_search", "run_python", "folder"], waiting: [{ id: "c1", name: "write_file", argsHash: "d".repeat(64) }, { id: "c2", name: "delete_path", argsHash: "e".repeat(64) }] };
+    expect(parseToolDetails(folder)).toEqual(folder);
+  });
+  it("still reads every older record: search, files, no tools, no steps hash", () => {
+    expect(parseToolDetails(good)).toEqual(good);
+    expect(parseToolDetails({ ...good, tools: [], waiting: [], status: "complete" })).not.toBeNull();
+    expect(parseToolDetails({ ...good, status: "complete", waiting: [], pagesRead: [{ file: "Synthetic.pdf", read: [1], skipped: [] }], notices: ["files_partial"] })).not.toBeNull();
+    expect(parseToolDetails(good)).not.toHaveProperty("steps");
+  });
+  it("keeps the folder tool names in step with lib/folder/tools.ts", async () => {
+    const { FOLDER_TOOLS } = await import("@/lib/folder/tools");
+    const { WAITING_NAMES } = await import("./details");
+    expect([...WAITING_NAMES].sort()).toEqual(["web_search", "run_python", ...FOLDER_TOOLS.map(t => t.name)].sort());
+  });
+  it.each([
+    ["a plugin call", { ...python, waiting: [{ id: "c", name: "wolfram_query", argsHash: "a".repeat(64) }] }],
+    ["a repeated tool kind", { ...python, tools: ["run_python", "run_python"] }],
+    ["an unknown tool kind", { ...python, tools: ["youtube"] }],
+    ["a bad steps hash", { ...python, steps: "nope" }],
+    ["a steps hash that isn't text", { ...python, steps: 7 }],
+  ])("refuses %s", (_, value) => expect(parseToolDetails(value)).toBeNull());
+});

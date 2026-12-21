@@ -60,9 +60,29 @@ export const COURSE_ONLY_TEXT = {
   courseOff: "Only my course material is off while Search the web is on.",
 } as const;
 
+/** #146 PR 8a: what Run Python and Folder say in Tools and by the message box. */
+export const PYTHON_TEXT = {
+  item: "Run Python",
+  hintOff: "Let Orbit run code to calculate, chart and check data",
+  hintOn: "On for this chat: Orbit can run Python",
+  chip: "Run Python",
+  remove: "Turn off Run Python",
+  once: "Run Python: this message",
+  removeOnce: "Don't run Python for this message",
+  suggestion: "Run Python for this?",
+} as const;
+export const FOLDER_TEXT = {
+  item: "Folder",
+  hintOff: "Let Orbit read and change files in a folder on your computer",
+  hintOn: (name: string) => `On: ${name}`,
+  chip: (name: string) => `Folder: ${name}`,
+  remove: (name: string) => `Stop using folder ${name}`,
+} as const;
+
 /**
  * Orbit's one Tools button. It holds only what Orbit does: add files, Search the web (#146 PR 6), Only my course
- * material (#146 PR 7b), removing the chosen course, thinking level and Create image (#146 PR 9a). Later #146 PRs add Python and the rest when they work in Orbit.
+ * material (#146 PR 7b), removing the chosen course, thinking level, Create image (#146 PR 9a), Run Python and Folder
+ * (#146 PR 8a, after Create image). Later #146 PRs add the rest when they work in Orbit.
  */
 export function OrbitTools(p: {
   onAddFiles: () => void;
@@ -79,6 +99,10 @@ export function OrbitTools(p: {
   image?: boolean; // "Create image" (#146 PR 9a): on means the next message makes an image, then it turns off
   onImage?: (on: boolean) => void;
   canImage?: boolean; // false while files are attached
+  python?: boolean; // "Run Python" (#146 PR 8a): on for this chat (screen state only); omitted where not offered (quiz chats)
+  onPython?: (on: boolean) => void;
+  folder?: string | null; // the chosen folder's name while the folder chip shows (#146 PR 8a)
+  onFolder?: () => void; // opens the folder picker and settings; omitted where not offered (quiz chats)
   disabled?: boolean;
   defaultOpen?: boolean; // tests render the open menu without a browser
 }) {
@@ -196,6 +220,30 @@ export function OrbitTools(p: {
             </button>
           )}
 
+          {p.onPython && (
+            <button type="button" role="menuitemcheckbox" aria-checked={Boolean(p.python)} data-tools-item className={item}
+              onClick={() => p.onPython!(!p.python)}>
+              <span className={icon}><CodeIcon /></span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-medium text-ink">{PYTHON_TEXT.item}</span>
+                <span className="block text-xs text-ink-muted">{p.python ? PYTHON_TEXT.hintOn : PYTHON_TEXT.hintOff}</span>
+              </span>
+              {p.python && <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden className="shrink-0 text-brand"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>}
+            </button>
+          )}
+
+          {p.onFolder && (
+            <button type="button" role="menuitem" data-tools-item className={item} aria-haspopup="dialog"
+              onClick={() => { const open = p.onFolder!; close(false); open(); }}>
+              <span className={icon}><FolderIcon /></span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-medium text-ink">{FOLDER_TEXT.item}</span>
+                <span className="block break-words text-xs text-ink-muted">{p.folder ? FOLDER_TEXT.hintOn(p.folder) : FOLDER_TEXT.hintOff}</span>
+              </span>
+              {p.folder && <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden className="shrink-0 text-brand"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>}
+            </button>
+          )}
+
           {/* The course name is already shown in the course line above the message box, so the menu only offers to clear it. */}
           {p.course && p.onClearCourse && (
             <button type="button" role="menuitem" data-tools-item className={item} aria-label={`Remove course ${p.course.name}`}
@@ -221,6 +269,22 @@ export function OrbitTools(p: {
         </div>
       )}
     </div>
+  );
+}
+
+function CodeIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden>
+      <path d="M5.5 4.5L2 8l3.5 3.5M10.5 4.5L14 8l-3.5 3.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function FolderIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden>
+      <path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h3l1.5 1.5h4.5A1.5 1.5 0 0 1 14 6v5.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z" fill="none" stroke="currentColor" strokeWidth="1.3" />
+    </svg>
   );
 }
 

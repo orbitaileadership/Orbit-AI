@@ -489,3 +489,52 @@ PR 1, run locally on December 19, 2026:
   - PR 7b merged first; this PR merged `main` in fix round 2 and added the course-only voice route tests (done).
   - For `docs/CURRENT_STATE.md` after merge: "Orbit has dictation, voice conversation and read aloud."
 - Authorization still needed: Noah or Jake approval in Slack (paid calls, engine change); second-model review done (PASS).
+
+## PR 8a: Python and the computer folder in Orbit (tool rounds)
+
+- Date / owner: 2026-12-21, feature session for #146 (updater). Engineering owner Noah; product owner Jake.
+- Status: build round committed on `feature/146-orbit-only-8a`, not pushed, no PR yet. Waiting for the student-tester and the reviewer. **Risky** (adds AI-requested paid rounds to Orbit and changes the shared engine's Orbit policy): it ends with `needs-human`, Slack approval and a second-model review, never auto-merge.
+- Task and acceptance criteria: `docs/reviews/feature-146-orbit-only-8a.md` items 1–15, 24–26, 29–32, 38–57; the owner decisions in #146 comment 7929468131 and the feature-session decisions in comment 7929590705.
+- Repository / branch: `feature/146-orbit-only-8a`, from `origin/main` `824c0d8`.
+- What changed:
+  - Server, rounds (`app/api/orbit/route.ts` `toolRound`): replaces the blanket 400 on any `run`. A round is accepted only for the student's own Orbit chat (not quiz, not course-only) whose newest message is the reply, still `partial`, with Orbit details `waiting` from the same AI; the earlier rounds must hash to the saved `steps` and the last round must answer exactly the saved calls (IDs, names, `callHash`), with none missing, extra or repeated and no `web_search`. Content, files, voice, Continue, quiz start, project, course-only or `web` on a round are refused. All before the lease, a reservation, a provider call or a write. Then the saved AI is rechecked (key, not paused, dispatch gate, tool calls); if gone, 503 `orbit_tool_unavailable` with no other AI. Each round claims and releases the Orbit lease (busy → 409), with its own deadline.
+  - Server, first turn (`toolTurn`, the one gate): `code` (boolean) and `folder` (`{name}`, no `/` or `\`, nothing else) make a tool turn; so does a saved chat that has used the folder (sticky, from saved Orbit details; a failed check → 500). Refusals: voice with either, or in a folder chat (409 `voice_tools`); Continue with either (400); course-only with either (400 `course_only_tools`); quiz chats and quiz starts (400 `tools_quiz_chat`). The AI is chosen by the same `chooseToolModel` order, also requiring `FOLDER_ACCESS`. The engine gets `code` and the folder's name; the policy gets `folderChat`. `GET /api/orbit?tools=files&tools_on=1` names the AI for the folder or Python and lists every company that has read a folder chat.
+  - Engine (`lib/chat/turn.ts`, Orbit policy only): an Orbit run needs the route's `roundChecked`; a search call in an Orbit run is refused. Orbit offers only `CODE_TOOLS` and/or `FOLDER_TOOLS` (never search or plugins; none on voice). Tool headroom: with tools, the request is capped so it and a final answer after it fit, plus the tool results still allowed (`CONTEXT.toolInputTokens` less what's in), and one call stays for the answer; older messages go first, then a due summary (whose check now includes that room), then no tools (`tools_withheld`, with a note to the AI) and the answer finishes. The ninth call says `orbit_call_limit`. Calls to tools not offered are dropped. Details record the chosen kinds (`web_search`, `run_python`, `folder`), waiting calls by name, and `steps` (hash of the accepted rounds). No automatic memory from a turn with the folder or a folder chat.
+  - `lib/orbit/details.ts`: `tools` may hold up to three unique kinds; waiting names may be `run_python` or the folder tool names; optional `steps` hash. Every older record still parses. `lib/orbit/tool-budget.ts`: `answerFits`/`largestInput` take optional tool headroom (the "no headroom" comment updated). `lib/orbit/tool-route.ts`: `asksForPython`, the suggestion rule only.
+  - Browser (`lib/chat/tool-loop.ts`): `runToolStep` (Python in the sandbox; folder reads; changes checked first, then Apply / Skip unless "Don't ask for edits"; deletes always ask; declined and stopped results; unknown tools are errors), `loadDataFiles`, `downloadDataFile`. `app/chat/chat-app.tsx` unchanged.
+  - Screen (`components/orbit-chat.tsx`, `components/orbit-tools.tsx`): Tools → Run Python (checkbox) and Folder (opens the existing `FolderDialog`), after Create image and before Remove course / Thinking level, not offered in quiz chats. Chips "Run Python", "Run Python: this message" and "Folder: <name>" with 44px ×. "Run Python for this?" (44px; Python wins over the search suggestion when a data file is attached, otherwise search keeps priority). Course-only and Python/folder turn each other off with a note. The send loop posts rounds, shows "Running Python…", "Reading your folder…", "Waiting for your OK…" (aria-live), shows the activity under the reply with the four chats' `FolderActivity` (Apply / Skip, Run again with no AI call), declines waiting changes on Stop, failure and unmount, and asks the browser for folder access before sending (denied → the dialog's Allow access step, nothing sent). The folder and "Don't ask for edits" are read only after `claimBrowserData(userId)` (`loadOrbitFolder`). Talk with Orbit is disabled, with its reason, while Python or the folder is on or in a folder chat. The composer shows "One AI reads this: …" for the folder or Python with a data file, "More than one AI has read files or apps in this chat: …" and "Orbit doesn't save memories from chats that use your folder or apps." (replacing the file memory line there).
+- Decisions (feature session; Noah or Jake can overrule):
+  1. Python is suggest-only; the standing choice is screen state for the open chat (no migration).
+  2. The folder chip is per open chat too: a remembered folder is turned on with one tap in Tools, and is off again in another chat or after reload. Reopening a folder chat doesn't turn the chip on by itself (the chat still stays on one AI and saves no memories).
+  3. Voice in a folder chat, or with either tool on, is refused (option (a), item 53).
+  4. Course-only refuses both, like search (item 54).
+  5. Quiz chats: not offered, and refused on the server (item 56).
+  6. Tools menu order as the checklist recommends.
+  7. Python wins the one suggestion slot only with a data file attached.
+  8. Each round re-checks the earlier rounds by a hash saved on the waiting reply (`steps`), so a round can't rewrite what the server already accepted. The new round's own text (what the AI wrote before its calls) comes from the browser, as in the four chats; it is bounded and only reaches the student's own chat.
+  9. Python data files are this chat's attachments only. Course files the AI may be told about aren't loaded into `/data` yet (the result says which couldn't load).
+- Cost per question (estimates from plan section 7, no live call; a plain question is about $0.0107):
+
+  | Question | Estimate | Against plain |
+  |---|---|---|
+  | Python, one run (Grok 3,500/300, then 4,500/700) | $0.022 | 2.1× |
+  | Folder, 2 tool rounds (Grok 4,000/60, 7,000/60, then 10,000/700) | $0.047 | 4.4× |
+  | Python on Sonnet 5.5 or GPT-6.1 Sol ($2/$10; scanned PDF in the turn, or Grok unavailable) | $0.026 | 2.4× |
+  | Folder, 2 tool rounds on Sonnet 5.5 or GPT-6.1 Sol | $0.050 | 4.7× |
+
+  Every turn stays under $0.15 and 8 calls. Each round reserves for a full 4,000-token answer and keeps room for one more, so on Sonnet and Sol fewer rounds fit before "There wasn't room to use tools on this question." A plain question costs the same as today.
+- Checks actually run (local, synthetic, `LIVE_MODELS` off, mocked providers, no live or paid call): `npm run lint` pass (no new `eslint-disable`), `npm run typecheck` pass, `npm test` 217 files / 2,660 tests pass, `npm run build` pass. New tests: `app/api/orbit/python-folder-route.test.ts` (47), `components/orbit-python-folder.test.tsx` (24), and added cases in `lib/orbit/tool-details.test.ts`, `lib/orbit/tool-budget.test.ts`, `lib/orbit/tool-route.test.ts`, `lib/chat/tool-loop.test.ts`, `components/orbit-tools.test.tsx`. No existing test was edited (additions only). Tester, reviewer and second-model results: not yet.
+- Database state: no migration. Rounds use the existing `orbit_details`, `tool_log`, `web_results` and ledger rows.
+- Release state: committed locally on the branch; not pushed, no PR, not merged, not deployed.
+- Known risks / unverified:
+  - Demo mode (`LIVE_MODELS` off) never asks for tools, so in the browser the tester can check the controls, chips, suggestion, dialog, permission step, refusals and error states, but a real round (Python output, approval card in Orbit) is proven only by route and unit tests. A seeded waiting reply can be used to check the reload state ("This answer didn't finish.").
+  - Item 6 (a slow round settled as timed out) relies on the engine's existing deadline handling with a fresh deadline per round request; there is no new slow-provider route test for a round.
+  - Python and folder activity shows only while the page is open; a reloaded Orbit reply doesn't show its saved `tool_log` yet (follow-up).
+  - The Orbit screen and the four chats each keep their own folder state in the page; connecting a folder in one shows in the other after a reload.
+- Rollback: revert the PR. Waiting or finished Python and folder replies stay as ordinary saved replies; older screens read their details (a waiting reply shows "This answer didn't finish.").
+- Next action and owner:
+  - Feature session: student-tester, then reviewer, then second-model review; then the updater opens the PR with `needs-human`.
+  - Noah's production checklist after merge (plan section 13): the CSV chart with Run again, and the folder read-then-write and sign-out rows. They use real allowance.
+  - Follow-ups: restore saved `tool_log` activity under Orbit replies on reload; load course data files into Python's `/data`.
+  - For `docs/CURRENT_STATE.md` after merge: "Orbit can run Python and use a folder on the student's computer when the student chooses them; one AI answers in tool rounds inside the $0.15."
+- Authorization still needed: Noah or Jake approval in Slack (paid calls, engine and cost-accounting change); second-model review (`docs/DECISIONS.md`, October 19).

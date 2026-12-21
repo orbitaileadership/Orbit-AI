@@ -34,8 +34,8 @@ import { loadPersonal, relevantMemories, parseRemember, personalPrompt, saveMemo
 import { toolLog, type Step } from "@/lib/folder/run";
 import type { ThinkingLevel } from "@/config/thinking";
 import { ORBIT_TOOLS } from "@/config/orbit";
-import { type PagesRead, type SearchState, type ToolFinishReason, type ToolNotice, type ToolTurnDetails } from "@/lib/orbit/details";
-import { checkCall, largestInput, readTurnSpend, SEARCH_MICROS, SEARCH_RESULT_TOKENS, summaryBoundMicros, ToolBudgetError, type TurnSpend } from "@/lib/orbit/tool-budget";
+import { type PagesRead, type SearchState, type ToolFinishReason, type ToolKind, type ToolNotice, type ToolTurnDetails, type WaitingName } from "@/lib/orbit/details";
+import { checkCall, largestInput, readTurnSpend, SEARCH_MICROS, TOOL_TURN_MAX_CALLS, SEARCH_RESULT_TOKENS, summaryBoundMicros, ToolBudgetError, type TurnSpend } from "@/lib/orbit/tool-budget";
 
 import type { ModelOption, ProviderId } from "@/config/models";
 
@@ -78,6 +78,11 @@ export type OrbitToolPolicy = Readonly<{
   // #146 PR 7b (review round 1): a course-only turn's scanned course files (no searchable text). Any whose pages aren't
   // sent this time is named to the AI as not read, and the reply gets the course_scan_unread notice.
   courseScans?: readonly Readonly<{ id: string; name: string }>[];
+  // #146 PR 8a: the route checked this tool round (app/api/orbit/route.ts toolRound): the student's own chat, the
+  // newest reply still waiting, and results for exactly the calls it asked for. An Orbit run without it is refused.
+  roundChecked?: true;
+  // #146 PR 8a: this chat has used the student's folder (saved Orbit details), so no memory is saved from it.
+  folderChat?: boolean;
 }>;
 export type ChatTurnPolicy = { readonly kind: "chat" } | OrbitToolPolicy;
 export const CHAT_POLICY: ChatTurnPolicy = Object.freeze({ kind: "chat" });
@@ -90,6 +95,12 @@ const uuidFrom = (seed: string) => {
 export const roundRequestId = (replyId: string, round: number) => uuidFrom(`orbit-tool-round:${replyId}:${round}`);
 /** The browser must send back exactly the calls the AI asked for: same IDs, names and arguments. */
 export const callHash = (call: Pick<ToolCall, "name" | "args">) => createHash("sha256").update(JSON.stringify([call.name, call.args ?? {}])).digest("hex");
+/**
+ * #146 PR 8a: a hash of tool rounds already checked (their text, calls and results, as parsed by parseSteps). A waiting
+ * Orbit reply saves it, so the next round's earlier steps must be exactly what the server already accepted.
+ */
+export const stepsHash = (steps: readonly Step[]) => createHash("sha256").update(JSON.stringify(steps.map((s) => [s.text,
+  s.calls.map((c) => [c.id, c.name, c.args ?? {}]), s.results.map((r) => [r.id, r.name, r.output, r.status])]))).digest("hex");
 
 export async function runChatTurn({ user, supabase, request, input, policy }: {
   user: AppUser["user"]; supabase: AppUser["supabase"]; request: Request; input: ChatTurnInput; policy: ChatTurnPolicy;
@@ -108,9 +119,9 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
   user: AppUser["user"]; supabase: AppUser["supabase"]; request: Request; input: ChatTurnInput; orbit: OrbitToolPolicy | null;
 }): Promise<Response> {
   const { body, startedAt, provider, homeProvider, model, retry, edit, folderName, run, content, attachmentIds } = input;
-  // Orbit offers the AI no tools since fix round 6 (the server runs the one search before the answer), so an Orbit turn
-  // never continues a tool run. Refused before any read, write or reservation (app/api/orbit/route.ts refuses it first).
-  if (orbit && run) return json({ error: "bad_request" }, 400);
+  // An Orbit tool round (#146 PR 8a) continues only after app/api/orbit/route.ts has checked it (roundChecked). Any
+  // other Orbit run is refused before any read, write or reservation.
+  if (orbit && run && !orbit.roundChecked) return json({ error: "bad_request" }, 400);
   // Orbit: one deadline for this whole request (search, summary and answer), leaving time to save and settle.
   const deadline = orbit ? AbortSignal.timeout(Math.max(1, orbit.deadline - Date.now())) : null;
   const orbitNotices: ToolNotice[] = [];
@@ -305,6 +316,8 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
   try { searchCall = run ? requestedSearch(run.steps) : null; }
   catch { return json({error:"bad_request",conversationId:conversation.id},400); }
   if (searchCall && (conversation.course_only || voice)) return json({error:"bad_request",conversationId:conversation.id},400);
+  // #146 PR 8a: Orbit never offers the AI a search tool, so a run never carries one (the route refuses it first).
+  if (orbit && searchCall) return json({error:"bad_request",conversationId:conversation.id},400);
   let wantsWeb = (body.web === true || Boolean(searchCall)) && !conversation.course_only;
   let currentSearch = false;
   let previousWeb: SavedSearch | null = null;
@@ -418,32 +431,58 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
   const pluginIds = FOLDER_ACCESS[provider] && Array.isArray(body.plugins) ? [...new Set(body.plugins.filter(isPluginId))] : [];
   const skillText = skillsPrompt(body.skills);
   const automaticSearch = live && Boolean(searchKey()) && !conversation.course_only && !voice && !currentSearch && !searchCall && !orbit; // Orbit: the server searches before the answer, only for "Search the web" (fix round 6)
-  let orbitInputCap = Infinity;
+  // #146 PR 8a: what the student chose in Orbit: Run Python and/or their folder. Never a search tool (the server searches
+  // once, before round 1) and never plugins (8b). A voice turn offers no tools (the route refuses voice with these).
+  const orbitChosen = orbit && !voice ? [...(codeOn ? CODE_TOOLS : []), ...(folderName ? FOLDER_TOOLS : [])] : [];
+  // The tool results already in this request; the rest of CONTEXT.toolInputTokens is the room a final answer must keep.
+  const priorRunTokens = run ? estimateTokens(JSON.stringify(run.steps)) : 0;
+  const toolHeadroom = Math.max(0, CONTEXT.toolInputTokens - priorRunTokens);
+  let orbitInputCap = Infinity, plainCap = Infinity, toolsWithheld = false;
   if (orbit && live) {
     // $0.15: the answer must fit what the turn has left (the search, if any, already counts). The request itself is
     // capped, so older messages are left out before it is refused.
     let spend: TurnSpend;
     try { spend = await turnSpend(); }
     catch { return json({ error: "reserve_failed", conversationId: conversation.id }, 503); }
+    // #146 PR 8a: the ninth call of a turn (a later tool round) says so, rather than "no room".
+    if (spend.calls >= TOOL_TURN_MAX_CALLS) return json({ error: "orbit_call_limit", conversationId: conversation.id }, 402);
     const ceiling = Math.min(model.contextTokens - model.maxOutputTokens, CONTEXT.maximumInputTokens);
-    orbitInputCap = largestInput(spend, model, orbitMaxOutput, ceiling);
+    orbitInputCap = plainCap = largestInput(spend, model, orbitMaxOutput, ceiling);
     if (orbitInputCap <= 0) return json({ error: "orbit_turn_budget", conversationId: conversation.id }, 402);
+    // #146 PR 8a (item 5): tools are offered only if this request AND a final answer after it fit. The request is
+    // capped to that (older messages go first); if nothing fits, no tools are offered (tools_withheld, below).
+    if (orbitChosen.length && stepsUsed < MAX_TOOL_STEPS) {
+      const toolCap = largestInput(spend, model, orbitMaxOutput, ceiling, toolHeadroom);
+      if (toolCap > 0) orbitInputCap = toolCap; else toolsWithheld = true;
+    }
   }
-  const offered = [...(automaticSearch ? SEARCH_TOOLS : []), ...(!orbit && codeOn ? CODE_TOOLS : []), ...(!orbit && folderName ? FOLDER_TOOLS : []), ...(!orbit ? pluginTools(pluginIds) : [])];
-  const tools = offered.length && stepsUsed < MAX_TOOL_STEPS && !voice ? offered : undefined;
-  const offeredToolSchemaTokens = tools ? estimateTokens(JSON.stringify(tools)) : 0;
-  const toolSafetyAllowanceTokens = tools ? 400 : 0;
-  const offeredToolAllowanceTokens = offeredToolSchemaTokens + toolSafetyAllowanceTokens;
-  const folderText = [
+  const offered = orbit ? (toolsWithheld ? [] : orbitChosen) : [...(automaticSearch ? SEARCH_TOOLS : []), ...(codeOn ? CODE_TOOLS : []), ...(folderName ? FOLDER_TOOLS : []), ...pluginTools(pluginIds)];
+  let tools = offered.length && stepsUsed < MAX_TOOL_STEPS && !voice ? offered : undefined;
+  const toolAllowance = () => (tools ? estimateTokens(JSON.stringify(tools)) + 400 : 0);
+  let offeredToolSchemaTokens = tools ? estimateTokens(JSON.stringify(tools)) : 0;
+  let toolSafetyAllowanceTokens = tools ? 400 : 0;
+  let offeredToolAllowanceTokens = offeredToolSchemaTokens + toolSafetyAllowanceTokens;
+  // The four chats (orbit null) keep exactly the same text. In Orbit the folder prompt goes only with the folder tools.
+  const folderTextFor = () => [
     (automaticSearch && tools) || searchCall ? SEARCH_PROMPT + (searchCall ? " The search for this question has already been attempted. Do not request another search; use its results or disclose its failure." : "") : "",
     codeOn && tools ? codePrompt(material.dataFiles) : "",
-    folderName && !voice ? folderPrompt(folderName, MAX_TOOL_STEPS - stepsUsed) : "",
+    folderName && !voice && (!orbit || tools) ? folderPrompt(folderName, MAX_TOOL_STEPS - stepsUsed) : "",
     pluginIds.length && tools ? pluginPrompt(pluginIds, Array.isArray(body.mentions) ? body.mentions.filter((m): m is PluginId => isPluginId(m) && pluginIds.includes(m)) : []) : "",
     skillText,
   ].filter(Boolean).join("\n\n");
+  let folderText = folderTextFor();
+  const WITHHELD_NOTE = "The student turned on Run Python or their folder, but there wasn't room within this question's limit to use tools, so none are available for this answer. Say so in one sentence, and answer as well as you can without them.";
+  const withholdTools = () => {
+    tools = undefined; toolsWithheld = true; orbitInputCap = plainCap; folderText = folderTextFor();
+    offeredToolSchemaTokens = 0; toolSafetyAllowanceTokens = 0; offeredToolAllowanceTokens = toolAllowance();
+  };
   const inputCeiling = Math.min(model.contextTokens - model.maxOutputTokens, CONTEXT.maximumInputTokens);
   const fixedFor = () => estimateTokens([systemPrompt(promptBase), activeStudyInstructions?.prompt, folderText, orbit?.systemNote].filter(Boolean).join("\n\n")) + imageCount * IMAGE_TOKENS + material.visualTokens + offeredToolAllowanceTokens;
   let fixedTokens = fixedFor();
+  // #146 PR 8a (item 5, step 3): if even the question, instructions and tool results so far don't fit with room for a
+  // final answer, no tools are offered (before any scanned pages are left out for room).
+  if (orbit && live && tools && fixedTokens + estimateTokens(question) + priorRunTokens > orbitInputCap) { withholdTools(); fixedTokens = fixedFor(); }
+  if (orbit && toolsWithheld && orbitChosen.length) { orbitNotices.push("tools_withheld"); promptBase.notes.push(WITHHELD_NOTE); fixedTokens = fixedFor(); }
   if (orbit && live && fixedTokens + estimateTokens(question) > orbitInputCap) {
     // #146 PR 7a (Noah's December 20 answer 2): too big for the question's $0.15 or the AI's context. Read fewer
     // scanned or picture pages, from the end, until the question and the pages fit; say which were read. Text passages
@@ -497,7 +536,8 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
     let summaryFits = true;
     if (orbit && live && apiKey) {
       // A summary that is due is skipped if it and the answer can't both fit in $0.15. Both are told.
-      try { checkCall(await turnSpend(), summaryBoundMicros(provider), reservationMicros(model, Math.min(contextTarget, orbitInputCap), orbitMaxOutput)); }
+      // With tools offered (#146 PR 8a), the room for a final answer after them is kept too.
+      try { checkCall(await turnSpend(), summaryBoundMicros(provider), reservationMicros(model, Math.min(contextTarget, orbitInputCap), orbitMaxOutput) + (tools ? reservationMicros(model, Math.min(contextTarget, orbitInputCap) + toolHeadroom, orbitMaxOutput) : 0)); }
       catch (error) {
         if (!(error instanceof ToolBudgetError) || error.code === "orbit_budget_unreadable") return json({ error: "reserve_failed", conversationId: conversation.id }, 503);
         summaryFits = false; orbitNotices.push("summary_skipped");
@@ -630,9 +670,12 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
   const pagesRead: PagesRead[] = fileTurn && PDF_INPUT[provider] ? material.visualPages.filter((v) => v.skipped.length).map((v) => ({ file: v.fileName.slice(0, 200), read: v.pages, skipped: v.skipped })) : [];
   // An image left out (above) is said too: the pages note covers PDF pages only.
   if (orbit && fileTurn && ((material.partial && !pagesRead.length) || imagesLeftOut.length)) orbitNotices.push("files_partial");
+  // #146 PR 8a: what the student chose for this turn (search, Python, folder). The folder kind marks a folder chat.
+  const orbitKinds: ToolKind[] = [...(searchCall || wantsWeb || web ? ["web_search" as const] : []), ...(orbitChosen.length && codeOn ? ["run_python" as const] : []), ...(orbitChosen.length && folderName ? ["folder" as const] : [])];
   const orbitDetails = (status: ToolTurnDetails["status"], waiting: ToolCall[] = [], finishReason?: ToolFinishReason): ToolTurnDetails => ({
-    version: ORBIT_TOOLS.version, modelId: model.id, provider: model.provider, demo: !live, tools: tools || searchCall || wantsWeb || web ? ["web_search"] : [],
-    status, rounds: waiting.length ? round : round - 1, waiting: waiting.map((c) => ({ id: c.id, name: "web_search" as const, argsHash: callHash(c) })),
+    version: ORBIT_TOOLS.version, modelId: model.id, provider: model.provider, demo: !live, tools: orbitKinds,
+    status, rounds: waiting.length ? round : round - 1, waiting: waiting.map((c) => ({ id: c.id, name: c.name as WaitingName, argsHash: callHash(c) })),
+    ...(waiting.length ? { steps: stepsHash(run?.steps ?? []) } : {}),
     notices: [...new Set<ToolNotice>([...orbitNotices, ...(toolContextCompacted ? ["results_shortened" as const] : [])])], ...(searchState ? { search: searchState } : {}),
     ...(finishReason ? { finishReason } : {}), ...(pagesRead.length ? { pagesRead } : {}),
   });
@@ -689,7 +732,8 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
             if (!clientGone) shown = text;
             send({ t: "delta", v });
           }
-          if (ev.toolCall && tools && calls.length < MAX_CALLS_PER_STEP) calls.push(ev.toolCall);
+          // Orbit keeps only calls to the tools it offered (#146 PR 8a); the four chats are unchanged.
+          if (ev.toolCall && tools && calls.length < MAX_CALLS_PER_STEP && (!orbit || tools.some((t) => t.name === ev.toolCall!.name))) calls.push(ev.toolCall);
           if (ev.usage) usage = ev.usage;
           if(ev.finish) finish=ev.finish;
           // If the student stopped, keep reading (server-side) so the provider reports real usage and we charge
@@ -737,7 +781,8 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
         await supabase.from("conversations").update({ quiz_state: quizState }).eq("id", conversation.id);
       }
       let remembered: Memory[] = [];
-      if (personal.profile?.memory_enabled && (!orbit || live) && remember.saved.length && status==="complete" && finish!=="blocked") {
+      // #146 PR 8a: Orbit saves no memory automatically from a chat that has used the student's folder (this turn or before).
+      if (personal.profile?.memory_enabled && (!orbit || live) && !(orbit && (folderName || orbit.folderChat)) && remember.saved.length && status==="complete" && finish!=="blocked") {
         remembered = await saveMemories(supabase, user.id, conversation.id, personal.memories, remember.saved);
       }
       // File activity shown under the reply (needs migration 0004; skipped quietly if it hasn't been run).
