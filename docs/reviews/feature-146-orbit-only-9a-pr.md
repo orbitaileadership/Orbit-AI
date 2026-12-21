@@ -12,6 +12,7 @@ In Orbit, a student can open **Tools → Create image**, describe a picture and 
   - A description over 4,000 characters (`ORBIT_IMAGES.maxPrompt` in `config/orbit.ts`) is refused with `too_long` before anything is reserved or saved, never cut. The box keeps the text and the screen says "Keep the description to 4,000 characters or fewer."
   - Two save codes, each with true wording: `save_failed` means the chat or description couldn't be saved before the image was made (the reservation is released, nothing made or charged: "Your description couldn't be saved, so no image was made. Try again."). `image_not_saved` means the image was made and charged but couldn't be stored or added to the chat ("The image was made but couldn't be saved to this chat.").
   - New chat reservation (fix after the second-model review): a new chat isn't saved until after the reservation, and the ledger's reserve function refuses a chat id the student doesn't own yet. So a new chat's reservation no longer names the chat (an existing chat's still does), and the chat id is recorded in the ledger row's metadata when it's settled. Without this every live image in a new Orbit chat would have failed with `reserve_failed`. Checked against the real reserve function on the local database (see below).
+  - **Cost-accounting trade-off (please confirm):** for images in a new chat, `ledger.conversation_id` stays empty, so they're left out of the admin report's per-chat spend (`conversation_spend` in migration `0020`). They're still counted per student, per model and in totals, budget limits don't use `conversation_id`, and the chat id is kept in the ledger row's metadata. Images in an existing chat keep `conversation_id` as before. The other option, saving the chat before reserving as the four chats do, would leave a chat behind when the allowance refuses the image.
 - `config/orbit.ts`: new `ORBIT_IMAGES` (`provider: "openai"`, `maxPrompt: 4000`). No existing key, price or limit changed.
 
 **Chat history and reload**
@@ -43,7 +44,11 @@ Local only, synthetic accounts and data, `LIVE_MODELS` off. No live or paid call
 
 ## Reviewer verdict
 
-Round 2: PASS with HUMAN REVIEW REQUIRED (`docs/reviews/feature-146-orbit-only-9a.md`). The second-model review then found the new-chat reservation defect above; the fix needs the reviewer's re-check.
+Review file: `docs/reviews/feature-146-orbit-only-9a.md`.
+- Round 2: PASS with HUMAN REVIEW REQUIRED.
+- Second-model review: found the new-chat reservation defect above. Fixed in `e60c801`; the second model re-checked `e60c801` and passed it.
+- Round 3 (on `e60c801`): code accepted, CHANGES_REQUESTED on the docs only (this description and the handoff). HUMAN REVIEW REQUIRED still applies.
+- Round 4 (docs re-check): pending.
 
 ## HUMAN REVIEW REQUIRED
 
@@ -52,13 +57,12 @@ This PR adds a paid provider call to Orbit. Please check:
 - `config/orbit.ts` (`ORBIT_IMAGES`)
 - `app/api/orbit/route.ts` and `lib/chat/turn.ts` (what later answers see)
 
-A **second-model review** is needed before merge (paid-call change, `docs/DECISIONS.md`). No migration, no change to `lib/billing`, `config/economics.ts`, `lib/auth` or prices.
+The **second-model review** required for paid-call changes (`docs/DECISIONS.md`) is done: it found the new-chat reservation defect, `e60c801` fixed it, and the re-check passed. No migration, no change to `lib/billing`, `config/economics.ts`, `lib/auth` or prices.
 
 ## Not verified yet
 
-- The reviewer's re-check of the new-chat reservation fix.
-- A real image from Orbit (live tests aren't allowed on #146). Noah's production check after merge: "Create an image: an image appears, and stays after a reload."
-- Next: reviewer re-check, then `needs-human` and Slack approval. Voice (dictation, read aloud, voice conversation) follows in PR 9b.
+- A real image from Orbit, and a real reserve and settle against a shared Supabase: not verifiable here, because live model tests aren't allowed on #146. The reserve function was checked only on the local database. Noah's production check after merge: "Create an image: an image appears, and stays after a reload."
+- Next: reviewer round 4 on these docs, then the PR gets `needs-human` and waits for Noah or Jake to approve in Slack. Voice (dictation, read aloud, voice conversation) follows in PR 9b.
 
 ## Rollback
 
