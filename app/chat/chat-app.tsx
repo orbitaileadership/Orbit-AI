@@ -66,6 +66,7 @@ import { codeSupported, resultForModel, runPython, type RunFile, type RunResult 
 import { DATA_FILE, isCodeTool } from "@/lib/code/tools";
 import { INLINE_INDEX_BYTES } from "@/config/files";
 import type { Step, StepResult, ToolLogEntry } from "@/lib/folder/run";
+import { readTurn, SEARCH_STEP_DETAIL, searchStepResult } from "@/lib/chat/tool-loop";
 import type { ToolCall } from "@/lib/providers/types";
 
 // Chats, projects and usage live in Supabase (see app/api/*). Each AI app has its own chats and projects.
@@ -980,20 +981,9 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
           return;
         }
         streamStarted = true;
-        let toolTurn: { replyId: string; text: string; calls: ToolCall[] } | null = null;
-        const reader = res.body.getReader();
-        const decoder = new TextDecoder();
-        let buf = "";
-        for (;;) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          buf += decoder.decode(value, { stream: true });
-          let nl: number;
-          while ((nl = buf.indexOf("\n")) >= 0) {
-            const line = buf.slice(0, nl);
-            buf = buf.slice(nl + 1);
-            if (!line.trim()) continue;
-            const ev = JSON.parse(line);
+        // The response is read by the shared loop helper (lib/chat/tool-loop.ts); a tool_calls event ends the round.
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- server events are checked field by field below
+        const toolTurn = await readTurn(res.body, (ev: any) => {
             if (ev.t === "meta") {
               accepted = true;
               if (ev.webSkipped === true) patchReply((m) => ({ ...m, webSkipped: true }));
@@ -1020,10 +1010,8 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
                 setSettings((prev) => ({ ...prev, [cid]: { ...(prev[cid] ?? chatSettings), quiz: ev.quiz } }));
               }
             }
-            else if (ev.t === "tool_calls") toolTurn = { replyId: ev.replyId, text: ev.text ?? "", calls: ev.calls ?? [] };
             else if (ev.t === "error") patchReply((m) => ({ ...m, status: "error", error: errorText(ev.code, label, theme.appName), ...failedPlan() }));
-          }
-        }
+        });
         if (!toolTurn) break;
         if (!link && toolTurn.calls.some((c) => isFolderTool(c.name))) {
           patchReply((m) => ({ ...m, status: "partial" }));
@@ -1132,8 +1120,8 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
       }
       if (c.name === "web_search") {
         // The next authenticated chat round performs the search and replaces this placeholder.
-        setAct({status:"ok",detail:"Request sent; the server will supply search results."});
-        results.push({id:c.id,name:c.name,output:"Search requested. Await server-provided results.",status:"ok"});
+        setAct({ status: "ok", detail: SEARCH_STEP_DETAIL });
+        results.push(searchStepResult(c));
         continue;
       }
       if (isCodeTool(c.name)) {

@@ -44,9 +44,13 @@ function visibleArea(from: HTMLElement) {
   return { top, bottom };
 }
 
+/** What the Search the web item says under its name. */
+export const SEARCH_HINT_OFF = "Search first and show sources";
+export const SEARCH_HINT_ON = "On: every question in this chat searches first";
+
 /**
- * Orbit's one Tools button. It holds only what Orbit does today: add files, removing the chosen course, and thinking level.
- * Later #146 PRs add search, images, Python and the rest when they work in Orbit.
+ * Orbit's one Tools button. It holds only what Orbit does: add files, Search the web (#146 PR 6), removing the chosen
+ * course, and thinking level. Later #146 PRs add images, Python and the rest when they work in Orbit.
  */
 export function OrbitTools(p: {
   onAddFiles: () => void;
@@ -56,6 +60,8 @@ export function OrbitTools(p: {
   onClearCourse?: () => void; // omitted when the course can't change (a saved chat keeps its course)
   thinking: OrbitThinking;
   onThinking: (value: OrbitThinking) => void;
+  search?: boolean; // "Search the web": on means every question in this chat searches first, until turned off
+  onSearch?: (on: boolean) => void;
   disabled?: boolean;
   defaultOpen?: boolean; // tests render the open menu without a browser
 }) {
@@ -137,6 +143,18 @@ export function OrbitTools(p: {
             </span>
           </button>
 
+          {p.onSearch && (
+            <button type="button" role="menuitemcheckbox" aria-checked={Boolean(p.search)} data-tools-item className={item}
+              onClick={() => p.onSearch!(!p.search)}>
+              <span className={icon}><GlobeIcon /></span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-medium text-ink">Search the web</span>
+                <span className="block text-xs text-ink-muted">{p.search ? SEARCH_HINT_ON : SEARCH_HINT_OFF}</span>
+              </span>
+              {p.search && <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden className="shrink-0 text-brand"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>}
+            </button>
+          )}
+
           {/* The course name is already shown in the course line above the message box, so the menu only offers to clear it. */}
           {p.course && p.onClearCourse && (
             <button type="button" role="menuitem" data-tools-item className={item} aria-label={`Remove course ${p.course.name}`}
@@ -169,6 +187,15 @@ function BookIcon() {
   return (
     <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden>
       <path d="M8 4c-1.5-1-3.5-1.3-5.5-1v9.5c2-.3 4 0 5.5 1 1.5-1 3.5-1.3 5.5-1V3c-2-.3-4 0-5.5 1zm0 0v9.5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+export function GlobeIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden>
+      <circle cx="8" cy="8" r="5.8" fill="none" stroke="currentColor" strokeWidth="1.3" />
+      <path d="M2.2 8h11.6M8 2.2c1.7 1.6 2.5 3.5 2.5 5.8S9.7 12.2 8 13.8C6.3 12.2 5.5 10.3 5.5 8S6.3 3.8 8 2.2z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
     </svg>
   );
 }
