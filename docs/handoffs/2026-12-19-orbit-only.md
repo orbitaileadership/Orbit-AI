@@ -199,7 +199,7 @@ PR 1, run locally on December 19, 2026:
 ## PR 4b
 
 - Date / owner: December 21, 2026 / Noah (feature session builds it)
-- Status: rounds 1–3 tested and reviewed. Tester round 3 (`cccbc91`): R2-1 and R2-2 fixed, one pre-existing bug (R3-1) left for #145. Reviewer round 3 (`f1be23a`): CHANGES_REQUESTED on docs only (the PR description's first line used a GitHub closing keyword in front of #145, which stays open); fixed, PR description finished, and origin/main `b14eb5a` (#145 PR 4) merged in. Awaiting the reviewer's diff check. Not pushed. Commit `f1be23a`'s message contains a closing keyword before #145 and the repository squashes with commit messages as the body, so the merge must set its own squash body (`gh pr merge --auto --squash --body-file ...`)
+- Status: rounds 1–3 tested and reviewed. Tester round 3 (`543e928`, testing `0bdef34`): R2-1 and R2-2 fixed, one pre-existing bug (R3-1) left for #145. Reviewer round 3 (`ef80e8e`): CHANGES_REQUESTED on docs only (the PR description's first line used a GitHub closing keyword in front of #145, which stays open); fixed, PR description finished, and origin/main `b14eb5a` (#145 PR 4) merged in. Reviewer round 4 (`76098b4`): PASS. PR opened with auto-merge (squash); no commit message, PR description or handoff uses a closing keyword
 - Task and acceptance criteria: issue #146, PR 4b (plugins, settings and dialogs; split decision of December 20). Checklist: [PR 4b](../reviews/feature-146-orbit-only-4b.md)
 - Repository / branch: `feature/146-orbit-only-4b` from main `13efd4d`. Find it with `gh pr list --head feature/146-orbit-only-4b --state all`
 - What changed and why:

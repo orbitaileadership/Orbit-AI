@@ -210,11 +210,11 @@ Suggestion (not blocking): after merging origin/main (`d2607f7`), confirm `butto
 
 **Human review:** none required for this round's diff.
 
-### Round 3 — 2026-12-21 — `cccbc91` (tester report `f66c03e`) — CHANGES_REQUESTED
+### Round 3 — 2026-12-21 — `cccbc91` (tester report `543e928`) — CHANGES_REQUESTED
 
-Round 3 diff: `git diff 58bea0e..cccbc91` (the two focus fixes, their tests, the handoff and PR description). Full diff: `git diff origin/main...HEAD`, 18 files, merge base `d2607f7`. origin/main is now `b14eb5a` (#145 PR 4); the only file both sides change is `docs/STUDENT_FEATURE_AUDIT.md`, and `git merge-tree --write-tree HEAD origin/main` merges with no conflict.
+Round 3 diff: `git diff 594b005..cccbc91` (the two focus fixes, their tests, the handoff and PR description). Full diff: `git diff origin/main...HEAD`, 18 files, merge base `d2607f7`. origin/main is now `b14eb5a` (#145 PR 4); the only file both sides change is `docs/STUDENT_FEATURE_AUDIT.md`, and `git merge-tree --write-tree HEAD origin/main` merges with no conflict.
 
-**Checks re-run by the reviewer** (`safe-env.sh`, `LIVE_MODELS=off`, at `f66c03e`, code identical to `cccbc91`):
+**Checks re-run by the reviewer** (`safe-env.sh`, `LIVE_MODELS=off`, at `543e928`, code identical to `cccbc91`):
 - `npm run lint`: exit 0.
 - `npm run typecheck`: exit 0.
 - `npm test`: 174 files passed; 1,745 passed, 5 expected failures (`grep -rn "it\.fails"` finds 5, same as main).

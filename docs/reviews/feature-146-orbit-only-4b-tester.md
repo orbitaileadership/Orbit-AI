@@ -297,7 +297,7 @@ The dev server on port 3047 is stopped. The servers on 3003 and 3044 were not to
 
 1 bug found. It is minor, it was there before this PR, and it is already deferred to #145. Both round 2 bugs (R2-1 and R2-2) are fixed. Everything else on the round 3 list passes.
 
-- **Commit tested:** `cccbc91` in `/home/user/Orbit-AI-4b`. It includes the merge `58bea0e` of origin/main `d2607f7` (PR 3).
+- **Commit tested:** `cccbc91` in `/home/user/Orbit-AI-4b`. It includes the merge `594b005` of origin/main `d2607f7` (PR 3).
   - origin/main has since moved to `b14eb5a` (#145 PR 4), which is not merged into this branch yet.
   - `git diff origin/main...HEAD` lists the same 18 files as before. None of them is `app/chat/chat-app.tsx` or `components/orbit-chat.tsx`.
 - **Server:** port 3047, started through `safe-env.sh`, against local Supabase, with `LIVE_MODELS=off`. It is stopped now.
