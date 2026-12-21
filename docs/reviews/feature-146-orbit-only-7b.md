@@ -153,6 +153,7 @@ Before merge, Noah checks in production (plan section 13): in a course, a questi
 |---|---|---|---|---|
 | 2026-12-21 | (round 0, base `25fa649`) | Checklist written | None yet. #143 open, so plain-path `[S#]` and `lib/orbit/direct-context.ts` stay out. Decisions D1–D8 open for the feature session | None (no code yet) |
 | 2026-12-21 | `e3fd904` (build `8415353`, tester `e3fd904`) | CHANGES_REQUESTED | 2 major (scanned course file chosen for but never sent; chat that left its course can't send), 1 major-adjacent (partial-reading notices never shown on course-only turns without attachments), 2 minor (stale AI on course line; quiz chat chip). Details in Round 1 below | lint pass, typecheck pass, test FAIL (2 failing of 2,436: the tester's two cases), build pass |
+| 2026-12-21 | `6c8a512` (fixes `21b3596`, tester `29f5e56`, fixes `6c8a512`) | PASS, conditional (concurrent tester retest of bug 5; item 21 before the PR is marked ready). HUMAN REVIEW REQUIRED stands | None blocking. All 5 round 1 items met; the scan-AI addition accepted; bug 5 fixed in code. Suggestions and two stale handoff lines in Round 2 below | lint pass, typecheck pass, test pass (209 files, 2,452 tests), build pass |
 
 ### Round 1 — December 21, 2026, commit `e3fd904`
 
@@ -237,5 +238,113 @@ Every file is in scope: `app/api/orbit/route.ts`, `components/orbit-chat.tsx`, `
 Whatever the next verdict, this PR is `needs-human`:
 - `app/api/orbit/route.ts` (paid-call routing for course-only turns, which AI reads course files, course ownership) — **HUMAN REVIEW REQUIRED**
 - `lib/chat/turn.ts` (shared billable engine; D5 line, and problem 3's change) — **HUMAN REVIEW REQUIRED**
+- `lib/chat/context.ts` (shared prompt, also used by the four chats) — **HUMAN REVIEW REQUIRED**
+- Plus the second-model review of the paid-call routing (item 21) before the PR is marked ready.
+
+### Round 2 — December 21, 2026, commit `6c8a512`
+
+**Verdict: PASS, conditional** on (a) the concurrent student retest at `6c8a512` confirming bug 5 is fixed in the browser with no new open bug, and (b) checklist item 21 (second-model review of the paid-call routing) recorded in this file before the PR is marked ready. **HUMAN REVIEW REQUIRED stands** (end of this round); this PR ends with `needs-human`, never auto-merge.
+
+`git fetch origin`: `origin/main` is still `25fa649`; it has not moved. Diff `origin/main...HEAD`: 16 files, +1,544 / −53. Since round 1 (`43c98df..HEAD`): 12 files, +418 / −59.
+
+#### Checks I ran (through `safe-env.sh`: LIVE_MODELS off, no provider keys, no dev server started, no paid calls)
+
+- `npm run lint`: pass (exit 0).
+- `npm run typecheck`: pass (exit 0).
+- `npm test`: pass (exit 0). 209 files passed; 2,452 tests passed, 0 failing. Includes the tester's round 1 cases and the round 2 case ("tester round 2: a follow-up about a scanned course file…"), all passing.
+- `npm run build`: pass (exit 0).
+
+#### Scope
+
+Still in scope. New since round 1: `lib/chat/material.ts` (follow-up rule moved to exported `isFollowUp`/`referencedFiles`), `lib/chat/material-follow-up.test.ts` (new test), `lib/orbit/details.ts` (one additive notice). No harnesses, screenshots, scripts, logs, temporary configs or new dependencies. `git diff origin/main...HEAD -- lib/orbit/direct-context.ts lib/orbit/direct.ts lib/orbit/voting.ts lib/orbit/call.ts app/api/chat app/chat components/tools-menu.tsx app/api/images supabase config lib/billing lib/auth proxy.ts app/login app/signup` is empty. Modified (not added) files are only app code and docs; no test file from `main` is edited. No `console.` or `trackEvent(` added. No GitHub closing keyword in the docs or commit messages.
+
+#### Round 1 items
+
+1. **Scanned course file chose the AI but wasn't sent — met.** `app/api/orbit/route.ts` `choiceFiles` counts a `needs_ocr` course file only when `referencedFiles` (the same resolution `gatherMaterial` uses for the pages it sends) points to it; preview and POST share it. When a scan's pages aren't sent, `lib/chat/turn.ts:461-468` (Orbit policy only, via `courseScans`) names it to the AI and adds `course_scan_unread`. Evidence: "review round 1" (i)–(iii) route tests (unnamed → `xai` with note and notice, also after GET; named with page → `anthropic`, `[S1] synthetic-syllabus-scan.pdf, p. 1`, page document sent, no notice; Claude off → `openai`; both off → 503 with `expectNothingDone`); the tester's round 1 case passes with only its AI line changed to `xai`, as round 1 allowed.
+2. **Chat that left its course couldn't send — met.** `courseOnlyOffered` now means "this send says courseOnly" (every non-quiz send); the route's owner-scoped update (`route.ts:173-174`) saves it off before the plain turn. `components/orbit-course-only-tester.test.tsx` passes unedited; route test "problem 2" (plain `legacy` path, `course_only` false, no provider call, GET off). Tester round 2 confirmed in the browser.
+3. **Partial-reading notices on course-only turns — met.** `turn.ts:623` `fileTurn` adds `orbit && conversation.course_only`; the four chats have `orbit` unset. Route tests: 25 MB course PDF → `files_partial` saved, streamed and returned by GET; a fully read turn has no notice. Tester confirmed in the browser.
+4. **Stale AI on the course line — met.** `currentPreview` keys the stored preview to the query it answered; until the new one answers the line shows `COURSE_LINE_TEXT`. Component test in `components/orbit-course-only.test.tsx`; tester round 2 with a 2.5 s delayed preview.
+5. **Quiz chat chip — met.** GET returns `courseOnly: false` for a quiz chat and the screen ignores it there; route test "problem 5"; tester confirmed.
+
+#### The addition: the course line also names the scan AI — accepted
+
+The preview has no question, so naming only the unnamed-question AI would hide that a named scan goes to a pricier AI. `filesPreview` returns `scans: { ai }` (computed with the same `toolModel` over the files plus the scans), and `courseOnlyPrivacyText` adds "A scanned file you ask about by name goes to <AI> (<company>)." only when it differs, or "No AI can read scanned course files right now." when none can. Truthful, short, token classes unchanged, covered by the preview tests in "D4" and the component test. The new notice `course_scan_unread` is an additive `TOOL_NOTICES` entry; older records still parse (`isToolDetails` checks membership only for present notices).
+
+#### Tester round 2 bug 5 fix — met in code (browser retest running concurrently)
+
+- `route.ts:621-627`: only when the course has a scan, the chat exists and the question is a follow-up, `lastQuestion` reads the newest user message (RLS client, after the chat was owner-checked at `:582` with `user_id`). It runs before the lease (`claim_orbit_turn`), any insert and any reservation, so its new 500 `load_failed` leaves nothing saved, claimed or charged. The current message isn't inserted yet, so "newest user message" equals the engine's `rows.filter(user).at(-2)`.
+- Route tests: "and page 2?" after naming the scan → `anthropic`, `[S1] … p. 2`, no notice, no `pagesRead`; same with no page reader → 503 and `expectNothingDone`; a follow-up to a question that named no scan → `xai` with `course_scan_unread`. The tester's round 2 case passes unedited.
+- `turn.ts:626`: `pagesRead` only when `PDF_INPUT[provider]`. `pagesRead` is used only in `orbitDetails` (Orbit), so the four chats are unaffected. With a non-page-reading AI `gatherMaterial` sets `partial = true` (`material.ts:210-223`), so another unread file still gets `files_partial`; a course scan gets `course_scan_unread`. Both notices together are consistent, not contradictory.
+
+#### `lib/chat/material.ts` refactor — behaviour unchanged
+
+Old: `named = directNamed.length ? directNamed : followUp ? namedFiles(referenceQuestion, ready) : []`, with `referenceQuestion` = previous question only when it exists. New `referencedFiles`: direct names if any; else, for a follow-up with a previous question, the previous question's names; else the (empty) direct result. The one differing branch (follow-up, no previous question) gave `namedFiles(question)` = the empty direct result before too. `isFollowUp` is the same regex on `trim()`. `referenceQuestion`/`pages` lines unchanged. Every existing `lib/chat/*.test.ts` and `app/api/chat/*.test.ts` passes unedited.
+
+#### Paid-call safety
+
+- No new paid call: `route.ts` adds DB reads only (`lastQuestion`); the answer is still the one `runChatTurn` call with reserve → call → reconcile and `parentRequestId` (round 0 test at `:348` still passes).
+- Every refusal and the new 500 return before `claim_orbit_turn`, any write or reservation. The 503 (`orbit_files_unavailable`/`orbit_tool_unavailable`) returns before the lease, with no provider call and nothing saved (three tests use `expectNothingDone`).
+- No silent substitution: the AI is chosen once before any paid call; Continue keeps its AI; a scan asked about with no page reader → 503, not a cheaper AI.
+- Cost: a scanned course file now picks Claude only when referenced, which lowers cost from round 1's "every question in a course with a scan goes to Claude". The PR description states the remaining Claude-for-every-question case (a text PDF with a picture page, 7a's rule).
+
+#### Truthful notices
+
+"A scanned course file wasn't read for this question. Ask about it by name to read it." appears only when a scanned course file's pages weren't sent (`unreadScans` computed from `material.visualPages` after the $0.15 page cut, so a named scan cut to zero pages is noticed too). "Ask about fewer pages" no longer appears for an AI that can't read pages. Partial notices persist in `orbit_details` and show after reload.
+
+#### PR description and handoff accuracy
+
+PR description: says `Part of #146`, states the cost effect (including the picture-page and named-scan cases), lists the HUMAN REVIEW REQUIRED files (including `lib/chat/material.ts`), test counts match my run (209 files, 2,452 tests; `course-only-route.test.ts` 36 with the `it.each`). Accurate. Two stale handoff lines (minor, fix with the next handoff update, not blocking):
+- `docs/handoffs/2026-12-19-orbit-only.md`, "Relevant files": `course-only-route.test.ts (32, …)` is now 36, and `lib/chat/material-follow-up.test.ts` isn't listed.
+- Same file, "Not yet verified": still lists "browser checks at 375×812 and 1280×800 (student-tester)" and "the D6 deadline question"; the tester has done both (rounds 1 and 2). Replace with what is still unverified (round 2 retest result, live answers, the "No AI can read scanned course files" line in the browser).
+
+#### Suggestions (not blocking)
+
+- `app/api/orbit/route.ts:465-469` `lastQuestion` reads the newest user row without the engine's filters (`kind === "text"`, `status !== "error"`, non-empty, `lib/chat/turn.ts:241-243`). They agree in normal use (user rows are text, and the current message isn't saved yet); if they ever differ, the result stays truthful (the unread-scan notice or `files_partial`), but adding `.eq("kind","text")` would keep them aligned.
+- No route test for the new `lastQuestion` 500 (`load_failed`, nothing saved or charged). The path mirrors the other `load_failed` returns before the lease; one test would pin it.
+- Round 1's suggestions are done (cross-reference comment at `materialFor`; picture-page cost in the PR description and handoff; D6 result and the "Final exam" keyword match recorded).
+
+#### Checklist status
+
+| Item | Status | Evidence |
+|---|---|---|
+| 1 Offered where it makes sense | Met | `courseOnlyListed`; quiz chat reads off (GET, screen); tester round 2 |
+| 2 Exclusive with search | Met | Unchanged since round 1; tester round 2 both orders |
+| 3 Saved with the chat | Met | Route test "problem 2"; tester's component test unedited; tester round 2 in the browser |
+| 4 One AI, adaptive on/off | Met | Unchanged; `it.each(["off","on"])` and follow-up/Continue tests pass |
+| 5 Refused before anything saved/charged | Met | Round 0 refusal tests pass; new 500 and 503 paths before the lease (code read; 503 tested) |
+| 6 Ownership | Met | Unchanged; `lastQuestion` runs after the owner check, on the RLS client; tester round 2 with B's IDs |
+| 7 Right AI named before sending | Met | Problems 1 and 4 fixed; preview and POST share `choiceFiles`; scans AI on the line; follow-up uses the shared rule |
+| 8 Says so when not covered; D5 | Met in code, live answer unverified | Unchanged since round 1 |
+| 9 Truthful `[S#]` | Met | Named scan page cited `[S1] … p. 1`/`p. 2` in tests and in the browser (round 2) |
+| 10 Honest about partial reading | Met | Problem 3 fixed; `course_scan_unread`; no wrong "fewer pages" note |
+| 11 Reserve → call → reconcile | Met | No new paid call; round 0 reserve/settle test passes |
+| 12 Stop, failure, incomplete | Met | Unchanged; tester round 2 re-ran errors, offline, Stop, timeout |
+| 13 Plain, files, quiz unchanged | Met | Excluded paths empty; `material.ts` refactor behaviour-identical; no `main` test edited; all pass |
+| 14 No student content in logs | Met | No `console.`/`trackEvent(` added; error bodies carry codes only |
+| 15 Phone and desktop | Met | Tester round 2: contrast 9.29/9.98, no sideways scroll, 44px ×, longer line wraps on phone |
+| 16 Tests | Met | 36 route cases, 15 component cases, 3 follow-up cases; the `lastQuestion` 500 untested (suggestion) |
+| 17 Scope and size | Met | See Scope |
+| 18 No migration, payments off, config | Met | `supabase/`, `config/` not in the diff |
+| 19 Checks pass | Met | All four pass (above) |
+| 20 Tester report, no open bugs | **Pending** | Bug 5 fixed in code and by its test; browser retest at `6c8a512` running concurrently |
+| 21 Second-model review | **Not done yet** | Required before the PR is marked ready; record it here |
+| 22 Docs | Met, two stale handoff lines | `docs/ORBIT_MODE.md` and PR description accurate; see "PR description and handoff accuracy" |
+
+#### Safeguards
+
+- Server-side secrets: met. No student content in logs: met.
+- Ownership and RLS: met (owner filters on every new query; `lastQuestion` after the owner check).
+- Reserve → call → reconcile: met; no new paid call; every refusal, the new 500 and the 503 come before the lease and any charge.
+- No silent model substitution: met.
+- No silent drops: met (`web` refused; unread scan and partial reading said to the AI and the student).
+- Truthful disclosures: met (the line names the AI that reads what is sent, plus the scan AI).
+- Payments disabled; config in `config/`: met. `lib/orbit/direct-context.ts` untouched while #143 is open: met.
+
+#### HUMAN REVIEW REQUIRED
+
+This PASS does not replace human review. This PR is `needs-human`:
+- `app/api/orbit/route.ts` (paid-call routing for course-only turns, which AI reads course files including named scans and follow-ups, course ownership, GET and preview) — **HUMAN REVIEW REQUIRED**
+- `lib/chat/turn.ts` (shared billable engine: D5 line; Orbit-only unread-scan note and notice, course-only partial notices, `pagesRead` only for page readers) — **HUMAN REVIEW REQUIRED**
+- `lib/chat/material.ts` (shared material code used by the four chats; follow-up rule exported, behaviour unchanged) — **HUMAN REVIEW REQUIRED**
 - `lib/chat/context.ts` (shared prompt, also used by the four chats) — **HUMAN REVIEW REQUIRED**
 - Plus the second-model review of the paid-call routing (item 21) before the PR is marked ready.
