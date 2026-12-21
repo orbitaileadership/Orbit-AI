@@ -17,7 +17,7 @@ import { dbError, isUuid, json, type requireAppUser } from "@/lib/api";
 import { youtubeLinks } from "@/lib/connectors/youtube";
 import { isProviderDisabled, overRateLimit, reserve, settle } from "@/lib/billing/budget";
 import { buildEconomicContext, economicInputBudget, costMicros, estimateTokens, maxOutputFor, reservationMicros, STUDY_MODES, systemPrompt, type StudyMode } from "@/lib/chat/context";
-import { citedSources, gatherMaterial, grounding, IMAGE_TOKENS, imagesLeftOutNote, loadImages, MAX_IMAGES, PAGE_TOKENS, stripInventedCitations, type Source } from "@/lib/chat/material";
+import { citedSources, FOLLOW_UP_LOOKBACK, gatherMaterial, grounding, IMAGE_TOKENS, imagesLeftOutNote, loadImages, MAX_IMAGES, PAGE_TOKENS, stripInventedCitations, type Source } from "@/lib/chat/material";
 import { SUMMARY_TOKENS, updateSummary } from "@/lib/chat/summary";
 import { SEARCH_TOOLS, SEARCH_PROMPT, requestedSearch } from "@/lib/search/tools";
 import { WEB_SEARCH } from "@/config/search";
@@ -75,6 +75,9 @@ export type OrbitToolPolicy = Readonly<{
   afterStream: () => Promise<void>; // gives back the student's Orbit lease once the reply is saved and settled
   systemNote?: string; // an instruction for the AI in the system prompt, never saved (Continue, review round 2)
   title?: string; // #146 PR 7a: a new chat's title when the question is empty (files only): the first file's name
+  // #146 PR 7b (review round 1): a course-only turn's scanned course files (no searchable text). Any whose pages aren't
+  // sent this time is named to the AI as not read, and the reply gets the course_scan_unread notice.
+  courseScans?: readonly Readonly<{ id: string; name: string }>[];
 }>;
 export type ChatTurnPolicy = { readonly kind: "chat" } | OrbitToolPolicy;
 export const CHAT_POLICY: ChatTurnPolicy = Object.freeze({ kind: "chat" });
@@ -265,6 +268,8 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
     : { data: [] };
   const imageCount = Math.min(MAX_IMAGES, imageFiles?.length ?? 0);
   const largeMaterialTask = /\b(summari[sz]e|review|compare|entire|whole)\b/i.test(question);
+  // Scope rules here (and in gatherMaterial) are restated by courseFiles in app/api/orbit/route.ts, which chooses a
+  // course-only turn's AI from them (#146 PR 7b): change both together.
   const materialFor = (maxVisualPages?: number) => gatherMaterial(supabase, {
     conversationId: conversation.id, projectId: project?.course_data ? null : contextProjectId, parentFileId: parentSyllabusId, parentProjectId: project?.parent_course_id ?? (project?.course_data ? contextProjectId : null), question,
     // #146 PR 7a: an Orbit follow-up (or Continue) with no new file reads the chat's latest files as if just attached
@@ -273,7 +278,9 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
     pdfInput: PDF_INPUT[provider], imageSlots: Math.max(0, MAX_IMAGES - imageCount),
     tokenBudget: largeMaterialTask ? CONTEXT.largeTaskMaterialTokens : CONTEXT.materialTokens,
     referencedAttachmentIds: [...rows].reverse().find(r => r.role === "user" && r.attachment_ids?.length)?.attachment_ids ?? [],
-    previousQuestion: rows.filter((m) => m.role === "user").at(-2)?.content,
+    // The student's earlier questions, newest first, for a chain of follow-ups (followUpReference; #146 PR 7b). Orbit's
+    // course-only route reads the same rows (earlierQuestions in app/api/orbit/route.ts) to choose its AI.
+    earlierQuestions: rows.filter((m) => m.role === "user").slice(0, -1).reverse().slice(0, FOLLOW_UP_LOOKBACK).map((m) => m.content),
     ...(maxVisualPages !== undefined ? { maxVisualPages } : {}),
   });
   let material = await materialFor();
@@ -455,6 +462,14 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
       fixedTokens = fixedFor();
     }
   }
+  // #146 PR 7b (review round 1, problem 1): a scanned course file whose pages weren't sent (the question didn't name it,
+  // or they didn't fit) wasn't read. The AI is told, and so is the student (notice below). Orbit only.
+  const unreadScans = (orbit?.courseScans ?? []).filter(f => !material.visualPages.some(v => v.fileId === f.id && v.pages.length));
+  if (unreadScans.length) {
+    promptBase.notes.push(`${unreadScans.map(f => f.name).join(", ")} ${unreadScans.length === 1 ? "is a scanned file" : "are scanned files"} with no searchable text and ${unreadScans.length === 1 ? "wasn't" : "weren't"} read for this question. If the answer may be in ${unreadScans.length === 1 ? "it" : "them"}, say so, and suggest asking about ${unreadScans.length === 1 ? "it" : "one"} by name (and page).`);
+    orbitNotices.push("course_scan_unread");
+    fixedTokens = fixedFor();
+  }
   // Tool evidence shares the same allowance as the question, instructions, summary and history.
   // Always protect the newest question; large tool results are excerpted automatically before history selection.
   const toolBudget = Math.max(0, Math.min(CONTEXT.toolInputTokens, inputCeiling - fixedTokens - estimateTokens(question) - SUMMARY_TOKENS - CONTEXT.retrievalTokens - CONTEXT.toolSafetyTokens));
@@ -537,7 +552,8 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
   const videos = provider === "google" && questionAt >= 0 ? youtubeLinks(turns[questionAt].content) : [];
   if (videos.length) turns[questionAt] = { ...turns[questionAt], videos };
 
-  const system = [systemPrompt({ ...promptBase, summary, retrieved:retrieval.block }), activeStudyInstructions?.prompt, folderText, orbit?.systemNote].filter(Boolean).join("\n\n");
+  // #146 PR 7b (D5): with course-only on, images sent with this question are not "nothing matched" (all chats).
+  const system = [systemPrompt({ ...promptBase, summary, retrieved:retrieval.block, imagesShown: imagesSent > 0 || material.images.length > 0 }), activeStudyInstructions?.prompt, folderText, orbit?.systemNote].filter(Boolean).join("\n\n");
   // Tool definitions count as input too (~1.5k tokens for all of them).
   let inputTokens = ctx.tokens + runTokens + offeredToolAllowanceTokens + estimateTokens(system) + [...images.values()].flat().length * IMAGE_TOKENS + material.visualTokens;
   // Video duration cannot be inferred from a URL. Count the complete request before paid generation;
@@ -607,8 +623,11 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
   // ---- placeholder reply row (a tool run keeps adding to the same one), then stream
   const round = (run?.steps.length ?? 0) + 1;
   // #146 PR 7a: which attached files were only partly read, saved with the reply so a reload shows the same note.
-  const fileTurn = rows.some((r) => r.attachment_ids?.length);
-  const pagesRead: PagesRead[] = fileTurn ? material.visualPages.filter((v) => v.skipped.length).map((v) => ({ file: v.fileName.slice(0, 200), read: v.pages, skipped: v.skipped })) : [];
+  // #146 PR 7b (review round 1, problem 3): in Orbit, a course-only turn reads files too, so it says the same.
+  const fileTurn = rows.some((r) => r.attachment_ids?.length) || Boolean(orbit && conversation.course_only);
+  // #146 PR 7b (tester round 2, bug 5): an AI that can't read pages read none of them, so "ask about fewer pages" would
+  // be wrong advice. A course scan is noticed as course_scan_unread (above); anything else as files_partial (below).
+  const pagesRead: PagesRead[] = fileTurn && PDF_INPUT[provider] ? material.visualPages.filter((v) => v.skipped.length).map((v) => ({ file: v.fileName.slice(0, 200), read: v.pages, skipped: v.skipped })) : [];
   // An image left out (above) is said too: the pages note covers PDF pages only.
   if (orbit && fileTurn && ((material.partial && !pagesRead.length) || imagesLeftOut.length)) orbitNotices.push("files_partial");
   const orbitDetails = (status: ToolTurnDetails["status"], waiting: ToolCall[] = [], finishReason?: ToolFinishReason): ToolTurnDetails => ({

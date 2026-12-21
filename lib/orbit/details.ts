@@ -8,7 +8,9 @@ import type { Decision } from "./voting";
 export type ToolTurnStatus = "running" | "waiting" | "complete" | "partial" | "failed";
 // files_partial (#146 PR 7a): only part of the attached files was read (passages that didn't fit, a large PDF's text
 // only, opening passages only, or a file that couldn't be read).
-export const TOOL_NOTICES = ["tools_withheld", "history_trimmed", "summary_skipped", "results_shortened", "files_partial"] as const;
+// course_scan_unread (#146 PR 7b): a scanned course file in a course-only chat wasn't read for this question.
+// Older records (without it) still parse.
+export const TOOL_NOTICES = ["tools_withheld", "history_trimmed", "summary_skipped", "results_shortened", "files_partial", "course_scan_unread"] as const;
 export type ToolNotice = (typeof TOOL_NOTICES)[number];
 // Fix round 6: no "not_used" state. Orbit offers the AI no search tool; only "Search the web" searches.
 export const SEARCH_STATES = ["ok", "empty", "failed", "unavailable", "skipped"] as const;
