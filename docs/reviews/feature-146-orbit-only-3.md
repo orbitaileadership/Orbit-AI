@@ -86,3 +86,60 @@ None planned, so this PR is safe.
 
 ## Rounds
 
+
+### Round 1 — 2026-12-21 — reviewed `bae9421` — CHANGES_REQUESTED
+
+**Checks I ran** (through the scratch wrapper that removes `LIVE_MODELS`, provider keys and the remote Supabase variables):
+
+- `npm run lint`: passed (exit 0).
+- `npm run typecheck`: passed (exit 0).
+- `npm test`: 162 files passed; 1,592 tests passed, 10 expected fails (#145's 9 plus the new `components/file-chip.orbit-scroll.test.tsx` `it.fails`).
+- `npm run build`: passed (exit 0).
+
+**Scope:** `git diff --stat main...HEAD` lists 11 files: `app/chat/chat-app.tsx`, `app/chat/start-app.ts` (+test), `components/orbit-chat.tsx`, `components/orbit-tools.tsx` (+test), `components/orbit-chat-screen.test.ts`, `components/file-chip.orbit-scroll.test.tsx`, the handoff, this checklist and the tester report. None of them is a harness, script, screenshot or log, and nothing touches `config/`, `lib/orbit/direct-context.ts`, `components/sidebar-section.tsx`, `app/api/orbit/route.ts`, auth, billing or migrations. Writing a new `components/orbit-tools.tsx` instead of changing `components/tools-menu.tsx` is recorded in the handoff, reuses `ClipIcon` and leaves the four chats untouched. I accept it.
+
+**Problems, most serious first:**
+
+1. `components/file-chip.tsx:25` (root `<div>`) and `components/orbit-chat.tsx:258` — on phones, any error after a message with a file scrolls the whole page by 212 to 399 px, so the header and AI switcher leave the screen (tester bug 1, major). Cause: the chip's `sr-only` status at line 38 is absolutely positioned with no positioned parent, and the new `scrollIntoView` then scrolls the document. — Done looks like this: add `relative` to the chip root, which is harmless for the four chats because it only contains the sr-only span. You may also bring the error into view by scrolling only Orbit's own scroll container instead of `scrollIntoView`. Flip `components/file-chip.orbit-scroll.test.tsx` from `it.fails` to `it`. The tester repeats the steps at 375×600 and 375×812 and sees `document.documentElement.scrollTop` stay 0, with the header still on screen after the error and after the retry.
+2. `components/orbit-tools.tsx:485-494` (`toggle`) — at 375×600 with a course chosen, the menu opens under the 56 px header. "Add files" is partly covered, and the thinking row is cut off until you scroll inside the menu (tester bug 2; checklist 14 not met). — Done looks like this: measure the space above from the bottom of the header or of the scroll container, not from the window top. Open whichever way has room, so the whole menu, with its Auto/Low/Medium/High row, is visible and nothing sits under the header at 375×600 with a course. 375×667, 375×812 and 1280×800 stay as they are. The tester confirms with `elementFromPoint` at the top of the first item.
+3. `components/orbit-chat.tsx:206` (`ERRORS.orbit_not_enabled`) — "from the app menu" points phone students to ☰, which opens the chats list and has no AIs (tester bug 3; checklist 3 is only partly met). — Done looks like this: one short sentence naming something visible at both sizes, for example "Orbit isn’t switched on yet, so your message wasn’t sent. Tap ChatGPT, Claude, Gemini or Grok at the top to use one of them instead." The updater checks where the switcher actually sits on desktop (rail or header) and words it to match, and the tester confirms that the place named exists at 375×812 and 1280×800 with the flag off.
+4. `components/orbit-tools.tsx:493` (`setOpen((o) => !o)`) — a double tap or double click opens Tools and closes it again, so nothing seems to happen (tester bug 4). — Done looks like this: a second activation within a short window (about 400 ms) after opening is ignored, or the button only opens and closing is left to Escape, outside click, an item or a later single tap. Keyboard Enter/Space and a single tap still toggle. The tester double-clicks at 375×812 and 1280×800 and `aria-expanded` ends `true`.
+5. `components/orbit-chat.tsx:292` — the image/scan rejection reads "Orbit can read indexed text documents. Images and scanned files work in the single-AI chats." It uses jargon ("indexed", "single-AI chats"), which breaks checklist 9's short plain words on this screen. — Done looks like this: plain and truthful, for example "Orbit can read text files like PDF or Word. For images or scanned pages, use ChatGPT, Claude, Gemini or Grok." Keep the same condition and keep the message from saying Orbit can read images. Do the same for line 298 ("A file is still being indexed…"), for example "A file is still being read. Send once it shows Ready." Add or extend a test that asserts the new strings, or that "indexed" and "single-AI" are absent.
+6. `components/orbit-chat.tsx:348` (`openFolder`, the trailing `setFiles([])`) — picking a course in Orbit's sidebar silently removes the attached files (pre-existing, found by the tester). Decision: **include it in PR 3.** It is one call in Orbit-only code, on the screen this PR simplifies, and it fits checklist 9 and the course item in Tools. — Done looks like this: picking a course keeps the attached files, so remove `setFiles([])` from `openFolder` only. `newChat` and `openChat` keep clearing them. If the updater finds a reason the files must be cleared (for example, files tied to the previous course), show a short plain notice instead, such as "Your attached files were removed because you changed course." The tester attaches a file, picks a course and sees the chip still there, and the next send carries the file and the new `projectId`. Leave the typed-text clear (`setInput("")`) in the same function as it is unless the session decides otherwise, and record it in the handoff.
+
+**Suggestions (non-blocking):**
+
+- `components/orbit-tools.tsx:549` and `:564-566`: a `role="menu"` should contain only menu items and groups. The course row's `<div>` and the thinking `<p>` lines are static text inside the menu. Screen readers mostly cope, but you could give the course row `role="none"`/`role="presentation"` or move the static text into the group's label. Use `useId()` instead of the fixed `id="orbit-thinking-label"`.
+- `docs/handoffs/2026-12-19-orbit-only.md`: before opening the PR, update the status line and the "Left for later" row, which still say "waiting for tester and reviewer" and "being tested". Also record decisions 1-6 above and note for #145 that `/chat` signed in is a 404 (the app lives at `/`; `/chat` only redirects when signed out). That 404 is pre-existing and not PR 3.
+- The `PHASES.adaptive_summarizing` rewording ("Updating the conversation summary…") is truthful and in scope. No change needed.
+
+**Checklist status at `bae9421`:**
+
+| # | Status | Evidence |
+|---|---|---|
+| 1 | Met | `app/chat/start-app.ts` and its test; the tester ran a clean profile and `polar.app.v1=openai` |
+| 2 | Met | Rail, switcher and `courseLaunch.provider` effect unchanged in the diff; tester at 375 and 1280. Course launch to a separate AI: diff read only |
+| 3 | Not met | Behaviour correct (503, no model call, text kept, route line 56 untouched), but the wording is wrong on phone (problem 3) |
+| 4 | Met | Tester: brand-new account, exactly one POST at both sizes |
+| 5 | Met | `components/orbit-chat-screen.test.ts`; tester |
+| 6 | Met | `components/orbit-tools.test.tsx`; tester (3-file and type rules, thinking choice used on the next send) |
+| 7 | Met | `orbitRequestBody` tests; tester saw `thinkingLevel` in the request, and none for Auto |
+| 8 | Met | Exact disclosure asserted; "Thinking policy" absent |
+| 9 | Not met | Header and subtitle plain; the image and indexing messages use jargon (problem 5); attached files are cleared silently (problem 6) |
+| 10 | Met | `orbitFailureText` tests; tester offline and mid-stream runs, "[Incomplete answer]" kept |
+| 11 | Not met | Error visible and `role="alert"` kept, but the page shifts after a message with a file (problem 1) |
+| 12 | Met | `ERRORS` map unchanged apart from problem 3; allowance wording kept in `orbitFailureText` |
+| 13 | Met | Tester: no sideways scroll, ≥16px guard test passes, contrast ≥4.5:1 except the unchanged gradient greeting, circle and logos intact |
+| 14 | Not met | 375×600 with a course (problem 2) |
+| 15 | Met with a gap | Tester keyboard pass. Double tap (problem 4); see the ARIA suggestion |
+| 16 | Met | Tester: Tools disabled while busy, Stop works |
+| 17 | Met | Tester: `/chat` redirects to login, `POST /api/orbit` returns 401; no route, proxy or auth file in the diff |
+| 18 | Met | Tester with two synthetic accounts: 404 on A's ids; localStorage holds only the app name |
+| 19 | Met | New tests are static renders and pure functions, with no network or model call; #145's `it.fails` unchanged |
+| 20 | Met | Lint, typecheck, test and build re-run above |
+| 21 | Met | See Scope |
+| 22 | Not yet | Handoff needs a final status and the decisions above; the PR is not opened yet |
+
+**Safeguards:** met. No secrets reach the client and nothing new is logged. No billable call was added or changed; reserve → call → reconcile in `/api/orbit` is untouched; the tester kept `LIVE_MODELS=off`. Ownership checks and RLS are untouched, and the isolation tests passed. Partial and incomplete states stay truthful (`orbitFailureText` never marks a dropped stream complete). Payments are untouched, and `config/` is unchanged. The new UI uses only tokens from `app/globals.css`.
+
+**Human review:** not required. The diff touches no auth, signup, eligibility, billing, budget or migration file and no live paid call. This stays a safe PR unless a fix adds one.
