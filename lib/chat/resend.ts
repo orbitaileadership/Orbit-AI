@@ -1,0 +1,47 @@
+// What "Try again" does after a send in the four chats failed (#145 CHAT-2).
+//
+// The server saves the question (and, in a new chat, the chat itself) before it streams its first `meta` event.
+// So `meta` is the proof that the question was saved. Before it, the question may or may not be on the server, and
+// regenerating the "last saved question" could answer an older question or delete a good answer.
+
+/** How to try again: regenerate the saved question, send the question again as a new turn, reload the chat first to
+ * see whether the question was saved, or nothing safe to do automatically. */
+export type RetryPlan = "regenerate" | "resend" | "check" | "unknown";
+
+export function retryPlan(state: {
+  /** The server's `meta` event arrived: the question is saved. */
+  accepted: boolean;
+  /** A streaming response started, then broke before `meta` (the server may have saved the question). */
+  streamStarted: boolean;
+  /** The chat's id, if the chat exists on the server (an open chat, or an id sent back with an error). */
+  conversationId?: string | null;
+}): RetryPlan {
+  if (state.accepted) return "regenerate";
+  if (state.conversationId) return "check";
+  // A new chat with no id: either nothing reached the server, or it answered with an error before saving anything.
+  // Only a stream that broke before its first event leaves a new chat that may exist under an id we never got.
+  return state.streamStarted ? "unknown" : "resend";
+}
+
+type SavedMessage = { role: string; content?: string | null; status?: string; attachments?: { id: string }[] | null };
+
+/** After reloading the chat for a "check" plan: was this question saved without an answer? Then regenerate it.
+ * Otherwise (the chat ends with a complete answer, or with a different question) send it again as a new turn. */
+export function savedQuestionPlan(saved: SavedMessage[], question: { content: string; attachmentIds: string[] }): "regenerate" | "resend" {
+  const lastUser = saved.map((m) => m.role).lastIndexOf("user");
+  if (lastUser < 0) return "resend";
+  if (saved.slice(lastUser + 1).some((m) => m.role === "assistant" && m.status === "complete")) return "resend";
+  const m = saved[lastUser];
+  const ids = (m.attachments ?? []).map((a) => a.id).sort().join(",");
+  const sameText = (m.content ?? "").trim() === question.content.trim();
+  return sameText && ids === [...question.attachmentIds].sort().join(",") ? "regenerate" : "resend";
+}
+
+/** The error under a reply whose send failed with no answer from the server (a thrown fetch or a broken stream). */
+export function lostConnectionText(state: { accepted: boolean; streamStarted: boolean; conversationId?: string | null }): string {
+  if (state.accepted) return "The connection dropped before the answer finished. Your question is saved, so Try again gets a new answer.";
+  if (state.streamStarted) return state.conversationId
+    ? "The connection dropped while sending. Your message may have been saved. Try again: it checks first, so it won’t be sent twice."
+    : "The connection dropped while sending. Your message may have been saved. Open your chats to check before sending it again.";
+  return "You’re offline or the connection dropped. Your message wasn’t sent.";
+}

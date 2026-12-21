@@ -255,30 +255,35 @@ Screen readers and contrast were not checked. The small targets without a bug id
 - Expected: the second question, with its files, is sent. Actual: the reply answers the first question. The second was never saved, although the message says "Your chat is saved". By code, the retry also replaces the first answer.
 - In a new chat, Try again sends nothing useful and shows "GPT-6.1 Sol couldn't handle that request." After reload the question and file are gone.
 - Test: none (DOM). Fix: PR 5.
+- **Fixed in PR 5b.** Try again regenerates only a question the server saved (it sent `meta`). Otherwise it sends the question and its files again as a new turn; in an open chat it reloads the chat first, so nothing is saved twice. Offline says "Your message wasn’t sent", never "Your chat is saved" or "Failed to fetch" (`lib/chat/resend.ts`). Test: `lib/chat/resend.test.ts`.
 
 **CHAT-3. A chat's "..." menu is cut off at the bottom of the list.** Sidebar, both sizes. `components/sidebar-section.tsx:40`.
 1. Have one or two chats.
 2. Open the last chat's "..." menu.
 - Expected: Rename, Archive and Delete. Actual: desktop shows none of them for the last chat; phone shows only Rename on the second-last.
 - Test: `components/sidebar-section.chat-audit.test.tsx`. Fix: PR 5.
+- **Fixed in PR 5b.** An open section no longer clips its rows, and the menu opens upward when it doesn't fit below (`components/sidebar-section.tsx`, `components/chat-row-menu.tsx`). Tests: `components/sidebar-section.chat-audit.test.tsx` (now a plain `it`), `components/chat-row-menu.test.ts`.
 
 **CHAT-4. Delete removes a chat at once.** Chat menu, desktop (same code on phone). `chat-app.tsx:590`.
 1. Open a chat's "..." menu.
 2. Press Delete.
 - Expected: a confirmation or undo. Actual: permanently gone.
 - Test: none (DOM). Fix: PR 5.
+- **Fixed in PR 5b.** Delete asks first with `window.confirm`, naming the chat and saying it can't be undone.
 
 **CHAT-5. Failed rename and delete say nothing.** Chat menu, desktop. `chat-app.tsx:590-604`.
 1. Lose the connection.
 2. Rename a chat, then delete one.
 - Expected: an error. Actual: the new name shows but isn't saved, and delete does nothing. No message for either.
 - Test: none (DOM). Fix: PR 5.
+- **Fixed in PR 5b.** A failed rename puts the saved name back and says so; a failed delete or move says so (offline: "Check your connection"), and the chat stays. The move message no longer mentions migration 0002.
 
 **CHAT-6. Orbit shows "Failed to fetch".** Orbit, phone. `components/orbit-chat.tsx:299`.
 1. Open Orbit and lose the connection.
 2. Send a question.
 - Expected: a plain message. Actual: "Failed to fetch". The question is kept and sending again works.
 - Test: none (DOM). Fix: PR 5.
+- **Already fixed by #157** (`orbitFailureText`, tested in `components/orbit-chat-screen.test.ts`). Re-confirmed in PR 5b.
 
 **CHAT-7. Losing the connection on sign-in or sign-up replaces the page.** `/login` (phone), `/signup` (desktop). Seen on the dev server only.
 1. Fill in the form.
@@ -291,6 +296,7 @@ Screen readers and contrast were not checked. The small targets without a bug id
 2. Tap the model name.
 - Expected: the menu fits. Actual: it starts 58–68 px off screen, hiding short model names. Measured, not seen in a screenshot.
 - Test: none (needs real layout). Fix: PR 5.
+- **Fixed by #150.** Re-measured in PR 5b at 375 px: the menu spans 42–362 px. No code change.
 
 **FILES-3. Files after the 10th are dropped without a message.** Both sizes. `chat-app.tsx:671`, `app/api/chat/route.ts:58,91`.
 1. Pick 12 files. Only 10 appear.
@@ -411,6 +417,7 @@ Screen readers and contrast were not checked. The small targets without a bug id
 2. Send at once.
 - Expected: Luna answers, or sending waits. Actual: Sol answers, then the picker changes. The reply is labelled Sol, so nothing is mislabelled.
 - Test: none (DOM). Fix: PR 5.
+- **Fixed in PR 5b.** While a chat's model change saves, Send, Enter and the model menu wait, so the message goes to the model the picker shows.
 
 **CHAT-9. Sign-up keeps the old school's error.** `app/signup/signup-form.tsx`. Screen size not recorded.
 1. Pick Western and submit another email.
@@ -423,6 +430,7 @@ Screen readers and contrast were not checked. The small targets without a bug id
 2. Reload.
 - Expected: a limit while typing. Actual: the full name shows until reload.
 - Test: none (DOM). Fix: PR 5.
+- **Fixed in PR 5b.** Both rename boxes stop at `CHAT_TITLE_MAX_CHARS` (120, `config/context.ts`), which the server uses too. Test: `app/api/conversations/[id]/route.test.ts`.
 
 **FILES-5. Removed attachments stay stored, and folder files delete without asking.**
 1. Attach a file, then press x before sending. Or press New chat, switch app, or refresh during an upload.
@@ -510,6 +518,7 @@ Screen readers and contrast were not checked. The small targets without a bug id
 1. Send a message with web search on while search isn't set up.
 - Expected: a visible notice. Actual: an ordinary demo reply with no sources and no notice. In live mode only a note to the model covers this; not checked.
 - Test: none (the notice doesn't exist yet). Fix: PR 5.
+- **Fixed in PR 5b.** `meta` carries `webSkipped` when no search could run, and the reply shows "Web search isn't set up, so this answer didn't search the web." The live notice isn't saved, so it is gone after a reload. Test: `app/api/chat/route.test.ts`.
 
 **PLUGINS-9. GitHub's sheet says "Public repositories already work" twice.** Desktop. `components/plugin-connect.tsx:62`, `components/plugins-page.tsx:394`.
 1. Open GitHub when sign-in isn't set up.
@@ -570,10 +579,10 @@ These come from reading code and are not in the totals.
 | `app/api/extensions/route.plugins-audit.test.ts` | 9 | none |
 | `app/api/plugins/read/route.plugins-audit.test.ts` | 5 | none (fixed in PR 3) |
 | `components/plugins-page.plugins-audit.test.tsx` | 3 | none |
-| `components/sidebar-section.chat-audit.test.tsx` | 1 | CHAT-3 |
+| `components/sidebar-section.chat-audit.test.tsx` | 1 | none (CHAT-3 fixed in PR 5b) |
 | `app/api/memories/[id]/route.tools-audit.test.ts` | 3 | TOOLS-6 |
 | `lib/import/history.tools-audit.test.ts` | 3 | TOOLS-7 |
-| **Total** | **34** | **5** |
+| **Total** | **34** | **4** |
 
 When a bug is fixed, its `it.fails` test starts failing and must be changed to `it`. The CHAT-3 test checks a CSS class, so rewrite it if the fix moves the menu instead.
 

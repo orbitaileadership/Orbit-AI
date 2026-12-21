@@ -18,10 +18,10 @@ describe("SidebarSection (chat list)", () => {
     expect(html).toContain("Synthetic chat row");
   });
 
-  // #145 CHAT-3: the open section's content wrapper is `overflow-hidden`, so a chat row's "..." menu (Rename / Archive /
-  // Delete, positioned below the row) is cut off at the bottom of the section. For the last one or two chats in the
-  // list, Archive and Delete (or the whole menu) cannot be reached, on phone and desktop.
-  it.fails("does not clip row menus while the section is open", () => {
+  // #145 CHAT-3: the open section's content wrapper was `overflow-hidden`, so a chat row's "..." menu (Rename / Archive /
+  // Delete, positioned below the row) was cut off at the bottom of the section. Fixed in PR 5b: the wrapper clips only
+  // while the section is closed or opening, and the menu opens upward when it doesn't fit below (chat-row-menu.test.ts).
+  it("does not clip row menus while the section is open", () => {
     const html = render();
     const content = /<div class="([^"]*)"><nav aria-label="Synthetic chats">/.exec(html)?.[1] ?? "";
     expect(content.split(/\s+/)).not.toContain("overflow-hidden");
