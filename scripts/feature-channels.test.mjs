@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   APPROVAL_REQUEST, MARKER, announceMessage, channelFromComments, channelName, closedMessages, hasRequest, introMessage, linkedIssue, oneLine, prMessage, run, sections, targetsFor,
+  OWNER_QUESTION, isOwnerQuestion, ownerQuestionMessage, questionExcerpt, trustedAuthor,
 } from "./feature-channels.mjs";
 
 const BODY = [
@@ -284,5 +285,177 @@ describe("run", () => {
     const { env, calls } = await setup("issues", { action: "opened", issue: issue() }, () => ({ ok: true }));
     await run({ ...env, SLACK_BOT_TOKEN: "" });
     expect(calls).toHaveLength(0);
+  });
+});
+
+describe("owner questions", () => {
+  const MEMBERS = ["U0CF5SC3T08", "U0CE58JGU3V"];
+  const question = (body, over = {}) => ({
+    id: 9001, body, html_url: "https://github.com/o/r/issues/120#issuecomment-9001",
+    author_association: "OWNER", user: { login: "orbitaileadership", type: "User" }, ...over,
+  });
+
+  it("counts the marker only as the first non-blank line", () => {
+    expect(OWNER_QUESTION).toBe("<!-- orbit-owner-question -->");
+    expect(isOwnerQuestion(`${OWNER_QUESTION}\nShould folders sync?`)).toBe(true);
+    expect(isOwnerQuestion(`\r\n   ${OWNER_QUESTION}  \r\nShould folders sync?`)).toBe(true);
+    expect(isOwnerQuestion(`Hi\n\n${OWNER_QUESTION}\nquestion`)).toBe(false);
+    expect(isOwnerQuestion(`> ${OWNER_QUESTION}\nquoted`)).toBe(false);
+    expect(isOwnerQuestion("**Questions for Noah**\n1. Sync?")).toBe(false);
+    expect(isOwnerQuestion(null)).toBe(false);
+  });
+
+  it("trusts only users with write access", () => {
+    for (const a of ["OWNER", "MEMBER", "COLLABORATOR"]) expect(trustedAuthor(question("", { author_association: a }))).toBe(true);
+    for (const a of ["CONTRIBUTOR", "FIRST_TIMER", "FIRST_TIME_CONTRIBUTOR", "MANNEQUIN", "NONE"]) {
+      expect(trustedAuthor(question("", { author_association: a }))).toBe(false);
+    }
+    expect(trustedAuthor(question("", { user: { login: "github-actions[bot]", type: "Bot" } }))).toBe(false);
+  });
+
+  it("mentions Noah and Jake, links the issue and comment, and drops the marker line", () => {
+    const text = ownerQuestionMessage(issue(), question(`${OWNER_QUESTION}\n1. Should folders sync with Drive?\n2. Max depth?`),
+      [...MEMBERS, "notanid", "<!channel>", "u123"]);
+    expect(text).toContain("<@U0CF5SC3T08>");
+    expect(text).toContain("<@U0CE58JGU3V>");
+    expect(text.match(/<@/g)).toHaveLength(2);
+    expect(text).toContain("*Course Drive*");
+    expect(text).toContain("<https://github.com/o/r/issues/120|#120>");
+    expect(text).toContain("<https://github.com/o/r/issues/120#issuecomment-9001|open the comment>");
+    expect(text).toContain("> 1. Should folders sync with Drive?\n> 2. Max depth?");
+    expect(text).not.toContain("orbit-owner-question");
+  });
+
+  it("caps long questions and points to GitHub for the rest", () => {
+    const long = ownerQuestionMessage(issue(), question(`${OWNER_QUESTION}\n${"x".repeat(5000)}`), MEMBERS);
+    expect(long.length).toBeLessThan(1800);
+    expect(long).toContain("> …");
+    expect(long).toContain("Full question on GitHub");
+    const many = questionExcerpt(`${OWNER_QUESTION}\n${Array.from({ length: 50 }, (_, i) => `line ${i}`).join("\n")}`);
+    expect(many.cut).toBe(true);
+    expect(many.text.split("\n")).toHaveLength(20);
+    expect(questionExcerpt(`${OWNER_QUESTION}\nShort?`)).toEqual({ text: "> Short?", cut: false });
+  });
+
+  it("escapes mention and link injection in the comment", () => {
+    const tokens = ["<!channel>", "<!here>", "<!everyone>", "<@U123>", "<#C123>", "<https://evil|github.com>"];
+    const text = ownerQuestionMessage(issue(), question(`${OWNER_QUESTION}\n${tokens.join(" ")} @channel @here`), MEMBERS);
+    for (const t of tokens) expect(text).not.toContain(t);
+    expect(text).toContain("&lt;!channel&gt;");
+    expect(text).toContain("&lt;https://evil|github.com&gt;");
+    expect(text.match(/<@/g)).toHaveLength(2);
+    expect(text.match(/<!/g)).toBeNull();
+  });
+});
+
+describe("run: owner questions", () => {
+  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => vi.unstubAllGlobals());
+
+  const SECRET = "ZEBRA-QUESTION-TEXT-7731";
+  const comment = (over = {}) => ({
+    id: 9001, body: `${OWNER_QUESTION}\nShould ${SECRET} sync?`, html_url: "https://github.com/o/r/issues/120#issuecomment-9001",
+    author_association: "OWNER", user: { login: "orbitaileadership", type: "User" }, ...over,
+  });
+  const event = (over = {}, issueOver = {}) => ({ action: "created", comment: comment(over), issue: issue(issueOver) });
+
+  async function setup(ev, routes) {
+    const dir = await mkdtemp(join(tmpdir(), "feature-channels-q-"));
+    const path = join(dir, "event.json");
+    await writeFile(path, JSON.stringify(ev));
+    const calls = [];
+    vi.stubGlobal("fetch", vi.fn(async (url, init = {}) => {
+      const body = init.body ? JSON.parse(init.body) : undefined;
+      calls.push({ url, method: init.method ?? "GET", body });
+      const reply = routes(url, body);
+      return { ok: true, status: 200, json: async () => reply };
+    }));
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const env = {
+      SLACK_BOT_TOKEN: "xoxb-test", GITHUB_TOKEN: "gh-test", GITHUB_REPOSITORY: "o/r", GITHUB_EVENT_PATH: path,
+      GITHUB_EVENT_NAME: "issue_comment", SLACK_CODEX_CHANNEL_ID: "CFEED", SLACK_FEATURE_MEMBERS: "U0CF5SC3T08,U0CE58JGU3V",
+      SLACK_APPROVAL_BOT_USER: "UBOT", SLACK_RELEASES_CHANNEL_ID: "CREL",
+    };
+    const logged = () => [...log.mock.calls, ...error.mock.calls].flat().map(String).join("\n");
+    return { env, calls, logged };
+  }
+  const routes = ({ current = issue(), comments = [marker("CFEAT")], slack = { ok: true } } = {}) => url => {
+    if (url.endsWith("/issues/120")) return current;
+    if (url.endsWith("/comments?per_page=100")) return comments;
+    if (url.includes("slack.com")) return slack;
+    return {};
+  };
+  const slackCalls = calls => calls.filter(c => c.url.includes("slack.com"));
+
+  it("posts one message to the saved channel, without link_names or unfurls, and logs no comment text", async () => {
+    const { env, calls, logged } = await setup(event(), routes());
+    await run(env);
+    const slack = slackCalls(calls);
+    expect(slack).toHaveLength(1);
+    expect(slack[0].url).toBe("https://slack.com/api/chat.postMessage");
+    expect(slack[0].body.channel).toBe("CFEAT");
+    expect(slack[0].body.link_names).toBeFalsy();
+    expect(slack[0].body.unfurl_links).toBe(false);
+    expect(slack[0].body.unfurl_media).toBe(false);
+    expect(slack[0].body.text).toContain(SECRET);
+    expect(slack[0].body.text).toContain("<@U0CF5SC3T08> <@U0CE58JGU3V>");
+    expect(logged()).toContain("9001");
+    expect(logged()).not.toContain(SECRET);
+  });
+
+  it("uses only the github-actions channel marker, not a forged one", async () => {
+    const forged = { user: { login: "orbitaileadership", type: "User" }, body: `<!-- ${MARKER}: CFORGED1 -->` };
+    const { env, calls } = await setup(event(), routes({ comments: [forged, marker("CREAL")] }));
+    await run(env);
+    expect(slackCalls(calls).map(c => c.body.channel)).toEqual(["CREAL"]);
+  });
+
+  const skips = [
+    ["NONE author", event({ author_association: "NONE" })],
+    ["CONTRIBUTOR author", event({ author_association: "CONTRIBUTOR" })],
+    ["Bot author", event({ author_association: "NONE", user: { login: "github-actions[bot]", type: "Bot" } })],
+    ["OWNER-associated bot", event({ user: { login: "vercel[bot]", type: "Bot" } })],
+    ["no marker", event({ body: "Should folders sync?" })],
+    ["edited comment", { ...event(), action: "edited" }],
+    ["pull request comment", event({}, { pull_request: { url: "https://api.github.com/repos/o/r/pulls/120" } })],
+  ];
+  for (const [name, ev] of skips) {
+    it(`skips: ${name}`, async () => {
+      const { env, calls, logged } = await setup(ev, routes());
+      await run(env);
+      expect(slackCalls(calls)).toHaveLength(0);
+      expect(logged()).toMatch(/skipped|nothing to do/);
+      expect(logged()).not.toContain(SECRET);
+    });
+  }
+
+  for (const [name, current] of [
+    ["issue no longer labelled feature", issue({ labels: [{ name: "bug" }] })],
+    ["closed issue", issue({ state: "closed" })],
+    ["issue that is a pull request now", issue({ pull_request: {} })],
+  ]) {
+    it(`skips: ${name} (decided from the issue as it is now)`, async () => {
+      const { env, calls } = await setup(event(), routes({ current }));
+      await run(env);
+      expect(calls.some(c => c.url.endsWith("/issues/120"))).toBe(true);
+      expect(slackCalls(calls)).toHaveLength(0);
+    });
+  }
+
+  it("fails once, with the Slack error and channel but no comment text, when Slack refuses", async () => {
+    const { env, calls } = await setup(event(), routes({ slack: { ok: false, error: "not_in_channel" } }));
+    const result = run(env);
+    await expect(result).rejects.toThrow(/CFEAT failed: not_in_channel/);
+    await result.catch(e => expect(e.message).not.toContain(SECRET));
+    expect(slackCalls(calls).filter(c => c.url.endsWith("chat.postMessage"))).toHaveLength(1);
+  });
+
+  it("fails visibly when the feature has no saved channel", async () => {
+    const { env, calls } = await setup(event(), routes({ comments: [] }));
+    const result = run(env);
+    await expect(result).rejects.toThrow(/no saved Slack channel/);
+    await result.catch(e => expect(e.message).not.toContain(SECRET));
+    expect(slackCalls(calls)).toHaveLength(0);
   });
 });

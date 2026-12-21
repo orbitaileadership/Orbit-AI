@@ -4,7 +4,9 @@
 // - A PR that says "Part of #N" is opened, labeled needs-human, merged or closed: post one line in that channel.
 // - Any risky (needs-human) PR, feature or not, also gets its approval request in #orbit-releases.
 // - The issue is closed: post the result, announce it in #orbit-codex and archive the channel.
-// Checked out from main for issues and pull_request events, never from PR code. Uses issue and PR metadata the
+// - A trusted comment on an open feature issue starts with OWNER_QUESTION: post an excerpt to the feature's channel,
+//   mentioning Noah and Jake, with a link back to the comment (AGENTS.md "Features" step 7).
+// Checked out from main for issues, issue_comment and pull_request events, never from PR code. Uses issue and PR metadata the
 // agents wrote for teammates; no code, secrets or student data. Logs IDs only.
 
 import { readFile } from "node:fs/promises";
@@ -128,6 +130,47 @@ export function hasRequest(messages, { pr, sha, botUser, nowMs = Date.now() }) {
     m.metadata?.event_type === APPROVAL_REQUEST && m.metadata.event_payload?.pr === pr && m.metadata.event_payload?.sha === sha);
 }
 
+/** First line of a feature session's question comment for Noah and Jake (AGENTS.md "Features" step 7). */
+export const OWNER_QUESTION = "<!-- orbit-owner-question -->";
+const QUESTION_MAX_CHARS = 1500;
+const QUESTION_MAX_LINES = 20;
+const TRUSTED_ASSOCIATIONS = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
+
+/** True when the first non-blank line of a comment is exactly the owner-question marker. */
+export function isOwnerQuestion(body) {
+  const first = String(body ?? "").split(/\r?\n/).find(l => l.trim() !== "");
+  return first?.trim() === OWNER_QUESTION;
+}
+
+/** Comments count only from people with write access to this repo, never from bots. */
+export function trustedAuthor(comment) {
+  return comment?.user?.type === "User" && TRUSTED_ASSOCIATIONS.has(comment?.author_association);
+}
+
+/** The question without its marker line, escaped and capped, as Slack quote lines. */
+export function questionExcerpt(body) {
+  const lines = String(body ?? "").replace(/\r\n?/g, "\n").split("\n");
+  const start = lines.findIndex(l => l.trim() !== "");
+  let rest = (start === -1 ? [] : lines.slice(start + 1)).join("\n").trim().split("\n");
+  let cut = false;
+  if (rest.length > QUESTION_MAX_LINES) { rest = rest.slice(0, QUESTION_MAX_LINES); cut = true; }
+  let text = rest.join("\n");
+  if (text.length > QUESTION_MAX_CHARS) { text = text.slice(0, QUESTION_MAX_CHARS).trimEnd(); cut = true; }
+  const quoted = text ? slackEscape(text).split("\n").map(l => `> ${l}`).join("\n") : "> (no text)";
+  return { text: quoted, cut };
+}
+
+/** Slack message for an owner question: script-built mentions, escaped excerpt, link to the comment. */
+export function ownerQuestionMessage(issue, comment, members) {
+  const mentions = (members ?? []).filter(id => /^U[A-Z0-9]+$/.test(id)).map(id => `<@${id}>`).join(" ");
+  const { text, cut } = questionExcerpt(comment.body);
+  return [
+    `:question: ${mentions ? `${mentions} ` : ""}The feature session has a question on *${oneLine(issue.title)}* (${link(issue.html_url, `#${issue.number}`)}):`,
+    text + (cut ? "\n> …" : ""),
+    `${cut ? "Full question on GitHub" : "Answer on GitHub"}: <${comment.html_url}|open the comment>`,
+  ].join("\n");
+}
+
 function clients(env) {
   const { SLACK_BOT_TOKEN: slackToken, GITHUB_TOKEN: ghToken, GITHUB_REPOSITORY: repo } = env;
   const gh = async (method, path, body) => {
@@ -245,6 +288,25 @@ async function onPullRequest(action, eventPr, label, env, c) {
   }
 }
 
+async function onOwnerQuestion(action, comment, eventIssue, env, c) {
+  const where = `Comment ${comment?.id} on issue ${eventIssue?.number}`;
+  if (action !== "created") { console.log(`${where} ${action}: nothing to do.`); return; }
+  if (!isOwnerQuestion(comment.body)) { console.log(`${where} is not an owner question; skipped.`); return; }
+  if (!trustedAuthor(comment)) { console.log(`${where} is from an untrusted author; skipped.`); return; }
+  if (eventIssue.pull_request) { console.log(`${where} is on a pull request; skipped.`); return; }
+  // Decide from the issue as it is now, not as the event describes it.
+  const issue = await c.gh("GET", `/repos/${c.repo}/issues/${eventIssue.number}`);
+  if (issue.pull_request || !hasLabel(issue, "feature") || issue.state !== "open") {
+    console.log(`${where}: not an open feature issue; skipped.`);
+    return;
+  }
+  const channelId = await c.savedChannel(issue.number);
+  if (!channelId) throw new Error(`${where}: the feature has no saved Slack channel, so the question was not posted.`);
+  const members = (env.SLACK_FEATURE_MEMBERS ?? "").split(",").map(s => s.trim()).filter(Boolean);
+  await c.post(channelId, ownerQuestionMessage(issue, comment, members));
+  console.log(`Posted ${where} to ${channelId}.`);
+}
+
 export async function run(env = process.env) {
   if (!env.SLACK_BOT_TOKEN) { console.log("SLACK_BOT_TOKEN is not set; nothing to do."); return; }
   if (!env.GITHUB_TOKEN || !env.GITHUB_REPOSITORY || !env.GITHUB_EVENT_PATH) {
@@ -257,6 +319,8 @@ export async function run(env = process.env) {
   if (name === "issues") {
     if (event.action === "opened" || (event.action === "labeled" && event.label?.name === "feature")) return onIssueOpened(event.issue, env, c);
     if (event.action === "closed") return onIssueClosed(event.issue, env, c);
+  } else if (name === "issue_comment") {
+    return onOwnerQuestion(event.action, event.comment, event.issue, env, c);
   } else if (name === "pull_request" || name === "pull_request_target") {
     return onPullRequest(event.action, event.pull_request, event.label?.name, env, c);
   }
