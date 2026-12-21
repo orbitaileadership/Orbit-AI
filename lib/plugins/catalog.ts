@@ -43,7 +43,7 @@ const REPO = s('Repository as "owner/name", e.g. "torvalds/linux".');
 export const PLUGINS: PluginInfo[] = [
   {
     id: "github", name: "GitHub", tagline: "Read repos, code, issues and pull requests",
-    description: "Lets the AI look through your GitHub repositories: find a repo, read its files, search code, and go through issues, pull requests and recent commits. Public repositories work without signing in; connect your account for private ones.",
+    description: "Lets the AI look through your GitHub repositories: find a repo, read its files, search code, and go through issues, pull requests and recent commits. Connect your account to include private ones.",
     category: "Developer", popular: true, auth: "github",
     permissions: ["Read repository contents and metadata", "Read issues and pull requests", "Never pushes, comments or changes anything"],
     can: ["Explain a repo and how its files fit together", "Find where something is implemented", "Summarize open issues and pull requests", "Review a pull request's changes"],
@@ -154,12 +154,12 @@ export const PLUGINS: PluginInfo[] = [
     ],
   },
   {
-    id: "outlook", name: "Outlook Email", tagline: "Outlook, Hotmail, Live or Western email",
-    description: "Works with school accounts (Western) and personal Microsoft accounts (Outlook.com, Hotmail, Live). Lets the AI search and read your email, write and send emails and replies, save drafts, and tidy your inbox (mark read, archive, flag, categorize, delete). You see every change first and nothing happens until you confirm.",
+    id: "outlook", name: "Outlook Email", tagline: "Outlook, Hotmail, Live, school or work email",
+    description: "Works with school or work Microsoft accounts and personal ones (Outlook.com, Hotmail, Live). Lets the AI search and read your email, write and send emails and replies, save drafts, and tidy your inbox (mark read, archive, flag, categorize, delete). You see every change first and nothing happens until you confirm.",
     category: "Mail & calendar", popular: true, auth: "microsoft", scopes: ["Mail.Read"],
     permissions: ["Read your mail", "Send, draft and organize email, only after you confirm", "Deleting only moves email to Deleted Items"],
     can: ["Find announcements and course emails", "Summarize a thread", "Write and send emails or replies after you check them", "Archive, flag, categorize or delete emails"],
-    examples: ["Any emails from the registrar this month?", "Reply to my TA saying I'll be at office hours", "Archive all the Western newsletters"],
+    examples: ["Any emails from the registrar this month?", "Reply to my TA saying I'll be at office hours", "Archive all the school newsletters"],
     setup: "NEXT_PUBLIC_MICROSOFT_CLIENT_ID",
     tools: [
       tool("outlook_search", "Search the student's Outlook mail. Returns id, sender, subject, date and a preview.", { query: s("Words to search for. Empty = latest emails.") }),
@@ -204,7 +204,7 @@ export const PLUGINS: PluginInfo[] = [
   },
   {
     id: "onedrive", name: "OneDrive", tagline: "Find, read and organize your OneDrive files",
-    description: "Lets the AI search your OneDrive (Western or personal), read your files (Word, PowerPoint, Excel, PDF, text), and make changes for you: save Word docs and text files, add rows to Excel, rename, organize into folders, or delete. You see every change first and nothing happens until you confirm.",
+    description: "Lets the AI search your OneDrive (school, work or personal), read your files (Word, PowerPoint, Excel, PDF, text), and make changes for you: save Word docs and text files, add rows to Excel, rename, organize into folders, or delete. You see every change first and nothing happens until you confirm.",
     category: "Files", auth: "microsoft", scopes: ["Files.Read"],
     permissions: ["Read your files", "Create, edit, rename, move and delete files, only after you confirm", "Deleting only moves files to the recycle bin"],
     can: ["Find a file by name or content", "Read Word, PowerPoint, Excel and PDF files", "Save study guides as Word docs", "Add rows to an Excel sheet, rename and tidy folders"],

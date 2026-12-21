@@ -484,6 +484,7 @@ Screen readers and contrast were not checked. The small targets without a bug id
 2. Press Escape or tap elsewhere.
 - Expected: it closes. Actual: it stays open.
 - Test: none (DOM). Fix: listed for #146. It is functional, not cosmetic, but it waits because the Plugins page's Add menu is on a screen #146 replaces.
+- **Fixed in #146 PR 4b:** Escape (focus back on Add), a tap or click outside, Tab out of the menu and choosing an item close it; arrow keys move between items. Test: `components/plugins-page.simplify.test.tsx`.
 
 **PLUGINS-6. A malformed file name crashes `/api/plugins/read`.** API. `app/api/plugins/read/route.ts:13`.
 1. Send `x-file-name: %E0%A4%A` with a text body.
@@ -505,17 +506,20 @@ Screen readers and contrast were not checked. The small targets without a bug id
 1. Open GitHub when sign-in isn't set up.
 - Expected: once. Actual: twice.
 - Test: none (wording). Fix: listed for #146.
+- **Fixed in #146 PR 4b:** the sheet says it once, with or without GitHub sign-in set up. Test: `components/plugins-page.simplify.test.tsx`.
 
 **PLUGINS-10. The "Soon" button is small.** Phone. `components/plugins-page.tsx:305`.
 1. Open Plugins at 375 px.
 - Expected: about 44 px tall. Actual: 54×26 px. The row title opens the same sheet.
 - Test: none (needs real layout). Fix: listed for #146.
+- **Fixed in #146 PR 4b:** at least 44×44 px, 16px text, and a name that says the plugin isn't available yet. Test: `components/plugins-page.simplify.test.tsx` (classes and name; the size is measured in a browser).
 
 **PLUGINS-11. Outlook's description mentions Western for every student.** `lib/plugins/catalog.ts:157`.
 1. Sign up with Other school.
 2. Open Plugins.
 - Expected: wording for any school. Actual: "Outlook, Hotmail, Live or Western email".
 - Test: none (wording). Fix: listed for #146.
+- **Fixed in #146 PR 4b:** Outlook and OneDrive say "school or work" account; no plugin text names a school. Test: `components/plugins-page.simplify.test.tsx`.
 
 **TOOLS-7. A damaged .zip shows a library error.** Seen on desktop. `lib/import/history.ts:121`.
 1. Settings > Import AI data.

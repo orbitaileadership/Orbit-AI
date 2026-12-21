@@ -83,3 +83,27 @@ PR 1, run locally on December 19, 2026:
 - Not yet verified: real phones (checks used browser viewports), a screen reader, staging and production after deploy; Orbit answering in the app (Orbit mode off locally; claims checked against code)
 - Database: no migration. Release: not deployed. Rollback: revert the PR
 - Next action (feature session): confirm the PR merges once required checks pass, tick PR 5 in #146, check the home page on the Vercel deploy at phone and desktop size, then continue with the next PR. PR 11 owner: pick up the auth-ui/waitlist pitch and the Other-school hint above. Product question for Jake: who qualifies for the Student plan versus Regular; the page doesn't say, and must not invent an answer until Jake decides
+
+## PR 4b
+
+- Date / owner: December 21, 2026 / Noah (feature session builds it)
+- Status: implemented, awaiting tester and reviewer. Not pushed
+- Task and acceptance criteria: issue #146, PR 4b (plugins, settings and dialogs; split decision of December 20). Checklist: [PR 4b](../reviews/feature-146-orbit-only-4b.md)
+- Repository / branch: `feature/146-orbit-only-4b` from main `13efd4d`. Find it with `gh pr list --head feature/146-orbit-only-4b --state all`
+- What changed and why:
+  - Plugins page: the Add menu closes on Escape (focus back on Add), outside taps, Tab out and after choosing; arrow keys move between items (#145 PLUGINS-5). GitHub's sheet mentions public repositories once (PLUGINS-9). "Soon" is a 44×44 px, 16px control named "<plugin> isn't available yet — see details" (PLUGINS-10). Outlook and OneDrive copy says "school or work" instead of Western (PLUGINS-11). Connections, Install, Installed, Add, menu items, sheet ✕ and Connections' Connect/Disconnect are at least 44 px
+  - Settings: section strip, search, close, segmented choices, Save, Add, memory Delete, Delete all, course Edit, "How your budget works" and Try again are at least 44 px on phones; the current section scrolls into view in the phone strip; a long email wraps. Billing's yearly and Regular prices moved into a closed "Yearly and Regular prices" section (same `ECONOMICS` values)
+  - Dialogs, style only: ✕ in search, archived chats, GitHub, mail, OneDrive and the other connector dialogs is 44×44 px; project "Add files" and the mail day buttons are 44 px tall
+  - `docs/STUDENT_FEATURE_AUDIT.md`: PLUGINS-5, 9, 10 and 11 marked fixed in #146 PR 4b. PLUGINS-7 stays open
+- Decisions (feature session; Noah or Jake can overrule):
+  - GitHub's description no longer says public repositories work without signing in; the sheet says it once, in the sign-in area, whether sign-in is set up or not
+  - `PluginSheet` and a small `menuDismissHandlers` helper are exported so they can be tested without a DOM (vitest runs in node)
+  - The memory privacy note (what is sent to OpenAI) stays visible rather than moving into a closed section
+- Not touched: PR 3 and 4a files, `tools-menu.tsx`, `lib/connectors`, `lib/folder`, `lib/import`, `lib/plugins/state.ts`, `lib/browser-data.ts`, sign-out wiring, the sheet busy lock and failed-save alert, `app/api`, `config`, `lib/billing`, auth, migrations
+- Checks (local, `LIVE_MODELS=off`, December 21): lint, typecheck and build passed; `npm test` 162 files, 1,630 passed, 8 expected failures (unchanged). Phone and desktop checks: tester to run
+- Database state: no migration
+- Release state: not deployed
+- Known risks: Add menu focus and dismissal, the phone section strip scrolling and every 44 px size are only unit-tested or untested until the tester measures them in a browser
+- Rollback: revert the PR. No data is affected
+- Next action and owner: tester runs the checklist at 375×812 and 1280×800; reviewer reviews; then PR with auto-merge (safe)
+- Authorization still needed: none expected (safe change)

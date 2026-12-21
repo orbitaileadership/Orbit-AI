@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { AppLogo, GlyphTile, skillGlyph } from "./app-logos";
 import { PluginConnect } from "./plugin-connect";
 import { PLUGINS, type PluginId, type PluginInfo } from "@/lib/plugins/catalog";
@@ -39,6 +39,24 @@ export function PluginsPage({ ext, appName, onTry, initialTab = "plugins", isAdm
   const [toast, setToast] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   const upload = useRef<HTMLInputElement>(null);
+  const addRoot = useRef<HTMLDivElement>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
+  const addMenu = useRef<HTMLDivElement>(null);
+
+  // PLUGINS-5: the Add menu closes on Escape (focus back on Add), a tap or click outside, or focus leaving it.
+  useEffect(() => {
+    if (!addOpen) return;
+    addMenu.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+    const h = menuDismissHandlers(addRoot.current, addButton.current, () => setAddOpen(false));
+    document.addEventListener("pointerdown", h.pointerdown);
+    document.addEventListener("keydown", h.keydown);
+    document.addEventListener("focusin", h.focusin);
+    return () => {
+      document.removeEventListener("pointerdown", h.pointerdown);
+      document.removeEventListener("keydown", h.keydown);
+      document.removeEventListener("focusin", h.focusin);
+    };
+  }, [addOpen]);
 
   const refresh = async () => {
     await Promise.all([loadServerReady(), githubConnectReady()]);
@@ -113,16 +131,17 @@ export function PluginsPage({ ext, appName, onTry, initialTab = "plugins", isAdm
         </div>
         <div className="flex items-center gap-1 justify-self-end sm:gap-2">
           <button type="button" onClick={() => setConnections(true)} aria-label="Connections" title="Connections"
-            className="grid h-10 w-10 place-items-center rounded-full text-ink-muted hover:bg-surface-200 hover:text-ink">
+            className="grid h-11 w-11 place-items-center rounded-full text-ink-muted hover:bg-surface-200 hover:text-ink">
             <GearIcon />
           </button>
-          <div className="relative">
-            <button type="button" onClick={() => setAddOpen((o) => !o)} aria-haspopup="menu" aria-expanded={addOpen}
-              className="flex items-center gap-1.5 rounded-full bg-brand px-4 py-2 text-[16px] font-medium text-on-brand">
+          <div ref={addRoot} className="relative">
+            <button ref={addButton} type="button" onClick={() => setAddOpen((o) => !o)} aria-haspopup="menu" aria-expanded={addOpen} aria-controls={addOpen ? "plugins-add-menu" : undefined}
+              className="flex min-h-11 items-center gap-1.5 rounded-full bg-brand px-4 py-2 text-[16px] font-medium text-on-brand">
               Add <Chevron down />
             </button>
             {addOpen && (
-              <div role="menu" className="model-menu absolute right-0 top-full z-20 mt-2 w-60 rounded-2xl border border-line bg-composer p-1.5 shadow-menu" onMouseLeave={() => setAddOpen(false)}>
+              <div ref={addMenu} id="plugins-add-menu" role="menu" aria-label="Add a skill" onKeyDown={menuArrowKeys}
+                className="model-menu absolute right-0 top-full z-20 mt-2 w-[min(15rem,calc(100vw-2rem))] rounded-2xl border border-line bg-composer p-1.5 shadow-menu">
                 <MenuItem onClick={() => { setAddOpen(false); setTab("skills"); setSkillOpen("new"); }} title="Create skill" hint="Write instructions in your own words" />
                 <MenuItem onClick={() => { setAddOpen(false); upload.current?.click(); }} title="Upload skill" hint="A SKILL.md or .txt file" />
               </div>
@@ -304,15 +323,16 @@ function Row({ logo, title, text, onOpen, added, onAdd, soon = false }: { logo: 
         </span>
       </button>
       {soon && !added ? (
-        <button type="button" onClick={onOpen} title="Not available yet" className="shrink-0 rounded-full border border-line px-3 py-1 text-xs font-medium text-ink-subtle hover:bg-surface-200">Soon</button>
+        <button type="button" onClick={onOpen} title="Not available yet" aria-label={`${title} isn't available yet — see details`}
+          className="grid min-h-11 min-w-11 shrink-0 place-items-center rounded-full border border-line-strong px-4 text-sm font-medium text-ink-muted hover:bg-surface-200 hover:text-ink">Soon</button>
       ) : added ? (
         <button type="button" onClick={onOpen} aria-label={`${title} installed — open settings`} title="Installed"
-          className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-ink-muted hover:bg-surface-200 hover:text-ink">
+          className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-ink-muted hover:bg-surface-200 hover:text-ink">
           <svg viewBox="0 0 20 20" width="22" height="22" aria-hidden><path d="M4.5 10.5l3.5 3.5 7.5-8" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
         </button>
       ) : (
         <button type="button" onClick={onAdd} aria-label={`Install ${title}`} title="Install"
-          className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-ink hover:bg-surface-200">
+          className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-ink hover:bg-surface-200">
           <svg viewBox="0 0 20 20" width="24" height="24" aria-hidden><path d="M10 3.5v13M3.5 10h13" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>
         </button>
       )}
@@ -338,9 +358,35 @@ function Empty({ title, text }: { title: string; text: string }) {
   );
 }
 
+/** Document listeners for an open menu: Escape closes it and puts focus back on its button; a pointer press or focus
+ *  outside `root` closes it and leaves focus where the student put it. Exported for tests (no DOM in vitest). */
+export function menuDismissHandlers(root: Pick<Node, "contains"> | null, button: Pick<HTMLElement, "focus"> | null, close: () => void) {
+  const outside = (t: EventTarget | null) => !root?.contains(t as Node | null);
+  return {
+    keydown: (e: Pick<KeyboardEvent, "key" | "preventDefault">) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      close();
+      button?.focus();
+    },
+    pointerdown: (e: Pick<Event, "target">) => { if (outside(e.target)) close(); },
+    focusin: (e: Pick<Event, "target">) => { if (outside(e.target)) close(); },
+  };
+}
+
+/** Up, Down, Home and End move between a menu's items. */
+function menuArrowKeys(e: ReactKeyboardEvent<HTMLElement>) {
+  const items = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+  const i = items.indexOf(document.activeElement as HTMLElement);
+  const next = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: items.length - 1 }[e.key];
+  if (next === undefined || !items.length) return;
+  e.preventDefault();
+  items[(next + items.length) % items.length].focus();
+}
+
 function MenuItem({ title, hint, onClick }: { title: string; hint: string; onClick: () => void }) {
   return (
-    <button type="button" role="menuitem" onClick={onClick} className="block w-full rounded-xl px-3 py-2 text-left hover:bg-surface-300">
+    <button type="button" role="menuitem" onClick={onClick} className="block min-h-11 w-full rounded-xl px-3 py-2 text-left hover:bg-surface-300 focus:bg-surface-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand">
       <span className="block text-sm font-medium">{title}</span>
       <span className="block text-xs text-ink-subtle">{hint}</span>
     </button>
@@ -360,14 +406,14 @@ function Sheet({ onClose, children, label, busy = false }: { onClose: () => void
       onClick={(e) => { if (e.target === ref.current && !busy) onClose(); }}
       className="m-auto max-h-[90dvh] w-[min(94vw,620px)] overflow-y-auto rounded-3xl border border-line bg-composer p-0 text-ink shadow-menu backdrop:bg-black/50">
       <div className="relative p-6 md:p-7">
-        <button type="button" onClick={onClose} aria-label="Close" className="absolute right-4 top-4 rounded-full px-2.5 py-1 text-ink-muted hover:bg-surface-300">✕</button>
+        <button type="button" onClick={onClose} aria-label="Close" className="absolute right-3 top-3 grid h-11 w-11 place-items-center rounded-full text-ink-muted hover:bg-surface-300">✕</button>
         {children}
       </div>
     </dialog>
   );
 }
 
-function PluginSheet({ plugin: p, ext, status, pending = null, onClose, onChanged, onTry, onToast, isAdmin = false }: {
+export function PluginSheet({ plugin: p, ext, status, pending = null, onClose, onChanged, onTry, onToast, isAdmin = false }: {
   isAdmin?: boolean; plugin: PluginInfo; ext: Ext; status: Status; pending?: Promise<boolean> | null; onClose: () => void; onChanged: () => void; onTry: (t: string) => void; onToast: (t: string) => void;
 }) {
   const row = ext.ext.plugins.find((x) => x.id === p.id);
@@ -406,7 +452,7 @@ function PluginSheet({ plugin: p, ext, status, pending = null, onClose, onChange
           ) : signs && !connected ? (
             <>
               {connect}
-              {p.auth === "github" && status === "limited" && <p className="text-xs text-ink-subtle">Public repositories already work without connecting.</p>}
+              {p.auth === "github" && status === "limited" && githubConnectReadyNow() && <p className="text-xs text-ink-subtle">Public repositories already work without connecting.</p>}
             </>
           ) : !isInstalled ? (
             <button type="button" disabled={busy} onClick={async () => { if (await saved(() => ext.installPlugin(p.id, true))) onToast(`${p.name} installed`); }} className="rounded-full bg-brand px-6 py-2.5 text-sm font-medium text-on-brand disabled:opacity-50">Install</button>
@@ -579,9 +625,9 @@ function ConnectionsSheet({ status, onClose, onChanged, onOpen }: { status: Part
               <span className="block text-xs text-ink-subtle">{!pluginConfigured(p) ? "Coming soon" : status[p.id] === "yes" ? "Connected" : status[p.id] === "limited" ? "Public access only" : "Not connected"}</span>
             </span>
             {status[p.id] === "yes" ? (
-              <button type="button" onClick={async () => { await disconnect(p); onChanged(); }} className="rounded-full border border-line-strong px-3.5 py-1.5 text-sm hover:bg-surface-200">Disconnect</button>
+              <button type="button" onClick={async () => { await disconnect(p); onChanged(); }} className="min-h-11 shrink-0 rounded-full border border-line-strong px-4 text-sm hover:bg-surface-200">Disconnect</button>
             ) : pluginConfigured(p) ? (
-              <button type="button" onClick={() => onOpen(p.id)} className="rounded-full border border-line-strong px-3.5 py-1.5 text-sm hover:bg-surface-200">Connect</button>
+              <button type="button" onClick={() => onOpen(p.id)} className="min-h-11 shrink-0 rounded-full border border-line-strong px-4 text-sm hover:bg-surface-200">Connect</button>
             ) : null}
           </li>
         ))}
