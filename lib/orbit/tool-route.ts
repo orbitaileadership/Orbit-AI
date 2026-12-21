@@ -126,13 +126,32 @@ export const CONTINUE_INSTRUCTION = "The student pressed Continue: continue your
 /** What the company behind each AI is called in the privacy line. */
 export const COMPANY: Record<ProviderId, string> = { openai: "OpenAI", anthropic: "Anthropic", google: "Google", xai: "xAI" };
 
+/** What a file's saved row says about how it can be read (files: kind, status, mime, visual_pages). No content. */
+export type FileFacts = Readonly<{ kind: string; status: string; mime?: string | null; visual_pages?: readonly number[] | null }>;
+
 /**
- * The AI that answers a search tool turn: the first in ORBIT_TOOLS.searchModels that is enabled, available
- * (the caller's strict check: key present and not paused) and supports the student's thinking level. null = none,
- * so nothing is sent or charged. Chosen once, before any paid call; never swapped afterwards.
+ * #146 PR 7a: does this file question need an AI that reads PDF pages as pictures? True for a scanned file (needs_ocr)
+ * or a PDF with picture or diagram pages (visual_pages). Decided from the saved rows only, before any paid call, and
+ * on purpose for any such PDF in the turn (not only pages this question might pick): Grok can't read PDF pages, so it
+ * is never chosen when it could only be told it "can't see" them. Pure.
  */
-export async function chooseToolModel(available: (model: ModelOption) => boolean | Promise<boolean>, thinkingLevel?: ThinkingLevel): Promise<ModelOption | null> {
-  for (const id of ORBIT_TOOLS.searchModels) {
+export function needsPageReader(files: readonly FileFacts[]): boolean {
+  return files.some(f => f.kind === "document" && (f.status === "needs_ocr" || (f.mime === "application/pdf" && (f.visual_pages?.length ?? 0) > 0)));
+}
+
+/** The order a tool turn tries AIs in: page readers for scanned or picture PDFs, else the search order. Pure. */
+export function toolOrder(files: readonly FileFacts[] = []): readonly string[] {
+  return needsPageReader(files) ? ORBIT_TOOLS.pageModels : ORBIT_TOOLS.searchModels;
+}
+
+/**
+ * The AI that answers a tool turn: the first in toolOrder(files) that is enabled, available (the caller's strict
+ * check: key present and not paused) and supports the student's thinking level. null = none, so nothing is sent or
+ * charged. Chosen once, before any paid call; never swapped afterwards. The privacy line's preview (GET) and the
+ * question (POST) both use this function, so the AI named before sending is the AI the server uses.
+ */
+export async function chooseToolModel(available: (model: ModelOption) => boolean | Promise<boolean>, thinkingLevel?: ThinkingLevel, files: readonly FileFacts[] = []): Promise<ModelOption | null> {
+  for (const id of toolOrder(files)) {
     const model = getModel(id);
     if (!model?.enabled) continue;
     if (thinkingLevel && !supportsThinkingLevel(model.apiModel)) continue;

@@ -126,3 +126,43 @@ describe("references point only at passages actually sent", () => {
     expect(grounding([], [])).toBe("none");
   });
 });
+
+describe("images left out of a question are named to the AI (#146 PR 7a)", () => {
+  const img = (name: string) => ({ id: crypto.randomUUID(), user_id: "u", name, kind: "image", status: "ready", storage_path: `u/${name}`, mime: "image/png", conversation_id: CHAT });
+
+  it("says 'newest N' only when the image limit was the cause", async () => {
+    const { imagesLeftOutNote, loadImages, MAX_IMAGES } = await import("./material");
+    const rows = Array.from({ length: MAX_IMAGES + 1 }, (_, i) => img(`photo-${i}.png`));
+    const { client, storage } = fakeSupabase({ files: rows });
+    for (const r of rows) storage[r.storage_path] = { bytes: new Uint8Array([1]), type: "image/png" };
+    const { leftOut, sent } = await loadImages(client as unknown as SupabaseClient, [{ messageIndex: 0, ids: rows.map((r) => r.id) }]);
+    expect(sent).toBe(MAX_IMAGES);
+    expect(leftOut).toEqual(["photo-0.png"]);
+    const note = imagesLeftOutNote(leftOut, sent);
+    expect(note).toMatch(new RegExp(`^Only the newest ${MAX_IMAGES} images in this chat were sent`));
+    expect(note).toContain("photo-0.png");
+  });
+
+  it("uses a neutral opening when fewer images were sent because some failed to download", async () => {
+    const { imagesLeftOutNote, loadImages } = await import("./material");
+    const rows = [img("ok.png"), img("broken.png")];
+    const { client, storage } = fakeSupabase({ files: rows });
+    storage["u/ok.png"] = { bytes: new Uint8Array([1]), type: "image/png" };
+    const { leftOut, sent } = await loadImages(client as unknown as SupabaseClient, [{ messageIndex: 0, ids: rows.map((r) => r.id) }]);
+    expect(sent).toBe(1);
+    expect(leftOut).toEqual(["broken.png"]);
+    const note = imagesLeftOutNote(leftOut, sent);
+    expect(note).toMatch(/^Some images in this chat were not sent with this question\./);
+    expect(note).not.toContain("newest");
+    expect(note).toContain("broken.png");
+  });
+
+  it("caps each file name and gives no note when nothing was left out", async () => {
+    const { imagesLeftOutNote } = await import("./material");
+    const long = "a".repeat(300) + ".png";
+    const note = imagesLeftOutNote([long], 0);
+    expect(note).toContain("a".repeat(100));
+    expect(note).not.toContain("a".repeat(101));
+    expect(imagesLeftOutNote([], 4)).toBe("");
+  });
+});

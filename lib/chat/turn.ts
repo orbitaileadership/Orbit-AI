@@ -17,7 +17,7 @@ import { dbError, isUuid, json, type requireAppUser } from "@/lib/api";
 import { youtubeLinks } from "@/lib/connectors/youtube";
 import { isProviderDisabled, overRateLimit, reserve, settle } from "@/lib/billing/budget";
 import { buildEconomicContext, economicInputBudget, costMicros, estimateTokens, maxOutputFor, reservationMicros, STUDY_MODES, systemPrompt, type StudyMode } from "@/lib/chat/context";
-import { citedSources, gatherMaterial, grounding, IMAGE_TOKENS, loadImages, MAX_IMAGES, stripInventedCitations, type Source } from "@/lib/chat/material";
+import { citedSources, gatherMaterial, grounding, IMAGE_TOKENS, imagesLeftOutNote, loadImages, MAX_IMAGES, PAGE_TOKENS, stripInventedCitations, type Source } from "@/lib/chat/material";
 import { SUMMARY_TOKENS, updateSummary } from "@/lib/chat/summary";
 import { SEARCH_TOOLS, SEARCH_PROMPT, requestedSearch } from "@/lib/search/tools";
 import { WEB_SEARCH } from "@/config/search";
@@ -34,7 +34,7 @@ import { loadPersonal, relevantMemories, parseRemember, personalPrompt, saveMemo
 import { toolLog, type Step } from "@/lib/folder/run";
 import type { ThinkingLevel } from "@/config/thinking";
 import { ORBIT_TOOLS } from "@/config/orbit";
-import { type SearchState, type ToolFinishReason, type ToolNotice, type ToolTurnDetails } from "@/lib/orbit/details";
+import { type PagesRead, type SearchState, type ToolFinishReason, type ToolNotice, type ToolTurnDetails } from "@/lib/orbit/details";
 import { checkCall, largestInput, readTurnSpend, SEARCH_MICROS, SEARCH_RESULT_TOKENS, summaryBoundMicros, ToolBudgetError, type TurnSpend } from "@/lib/orbit/tool-budget";
 
 import type { ModelOption, ProviderId } from "@/config/models";
@@ -74,6 +74,7 @@ export type OrbitToolPolicy = Readonly<{
   deadline: number; // ms since epoch; shared by search, summary and answer
   afterStream: () => Promise<void>; // gives back the student's Orbit lease once the reply is saved and settled
   systemNote?: string; // an instruction for the AI in the system prompt, never saved (Continue, review round 2)
+  title?: string; // #146 PR 7a: a new chat's title when the question is empty (files only): the first file's name
 }>;
 export type ChatTurnPolicy = { readonly kind: "chat" } | OrbitToolPolicy;
 export const CHAT_POLICY: ChatTurnPolicy = Object.freeze({ kind: "chat" });
@@ -134,7 +135,7 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
     }
     const { data, error } = await supabase
       .from("conversations")
-      .insert({ user_id: user.id, provider:orbit ? "openai" : homeProvider, model_id: model.id, title: (content || "Files").slice(0, 60), project_id: projectId, ...(orbit ? { orbit_mode: true } : {}) })
+      .insert({ user_id: user.id, provider:orbit ? "openai" : homeProvider, model_id: model.id, title: (content || orbit?.title || "Files").slice(0, 60), project_id: projectId, ...(orbit ? { orbit_mode: true } : {}) })
       .select(convCols)
       .single();
     if (error || !data) return dbError(error, "save_failed");
@@ -169,6 +170,14 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
     const { data } = await supabase.from("files").select("id").in("id", attachmentIds).is("project_id", null).is("conversation_id", null);
     linked = (data ?? []).map((f) => f.id as string);
     if (linked.length) await supabase.from("files").update({ conversation_id: conversation.id }).in("id", linked);
+    if (orbit) {
+      // #146 PR 7a: Orbit never drops a file silently. app/api/orbit/route.ts already refused anything that isn't the
+      // student's own unused (or this chat's) upload, before any write; this catches a file used elsewhere since then.
+      const mine = await supabase.from("files").select("id").in("id", attachmentIds).eq("conversation_id", conversation.id).eq("user_id", user.id);
+      if (mine.error) return dbError(mine.error, "load_failed");
+      if ((mine.data ?? []).length !== new Set(attachmentIds).size) return json({ error: "attachment_unavailable", conversationId: conversation.id }, 404);
+      linked = [...new Set(attachmentIds)];
+    }
   }
 
   // ---- the student's message (or, on retry, reuse the last question; the failed reply is dropped only after the
@@ -256,14 +265,18 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
     : { data: [] };
   const imageCount = Math.min(MAX_IMAGES, imageFiles?.length ?? 0);
   const largeMaterialTask = /\b(summari[sz]e|review|compare|entire|whole)\b/i.test(question);
-  const material = await gatherMaterial(supabase, {
+  const materialFor = (maxVisualPages?: number) => gatherMaterial(supabase, {
     conversationId: conversation.id, projectId: project?.course_data ? null : contextProjectId, parentFileId: parentSyllabusId, parentProjectId: project?.parent_course_id ?? (project?.course_data ? contextProjectId : null), question,
-    newAttachmentIds: retry ? rows.at(-1)?.attachment_ids ?? [] : linked,
+    // #146 PR 7a: an Orbit follow-up (or Continue) with no new file reads the chat's latest files as if just attached
+    // (whole small files, scanned pages), so the one AI still sees them (plan section 10). The four chats are unchanged.
+    newAttachmentIds: retry ? rows.at(-1)?.attachment_ids ?? [] : orbit && !linked.length ? [...rows].reverse().find(r => r.role === "user" && r.attachment_ids?.length)?.attachment_ids ?? [] : linked,
     pdfInput: PDF_INPUT[provider], imageSlots: Math.max(0, MAX_IMAGES - imageCount),
     tokenBudget: largeMaterialTask ? CONTEXT.largeTaskMaterialTokens : CONTEXT.materialTokens,
     referencedAttachmentIds: [...rows].reverse().find(r => r.role === "user" && r.attachment_ids?.length)?.attachment_ids ?? [],
     previousQuestion: rows.filter((m) => m.role === "user").at(-2)?.content,
+    ...(maxVisualPages !== undefined ? { maxVisualPages } : {}),
   });
+  let material = await materialFor();
 
   const live = liveFor(provider);
   let requestId: string = randomUUID(); // Orbit: replaced by the round's ledger ID just before the answer is reserved
@@ -366,7 +379,7 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
     result.output = output;
     result.status = currentSearch && !web?.failed ? "ok" : "error";
   }
-  const allSources = [...material.sources, ...webSources];
+  let allSources = [...material.sources, ...webSources];
 
   // ---- quiz progress (this chat + earlier quizzes in the course). quiz_state comes with migration 0006.
   let quizState: QuizState | null = null;
@@ -420,7 +433,26 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
     skillText,
   ].filter(Boolean).join("\n\n");
   const inputCeiling = Math.min(model.contextTokens - model.maxOutputTokens, CONTEXT.maximumInputTokens);
-  const fixedTokens = estimateTokens([systemPrompt(promptBase), activeStudyInstructions?.prompt, folderText, orbit?.systemNote].filter(Boolean).join("\n\n")) + imageCount * IMAGE_TOKENS + material.visualTokens + offeredToolAllowanceTokens;
+  const fixedFor = () => estimateTokens([systemPrompt(promptBase), activeStudyInstructions?.prompt, folderText, orbit?.systemNote].filter(Boolean).join("\n\n")) + imageCount * IMAGE_TOKENS + material.visualTokens + offeredToolAllowanceTokens;
+  let fixedTokens = fixedFor();
+  if (orbit && live && fixedTokens + estimateTokens(question) > orbitInputCap) {
+    // #146 PR 7a (Noah's December 20 answer 2): too big for the question's $0.15 or the AI's context. Read fewer
+    // scanned or picture pages, from the end, until the question and the pages fit; say which were read. Text passages
+    // are never dropped here. Nothing is reserved yet; if even no pages fit, the answer check below refuses (402).
+    const sent = material.visualPages.reduce((n, v) => n + v.pages.length, 0);
+    if (sent) {
+      const keep = Math.max(0, sent - Math.ceil((fixedTokens + estimateTokens(question) - orbitInputCap) / PAGE_TOKENS));
+      // A scanned file with none of its pages left has nothing to read: refuse before any charge rather than answer blind.
+      if (keep === 0 && !material.sources.some((src) => src.excerpt !== "(page read as an image)")) return json({ error: "orbit_turn_budget", conversationId: conversation.id }, 402);
+      material = await materialFor(keep);
+      allSources = [...material.sources, ...webSources];
+      Object.assign(promptBase, { material: material.block, hasFiles: material.hasFiles, unreadable: material.unreadable, notes: [...material.notes, ...webNotes] });
+      for (const v of material.visualPages.filter((x) => x.skipped.length)) {
+        promptBase.notes.push(`To stay within this question's limit, Orbit read ${v.pages.length ? `pages ${v.pages.join(", ")}` : "none of the pages"} of ${v.fileName} as images, not pages ${v.skipped.join(", ")}. Say which pages you read, and that the student can ask about the others in another message.`);
+      }
+      fixedTokens = fixedFor();
+    }
+  }
   // Tool evidence shares the same allowance as the question, instructions, summary and history.
   // Always protect the newest question; large tool results are excerpted automatically before history selection.
   const toolBudget = Math.max(0, Math.min(CONTEXT.toolInputTokens, inputCeiling - fixedTokens - estimateTokens(question) - SUMMARY_TOKENS - CONTEXT.retrievalTokens - CONTEXT.toolSafetyTokens));
@@ -486,7 +518,9 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
 
   // ---- images on the kept turns go to the vision model
   const keptRows = rows.slice(rows.length - ctx.turns.length);
-  const images = await loadImages(supabase, keptRows.map((r, i) => ({ messageIndex: i, ids: r.attachment_ids ?? [] })).filter((m) => m.ids.length));
+  const { images, leftOut: imagesLeftOut, sent: imagesSent } = await loadImages(supabase, keptRows.map((r, i) => ({ messageIndex: i, ids: r.attachment_ids ?? [] })).filter((m) => m.ids.length));
+  // Images beyond the newest MAX_IMAGES (or not downloadable) aren't sent: the AI is told which, so it never claims to have seen them.
+  if (imagesLeftOut.length) promptBase.notes.push(imagesLeftOutNote(imagesLeftOut, imagesSent));
   // PDF pages to read visually and matching course images go with the question (the newest student message).
   const questionAt = ctx.turns.map((t) => t.role).lastIndexOf("user");
   const turns: ChatTurn[] = [
@@ -570,11 +604,16 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
 
   // ---- placeholder reply row (a tool run keeps adding to the same one), then stream
   const round = (run?.steps.length ?? 0) + 1;
+  // #146 PR 7a: which attached files were only partly read, saved with the reply so a reload shows the same note.
+  const fileTurn = rows.some((r) => r.attachment_ids?.length);
+  const pagesRead: PagesRead[] = fileTurn ? material.visualPages.filter((v) => v.skipped.length).map((v) => ({ file: v.fileName.slice(0, 200), read: v.pages, skipped: v.skipped })) : [];
+  // An image left out (above) is said too: the pages note covers PDF pages only.
+  if (orbit && fileTurn && ((material.partial && !pagesRead.length) || imagesLeftOut.length)) orbitNotices.push("files_partial");
   const orbitDetails = (status: ToolTurnDetails["status"], waiting: ToolCall[] = [], finishReason?: ToolFinishReason): ToolTurnDetails => ({
     version: ORBIT_TOOLS.version, modelId: model.id, provider: model.provider, demo: !live, tools: tools || searchCall || wantsWeb || web ? ["web_search"] : [],
     status, rounds: waiting.length ? round : round - 1, waiting: waiting.map((c) => ({ id: c.id, name: "web_search" as const, argsHash: callHash(c) })),
     notices: [...new Set<ToolNotice>([...orbitNotices, ...(toolContextCompacted ? ["results_shortened" as const] : [])])], ...(searchState ? { search: searchState } : {}),
-    ...(finishReason ? { finishReason } : {}),
+    ...(finishReason ? { finishReason } : {}), ...(pagesRead.length ? { pagesRead } : {}),
   });
   if (run) {
     await supabase.from("messages").update({ model_id: model.id, status: "partial", ...(orbit ? { orbit_details: orbitDetails("running") } : {}) }).eq("id", replyId);

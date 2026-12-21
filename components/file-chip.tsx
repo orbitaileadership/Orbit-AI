@@ -3,7 +3,7 @@
 import { useId } from "react";
 
 // One uploaded file: name, type, and whether we could read it.
-export function FileChip({ name, kind, state, detail, onOpen, onRemove, wide }: {
+export function FileChip({ name, kind, state, detail, onOpen, onRemove, wide, touch }: {
   name: string;
   kind?: "document" | "image" | string;
   state: "uploading" | "ready" | "failed" | "needs_ocr" | string;
@@ -11,6 +11,7 @@ export function FileChip({ name, kind, state, detail, onOpen, onRemove, wide }: 
   onOpen?: () => void;
   onRemove?: () => void;
   wide?: boolean;
+  touch?: boolean; // #146 PR 7a (Orbit): a 44px remove button with a visible focus ring; the four chats keep the small one
 }) {
   const bad = state === "failed"; // Scans have their own limited-text status; they are not extraction failures.
   const ext = name.split(".").pop()?.toUpperCase().slice(0, 4) ?? "";
@@ -39,7 +40,8 @@ export function FileChip({ name, kind, state, detail, onOpen, onRemove, wide }: 
       </span>}
       <span id={statusId} role="status" aria-live="polite" aria-atomic="true" className="sr-only">{name}: {statusText}</span>
       {onRemove && (
-        <button type="button" onClick={onRemove} aria-label={`Remove ${name}`} className="grid h-6 w-6 shrink-0 place-items-center rounded-full text-ink-subtle hover:bg-surface-300 hover:text-ink">
+        <button type="button" onClick={onRemove} aria-label={`Remove ${name}`} {...(touch ? { "data-orbit-file-remove": "" } : {})}
+          className={`grid ${touch ? "-my-1.5 -mr-2 h-11 w-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand" : "h-6 w-6"} shrink-0 place-items-center rounded-full text-ink-subtle hover:bg-surface-300 hover:text-ink`}>
           <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>
         </button>
       )}

@@ -125,7 +125,7 @@ describe("what the student sees", () => {
 describe("Add files in image mode", () => {
   it("the hint says how to add files again while Create image is on", () => {
     expect(addFilesHint({ imageMode: true, count: 0 })).toBe("Turn off Create image to add files");
-    expect(addFilesHint({ imageMode: false, count: 0 })).toBe(`Up to ${ORBIT.maxAttachments} text documents, like PDF or Word`);
+    expect(addFilesHint({ imageMode: false, count: 0 })).toBe(`Up to ${ORBIT.maxAttachments} files: documents, PDFs (scanned too) or images. You can also paste or drop them`);
     expect(addFilesHint({ imageMode: false, count: ORBIT.maxAttachments })).toContain("the most for one message");
     const html = tools({ image: true, onImage: noop, canAddFiles: false, addFilesHint: addFilesHint({ imageMode: true, count: 0 }) });
     expect(html).toMatch(/role="menuitem"[^>]*disabled=""[\s\S]*Add files[\s\S]*Turn off Create image to add files/);

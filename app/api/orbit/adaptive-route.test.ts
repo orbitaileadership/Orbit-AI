@@ -124,7 +124,9 @@ describe("adaptive direct Orbit route", () => {
   it("uses only owned source blocks and links a file after saved completion", async () => {
     const file = crypto.randomUUID(); s.fake!.db.files.push({ id: file, user_id: "u", name: "synthetic.pdf", project_id: null, conversation_id: null, kind: "document", status: "ready" });
     s.fake!.db.file_chunks.push({ file_id: file, user_id: "u", page: 2, chunk_index: 0, content: "Synthetic source evidence" });
-    const output = await events(await POST(req({ content: "Use synthetic source evidence", attachmentIds: [file] })));
+    // #146 PR 7a: files on the adaptive path happen only in quiz chats now (other file questions are tool turns).
+    const quiz = crypto.randomUUID(); s.fake!.db.conversations.push({ id: quiz, user_id: "u", orbit_mode: true, mode: "quiz", study_config: null, quiz_state: null, project_id: null, section_folder_id: null, section_unavailable: false, title: "Synthetic quiz", summary: null, summary_upto: null });
+    const output = await events(await POST(req({ conversationId: quiz, content: "Use synthetic source evidence", attachmentIds: [file] })));
     expect(output.at(-1).t).toBe("done");
     for (const [call] of s.stream.mock.calls) { const context = JSON.parse(call.history[0].content); expect(context.sources[0]).toMatchObject({ kind: "owned_attachment_excerpt_block" }); expect(context.sources[0].content).toContain("synthetic.pdf, page 2"); }
     expect(s.fake!.db.files[0].conversation_id).toBe(s.fake!.db.conversations[0].id);

@@ -13,6 +13,9 @@ export const ORBIT = {
   inputTokens: 8_000,
   contextRows: 100,
   maxAttachments: 3,
+  // #146 PR 7a: the message box's limit, and the server's (orbitMessageTooLong below, both Orbit paths), so a message
+  // the box accepts is never refused as too large after sending. About 5,000 tokens (lib/chat/context.ts).
+  messageChars: 15_000,
   attachmentTokens: 2_000, // total file excerpts per turn; shared by all four voters, specialist and lead
   collaborationVotes: 3,
   helperBudgetMicros: 150_000,
@@ -21,6 +24,9 @@ export const ORBIT = {
   answerTimeoutMs: 150_000,
   enabled: () => process.env.ORBIT_MODE_ENABLED === "on",
 };
+
+/** The server's message length check (#146 PR 7a round 2): the same limit as the Orbit message box. */
+export const orbitMessageTooLong = (content: string) => content.length > ORBIT.messageChars;
 
 /** Declarations only until the staged dispatcher lands. Activation needs separate approval. */
 export const ADAPTIVE_ORBIT = Object.freeze({
@@ -75,6 +81,10 @@ export const ADAPTIVE_EXECUTION = Object.freeze({
 export const ORBIT_TOOLS = Object.freeze({
   version: "orbit-tools-v1" as const,
   searchModels: Object.freeze(["xai-default", "anthropic-default", "openai-default"] as const),
+  // #146 PR 7a (plan section 4, row 3): a file question whose PDF has scanned or picture pages goes to an AI that reads PDF
+  // pages (config/models.ts PDF_INPUT; Grok can't): Claude Sonnet 5.5, then GPT-6.1 Sol. Every other file or image
+  // question uses searchModels. Existing IDs only; no price, limit or model change.
+  pageModels: Object.freeze(["anthropic-default", "openai-default"] as const),
 });
 
 /** #146 PR 9a: Create image in Orbit. Only OpenAI makes Orbit's images (docs/ORBIT_TOOLS_PLAN.md section 5; the issue's
