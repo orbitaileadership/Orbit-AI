@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { courseFetch, reloadError, unreachableMessage, unsavedResult } from "./network";
+import { courseFetch, isSignedOut, reloadError, SignedOutError, SIGNED_OUT_EVENT, unreachableMessage, unsavedResult } from "./network";
 
 afterEach(() => { vi.unstubAllGlobals(); });
 
@@ -41,5 +41,43 @@ describe("Course list reload errors", () => {
 
   it("shows the load message when no error is showing, as on a first load", () => {
     expect(reloadError("", "You’re offline. Reconnect, then try again.")).toBe("You’re offline. Reconnect, then try again.");
+  });
+});
+
+// #145 COURSE-10: a signed-out course request goes to `/`, the same rule as chat's handleAuth.
+describe("Signed-out course requests", () => {
+  const response = (status: number, redirected = false) => ({ status, redirected });
+
+  it("counts 401, 403 and a redirected response as signed out, and nothing else", () => {
+    expect(isSignedOut(response(401))).toBe(true);
+    expect(isSignedOut(response(403))).toBe(true);
+    expect(isSignedOut(response(200, true))).toBe(true);
+    for (const status of [200, 400, 404, 409, 429, 500, 503]) expect(isSignedOut(response(status)), String(status)).toBe(false);
+  });
+
+  it("asks the app to leave once and rejects without a message to show", async () => {
+    const leave = vi.fn();
+    vi.stubGlobal("window", new EventTarget());
+    window.addEventListener(SIGNED_OUT_EVENT, leave);
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ error: "not_signed_in" }, { status: 401 })));
+    const error = await courseFetch("/api/courses", undefined).then(() => null, (e: unknown) => e);
+    expect(error).toBeInstanceOf(SignedOutError);
+    expect((error as Error).message).toBe("");
+    expect(leave).toHaveBeenCalledTimes(1);
+  });
+
+  it("passes a 409 version conflict or a 500 back to the caller, and stays offline wording when offline", async () => {
+    const leave = vi.fn();
+    vi.stubGlobal("window", new EventTarget());
+    window.addEventListener(SIGNED_OUT_EVENT, leave);
+    for (const status of [400, 409, 500]) {
+      const r = new Response("{}", { status });
+      vi.stubGlobal("fetch", vi.fn().mockResolvedValue(r));
+      await expect(courseFetch("/api/courses/c1", { method: "PATCH" }, "nothing was saved")).resolves.toBe(r);
+    }
+    vi.stubGlobal("navigator", { onLine: false });
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
+    await expect(courseFetch("/api/courses", undefined)).rejects.toThrow("You’re offline. Reconnect, then try again.");
+    expect(leave).not.toHaveBeenCalled();
   });
 });

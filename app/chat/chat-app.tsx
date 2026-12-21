@@ -406,6 +406,7 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
     if (appliedLaunch.current?.key === courseLaunch.key && appliedLaunch.current.submitQuiz === courseLaunch.submitQuiz) return;
     let cancelled=false;
     const token=++launchView.current;
+    setSidebarOpen(false); // A course launch shows the chat, not the phone menu (#145 COURSE-9).
     if (courseLaunch.provider === "orbit") {
       setOrbitMode(true); // eslint-disable-line react-hooks/set-state-in-effect
       return;
@@ -1520,7 +1521,8 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
           </button>
           <button disabled={busy || archiving !== null} onClick={() => { setArchivesOpen(true); setSidebarOpen(false); }} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[16px] hover:bg-surface-200 disabled:opacity-60">Archived chats</button>
           {archiveStatus && <p role="status" className="px-3 py-2 text-xs text-ink-muted">{archiveStatus}</p>}
-          <button onClick={onCourses} className={`flex w-full items-center gap-3 px-3 py-2.5 text-left text-[16px] transition hover:bg-surface-200 disabled:opacity-50 ${theme.itemClass}`}>
+          {/* Close the phone menu first, so a course launch returns to the chat, not to the open menu (#145 COURSE-9). */}
+          <button onClick={() => { setSidebarOpen(false); onCourses?.(); }} className={`flex w-full items-center gap-3 px-3 py-2.5 text-left text-[16px] transition hover:bg-surface-200 disabled:opacity-50 ${theme.itemClass}`}>
             <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden><path d="M2.5 7.5 10 4l7.5 3.5L10 11 2.5 7.5zM5.5 9v3.6c0 1.2 2 2.4 4.5 2.4s4.5-1.2 4.5-2.4V9M17.5 7.5v4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
             Courses
           </button>
