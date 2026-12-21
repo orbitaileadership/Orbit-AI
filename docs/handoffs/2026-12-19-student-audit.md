@@ -146,6 +146,7 @@ One handoff for the whole feature, updated with each PR.
     - The existing Export menu hint text is 3.23:1 on the ChatGPT theme's `--ink-subtle`, which is older than this PR. For #146 PR 4b or later theme work.
     - On a 375 px phone the folder chip shows only a few letters ("Che…"). Suggestion for #146 header work: give the chip `flex-1` so it takes all the free space.
     - The `save_failed` image text says "Reopen the chat to check", but if the chat was never created there is nothing to reopen. And when the image was made and paid for but storage failed, Try again pays for a new image.
+  - Reviewer PASS on `435cc2c`; tester round 2: no bugs. Merged `origin/main` `154b000` (#146 PR 4b); the only conflict was the Memory tab in `components/settings-dialog.tsx`, where both changes were kept. After the merge: `npm run lint` exit 0; `npm run typecheck` exit 0; `npm test`: 178 files, 1792 passed, 1 expected failure, 0 failed; `npm run build` exit 0. PR description: `docs/reviews/feature-145-student-audit-5c-pr.md`. Merges by auto-merge once required checks pass.
   - Merge note (15c): PR 5b also edits `app/api/chat/route.ts`. Whichever PR merges second merges `main` first and re-runs the four checks.
   - Database: no migration. Release: not deployed.
   - Rollback: revert the squash commit. No data or schema changes.
