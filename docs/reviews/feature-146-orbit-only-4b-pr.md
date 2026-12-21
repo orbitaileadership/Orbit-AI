@@ -1,6 +1,6 @@
 Part of #146
 
-Fixes #145 PLUGINS-5, PLUGINS-9, PLUGINS-10 and PLUGINS-11. PR 4 was split on December 20 (issue comment): this is 4b, plugins, settings and dialogs. 4a is courses, quizzes and calendar.
+Addresses #145 audit items PLUGINS-5, PLUGINS-9, PLUGINS-10 and PLUGINS-11 (#145 stays open). PR 4 was split on December 20 (issue comment): this is 4b, plugins, settings and dialogs. 4a is courses, quizzes and calendar.
 
 ## What students can now do
 
@@ -64,16 +64,19 @@ No action was removed.
 
 ## How it was tested
 
-Round 3, after merging main (`d2607f7`, PR 3), `LIVE_MODELS=off`:
+Round 4 (docs only), after merging main (`b14eb5a`, #145 PR 4), `LIVE_MODELS=off`:
 - `npm run lint`: passed
 - `npm run typecheck`: passed
-- `npm test`: 174 files, 1,745 passed, 5 expected failures (same as main; this PR adds none). New: `components/plugins-page.simplify.test.tsx` (Add menu Escape, outside press, focus out and focus return; GitHub sentence count with and without sign-in; Soon name and size classes; no school named in the catalog; sheet focus return; hint contrast class) and `components/settings-dialog.test.tsx` (Folders tab wording, Billing text with prices closed, disclosure markers, Settings focus target including an off-screen opener and off-screen account button, phone strip scrolling); Add > Create skill focus return
+- `npm test`: 175 files, 1,770 passed, 3 expected failures (the same 3 as main; this PR adds none). New: `components/plugins-page.simplify.test.tsx` (Add menu Escape, outside press, focus out and focus return; GitHub sentence count with and without sign-in; Soon name and size classes; no school named in the catalog; sheet focus return; hint contrast class) and `components/settings-dialog.test.tsx` (Folders tab wording, Billing text with prices closed, disclosure markers, Settings focus target including an off-screen opener and off-screen account button, phone strip scrolling); Add > Create skill focus return
 - `npm run build`: passed
-- Phone (375×812) and desktop (1280×800): _to be filled in from the tester report_ (`docs/reviews/feature-146-orbit-only-4b-tester.md`)
+- Phone (375×812, touch) and desktop (1280×800), light and dark, headless Chromium, local Supabase, two synthetic accounts, no live model calls (`docs/reviews/feature-146-orbit-only-4b-tester.md`):
+  - Round 1 (`b5565a3`): 7 minor bugs, none a blocker: Billing said "Both plans" with the second plan hidden; Settings > Courses listed folders and pointed to a "New course" button that isn't there; Tab in the phone strip landed on tabs mostly off screen; focus didn't go back to the opener after closing; some text was under 4.5:1 in the ChatGPT theme; the closed price and budget sections no longer looked tappable; one "Western" was left in the composer's app list. Bugs 1–4 and 6 and the Add menu hint contrast were fixed in round 1; the older `ink-subtle` text and the composer's "Western" are outside this PR (see below).
+  - Round 2 (`1e6a5b1`): 2 minor focus bugs. Add > Create skill left focus on the page body after its sheet closed; on a phone, closing Settings put focus on a button in the slid-away sidebar. Both fixed in round 3.
+  - Round 3 (`cccbc91`): both fixed. Closing Settings lands on a visible control with a 2 px ring (phone "Open menu", desktop "Account and settings" or "Usage & limits"); Add > Create skill returns to Add; every plugin, skill and Connections sheet returns to its opener; the busy lock holds. Folders wording and search, Billing text, chevrons, contrast (Add menu hint at least 5.27:1 in all 5 themes), no sideways scroll, account menu, signed-out (307 to `/login`, 401 from the APIs) and two-account isolation all pass. One pre-existing bug left for #145: R3-1, below.
 
 ## Reviewer
 
-_To be filled in_: `docs/reviews/feature-146-orbit-only-4b.md`
+Rounds 1–3: CHANGES_REQUESTED (focus return, wording, and in round 3 this description's first line); each list fixed and retested. Final verdict: see `docs/reviews/feature-146-orbit-only-4b.md`.
 
 ## Human review
 
@@ -84,7 +87,9 @@ None expected. No auth, billing, `config/`, `app/api`, migrations or paid model 
 - Older text under 4.5:1 in the ChatGPT (openai) theme, from `ink-subtle`: the plugin sheet "Try asking" heading and permissions line, Archived chats' "No archived chats.", the GitHub, Zotero and YouTube dialogs. They predate this PR and PR 10 removes the per-AI themes.
 - Tools > Add from apps dialogs still drop focus on close; their state is in `app/chat/chat-app.tsx` and `components/tools-menu.tsx` (PR 3 and #145).
 - `app/chat/chat-app.tsx:697` still says "Western or personal files" (PR 3's file).
-- For #145: some unchanged controls under 44 px, accented plugin search, duplicate SKILL.md upload. `DELETE /api/memories/<another student's id>` returns 200: nothing is deleted, because the route deletes through the signed-in student's RLS-scoped client, and the same reply for "missing" and "not yours" reveals nothing. This is RLS-safe wording and idempotency, not an isolation problem.
+- R3-1, phone: Shift+Tab from the visible "Open menu" goes to the account button in the slid-away sidebar, off screen (same as PR 3's R4-1). Fixing it needs `app/chat/chat-app.tsx` and `components/orbit-chat.tsx`. Left for #145.
+- The phone Plugins page has no app switcher (back to Orbit takes Back, or Open menu > New chat > "Orbit mode"). On the Orbit screen, the account menu's Settings doesn't close the phone sidebar (`app/chat/chat-app.tsx:1483`). The Tools button is 36 px tall and the account menu items are 40 px. None of these files changed here; left for #145.
+- For #145: some other unchanged controls under 44 px, accented plugin search, duplicate SKILL.md upload. `DELETE /api/memories/<another student's id>` returns 200: nothing is deleted, because the route deletes through the signed-in student's RLS-scoped client, and the same reply for "missing" and "not yours" reveals nothing. This is RLS-safe wording and idempotency, not an isolation problem.
 
 ## Not verified yet
 
