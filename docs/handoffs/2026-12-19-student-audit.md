@@ -3,7 +3,7 @@
 One handoff for the whole feature, updated with each PR.
 
 - Date / owner: 2026-12-19. Feature session (Claude Code) for Noah (engineering) and Jake (product).
-- Status: PR 1 (audit): the reviewer passed `5333408` in round 2. The PR is set to auto-merge once required checks pass. PR 5a (CHAT-1 hotfix): the reviewer passed it in round 1 (2026-12-21); the PR is open with auto-merge on (see "PR 5a" below). The other fix PRs are not done.
+- Status: PR 1 (audit, #148) and PR 5a (CHAT-1 hotfix, #151) are merged. PR 3 (plugin and connector privacy): the reviewer passed `ffc9f30` in round 3 (2026-12-21); the PR is open with auto-merge on (see "PR 3" below). PRs 2, 4 and 5 are not done.
 - Task and acceptance criteria: issue #145. PR 1 records every student journey on phone and desktop in `docs/STUDENT_FEATURE_AUDIT.md` and adds cheap tests. Checklist: `docs/reviews/feature-145-student-audit-1.md`.
 - Repository / branch / exact commit or PR: `orbitaileadership/Orbit-AI`, branch `feature/145-student-audit-1` from `eec22b8`, which is also the app commit audited.
 - Working tree: `.agents/` and `.codex/` are untracked, not part of this work, and were left alone.
@@ -35,11 +35,39 @@ One handoff for the whole feature, updated with each PR.
   - Checks (local, `LIVE_MODELS` off): `npm run lint`, `npm run typecheck` and `npm run build` passed; `npm test`: 158 files, 1582 passed, 9 expected failures. The tester checked phone and desktop against the real `ChatApp` with a stubbed API only (no Supabase in this container); signed-out checks ran on the real server. Signed-in use against a real database and two-account isolation were not checked.
   - Database: no migration. Release: not deployed; merges to `main` through auto-merge once required checks pass.
   - Rollback: revert the squash commit. The change is one guard line and one helper.
+- PR 3, plugin and connector privacy (2026-12-21):
+  - Branch `feature/145-student-audit-3` from `0ed761e`, with `origin/main` merged in (CHAT-1 #151, #152). Checklist and review rounds: `docs/reviews/feature-145-student-audit-3.md` (PASS in round 3). Tester report: `docs/reviews/feature-145-student-audit-3-tester.md`. PR description: `docs/reviews/feature-145-student-audit-3-pr.md`.
+  - What changed:
+    - `lib/browser-data.ts` clears this browser's plugins, skills and connector sign-ins (GitHub, Notion, Zotero, Google, Microsoft/MSAL), the folder handle, the auto-approve setting and the Orbit Helper pairing. It also drops data saved for anyone else.
+    - Every Sign out button clears first, then runs the unchanged `signOut` action: the account menu, Settings > Account and the waitlist page.
+    - `lib/plugins/state.ts` no longer shows or carries over another student's plugins. It undoes and reports failed saves (PLUGINS-4).
+    - The Plugins sheets lock while saving.
+    - `/api/plugins/read` answers a malformed name with 400 `bad_name` (PLUGINS-6).
+  - Fixed: PLUGINS-1, 2, 4 and 6. **PLUGINS-3 left open**: not reproduced in headed Chrome by the updater or the tester (5 close methods × 4 sheets × 2 sizes), so no fix was guessed.
+  - Decisions (feature session, "Features" step 7; to be posted on #145):
+    - One owner tag per browser, `orbit.owner.v1` = user id. Data with a different or missing tag is dropped before it is read. Students reconnect apps and the folder once when this ships.
+    - In-memory sign-ins (Google token map, MSAL client and cache) are cleared directly instead of forcing a page reload. Clearing is capped at 1.5 s and never blocks sign-out.
+    - The waitlist button goes through the same clear (`components/sign-out-form.tsx`). Who sees the waitlist and its redirect are unchanged.
+    - When `/api/extensions` answers `ready:false` (migration 0013 not run), the browser copy is kept with no error. Otherwise a failed save is reported.
+    - A sheet's buttons lock while a change saves, and backdrop clicks and Escape don't close it then. A failed save shows an inline alert that takes focus; if the sheet was closed with ✕, a toast says it instead.
+    - Sign-out buttons show "Signing out…" and ignore more clicks while pending. They don't use `disabled`, so the text stays readable (6.05:1 light, 7.54:1 dark on the waitlist).
+  - Checks (local, `LIVE_MODELS=off`, provider, Supabase and `ORBIT_ADAPTIVE_ENABLED` variables unset), after merging `8ae4ec3`: `npm run lint` exit 0; `npm run typecheck` exit 0; `npm test`: 160 files, 1608 passed, 8 expected failures (PLUGINS-6's `it.fails` flipped), 0 failed; `npm run build` exit 0. Browser checks used mocked routes in headed Chrome at 375×812 and 1280×800, without Supabase.
+  - Awaiting staging validation:
+    - a real two-account switch in one browser;
+    - the `signOut` redirect to `/login` through the clear;
+    - the waitlist `SignOutForm`;
+    - the composer toggle's failure message;
+    - real Google, MSAL, GitHub and Notion sign-ins and a real folder handle;
+    - the Android Back gesture for PLUGINS-3;
+    - dark theme.
+  - Known limit: a second tab still open for the signed-out student keeps its in-memory Google tokens until it reloads. A cross-tab sign-out wasn't in scope.
+  - Environment note: this cloud container exports `LIVE_MODELS=on`, real provider keys and production Supabase variables. The checks above ran with them unset. Early full test runs by agents, before the warning, had them set. The network proxy blocks Supabase, OpenAI, xAI and Anthropic; only Gemini (`*.googleapis.com`) was reachable. Noah could check Gemini usage for 2026-12-21 in case a test reached it.
+  - Database: no migration. Release: not deployed; merges to `main` by auto-merge once required checks pass.
+  - Rollback: revert the squash commit. Nothing on the server changes. Students would only lose the browser-side clearing.
 - Next action and owner:
-  - Feature session: confirm PR 1 merged, ship the CHAT-1 hotfix, then PR 3, then PRs 2, 4 and 5. CHAT-7 and CHAT-9 go in a `needs-human` PR.
+  - Feature session: PR 2 (files) next, then PRs 4 and 5. CHAT-7 and CHAT-9 go in a `needs-human` PR. Post the PR 3 decisions above as a comment on #145.
   - PR 5 (chat bugs) should fix the focus loss found while testing the CHAT-1 hotfix: after the first message in a blank chat, focus leaves the message box (`document.activeElement` is `BODY`), because `{composer}` is rendered twice in `app/chat/chat-app.tsx` (about line 1620 for the empty greeting and about line 1802 below the messages), so the textarea is remounted without focus. It also happens on `main` after New chat. Fix by keeping one mounted composer or refocusing after the empty-to-chat switch.
-  - PR 3 should also clear the Orbit Helper pairing (`orbit.folder.v1`, `lib/folder/helper-client.ts`), which the reviewer found is kept in browser storage without a user.
   - Noah: decide the severity of FILES-5 (removed attachments stay stored with no way to see or delete them).
   - Jake: decide whether students need to edit memories (TOOLS-4) or whether delete and add again is enough.
-  - When the feature finishes, `docs/CURRENT_STATE.md` should link the audit doc.
+  - When the feature finishes, `docs/CURRENT_STATE.md` should link the audit doc and note that signing out forgets connected apps on that browser.
 - Authorization still needed: Noah or Jake for the login and sign-up PR. None for PR 1.
