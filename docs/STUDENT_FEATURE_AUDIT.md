@@ -47,10 +47,10 @@ The P1 count includes TOOLS-4, which is a missing feature rather than a defect. 
 
 | Journey | Phone | Desktop | Wrong input | Failed network | Signed-out | Another student's data | Notes |
 |---|---|---|---|---|---|---|---|
-| Sign-up | works | error messages work; a successful sign-up not confirmed at this size | works: empty, short or mismatched password, bad email, existing email; CHAT-9 | CHAT-7 (desktop) | n/a | n/a | Email code not checked (confirmation is off locally) |
-| Eligibility message | works (shared) | works | works: "Use your Western University email (@uwo.ca), or pick a different school." | CHAT-7 | n/a | n/a | School-only message not checked (flag off) |
+| Sign-up | works | error messages work; a successful sign-up not confirmed at this size | works: empty, short or mismatched password, bad email, existing email; CHAT-9 (fixed in PR 5d) | CHAT-7 (desktop; fixed in PR 5d) | n/a | n/a | Email code not checked (confirmation is off locally) |
+| Eligibility message | works (shared) | works | works: "Use your Western University email (@uwo.ca), or pick a different school." | CHAT-7 (fixed in PR 5d) | n/a | n/a | School-only message not checked (flag off) |
 | Waitlist message | not checked (flag off) | not checked (flag off) | n/a | n/a | /waitlist goes to /login | n/a | A student with access is sent from /waitlist to / |
-| Sign-in | works | works | works: "Email or password is incorrect." (shared) | CHAT-7 (phone) | n/a | n/a | |
+| Sign-in | works | works | works: "Email or password is incorrect." (shared) | CHAT-7 (phone; fixed in PR 5d) | n/a | n/a | |
 | Sign-out | works (scripted); PLUGINS-1, PLUGINS-2 | works (shared); PLUGINS-1, PLUGINS-2 | n/a | not checked | /chat goes to /login | PLUGINS-1, PLUGINS-2 | Signing out works, but browser data stays |
 
 ### Chat
@@ -290,6 +290,7 @@ Screen readers and contrast were not checked. The small targets without a bug id
 2. Lose the connection and submit.
 - Expected: a message with the form kept. Actual: "This page couldn’t load. Reload to try again, or go back." After reloading /login the form is empty.
 - Test: none (DOM). Fix: its own `needs-human` PR, because it touches login and sign-up.
+- **Fixed in PR 5d.** A sign-in or sign-up request that gets no answer shows "Orbit couldn’t be reached. Check your connection, then try again." (offline: "You’re offline. Reconnect, then try again.") on the same step, including the code steps, and the form keeps what was typed (`keepFormOnFailure` and `submitWithoutReset` in `components/auth-action.ts`). A successful sign-in still redirects. Sign-up keeps both passwords; sign-in keeps the password after a lost connection and clears it after the server rejects it. Passwords are never put in state, storage, the URL or logs. Tests: `components/auth-action.test.ts`, `components/auth-forms.test.tsx`. Real server-action failures and real Supabase are awaiting staging.
 
 **CHAT-10. The model menu runs off the left edge.** Phone, all four apps. `components/model-menu.tsx:86`.
 1. Open a chat at 375 px.
@@ -425,6 +426,7 @@ Screen readers and contrast were not checked. The small targets without a bug id
 2. Pick Other school.
 - Expected: the error clears. Actual: it stays. Both password boxes are also cleared after every error.
 - Test: none (DOM). Fix: with CHAT-7 in the `needs-human` PR.
+- **Fixed in PR 5d.** Picking another school hides the error shown for the last one; what was typed stays (`app/signup/signup-form.tsx`). Both password boxes now keep their values after an error (see CHAT-7). Test: `components/auth-forms.test.tsx`.
 
 **CHAT-11. Long chat names are cut to 120 characters without notice.** `chat-app.tsx:598`, `app/api/conversations/[id]/route.ts:77`. Screen size not recorded.
 1. Rename a chat to more than 200 characters.
