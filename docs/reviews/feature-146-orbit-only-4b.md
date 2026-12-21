@@ -240,3 +240,24 @@ Suggestions (not blocking): before opening the PR, merge origin/main (`b14eb5a` 
 No re-test by the student tester is needed for problem 1 (documentation only). Once it is fixed, the reviewer can pass on a diff check.
 
 **Human review:** none required. The diff touches no `lib/auth`, `proxy.ts`, `app/login`, `app/signup`, `lib/billing`, `config/economics.ts`, `supabase/migrations` or paid model call. After PASS, this is a safe change (auto-merge).
+
+### Round 4 — 2026-12-21 — `210e627` — PASS
+
+Docs diff check only. Round 4 diff: `git diff 2d85fff..210e627` (PR description and handoff). `2d85fff` merges origin/main `b14eb5a` (#145 PR 4) with no conflict.
+
+**Branch history was rewritten by message only.** Every commit on the branch has a new id with an identical tree (checked with `git log --format='%h %T'`). Old ids used in earlier rounds map as follows: `b5565a3` → `5d4625b` (tester round 1), `1e6a5b1` → `2a5c163` (round 1 fixes), `cccbc91` → `0bdef34` (round 3 fixes), `f66c03e` → `543e928` (tester round 3), `58bea0e` → `594b005` (merge of `d2607f7`), `f1be23a` → `ef80e8e` (review round 3). The old ids exist only locally and won't resolve on GitHub after the push.
+
+**Checks**
+- Code diff unchanged: `git diff origin/main...HEAD -- . ':!docs'` is byte-identical to round 3's code diff against its merge base (`git diff 594b005^2 ef80e8e -- . ':!docs'`), 940 lines. `git diff --stat origin/main...HEAD` lists the same 18 files. Met.
+- Closing keywords: `grep -niE "(fix|close|resolve)[a-z]* *#[0-9]+"` finds nothing in `docs/reviews/feature-146-orbit-only-4b-pr.md`, `docs/handoffs/2026-12-19-orbit-only.md`, or `git log origin/main..HEAD --format=%B`. Round 3 problem 1 is met: line 3 now reads "Addresses #145 audit items PLUGINS-5, PLUGINS-9, PLUGINS-10 and PLUGINS-11 (#145 stays open)".
+- Round 3 suggestions: origin/main merged; the PR description's phone/desktop line and reviewer section are filled in from the tester report; the handoff status is at round 3 and "Next action" lists R3-1, the phone Plugins page without an app switcher, the Orbit account-menu Settings not closing the sidebar (`chat-app.tsx:1483`), and the 36 px Tools button / 40 px account menu items for #145. Met.
+- Lint, typecheck, test and build: not re-run by the reviewer this round (docs-only change, code identical to round 3, where the reviewer ran all four). Updater reports lint, typecheck and build pass and `npm test` 175 files, 1,770 passed, 3 expected failures after the merge; the drop from 5 to 3 `it.fails` comes from main (#145 PR 4), not this PR.
+- Links: the PR description's and handoff's paths (`docs/reviews/feature-146-orbit-only-4b-tester.md`, `docs/reviews/feature-146-orbit-only-4b.md`, `../reviews/feature-146-orbit-only-4b.md`) exist.
+
+**Suggestions (not blocking)**
+- `docs/handoffs/2026-12-19-orbit-only.md:202` names the reviewer round 3 commit as `f1be23a` (twice); it is now `ef80e8e`. The sentence saying that commit's message contains a closing keyword is stale: the reworded `ef80e8e` message has none. Setting an explicit squash body with `--body-file` is still a harmless precaution.
+- `docs/reviews/feature-146-orbit-only-4b-pr.md` cites the tester rounds by the old ids `b5565a3`, `1e6a5b1` and `cccbc91`; use `5d4625b`, `2a5c163` and `0bdef34` (or drop the ids) so they resolve on GitHub.
+
+**Verdict:** PASS. Every checklist item is met (rounds 1–3 evidence plus this round's diff check), no open bugs in this PR's scope (R3-1 and the other noted items are pre-existing and recorded for #145), safeguards unaffected.
+
+**Human review:** none required. The diff touches no `lib/auth`, `proxy.ts`, `app/login`, `app/signup`, `lib/billing`, `config/economics.ts`, `supabase/migrations` or paid model call. Safe change: auto-merge after required checks.
