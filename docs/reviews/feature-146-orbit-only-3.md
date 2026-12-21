@@ -275,3 +275,63 @@ Outside the checklist: the drawer stays open after a Courses launch on phone (pr
 **Safeguards:** met. No secrets reach the client and nothing new is logged. No billable call added or changed; reserve → call → reconcile in `/api/orbit` is untouched and `LIVE_MODELS` stayed off (demo replies only). Ownership checks and RLS untouched; isolation checks passed. Incomplete states stay truthful. Payments and `config/` untouched. Only `app/globals.css` tokens are used.
 
 **Human review:** not required. The diff touches no auth, signup, eligibility, billing, budget or migration file and no live paid call. This stays a safe PR unless a fix adds one.
+
+### Round 4 — 2026-12-21 — reviewed `d4eb8ee` (fixes `828964c` on merge `b08741f` of `origin/main` `99deaa8`) — PASS
+
+**Checks I ran** at `d4eb8ee` (through the scratch wrapper that removes `LIVE_MODELS`, `ORBIT_*` flags, provider keys and the remote Supabase variables):
+
+- `npm run lint`: passed (exit 0).
+- `npm run typecheck`: passed (exit 0).
+- `npm test`: 169 files passed; 1,688 tests passed, 8 expected fails. The `it.fails` count is 8 on both `99deaa8` and `HEAD`; this PR adds or loosens none.
+- `npm run build`: passed (exit 0). Working tree clean afterwards.
+
+**Scope:** `git diff --stat 99deaa8...HEAD` lists the same 13 files as rounds 2 and 3 (the change in `app/chat/chat-app.tsx`, `app/chat/start-app.ts`, `components/file-chip.tsx`, `components/orbit-chat.tsx`, `components/orbit-tools.tsx`; their four test files; the handoff, this checklist, the tester report and the PR description). The merge `b08741f` brings in only main's PR 4a; the `chat-app.tsx` diff is still just the start-up choice. `828964c` changes only `components/orbit-tools.tsx`, `components/orbit-chat.tsx` (two `setSidebar(false)` calls), `components/orbit-tools.test.tsx` and the PR description. No harness, script, screenshot, log or dependency; nothing under `config/`, `lib/orbit/direct-context.ts`, `components/sidebar-section.tsx`, routes, auth, billing or migrations.
+
+**Round 3 problems:**
+
+1. Tools course row (R3-1): fixed. `components/orbit-tools.tsx:140-147` shows one `role="menuitem"` "Remove course" (`min-h-11`, `aria-label="Remove course <name>"`) only when `onClearCourse` is set, and no course item in a saved chat. `components/orbit-tools.test.tsx` asserts the name is not visible text, appears only in the label, and the menu still lists no tool Orbit can't do. Tester round 4: whole menu with no inner scroll at 375×600 and 375×667 (no course, `Économie…`, long course; light and dark; empty screen and in a chat), nothing under the header, `elementFromPoint` hits Add files and each of Auto/Low/Medium/High, focus and Escape behave. `placeMenu` unchanged.
+2. Drawer on Courses (R3-2): fixed. `components/orbit-chat.tsx:404` closes the drawer before `onCourses`, and the `courseLaunch` effect (line 259) closes it too. Tester: ☰ → Courses → `Long Word Course` → item → Start chat lands on the Orbit chat with the drawer closed and the box tappable at 375×812 and 375×600; 1280×800 unchanged.
+
+**Feature session decisions, as I read them:**
+
+- **Tester R4-1 (phone Tab order enters the closed drawer, `components/orbit-chat.tsx:391`):** I agree it does not block PR 3. It is the same line on `origin/main`, it concerns the drawer rather than the Tools control that checklist 15 covers, and a correct fix (inert only while closed below `md`, never on the always-visible desktop sidebar) needs its own layout test. Leave it for #145 / a later PR. It must be written into the handoff's "Left for later" table and its #145 note before the PR opens; at `d4eb8ee` the handoff does not mention it yet.
+- **OneDrive hint "Western or personal files" (`app/chat/chat-app.tsx:697`):** not in PR 3. It belongs to the four-chat Tools menu, not Orbit, and this checklist limits `chat-app.tsx` to the start-up choice. Add it to "Left for later" (the PR that brings connected apps into Orbit, or PR 10).
+- **Short phones (<704 px tall) hide the Orbit graphic on the empty screen:** confirmed recorded in the handoff (round 2 fixes, item 1) and asserted in `components/orbit-chat-screen.test.ts`. Taller screens keep the 184×184 graphic (tester round 4).
+
+**Problems:** none blocking.
+
+**Suggestions (non-blocking, for the updater's step 6):**
+
+- `docs/handoffs/2026-12-19-orbit-only.md`: update the status line, the "Next action" list, the "Left for later" PR 3 row (lines 3, 21-22, 92 still say "waiting for retest and review round 4") and the Checks section; add R4-1 and the OneDrive wording to "Left for later"; record the round 3 fixes as retested.
+- Tester gaps carried forward and accepted: no on-screen keyboard, real screen reader or real touch timing (headless); flag-off not rerun this round (round 4 code doesn't touch it; passed in round 3); no live model calls (not allowed by the issue).
+
+**Checklist status at `d4eb8ee`:**
+
+| # | Status | Evidence |
+|---|---|---|
+| 1 | Met | `start-app` test; tester R4: saved `openai` reloads to Orbit |
+| 2 | Met | Tester R4: old ChatGPT chats open at 375 and 1280; rail, switcher and `courseLaunch.provider` unchanged |
+| 3 | Met | Tester R3 (flag off, 3013); untouched since |
+| 4 | Met | Tester R4: one `POST /api/orbit` fresh and after New chat at 375×812 and 1280×800 |
+| 5 | Met | Static test; tester R4 |
+| 6 | Met | Read as decided in round 3: course shown in the course line, cleared from Tools. `orbit-tools` tests; tester R4 1b/1c |
+| 7 | Met | `orbitRequestBody` tests; unchanged |
+| 8 | Met | Exact disclosure asserted; "Thinking policy" absent |
+| 9 | Met | Plain strings asserted; unchanged |
+| 10 | Met | Tester R4: offline line, text and chip kept, retry sends once; Stop keeps the incomplete marker |
+| 11 | Met | Tester R4: `scrollTop` 0 and header kept at 375×600 and 375×812 after errors |
+| 12 | Met | `ERRORS` codes all mapped; allowance wording kept |
+| 13 | Met | Tester R4: ≥16 px, ≥4.5:1 light and dark, graphic 184×184 where shown, `scrollWidth` 375/1280; guard test passes |
+| 14 | Met | Tester R4 check 1 and 2: whole menu, no inner scroll, at 375×600/667/812 and 1280×800 |
+| 15 | Met | Tools: Enter, Space, Escape returns focus, outside click, double tap (tester R3/R4). The drawer's tab order (R4-1) is pre-existing and left for later as above |
+| 16 | Met | Tester R4: Tools and the box disabled while busy, Stop works |
+| 17 | Met | Tester R4: `/chat` goes to `/login`; Orbit GETs and POST return 401 |
+| 18 | Met | Tester R4: B gets 404 on A's chat, archive, delete and course; localStorage holds only `polar.app.v1=orbit` |
+| 19 | Met | New tests are pure or static renders; no network or model call; `it.fails` count unchanged |
+| 20 | Met | Lint, typecheck, test and build re-run above |
+| 21 | Met | See Scope |
+| 22 | Step 6 | Handoff updates listed above, then the PR with `Part of #146` and auto-merge |
+
+**Safeguards:** met. No secrets reach the client and nothing new is logged. No billable call added or changed; reserve → call → reconcile in `/api/orbit` is untouched and `LIVE_MODELS` stayed off (demo replies only). Ownership checks and RLS untouched; isolation checks passed. No model substitution or dropped history; incomplete states stay truthful. No citations changed. Payments and `config/` untouched. Only `app/globals.css` tokens are used.
+
+**Human review:** not required. The diff touches no auth, signup, eligibility, billing, budget or migration file and no live paid call. Safe PR: auto-merge after step 5's checks.
