@@ -509,3 +509,21 @@ describe("Orbit tool turn access", () => {
     expect(budget.reserve).not.toHaveBeenCalled();
   });
 });
+
+// #146 PR 9a: a created image in a later tool turn's history is a neutral marker, never its prompt as an AI answer.
+describe("Create image (#146 PR 9a) in a later search tool turn", () => {
+  it("the one AI sees the neutral marker in the image's place, and the student's description as their message", async () => {
+    const { IMAGE_MARKER } = await import("@/lib/orbit/image-marker");
+    const chat = crypto.randomUUID(), prompt = "A synthetic sketch of a volcano";
+    s.fake!.db.conversations.push({ id: chat, user_id: "u1", orbit_mode: true, provider: "openai", mode: "chat", title: "Synthetic", summary: null, summary_upto: null, project_id: null });
+    s.fake!.db.messages.push(
+      { id: crypto.randomUUID(), conversation_id: chat, user_id: "u1", seq: -2, role: "user", kind: "text", content: prompt, status: "complete", attachment_ids: [] },
+      { id: crypto.randomUUID(), conversation_id: chat, user_id: "u1", seq: -1, role: "assistant", kind: "image", image_path: "u1/synthetic.png", content: prompt, status: "complete", model_id: "openai-image", attachment_ids: [] });
+    const ev = await events(await POST(post({ conversationId: chat, content: "Latest synthetic volcano news", web: true })));
+    expect(ev.at(-1)).toMatchObject({ t: "done", status: "complete" });
+    const history = s.args[0].history as unknown as { role: string; content: string }[];
+    expect(history).toContainEqual(expect.objectContaining({ role: "assistant", content: IMAGE_MARKER }));
+    expect(history.some(t => t.role === "assistant" && String(t.content).includes(prompt))).toBe(false);
+    expect(history.some(t => t.role === "user" && t.content === prompt)).toBe(true);
+  });
+});

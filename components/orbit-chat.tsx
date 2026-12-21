@@ -32,9 +32,10 @@ import { hideRelatedMarkers } from "@/lib/chat/related";
 import { readTurn, type TurnEvent } from "@/lib/chat/tool-loop";
 import { CONTINUE_MESSAGE, orbitToolRoute } from "@/lib/orbit/tool-route";
 import { answersLeft, answersText, isLow, typicalAnswerMicros } from "@/lib/billing/estimate";
+import { claimSend, IMAGE_PRICE_MICROS, IMAGE_TEXT, imageModeAfterEdit, imageOutcome, isImageMessage, orbitImageBody, OrbitImageReply, sendTarget } from "@/components/orbit-image";
 
 type Message = { id: string; displayKey?: string; role: "user" | "assistant"; content: string; status?: string; model_id?: string; orbit_details?: OrbitDetails | null; attachments?: UploadedFile[];
-  sources?: Source[] | null; finishReason?: string; notices?: readonly string[]; search?: string };
+  sources?: Source[] | null; finishReason?: string; notices?: readonly string[]; search?: string; kind?: string; imageUrl?: string | null; error?: string };
 type Chat = { id: string; title: string; projectId: string | null; sectionFolderId?: string | null };
 const PHASES: Record<string,string> = {tool_answering:"Orbit is answering…",tool_searching:"Searching the web…",preparing:"Preparing this turn…",planning:"Planning this request…",adaptive_summarizing:"Updating the conversation summary…",adaptive_working:"Working on coordinated tasks…",adaptive_verifying:"Checking a selected task…",adaptive_escalating:"Reworking one deficient task…",adaptive_synthesizing:"Integrating the accepted work…",adaptive_answering:"Answering directly…",voting:"Checking availability and collecting votes…",voting_without_google:"Google is unavailable. Three AIs are voting without it…",retrying_google:"Google is temporarily unavailable. Retrying its vote once…",summarizing:"Updating conversation context…",collaborating:"A specialist is contributing…",answering:"The lead is answering…"};
 /** Where the other AIs are: icons at the top right on a phone (AppSwitcher), the bar on the left on a computer (AppRail). */
@@ -118,6 +119,24 @@ export function toolErrorText(code: unknown) {
   if (typeof code === "string" && ERRORS[code] && !["orbit_call_failed", "orbit_incomplete_response", "budget"].includes(code)) return ERRORS[code];
   return TOOL_TEXT.couldntFinish;
 }
+/** Pure (#146 PR 9a): a Create image refusal or failure, in plain words. */
+export function imageErrorText(code: unknown) {
+  if (code === "not_configured" || code === "provider_disabled" || code === "no_image_model") return IMAGE_TEXT.unavailable;
+  if (code === "budget") return TOOL_TEXT.allowance;
+  if (code === "not_signed_in") return TOOL_TEXT.signIn;
+  if (code === "offline_image") return IMAGE_TEXT.offline;
+  if (code === "save_failed") return IMAGE_TEXT.saveFailed;
+  if (code === "image_not_saved") return IMAGE_TEXT.notSaved;
+  if (code === "too_long") return IMAGE_TEXT.tooLong;
+  if (code === "image_quiz_chat") return IMAGE_TEXT.quiz;
+  if (code === "empty_message") return IMAGE_TEXT.empty;
+  if (code === "timeout") return IMAGE_TEXT.timeout;
+  if (typeof code === "string" && ["orbit_not_enabled", "rate_limited", "orbit_busy", "paused", "not_found", "course_unavailable", "load_failed", "reserve_failed", "trial_expired", "fx_not_configured"].includes(code)) return ERRORS[code];
+  return IMAGE_TEXT.failed;
+}
+/** Pure: the Add files hint in Tools. In image mode Add files is disabled, so the hint says how to turn it back on. */
+export const addFilesHint = (i: { imageMode: boolean; count: number }) => i.imageMode ? IMAGE_TEXT.noFiles
+  : i.count >= ORBIT.maxAttachments ? `${ORBIT.maxAttachments} files added, the most for one message` : `Up to ${ORBIT.maxAttachments} text documents, like PDF or Word`;
 /** Pure: Related questions show only on answers built from web results. */
 export const hasWebResults = (m: { search?: string | null; sources?: readonly { kind?: string }[] | null; orbit_details?: unknown }) =>
   m.search === "ok" || Boolean(m.sources?.some(s => s.kind === "web")) || (() => { const d = readOrbitDetails(m.orbit_details); return Boolean(d && isToolDetails(d) && d.search === "ok"); })();
@@ -338,6 +357,8 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
   const [searchOn,setSearchOn]=useState(false);
   const [searchOnce,setSearchOnce]=useState<string|null>(null); // an accepted "Search the web for this?": the text it was accepted for (the next message only)
   const [searchAI,setSearchAI]=useState<{modelId:string;label:string;company:string}|null>(null);
+  // #146 PR 9a: Tools → "Create image" for the next message only. Cleared once the server accepts the request.
+  const [imageMode,setImageMode]=useState(false), [creating,setCreating]=useState(false);
   const [usage,setUsage]=useState<{live:boolean;allowance:number;spent:number;reserved:number;available?:number;typical?:Record<string,number>}|null>(null);
   const [usageLink,setUsageLink]=useState(false);
   const loadToolState=useCallback(()=>{
@@ -401,7 +422,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
   useEffect(()=>{fetch("/api/profile").then(r=>r.ok?r.json():null).then((j:{profile?:{display_name?:string}}|null)=>{if(j)setFirstName((j.profile?.display_name??"").trim().split(/\s+/)[0]??"");}).catch(()=>{});},[]);
   async function openChat(id:string,preserveInput=false) {
     if(!preserveInput)cancelLaunch();
-    const token=++view.current;setFiles([]);setLoading(true);setSidebar(false);setError("");setUsageLink(false);setSearchOn(false);setSearchOnce(null);if(!preserveInput)setInput("");
+    const token=++view.current;setFiles([]);setLoading(true);setSidebar(false);setError("");setUsageLink(false);setSearchOn(false);setSearchOnce(null);setImageMode(false);if(!preserveInput)setInput("");
     try {
       const res=await fetch(`/api/orbit?conversationId=${id}`);if(!res.ok)throw new Error();
       const data=await res.json();if(token!==view.current)return;
@@ -430,12 +451,12 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
     setCourse({id:courseLaunch.folder?.id??courseLaunch.course.id,name:courseLaunch.folder?.name??courseLaunch.course.name});
     setFolderFilter({id:courseLaunch.course.id,name:courseLaunch.course.name});
     setDraftFolder(courseLaunch.folder??null);
-    setInput(courseLaunch.prompt+(courseLaunch.startQuiz?'':courseLaunch.item?`\n\nAssignment: ${courseLaunch.item.title}\nDue: ${courseLaunch.item.due??"unconfirmed"}\n${courseLaunch.item.details}`:""));setSearchOnce(null); // a course launch replaces the text (searchOnceAfterEdit with replaced: true)
+    setInput(courseLaunch.prompt+(courseLaunch.startQuiz?'':courseLaunch.item?`\n\nAssignment: ${courseLaunch.item.title}\nDue: ${courseLaunch.item.due??"unconfirmed"}\n${courseLaunch.item.details}`:""));setSearchOnce(null);setImageMode(false); // a course launch replaces the text (searchOnceAfterEdit with replaced: true)
     if(courseLaunch.conversationId)setQuizReadyIds(previous=>{const next=new Set(previous);if(courseLaunch.startQuiz)next.add(courseLaunch.conversationId!);else next.delete(courseLaunch.conversationId!);return next;});
     if(courseLaunch.conversationId){void openChatRef.current(courseLaunch.conversationId,true);return;}
     view.current++;setActive(null);setMessages([]);setDecision(null);setDropped(false);setLoading(false);
   },[courseLaunch]);
-  function newChat(){cancelLaunch();setSearchOn(false);setSearchOnce(null);setUsageLink(false);setFiles([]);setCourse(draftFolder??folderFilter);view.current++;setLoading(false);setActive(null);setMessages([]);setDecision(null);setDropped(false);setError("");setSidebar(false);}
+  function newChat(){cancelLaunch();setSearchOn(false);setSearchOnce(null);setImageMode(false);setUsageLink(false);setFiles([]);setCourse(draftFolder??folderFilter);view.current++;setLoading(false);setActive(null);setMessages([]);setDecision(null);setDropped(false);setError("");setSidebar(false);}
   async function archiveChat() {
     if(!active||busy||loading)return;
     setLoading(true);
@@ -468,6 +489,8 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
   async function send(asked?: string, opts?: { continueReply?: boolean }) {
     // A Related question or Continue is sent on its own: the typed draft and attached files stay as they are.
     const content=(asked??input).trim();if(!content||busy||loading||sendLock.current)return;
+    // #146 PR 9a: only Tools → "Create image" sends to /api/images; no typed words ever do.
+    if(sendTarget({imageMode,related:asked!==undefined})==="/api/images"){await createImage(content);return;}
     if(asked!==undefined&&files.length){setError("Send or remove the attached files first.");return;}
     if(files.some(f=>f.status==="queued"||f.status==="processing")){setError(FILE_STILL_READING_TEXT);return;}
     consumeQuizSubmit(quizLaunch?.submitQuiz);sendLock.current=true;
@@ -530,6 +553,36 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
       controller.current=null;sendLock.current=false;setBusy(false);setPhase("");loadToolState();await refresh().catch(()=>{});
     }
   }
+  /**
+   * #146 PR 9a: one Create image request (one paid call, OpenAI only; the server decides). retryOf is a failed image
+   * reply's id: Try again sends the same description once more as a new request. sendLock makes a double click one request.
+   */
+  async function createImage(prompt:string,retryOf?:string){
+    if(!prompt||busy||loading||sendLock.current)return;
+    if(files.length){setError(IMAGE_TEXT.hintFiles+".");return;}
+    if(!claimSend(sendLock))return;
+    setBusy(true);setCreating(true);setError("");setUsageLink(false);
+    const fromBox=retryOf===undefined, userKey=crypto.randomUUID(), replyKey=crypto.randomUUID(), chat=active;
+    if(fromBox)setInput("");
+    setMessages(prev=>[...prev.filter(m=>m.id!==retryOf),...(fromBox?[{id:userKey,role:"user" as const,content:prompt}]:[]),
+      {id:replyKey,displayKey:replyKey,role:"assistant" as const,kind:"image",content:prompt,model_id:"openai-image",status:"streaming"}]);
+    let status:number|null=null, out:{conversationId?:unknown;title?:unknown;error?:unknown;message?:Message}|null=null;
+    try{
+      const res=await fetch("/api/images",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(orbitImageBody({prompt,conversationId:chat,projectId:course?.id}))});
+      status=res.status;out=await res.json().catch(()=>null);
+    }catch{status=null;}
+    const result=imageOutcome(status,out);
+    if(result.accepted){
+      setImageMode(false); // used: the next message is a plain question again
+      if(!chat&&typeof out?.conversationId==="string")setActive(out.conversationId);
+      setMessages(prev=>prev.map(m=>m.id!==replyKey?m:result.ok&&out?.message?{...out.message,displayKey:replyKey}:{...m,status:"error",error:imageErrorText(result.code)}));
+    }else if(fromBox){
+      // Not accepted (offline, signed out, refused before saving): the description goes back and image mode stays on.
+      setMessages(prev=>prev.filter(m=>m.id!==userKey&&m.id!==replyKey));setInput(prompt);setError(imageErrorText(result.code));
+    }else setMessages(prev=>prev.map(m=>m.id!==replyKey?m:{...m,status:"error",error:imageErrorText(result.code)}));
+    if(result.code==="budget")setUsageLink(true);
+    sendLock.current=false;setBusy(false);setCreating(false);loadToolState();await refresh().catch(()=>{});
+  }
   const sendRef=useRef(send);
   useEffect(()=>{sendRef.current=send;});
   useEffect(()=>{
@@ -541,21 +594,24 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
     void sendRef.current();
   },[quizLaunch,courseLaunch,visible,busy,uploading,files,loading,active,quizReadyIds,input]);
   const empty=!messages.length&&!loading;
-  const openFolder=(folder:{id:string;name:string;parent_course_id?:string|null})=>{cancelLaunch();setSearchOnce(null);view.current++;setSidebar(false);setLoading(false);setError("");setFolderFilter({id:folder.parent_course_id??folder.id,name:courseGroups.find(c=>c.id===folder.parent_course_id)?.name??folder.name});setCourse({id:folder.id,name:folder.name});setDraftFolder(folder.parent_course_id?{id:folder.id,name:folder.name}:null);setActive(null);setMessages([]);setInput("");setDecision(null);setDropped(false);};
+  const openFolder=(folder:{id:string;name:string;parent_course_id?:string|null})=>{cancelLaunch();setSearchOnce(null);setImageMode(false);view.current++;setSidebar(false);setLoading(false);setError("");setFolderFilter({id:folder.parent_course_id??folder.id,name:courseGroups.find(c=>c.id===folder.parent_course_id)?.name??folder.name});setCourse({id:folder.id,name:folder.name});setDraftFolder(folder.parent_course_id?{id:folder.id,name:folder.name}:null);setActive(null);setMessages([]);setInput("");setDecision(null);setDropped(false);};
   const folderIcon=<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden className="shrink-0"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h3l1.5 1.5h4.5A1.5 1.5 0 0 1 14 6v5.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z" fill="none" stroke="currentColor" strokeWidth="1.3" /></svg>;
   // #146 PR 6 (fix round 6): search runs only when Search the web is on, or the suggestion is accepted for one message.
-  const searching=searchOn||searchOnce!==null;
-  const suggest=suggestSearch({input,searchOn:searching,disabled:busy||loading});
+  const searching=(searchOn||searchOnce!==null)&&!imageMode; // Create image (#146 PR 9a) doesn't search
+  const suggest=!imageMode&&suggestSearch({input,searchOn:searching,disabled:busy||loading});
   const searchModel=searchAI?getModel(searchAI.modelId):undefined;
   const remainingNow=usage?.live?(usage.available??usage.allowance-usage.spent-usage.reserved):Infinity;
   const perSearchAnswer=searchModel?typicalAnswerMicros(searchModel,usage?.typical):0;
   const lowForSearch=Boolean(searching&&usage?.live&&searchModel&&isLow(remainingNow,usage.allowance,perSearchAnswer));
+  const lowForImage=Boolean(imageMode&&usage?.live&&IMAGE_PRICE_MICROS&&remainingNow<IMAGE_PRICE_MICROS);
+  const chooseImage=(on:boolean)=>{setImageMode(on);if(on)setSearchOnce(null);messageBox.current?.focus();};
   const composer=(
     <form onSubmit={e=>{e.preventDefault();void send();}} className="w-full">
       {error&&<p ref={errorLine} role="alert" className="mx-auto mb-2 max-w-3xl rounded-xl border border-line-strong bg-surface-100 px-4 py-3 text-sm">{error}{usageLink&&onUsage&&<>{" "}<button type="button" onClick={onUsage} className="inline-flex min-h-11 items-center px-1 font-medium text-brand underline underline-offset-4">Open Usage</button></>}</p>}
       {lowForSearch&&searchModel&&<p role="status" className="mx-auto mb-2 max-w-3xl rounded-xl border border-line bg-surface-200 px-4 py-2.5 text-sm">
         {remainingNow<perSearchAnswer?`Not enough allowance left for an answer with ${searchModel.label}.`:`Running low: ${answersText(answersLeft(remainingNow,searchModel,usage?.typical))} with ${searchModel.label}. A search answer can use more.`}
       </p>}
+      {lowForImage&&<p role="status" className="mx-auto mb-2 max-w-3xl rounded-xl border border-line bg-surface-200 px-4 py-2.5 text-sm">{IMAGE_TEXT.noRoom}</p>}
       {course&&<p className="mx-auto mb-2 max-w-3xl break-words px-2 text-xs text-ink-muted"><span className="mr-1.5 inline-block align-[-2px]">{folderIcon}</span><span className="font-medium text-ink">{course.name}</span> · Text from this course goes to the AIs that answer.</p>}
       <div className="orbit-composer chat-column relative mx-auto max-w-3xl rounded-[28px] border border-line bg-surface-100 p-2.5 pl-4 shadow-composer transition focus-within:border-line-strong">
         {suggest&&<div className="mb-1 flex flex-wrap gap-2 pt-1"><SearchSuggestion onAccept={()=>acceptSearchSuggestion(setSearchOnce,input,messageBox.current)}/></div>}
@@ -564,29 +620,34 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
             ? <SearchChip label="Search the web" removeLabel="Turn off Search the web" disabled={busy} onRemove={()=>{setSearchOnce(null);turnOffSearch(setSearchOn,messageBox.current);}}/>
             : <SearchChip label={SEARCH_ONCE_TEXT} removeLabel="Don't search the web for this message" disabled={busy} onRemove={()=>turnOffSearch(()=>setSearchOnce(null),messageBox.current)}/>}
         </div>}
+        {imageMode&&<div className="mb-1 flex flex-wrap gap-2 pt-1"><SearchChip label={IMAGE_TEXT.mode} removeLabel={IMAGE_TEXT.removeMode} disabled={busy} onRemove={()=>chooseImage(false)}/></div>}
         {(files.length>0||uploading)&&<div className="mb-2 flex flex-wrap gap-2 pt-1">
           {files.map(f=><FileChip key={f.id} name={f.name} kind={f.kind} state={f.status} detail={[fileNote(f),"parts of it go to the AIs that answer"].filter(Boolean).join(" · ")} onOpen={()=>setPreviewFileId(f.id)} onRemove={busy?undefined:()=>setFiles(prev=>prev.filter(x=>x.id!==f.id))}/>)}
           {uploading&&<FileChip name="Uploading" state="uploading"/>}
         </div>}
-        <textarea ref={messageBox} aria-label="Message Orbit" placeholder={empty?"Ask Orbit anything":"Reply to Orbit…"} maxLength={24000} rows={empty?2:1} value={input} disabled={busy||loading}
-          onChange={e=>{const text=e.target.value;setInput(text);setSearchOnce(prev=>searchOnceAfterEdit(prev,{text,replaced:false}));}} onInput={e=>{const t=e.currentTarget;t.style.height="auto";t.style.height=`${Math.min(t.scrollHeight,200)}px`;}}
+        <textarea ref={messageBox} aria-label="Message Orbit" placeholder={imageMode?IMAGE_TEXT.placeholder:empty?"Ask Orbit anything":"Reply to Orbit…"} maxLength={24000} rows={empty?2:1} value={input} disabled={busy||loading}
+          onChange={e=>{const text=e.target.value;setInput(text);setSearchOnce(prev=>searchOnceAfterEdit(prev,{text,replaced:false}));setImageMode(on=>imageModeAfterEdit(on,{text,replaced:false}));}} onInput={e=>{const t=e.currentTarget;t.style.height="auto";t.style.height=`${Math.min(t.scrollHeight,200)}px`;}}
           onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();void send();}}}
           className="max-h-52 w-full resize-none bg-transparent py-1.5 text-base text-ink outline-none placeholder:text-ink-subtle disabled:opacity-60"/>
         <div className="mt-1 flex items-center gap-1.5">
           <input ref={picker} type="file" multiple hidden onChange={e=>void attach(e.target.files)}/>
           <OrbitTools disabled={busy||loading} thinking={thinkingLevel} onThinking={setThinkingLevel} search={searchOn} onSearch={setSearchOn}
-            canAddFiles={!uploading&&files.length<ORBIT.maxAttachments} onAddFiles={()=>picker.current?.click()}
-            addFilesHint={files.length>=ORBIT.maxAttachments?`${ORBIT.maxAttachments} files added, the most for one message`:`Up to ${ORBIT.maxAttachments} text documents, like PDF or Word`}
+            image={imageMode} onImage={chooseImage} canImage={!files.length&&!uploading}
+            canAddFiles={!uploading&&!imageMode&&files.length<ORBIT.maxAttachments} onAddFiles={()=>picker.current?.click()}
+            addFilesHint={addFilesHint({imageMode,count:files.length})}
             course={course} onClearCourse={active?undefined:()=>{setCourse(null);setFolderFilter(null);setDraftFolder(null);}}/>
           <span className="flex-1"/>
-          {busy
+          {busy&&creating
+            ? <button type="button" disabled aria-label={IMAGE_TEXT.mode} className="orbit-send grid h-9 w-9 shrink-0 place-items-center rounded-full text-white opacity-35"><svg viewBox="0 0 20 20" width="18" height="18" aria-hidden><path d="M10 16V4M5 9l5-5 5 5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg></button>
+            : busy
             ? <button type="button" onClick={()=>controller.current?.abort()} aria-label="Stop" className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-ink text-surface-000 transition hover:opacity-85"><span className="h-3 w-3 rounded-[3px] bg-current"/></button>
-            : <button disabled={!input.trim()||loading||uploading} aria-label="Send" className="orbit-send grid h-9 w-9 shrink-0 place-items-center rounded-full text-white transition disabled:opacity-35">
+            : <button disabled={!input.trim()||loading||uploading} aria-label={imageMode?IMAGE_TEXT.mode:"Send"} className="orbit-send grid h-9 w-9 shrink-0 place-items-center rounded-full text-white transition disabled:opacity-35">
                 <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden><path d="M10 16V4M5 9l5-5 5 5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>
               </button>}
         </div>
       </div>
       <SearchPrivacyNote on={searching} ai={searchAI}/>
+      {imageMode&&<p className="mx-auto mt-2 max-w-3xl text-center text-xs text-ink-muted">{IMAGE_TEXT.privacy}</p>}
       <p className="mx-auto mt-2 max-w-3xl text-center text-xs text-ink-subtle">{DISCLOSURE}</p>
     </form>
   );
@@ -649,7 +710,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
         <p className="mb-7 mt-2 max-w-md text-center text-sm leading-6 text-ink-muted [@media(max-height:44rem)]:mb-4">{SUBTITLE}</p>
         {composer}
         {!input.trim()&&<div className="no-scrollbar -mx-4 mt-5 flex min-w-0 max-w-[100vw] gap-2 self-stretch overflow-x-auto px-4 sm:mx-0 sm:flex-wrap sm:justify-center sm:overflow-visible sm:px-0">
-          {STARTERS.map(st=><button key={st.label} type="button" onClick={()=>{setInput(st.text);setSearchOnce(prev=>searchOnceAfterEdit(prev,{text:st.text,replaced:true}));requestAnimationFrame(()=>{const el=document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message Orbit"]');el?.focus();el?.setSelectionRange(st.text.length,st.text.length);});}}
+          {STARTERS.map(st=><button key={st.label} type="button" onClick={()=>{setInput(st.text);setSearchOnce(prev=>searchOnceAfterEdit(prev,{text:st.text,replaced:true}));setImageMode(false);requestAnimationFrame(()=>{const el=document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message Orbit"]');el?.focus();el?.setSelectionRange(st.text.length,st.text.length);});}}
             className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full border border-line px-3.5 py-2 text-sm text-ink-muted transition hover:border-line-strong hover:bg-surface-100 hover:text-ink">
             <span aria-hidden className="text-[16px] leading-none">{st.icon}</span>{st.label}</button>)}
         </div>}
@@ -660,6 +721,9 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
             {dropped&&<p className="mb-6 rounded-xl bg-surface-200 px-4 py-2.5 text-center text-xs text-ink-muted">Recent messages and any available summary are used. Older history may be left out or partly summarized. This view shows the latest {ORBIT.contextRows} saved messages.</p>}
             {messages.map((m,idx)=>m.role==="user"
               ? <div key={m.id} className="group msg-in mb-8 flex flex-col items-end gap-1"><div className={USER_BUBBLE_CLASS}>{m.content}</div>{m.attachments?.length ? <div className="flex max-w-[85%] flex-wrap justify-end gap-2">{m.attachments.map(f=><FileChip key={f.id} name={f.name} kind={f.kind} state={f.status} detail={fileNote(f)} onOpen={()=>setPreviewFileId(f.id)}/>)}</div> : null}<div className="opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 max-md:opacity-100"><CopyButton text={m.content}/></div></div>
+              : isImageMessage(m) ? <article key={m.displayKey??m.id} className="msg-in mb-8 min-w-0">
+                <OrbitImageReply m={m} last={idx===messages.length-1} disabled={busy||loading} onRetry={()=>void createImage(m.content,m.id)}/>
+              </article>
               : <article key={m.displayKey??m.id} className="msg-in mb-8">
                 {m.orbit_details&&<LeadChip decision={m.orbit_details} status={m.status} content={m.content}/>}
                 {m.status==="error"&&m.content===STUDY_WIDGET_ERROR_TEXT

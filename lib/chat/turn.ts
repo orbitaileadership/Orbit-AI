@@ -1,4 +1,5 @@
 import { claimStudyStart,checkStudyContinuation,loadStudyInstructions } from "@/lib/courses/study-start";
+import { isImageReply, withImageMarker } from "@/lib/orbit/image-marker";
 import { parseStudyCards } from "@/lib/courses/quiz";
 import { normalizeQuizOutput,hasInteractiveStudySet,STUDY_WIDGET_ERROR_TEXT } from "@/lib/courses/quiz-output";
 import { failureState } from "@/lib/billing/outcome";
@@ -223,7 +224,9 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
     .order("seq");
   // Saved replies keep their hidden "Related" line (lib/chat/related.ts); it never goes back to a model, a summary or
   // retrieval, all of which read these rows.
-  const rows = ((rawRows ?? []) as Row[]).map(withoutRelated).filter(
+  // #146 PR 9a: in Orbit, a created image stays in the history as a neutral marker (lib/orbit/image-marker.ts), never
+  // as its prompt and never silently dropped. The four chats (orbit null) keep text rows only, as before.
+  const rows = ((rawRows ?? []) as Row[]).map((m) => (orbit && isImageReply(m) ? { ...withImageMarker(m), kind: "text", model_id: null } : m)).map(withoutRelated).filter(
     (m) => m.kind === "text" && m.status !== "error" && m.id !== run?.replyId && (m.content || m.attachment_ids?.length) &&
       !(retryAfterSeq !== null && m.role === "assistant" && m.seq > retryAfterSeq), // the reply this retry replaces
   ).map((m) => (m.id === editQuestionId ? { ...m, content } : m));

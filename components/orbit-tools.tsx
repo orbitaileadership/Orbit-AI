@@ -3,6 +3,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
 import { THINKING_LEVELS, type ThinkingLevel } from "@/config/thinking";
 import { ClipIcon } from "./tools-menu";
+import { IMAGE_TEXT, ImageIcon } from "./orbit-image";
 
 export type OrbitThinking = ThinkingLevel | "auto";
 
@@ -50,7 +51,7 @@ export const SEARCH_HINT_ON = "On: every question in this chat searches first";
 
 /**
  * Orbit's one Tools button. It holds only what Orbit does: add files, Search the web (#146 PR 6), removing the chosen
- * course, and thinking level. Later #146 PRs add images, Python and the rest when they work in Orbit.
+ * course, thinking level and Create image (#146 PR 9a). Later #146 PRs add Python and the rest when they work in Orbit.
  */
 export function OrbitTools(p: {
   onAddFiles: () => void;
@@ -62,6 +63,9 @@ export function OrbitTools(p: {
   onThinking: (value: OrbitThinking) => void;
   search?: boolean; // "Search the web": on means every question in this chat searches first, until turned off
   onSearch?: (on: boolean) => void;
+  image?: boolean; // "Create image" (#146 PR 9a): on means the next message makes an image, then it turns off
+  onImage?: (on: boolean) => void;
+  canImage?: boolean; // false while files are attached
   disabled?: boolean;
   defaultOpen?: boolean; // tests render the open menu without a browser
 }) {
@@ -152,6 +156,18 @@ export function OrbitTools(p: {
                 <span className="block text-xs text-ink-muted">{p.search ? SEARCH_HINT_ON : SEARCH_HINT_OFF}</span>
               </span>
               {p.search && <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden className="shrink-0 text-brand"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>}
+            </button>
+          )}
+
+          {p.onImage && (
+            <button type="button" role="menuitemcheckbox" aria-checked={Boolean(p.image)} data-tools-item className={item} disabled={p.canImage === false && !p.image}
+              onClick={() => { const set = p.onImage!; close(false); set(!p.image); }}>
+              <span className={icon}><ImageIcon /></span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-medium text-ink">{IMAGE_TEXT.mode}</span>
+                <span className="block text-xs text-ink-muted">{p.image ? IMAGE_TEXT.hintOn : p.canImage === false ? IMAGE_TEXT.hintFiles : IMAGE_TEXT.hintOff}</span>
+              </span>
+              {p.image && <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden className="shrink-0 text-brand"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>}
             </button>
           )}
 
