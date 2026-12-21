@@ -1,0 +1,108 @@
+# Review: feature/146-orbit-only-4b (#146 PR 4b)
+
+## Goal
+
+Students can use the Plugins page, Settings (including Usage and Billing) and Orbit's smaller dialogs on a phone and a laptop without crowded rows, tiny buttons, repeated or school-specific wording, or menus that won't close. Today the Add menu ignores Escape and outside taps (PLUGINS-5), GitHub's sheet says "Public repositories already work" twice (PLUGINS-9), the "Soon" button is 54×26 px on a phone (PLUGINS-10), and Outlook's text mentions Western for every student (PLUGINS-11). **Priority: P1.**
+
+Part of #146. PR 4 was split on December 20 (issue comment): 4a is courses, quizzes and calendar; 4b is plugins, settings and dialogs. Both are safe. Baseline: `origin/main` at `13efd4d` (#146 PRs 1, 2 and 5 merged; #145 PR 3, the plugin privacy fix, merged as `90f7de4`).
+
+## In scope
+
+Files 4b may change (plus their `*.test.ts(x)` files):
+
+- Plugins: `components/plugins-page.tsx`, `components/plugin-connect.tsx`, and student-facing copy only (`tagline`, `description`, `examples`) in `lib/plugins/catalog.ts`.
+- Settings: `components/settings-dialog.tsx` (every tab, including Usage, Billing, Memory, Import and Courses), `components/usage-meter.tsx`, `components/import-context.tsx`, `components/import-history.tsx`.
+- Dialogs not owned by PR 3 or 4a, **style and copy only**: `components/project-dialog.tsx`, `components/archived-chats.tsx`, `components/search-chats.tsx`, `components/export-menu.tsx`, `components/feedback-form.tsx`, `components/account-menu.tsx`, `components/github-dialog.tsx`, `components/mail-dialog.tsx`, `components/onedrive-dialog.tsx`, `components/connector-dialogs.tsx`, `components/folder-dialog.tsx`.
+- Shared styles in `app/globals.css` only if a 4b screen needs them, using existing tokens (no new colour values). Admin pages must stay usable after any shared-style change.
+- Less common actions move into a "…" menu or a closed `<details>` section. **No action is removed.**
+- Fixes for #145 PLUGINS-5, 9, 10 and 11 (`docs/STUDENT_FEATURE_AUDIT.md`), and updating those four entries in the audit as fixed in #146 PR 4b.
+- The feature handoff `docs/handoffs/2026-12-19-orbit-only.md`, the tester report `docs/reviews/feature-146-orbit-only-4b-tester.md` and the PR description `docs/reviews/feature-146-orbit-only-4b-pr.md`.
+
+## Out of scope
+
+- **PR 3's files** (being built in `/home/user/Orbit-AI`): `components/orbit-chat.tsx`, `components/orbit-tools.tsx`, `app/chat/chat-app.tsx`, `app/chat/start-app.ts`, `components/file-chip.tsx`. 4b changes none of them. If a 4b change seems to need one (for example a renamed prop), the updater reports it instead.
+- **PR 4a's files** (being built in `/home/user/Orbit-AI-4a`): `components/course-*.tsx`, `components/course-hub.css`, `components/course-workspace-revamp.css`, `lib/courses/*`, `docs/COURSE_WORKSPACE.md`.
+- **#145's plugin privacy fix and its remaining PRs.** No #145 PR or branch is open right now (checked with `gh api "repos/orbitaileadership/Orbit-AI/pulls?state=open"`: none open; no remote `feature/145-*` branch). #145 PRs 2 (files), 4 (courses) and 5 (chat, web search, memory, import and others, including PLUGINS-8) are still to come. 4b must not touch:
+  - `lib/plugins/state.ts`, `lib/folder/helper-client.ts`, `lib/folder/browser-fs.ts`, `lib/browser-data.ts`, `lib/connectors/*`, `components/sign-out-form.tsx`, `app/login/actions.ts`;
+  - how plugins, skills, connector sign-ins, the computer folder, auto-approve or the Orbit Helper pairing are stored, claimed, cleared or saved; the sheet "busy" lock (`Sheet busy`, disabled buttons while saving) and failed-save alert from #145 PR 3; every Sign out button's `clearingFirst(signOut)` wiring;
+  - `components/tools-menu.tsx` (PLUGINS-8, #145 PR 5), `lib/import/*` (TOOLS-7), `app/api/memories/*` (TOOLS-6), `app/api/plugins/*`, `app/api/extensions/*`.
+- **Moving plugins or connected apps into Orbit.** That is #146 PR 8. Orbit's Tools button gains nothing in 4b.
+- PLUGINS-1, 2, 3, 4, 6, 7 and 8. PLUGINS-7 (Back leaves Orbit) needs `app/chat/chat-app.tsx` and stays for a later PR.
+- Removing any AI picker or any mention of ChatGPT, Claude, Gemini or Grok as separate chats (PR 10).
+- Any change to `app/api/`, `config/` (prices, allowances, limits, model IDs, flags), `lib/billing`, `config/economics.ts`, `lib/auth`, `proxy.ts`, `app/login`, `app/signup`, `supabase/migrations`, routing or prompts. Payments stay off.
+- Plugin ids, scopes, `auth`, `permissions`, actions and their model-facing descriptions in `lib/plugins/catalog.ts`.
+- Admin pages, except through shared styles. `docs/CURRENT_STATE.md`, `docs/DECISIONS.md`, new dependencies, new settings, new design tokens.
+
+## Done checklist
+
+Browser checks use synthetic accounts on local Supabase, `LIVE_MODELS=off` (run through `/tmp/claude-0/s/782726663303/scratchpad/safe-env.sh`), at 375×812 and 1280×800, in light and dark, and at Chat text size Large where it applies. "Sideways scroll" means `document.scrollingElement.scrollWidth > clientWidth`, or the same on the open dialog's scroll box.
+
+### #145 fixes
+
+1. **PLUGINS-5: the Add menu closes** on Escape, on a tap or click outside it, and after choosing an item. Escape returns focus to the Add button. It opens from the keyboard, its items are reachable with Tab or arrow keys, and it still works by mouse (it no longer depends only on `onMouseLeave`). Create skill and Upload skill still work. *Proof:* component test in `components/plugins-page.*.test.tsx` for Escape, outside pointer-down and focus return; tester at both sizes, keyboard and touch.
+2. **PLUGINS-9: GitHub says it once.** With GitHub sign-in not set up, the GitHub sheet shows the "public repositories work without signing in" message exactly once. When sign-in is set up, the existing connect flow and its text are unchanged. *Proof:* component test counting the sentence in the rendered sheet; tester screenshot.
+3. **PLUGINS-10: Soon is a real target.** At 375px the "Soon" control (or whatever replaces it) is at least 44×44 px, its text is at least 16px with 4.5:1 contrast in both themes, it has an accessible name that says the plugin isn't available yet, and it opens the same sheet as before. *Proof:* tester measures the box at 375px; component test for the name.
+4. **PLUGINS-11: no school named for everyone.** Outlook's tagline, description and examples, and OneDrive's description, read correctly for a student at any school ("school or work account" or similar). No plugin id, scope, permission or action changes. *Proof:* reviewer diffs `lib/plugins/catalog.ts` (only `tagline`, `description`, `examples` lines change); a test asserting no catalog `tagline`/`description` contains "Western".
+5. **Audit updated.** `docs/STUDENT_FEATURE_AUDIT.md` marks PLUGINS-5, 9, 10 and 11 as fixed in #146 PR 4b, and PLUGINS-7 stays listed as open. The expected-failure count stays 8 (`it.fails` across the suite), since none of these four had one. *Proof:* reviewer reads; `npm test` output; `grep -rn "it\.fails"`.
+
+### Plugins page
+
+6. **One clear main action per screen.** The Plugins and Skills tabs, search, rows and sheets keep one obvious main action (for example Install or Connect in a plugin sheet, Add on the page). *Proof:* tester screenshots; reviewer reads.
+7. **Nothing removed.** Every plugin and skill action still exists and works: tab switch, search, open a plugin, Install, Uninstall, turn on and off, Connect and Disconnect for each sign-in type, Connections sheet, Create skill, Upload skill, edit, save, delete skill, "Soon" sheets, Close (✕, Escape, outside tap). *Proof:* before/after action table in the PR description; tester runs each at least once; existing `components/plugins-page.plugins-audit.test.tsx` passes.
+8. **#145 PR 3's protections still hold.** While a save runs, sheet buttons stay disabled, Escape and outside taps are ignored and ✕ still closes; a failed save is undone and its alert takes focus; GitHub/pop-up failed sign-in still shows the install result. *Proof:* existing tests from #145 PR 3 pass unchanged; reviewer confirms the diff doesn't alter the `busy` and alert code; tester runs one failed save with the network off.
+
+### Settings, Usage and Billing
+
+9. **Every Settings tab fits and reads at 375px:** General, Profile, Account, Usage, Billing, Privacy, Memory, Import and Courses, with no sideways scroll of the page or the dialog body. The tab strip may scroll sideways inside its own box only if every tab can still be reached by touch and keyboard and the current tab scrolls into view; otherwise it must wrap or become a list. *Proof:* tester table, one row per tab and size.
+10. **Less common settings behind "…" or a closed section.** Long explanations (for example "How your budget works") stay available in a closed `<details>` or behind a short link, never deleted. *Proof:* before/after action and text table in the PR description.
+11. **Usage stays truthful.** The Usage tab still shows loading, error with Try again, the meter, and (for accounts allowed to see costs) trial end, used so far and in progress. Any shortened explanation still says that an estimate is held before each reply and settled to the actual cost, and that one Orbit message can make several model calls. No "unlimited" claim. *Proof:* existing `components/usage-meter*.test.ts(x)` pass; a component test for the error state if it changes; reviewer reads the copy.
+12. **Billing shows the same numbers and stays off.** Prices and allowances still come from `ECONOMICS` with no new hard-coded amounts; the subscribe control stays disabled ("Coming soon"/"Payments aren't turned on yet"); the Payments row still says students won't be charged. `config/economics.ts` and `lib/billing` are untouched. *Proof:* reviewer diff; tester screenshot.
+13. **Sign out still clears first.** Settings > Account Sign out keeps `clearingFirst(signOut)` and the "Signing out…" state. *Proof:* reviewer diff; tester signs out once.
+14. **The Courses tab sentence stays true.** `components/settings-dialog.tsx:508` ('Create one with "New course" in the sidebar') still matches 4a's single "New course" button. If 4b rewords it, the new text still points to that button. *Proof:* reviewer reads against 4a's branch or main at review time.
+15. **Saved settings unchanged.** Theme, Chat text size (Medium, Large), width and motion save and apply as before; profile, memory toggle, memory delete and import still work. No new setting. *Proof:* existing tests pass; tester changes each appearance setting once.
+
+### Dialogs
+
+16. **Each in-scope dialog fits at 375px and 1280px,** with no sideways scroll, a visible close control, Escape to close where it closed before, focus moved into the dialog on open and returned on close. *Proof:* tester table, one row per dialog in scope that the diff touches, plus Settings and every plugin sheet.
+17. **Connector and folder dialogs: style and copy only.** The diff to `github-dialog.tsx`, `mail-dialog.tsx`, `onedrive-dialog.tsx`, `connector-dialogs.tsx` and `folder-dialog.tsx` changes no calls into `lib/connectors/*` or `lib/folder/*`, no consent or confirmation step, and no limits. *Proof:* reviewer reads the diff hunk by hunk.
+
+### Readability, layout and accessibility
+
+18. **16px minimum** for all text on changed screens, including hints, badges, menu items, meter labels, `Soon`, `<summary>` text and dialog footers. No `text-[Npx]` under 16. *Proof:* `app/design-tokens.test.ts` passes; reviewer greps the diff; tester measures the smallest text per screen.
+19. **Contrast 4.5:1** for all text in light and dark, including `text-ink-subtle` on each background it sits on. Disabled controls are exempt only if a visible note explains them (as 4a did). Only tokens from `app/globals.css` and `components/brand.tsx`: no raw hex, `rgb()`, or Tailwind palette colours added. *Proof:* reviewer computes any new token pair; tester spot-checks with computed styles in both themes.
+20. **Labels, keyboard and focus.** Every new or moved control has a visible label or accessible name, is reachable by Tab, shows a visible focus ring and works with Enter/Space. "…" menus open, close with Escape and on outside click, and return focus to their button. *Proof:* component test for any new menu; tester keyboard pass on desktop.
+21. **Touch targets at least 44×44 px** on phone for controls changed by this PR. *Proof:* tester measures.
+22. **Empty, loading and error states** fit and read clearly: no plugins installed, no skills, plugin search with no match, usage loading and failed, no memories, no courses in the Courses tab, a failed plugin save and a failed settings save with the network off (form kept, retry works). *Proof:* tester report.
+
+### Access and isolation
+
+23. **Signed out** `/` still goes to login, and the APIs these screens use (`/api/extensions`, `/api/usage`, `/api/profile`, `/api/memories`) still answer 401. *Proof:* tester curls each signed out; no `app/api/` change in the diff.
+24. **Another student's data.** A second synthetic student signing in on the same browser after the first signs out sees none of the first student's plugins, skills, connections, memories or usage. 4b doesn't change this, but the tester repeats #145 PR 3's two-account check once to show 4b didn't regress it, or says why it couldn't. *Proof:* tester report.
+
+### Checks and scope
+
+25. **Checks pass:** `npm run lint`, `npm run typecheck`, `npm test` (expected failures still 8) and `npm run build`, run by the updater and re-run by the reviewer. *Proof:* pasted results.
+26. **Scope.** `git diff --stat main...HEAD` lists only files from "In scope" and their tests. No harnesses, screenshots, scripts, logs, temporary configs or new dependencies. None of the PR 3, PR 4a or #145 files above appears. *Proof:* reviewer reads the stat.
+27. **Size fits.** Mostly class, copy and small markup changes plus focused tests. Any new component (for example a shared "…" menu) reuses an existing one where one exists (`components/chat-row-menu.tsx`, the `model-menu` style) instead of adding a duplicate. *Proof:* reviewer reads.
+
+## Safeguards that apply (AGENTS.md)
+
+- **Secrets server-side:** no keys or tokens in client code; connector tokens stay where `lib/connectors/*` keeps them. 4b doesn't touch that code.
+- **No student message content in logs:** no new logging.
+- **Ownership and RLS:** no server or query change; isolation is re-checked by item 24.
+- **Reserve → call → reconcile:** no model calls are added or changed. Usage copy stays truthful about it (item 11).
+- **No silent model substitution, truthful citations, explicit incomplete states:** not affected; no chat code changes.
+- **Payments disabled:** item 12.
+- **Config in `config/`:** no prices, limits, model IDs or flags hard-coded or changed; billing amounts keep coming from `ECONOMICS`.
+- **Design tokens and branding:** items 18–19.
+- **#145 privacy fix preserved:** items 8, 13 and 24, and the file list under "Out of scope".
+
+## Human review needed
+
+- None expected. This PR must not touch `lib/auth`, `proxy.ts`, `app/login`, `app/signup`, `lib/billing`, `config/economics.ts`, `supabase/migrations`, or anything that makes live paid model calls. Live model tests are **not allowed** for #146.
+- If the diff touches any of those paths, that part is **HUMAN REVIEW REQUIRED** and the PR gets `needs-human` instead of auto-merge.
+- Otherwise the PR ends with auto-merge (`gh pr merge --auto --squash`) after PASS and passing checks, per AGENTS.md.
+
+## Rounds
+
+<!-- One entry per round: date, commit SHA, verdict, problems, checks run. -->
