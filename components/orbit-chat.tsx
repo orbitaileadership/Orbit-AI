@@ -821,12 +821,18 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
   // #146 PR 8d: archive and delete work on any Orbit chat (header: the open one; row menu: any). A failure shows where
   // it was asked: the header's under the chat, the row menu's in the sidebar. A 401 asks the student to sign in again.
   const fetcher:manage.Fetcher=(url,init)=>fetch(url,init);
+  // A management failure shown under the chat (header archive or delete, export, save to course) goes away after a
+  // later action succeeds. Only that text is cleared, never a send or upload error shown since.
+  const [manageError,setManageError]=useState("");
+  const showManageError=(text:string)=>{setManageError(text);setError(text);};
+  const clearManageError=()=>{const old=manageError;setManageError("");if(old)setError(current=>current===old?"":current);};
   async function archiveChat(id:string|null=active,from:"header"|"row"="header") {
     if(!id||busy||loading)return;
     setLoading(true);
     try{
       const result=await manage.archiveChat(fetcher,id);
-      if(!result.ok){if(from==="header")setError(result.text);else setArchiveStatus(result.text);return;}
+      if(!result.ok){if(from==="header")showManageError(result.text);else setArchiveStatus(result.text);return;}
+      clearManageError();
       if(id===active)newChat();else setChats(prev=>prev.filter(c=>c.id!==id));
       setArchiveStatus(manage.MANAGE_TEXT.archived);await refresh().catch(()=>{});
     }finally{setLoading(false);}
@@ -836,7 +842,8 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
     setLoading(true);
     try{
       const result=await manage.deleteChat(fetcher,id);
-      if(!result.ok){if(from==="header")setError(result.text);else setArchiveStatus(result.text);return;}
+      if(!result.ok){if(from==="header")showManageError(result.text);else setArchiveStatus(result.text);return;}
+      clearManageError();
       try{for(const key of Object.keys(localStorage))if(key.startsWith(`orbit.quiz.v1.${userId}:${id}:`)||key.startsWith(`orbit.study.v1.${userId}:${id}:`))localStorage.removeItem(key);}catch{ /* Browser storage may be unavailable. */ }
       if(id===active)newChat();else setChats(prev=>prev.filter(c=>c.id!==id));
       setArchiveStatus("");await refresh().catch(()=>{});
@@ -857,7 +864,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
     const setTitle=(from:string|undefined,to:string)=>setChats(prev=>prev.map(c=>c.id===id&&(from===undefined||c.title===from)?{...c,title:to}:c));
     setTitle(undefined,title);
     const result=await manage.renameChat(fetcher,id,title);
-    if(result.ok){setArchiveStatus("");return;}
+    if(result.ok){setArchiveStatus("");clearManageError();return;}
     if(old!==undefined)setTitle(title,old); // the saved name comes back, unless it was renamed again meanwhile
     setArchiveStatus(result.text);
   }
@@ -866,7 +873,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
     const result=await manage.moveChat(fetcher,id,target);
     if(!result.ok){setArchiveStatus(result.text);return;}
     const place=manage.placeAfterMove(target,courseGroups,courseFolders);
-    setChats(prev=>prev.map(c=>c.id===id?{...c,projectId:place.projectId,sectionFolderId:place.sectionFolderId}:c));setArchiveStatus("");
+    setChats(prev=>prev.map(c=>c.id===id?{...c,projectId:place.projectId,sectionFolderId:place.sectionFolderId}:c));setArchiveStatus("");clearManageError();
     // The open chat's course line follows it straight away: the composer never names the old course.
     if(id===active){setCourse(place.course);setDraftFolder(place.section);setFolderFilter(courseGroups.find(g=>g.id===place.projectId)??null);}
   }
@@ -1039,13 +1046,13 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
     const result=await manage.saveFilesToCourse(fetcher,ids,target);
     setSavingFiles(false);
     setCourseFiles(prev=>prev?.course===target.id?{course:target.id,ids:new Set([...prev.ids,...result.saved])}:prev);
-    if(result.ok){setError("");setNote(result.text);}else{setNote("");setError(result.text);}
+    if(result.ok){setError("");setManageError("");setNote(result.text);}else{setNote("");showManageError(result.text);}
   }
   /** #146 PR 8d: the whole chat (every saved message, from GET /api/conversations/:id), never while a turn runs. */
   function exportChat(format:manage.ExportFormat){
     if(!active||busy||loading)return;
     void manage.exportOrbitChat({fetcher,id:active,title:chats.find(c=>c.id===active)?.title??"",format,save:saveFile,
-      office:(base,title,md)=>import("@/lib/export/office").then(o=>o.downloadOffice("docx",base,title,md))}).then(r=>{if(!r.ok)setError(r.text);});
+      office:(base,title,md)=>import("@/lib/export/office").then(o=>o.downloadOffice("docx",base,title,md))}).then(r=>{if(r.ok)clearManageError();else showManageError(r.text);});
   }
   const exportOptions=(Object.keys(manage.EXPORT_LABELS) as manage.ExportFormat[]).map(format=>({...manage.EXPORT_LABELS[format],run:()=>exportChat(format)}));
   const canExport=Boolean(active)&&messages.some(m=>m.role==="assistant"&&m.status!=="streaming"&&(m.content.trim()||isImageMessage(m)));
@@ -1192,7 +1199,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
 
   return <div className="flex h-dvh bg-surface-000 font-ui text-ink">
     <SearchChats open={searchOpen&&visible} onClose={()=>setSearchOpen(false)} appName="Orbit" onNew={newChat}
-      chats={chats.map(c=>({id:c.id,title:c.title,updatedAt:c.updatedAt??""}))} onOpen={id=>{const chat=chats.find(c=>c.id===id);if(chat&&!busy&&!loading)openListed(chat);}}/>
+      chats={chats.filter(c=>!archivedCourseIds.has(c.projectId??'')).map(c=>({id:c.id,title:c.title,updatedAt:c.updatedAt??""}))} onOpen={id=>{const chat=chats.find(c=>c.id===id);if(chat&&!busy&&!loading)openListed(chat);}}/>
     {archivesOpen&&<ArchivedChats provider="orbit" onClose={()=>setArchivesOpen(false)} onRestored={()=>{void refresh().catch(()=>setError("Could not refresh chats. Reload to see your restored chat."));}}/>}
     <AppRail active="orbit" dots={dots} onOrbit={()=>{}} onProvider={onSelectProvider} account={account?.(true)}/>
     {sidebar&&<div className="fixed inset-0 z-20 bg-black/50 md:hidden" onClick={()=>setSidebar(false)}/>}
@@ -1247,16 +1254,20 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
       {account&&<div className="border-t border-line px-3 py-2 md:hidden">{account(false)}</div>}
     </aside>
     <main className="relative flex min-w-0 flex-1 flex-col" onDragOver={drop.onDragOver} onDragLeave={drop.onDragLeave} onDrop={drop.onDrop}>
-      <header className="flex min-h-14 items-center gap-2 px-4 py-2.5">
+      <header className="flex min-h-14 items-center gap-2 px-3 py-2.5 sm:px-4">
         <button onClick={()=>setSidebar(true)} className="rounded-md p-1 text-ink-muted hover:text-ink md:hidden" aria-label="Open menu"><svg viewBox="0 0 16 16" width="18" height="18" aria-hidden><path d="M2.5 4h11M2.5 8h11M2.5 12h11" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round"/></svg></button>
         <span className="hidden items-center gap-2 text-lg sm:flex">Orbit</span>
-        <div className="ml-auto flex items-center gap-1">
+        {/* #146 PR 8d: on a 375px phone Export, Archive, Delete and the five app icons must fit one row, so Archive is an
+            icon there, the gaps are tighter, and the phone Export menu opens to the right of its button (it sits on the left). */}
+        <div className="ml-auto flex items-center gap-0.5 sm:gap-1">
           {/* #146 PR 8d: the whole chat as a file (every saved message). 44px, like Archive and Delete beside it. */}
           {canExport&&<>
-            <div className="sm:hidden"><ExportMenu compact touch align="right" label={manage.MANAGE_TEXT.export} options={exportOptions} disabled={busy||loading}/></div>
+            <div className="sm:hidden"><ExportMenu compact touch align="left" label={manage.MANAGE_TEXT.export} options={exportOptions} disabled={busy||loading}/></div>
             <div className="hidden sm:block"><ExportMenu touch align="right" label={manage.MANAGE_TEXT.export} options={exportOptions} disabled={busy||loading}/></div>
           </>}
-          {active&&<button disabled={busy||loading} onClick={()=>void archiveChat()} aria-label="Archive chat" className="min-h-11 whitespace-nowrap rounded-full px-3 py-2 text-sm text-ink-muted hover:bg-surface-200 disabled:opacity-40">Archive<span className="hidden sm:inline"> chat</span></button>}
+          {active&&<button disabled={busy||loading} onClick={()=>void archiveChat()} aria-label="Archive chat" title="Archive chat" className="grid h-11 w-11 place-items-center whitespace-nowrap rounded-full text-sm text-ink-muted hover:bg-surface-200 disabled:opacity-40 sm:flex sm:w-auto sm:items-center sm:px-3">
+            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden className="sm:hidden"><path d="M2.5 3.5h11v3h-11zM3.5 6.5v6h9v-6M6.5 9h3" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"/></svg>
+            <span className="hidden sm:inline">Archive chat</span></button>}
           {active&&<button disabled={busy||loading} onClick={()=>void deleteChat()} aria-label="Delete chat" title="Delete chat" className="grid h-11 w-11 place-items-center rounded-full text-ink-muted hover:bg-surface-200 hover:text-danger disabled:opacity-40">
             <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden><path d="M3 4h10M6.5 4V2.5h3V4M5 4l.6 9h4.8L11 4" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"/></svg></button>}
           <AppSwitcher active="orbit" dots={dots} onOrbit={()=>{}} onProvider={onSelectProvider}/>

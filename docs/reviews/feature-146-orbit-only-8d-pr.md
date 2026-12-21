@@ -24,7 +24,8 @@ None of this calls an AI or uses the student's allowance. Signed out, each actio
 - New `components/orbit-manage.ts`: the requests and the words for these actions, and the whole-chat export builder (uses the shared `lib/export` helpers).
 
 **Four chats** (`app/chat/chat-app.tsx`)
-- Their shortcut listener does nothing while Orbit is shown. An import into Orbit tells Orbit to reload. Nothing else changes.
+- Their shortcut listener does nothing while Orbit is shown. An import into Orbit tells Orbit to reload.
+- Course-tree rename (`components/course-chat-tree.tsx`, shared): Escape cancels and the box is 16px, in Orbit and the four chats.
 
 **Shared components** (optional props only; the four chats pass none and look and work as before)
 - `components/chat-row-menu.tsx`: `touch` (44px, focus back on the button), `disabled`, `moveLabel`.
@@ -41,11 +42,15 @@ None of this calls an AI or uses the student's allowance. Signed out, each actio
 
 - `npm run lint`: pass
 - `npm run typecheck`: pass
-- `npm test`: 217 files, 2,587 tests pass (new: `components/orbit-chat-manage.test.tsx`, `app/api/import/route.orbit.test.ts`, 6 cases in `app/api/conversations/[id]/route.test.ts`; no existing test edited)
+- `npm test`: 218 files, 2,607 tests pass (new: `components/orbit-chat-manage.test.tsx`, `app/api/import/route.orbit.test.ts`, 6 cases in `app/api/conversations/[id]/route.test.ts`; no existing test edited)
 - `npm run build`: pass
 - Covered by tests: rename (save, empty, same, failure, offline, signed out), move targets and placement, archive and delete requests and words, save to course (all, some failed, signed out), export with more than 100 messages, hidden markers removed, image line with no link, incomplete answers marked, load failure and 401, the shortcut rule with Orbit shown and hidden, 44px and disabled states, shared component defaults, Orbit import rows, duplicates, ownership, signed out, no AI or allowance call.
 - Phone (375×812) and desktop (1280×800): _to be filled_
-- Student-tester findings and fixes: _to be filled_
+- Student-tester round 1 found 3 bugs, all fixed in fix round 1:
+  - Phone: the Export menu opened off the left edge. It now opens to the right of its button.
+  - Phone: an open chat scrolled sideways and the last app icon was cut off. On phones the header Archive is now a 44px icon (named "Archive chat"), with slightly tighter spacing, so the row fits 375px.
+  - Course-tree rename: Escape didn't cancel, and a later click saved the abandoned name. Escape now restores the old name and returns focus to the row, and the box is 16px so iPhones don't zoom. This box is shared, so the four chats get the same fix.
+  - Also from the review and the tester's notes: Search chats no longer lists chats in archived courses; save to course offline says "Check your connection"; an export or header error under the chat clears after a later action succeeds.
 
 ### Reviewer verdict
 

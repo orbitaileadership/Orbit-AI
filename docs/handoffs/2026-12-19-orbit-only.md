@@ -493,7 +493,7 @@ PR 1, run locally on December 19, 2026:
 ## PR 8d: managing Orbit chats (rename, move, search, save to course, export, archive, delete, import)
 
 - Date / owner: 2026-12-21, feature session for #146 (updater). Engineering owner Noah; product owner Jake.
-- Status: build round done and committed on the branch, not pushed. Waiting for the student-tester and the reviewer. **Safe** (no paid call, no migration, no human-review file); auto-merge after PASS and required checks.
+- Status: fix round 1 done and committed on the branch, not pushed (after merging `origin/main` `15b037c` with a merge commit). Waiting for the student-tester re-check and the reviewer. **Safe** (no paid call, no migration, no human-review file); auto-merge after PASS and required checks.
 - Task and acceptance criteria: `docs/reviews/feature-146-orbit-only-8d.md` items 1–22, and the feature session's decisions on #146 (comment 7929621368).
 - Repository / branch: `feature/146-orbit-only-8d`, from `origin/main` `824c0d8`.
 - What changed:
@@ -511,6 +511,14 @@ PR 1, run locally on December 19, 2026:
   4. The header Delete confirm now names the chat (same wording as the row menu and the four chats) instead of "Delete this Orbit conversation and its saved history?".
   5. Export shows an imported answer's author as "AI" (no saved model), a created image as "[Image]", and adds "_[Incomplete answer]_" to a partial, failed or unfinished answer.
   6. Search chats is disabled, and the shortcuts do nothing, while a turn runs or a chat is opening (like New chat).
+- Fix round 1 (tester report `docs/reviews/feature-146-orbit-only-8d-tester.md`, reviewer round 1 suggestions):
+  1. Phone Export menu opened off the left edge: the phone `ExportMenu` now opens to the right of its button (`align="left"`; the button sits at the left of the actions). Desktop unchanged.
+  2. Phone open chat scrolled sideways (396 vs 375): on phones under 640px the header Archive is a 44×44 icon button (label and tooltip "Archive chat"), the actions gap is 2px instead of 4px, and the header padding is 12px instead of 16px. Measured on paper: 12 + 26 (menu) + 8 + 44 + 2 + 44 + 2 + 44 + 2 + 168 (five app icons) : the last icon ends at about x = 352, inside the 363px the 12px padding leaves. All targets stay 44px except the existing 32px app icons and the existing menu button. 640px and up unchanged.
+  3. Course-tree rename (`components/course-chat-tree.tsx`, shared with the four chats): Escape puts the old name back, ends the rename (the blur then saves no change) and returns focus to the row's chat button; the box is now 16px text so iOS doesn't zoom. **Accepted decision: this changes the four chats' course tree too** (same Escape behaviour and 16px box). The tester's `components/course-chat-tree-rename.test.tsx` passes unchanged.
+  4. Search chats no longer lists chats in an archived course (same `archivedCourseIds` filter as the course tree).
+  5. Save to course offline now says "Couldn't save some files. Check your connection and try again." (when every failed file got no answer). A management error shown under the chat (header archive or delete, export, save to course) clears after a later successful rename, move, archive, delete, export or save; a send or upload error shown since is never cleared by this. The PR's own `components/orbit-chat-manage.test.tsx` offline expectation was updated for the new wording (that file is new in this PR; no test from `main` was edited).
+  Other tester observations left as they are, per the feature session.
+- Checks after fix round 1 (local, synthetic, `LIVE_MODELS` off): `npm run lint` pass, `npm run typecheck` pass, `npm test` 218 files / 2,607 tests pass, `npm run build` pass (43/43 pages). Layout fixes 1 and 2 are not checked in a browser by the updater; the tester re-checks them.
 - Checks actually run (local, synthetic, `LIVE_MODELS` off, no live or paid call): `npm run lint` pass, `npm run typecheck` pass, `npm test` 217 files / 2,587 tests pass, `npm run build` pass. New tests: `components/orbit-chat-manage.test.tsx` (26), `app/api/import/route.orbit.test.ts` (6), 6 new cases in `app/api/conversations/[id]/route.test.ts`. No existing test was edited. `git diff 824c0d8 --stat -- app/api/orbit lib/chat lib/orbit lib/billing config supabase lib/auth proxy.ts` is empty.
 - Not checked yet: everything in a browser (the repository has no DOM test setup; unit tests are pure helpers, a recording fetch and static renders). Tester to do: phone and desktop, keyboard and focus, light and dark.
 - Database state: no migration. Import uses the existing `orbit_mode`, `imported_from` and `import_key` columns.

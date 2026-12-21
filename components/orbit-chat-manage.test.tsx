@@ -122,7 +122,10 @@ describe("5. save a chat's files to its course", () => {
   it("says when some failed, and which were saved; signed out asks to sign in", async () => {
     const some = recorder(url => (url.endsWith("f2") ? 409 : 200));
     expect(await manage.saveFilesToCourse(some.fetcher, ["f1", "f2"], { id: "bio", name: "Bio" })).toEqual({ ok: false, saved: ["f1"], text: "Couldn't save some files. Try again." });
-    expect((await manage.saveFilesToCourse(recorder(null).fetcher, ["f1"], { id: "bio", name: "Bio" })).text).toBe("Couldn't save some files. Try again.");
+    // Round 1: offline (no answer for any failed file) uses the connection words, as rename and move do.
+    expect((await manage.saveFilesToCourse(recorder(null).fetcher, ["f1"], { id: "bio", name: "Bio" })).text).toBe("Couldn't save some files. Check your connection and try again.");
+    const mixed = recorder(url => (url.endsWith("f2") ? null : 409));
+    expect((await manage.saveFilesToCourse(mixed.fetcher, ["f1", "f2"], { id: "bio", name: "Bio" })).text).toBe("Couldn't save some files. Try again.");
     expect((await manage.saveFilesToCourse(recorder(401).fetcher, ["f1"], { id: "bio", name: "Bio" })).text).toBe("Please sign in again.");
   });
 });

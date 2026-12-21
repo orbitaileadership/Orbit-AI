@@ -19,6 +19,7 @@ export const MANAGE_TEXT = {
   deleteOffline: "Could not delete this chat. Check your connection and try again.",
   exportFailed: "Couldn't make that file. Try again.",
   saveSome: "Couldn't save some files. Try again.",
+  saveOffline: "Couldn't save some files. Check your connection and try again.",
   search: "Search chats",
   export: "Export",
   moveLabel: "Move to course or folder",
@@ -101,7 +102,9 @@ export async function saveFilesToCourse(f: Fetcher, ids: readonly string[], cour
   const statuses = await Promise.all(ids.map(id => f(`/api/files/${id}`, patch({ projectId: course.id })).then(r => r.status).catch(() => null)));
   const saved = ids.filter((_, i) => statuses[i] !== null && statuses[i]! >= 200 && statuses[i]! < 300);
   if (saved.length === ids.length) return { ok: true, saved, text: savedToCourseText(course.name, saved.length) };
-  return { ok: false, saved, text: statuses.includes(401) ? MANAGE_TEXT.signIn : MANAGE_TEXT.saveSome };
+  // No answer for every file that failed (offline) gets the connection words, as rename and move do.
+  const offline = statuses.every(s => s === null || (s >= 200 && s < 300));
+  return { ok: false, saved, text: statuses.includes(401) ? MANAGE_TEXT.signIn : offline ? MANAGE_TEXT.saveOffline : MANAGE_TEXT.saveSome };
 }
 
 // ---------------------------------------------------------------- whole-chat export
