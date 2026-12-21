@@ -256,7 +256,32 @@ export const VOICE_TEXT = {
   quiz: "Voice isn't available in quiz chats.",
   wait: "Orbit is still busy with this chat. Wait a moment, then tap the circle.",
   notFinished: "This answer didn't finish. What Orbit said is saved in the chat.",
+  // Fix round 1: what a dictation shows if the student opened another chat while it was being transcribed.
+  dictationMoved: "You switched chats while Orbit was transcribing, so those words weren't added. Dictate again here.",
 } as const;
+/** #146 PR 9b fix round 1: the voice screen's own words for a refused or failed voice turn (the composer keeps its text). */
+export const VOICE_ERROR_TEXT = {
+  unavailable: "Voice answers aren't available right now. Try again later.",
+  tooBig: "That question is too big for a voice answer. Try a shorter question.",
+  tooBigSearch: "That question is too big for a voice answer. Try a shorter question, or turn off Search the web.",
+  allowance: "You've used your AI allowance for now. Close voice to open Usage.",
+  timeout: "That took too long and stopped. Tap the circle to try again.",
+  failed: "Orbit couldn't answer that. Tap the circle to try again.",
+} as const;
+/**
+ * Pure (fix round 1): a voice turn's refusal or failure, for the voice screen. Search the web is named only when it was
+ * on; the allowance line says where Usage is. Codes without voice wording use the typed text (never the files text).
+ */
+export function voiceErrorText(code: unknown, i: { searchOn: boolean }) {
+  if (code === "orbit_tool_unavailable" || code === "orbit_files_unavailable" || code === "not_configured" || code === "provider_disabled") return VOICE_ERROR_TEXT.unavailable;
+  if (code === "orbit_turn_budget" || code === "orbit_call_limit" || code === "context_too_large") return i.searchOn ? VOICE_ERROR_TEXT.tooBigSearch : VOICE_ERROR_TEXT.tooBig;
+  if (code === "budget") return VOICE_ERROR_TEXT.allowance;
+  if (code === "timeout" || code === "orbit_turn_timeout") return VOICE_ERROR_TEXT.timeout;
+  if (code === "voice_quiz_chat") return VOICE_TEXT.quiz;
+  if (code === "orbit_busy") return VOICE_TEXT.wait;
+  if (code === "not_signed_in" || (typeof code === "string" && ERRORS[code] && !["orbit_call_failed", "orbit_incomplete_response"].includes(code))) return toolErrorText(code);
+  return VOICE_ERROR_TEXT.failed;
+}
 type VoiceAI = { label: string; company: string };
 /**
  * Pure: a dictated transcript added to what is typed (a space between), never sent. A transcript that would pass the
@@ -271,7 +296,7 @@ export function appendDictation(current: string, heard: string): { text: string 
 /** Pure: the voice screen's AI line. Before a reply, the AI the server would use (GET ?tools=voice); after one, the AI that answered. */
 export function voiceAIText(preview: VoiceAI | null, answered: VoiceAI | null) {
   if (answered) return `Answered by ${answered.label} (${answered.company}).`;
-  return preview ? `One AI answers: ${preview.label} (${preview.company}).` : TOOL_TEXT.unavailable;
+  return preview ? `One AI answers: ${preview.label} (${preview.company}).` : VOICE_ERROR_TEXT.unavailable;
 }
 /** Pure: the AI that wrote a saved or streamed reply, from its model ID. */
 export function replyAI(modelId: string | null | undefined): VoiceAI | null {
@@ -289,10 +314,21 @@ export function voiceReply(messages: readonly Pick<Message, "id" | "role" | "con
 }
 /** Pure: Listen (read aloud) shows only under a finished text answer with words: not while streaming, not on a failed one. */
 export const showListen = (m: { status?: string; content: string }) => m.status !== "streaming" && m.status !== "error" && Boolean(m.content.trim());
-/** Pure: the "Talk with Orbit" button. Hidden where the browser can't record; disabled while busy and in quiz chats. */
-export function voiceButtonState(i: { supported: boolean; busy: boolean; loading: boolean; quiz: boolean }): { show: boolean; disabled: boolean; reason: string | null } {
-  return { show: i.supported, disabled: i.busy || i.loading || i.quiz, reason: i.quiz ? VOICE_TEXT.quiz : null };
+/**
+ * Pure: the "Talk with Orbit" button. Hidden where the browser can't record, and while a dictation is recording or
+ * transcribing (fix round 1: one microphone at a time, and Send keeps its room at 375px); disabled while busy and in
+ * quiz chats.
+ */
+export function voiceButtonState(i: { supported: boolean; busy: boolean; loading: boolean; quiz: boolean; dictation: "idle" | "recording" | "working" }): { show: boolean; disabled: boolean; reason: string | null } {
+  return { show: i.supported && i.dictation === "idle", disabled: i.busy || i.loading || i.quiz || i.dictation !== "idle", reason: i.quiz ? VOICE_TEXT.quiz : null };
 }
+/** Pure (fix round 1): a transcript is added only in the chat its dictation started in (view numbers; null = unknown). */
+export const dictationLands = (startedIn: number | null, now: number) => startedIn === null || startedIn === now;
+/**
+ * Pure (fix round 1): the composer's error line when a dictation starts again or succeeds. Only the last dictation's own
+ * error is cleared; a file or refused-send error stays.
+ */
+export const errorAfterDictation = (current: string, dictationError: string | null) => dictationError !== null && current === dictationError ? "" : current;
 /** Pure: what an Orbit voice send tells the voice screen: the refusal or failure it showed, or that the answer didn't finish. */
 export function voiceSendResult(i: { failure: string | null; status: string | null }): VoiceSendResult {
   if (i.failure) return { error: i.failure };
@@ -711,8 +747,9 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
     // voice screen what went wrong (voiceSendResult), so a refusal with no reply row is still shown there.
     const voice=Boolean(opts?.voice&&asked!==undefined);
     // What this send showed the student, for the voice screen (voice turns only read it).
-    let shown:string|null=null,finalStatus:string|null=null;
-    const showError=(text:string)=>{if(text)shown=text;setError(text);};
+    // Fix round 1: a refusal with a code gives the voice screen its own wording (voiceErrorText); the composer keeps its text.
+    let shown:string|null=null,finalStatus:string|null=null,voiceText:string|null=null;
+    const showError=(text:string)=>{if(text)shown=voiceText??text;setError(text);};
     if(voice&&(busy||loading||sendLock.current))return {error:VOICE_TEXT.wait};
     // A Related question or Continue is sent on its own: the typed draft and attached files stay as they are.
     const content=(asked??input).trim();if((!content&&(asked!==undefined||!files.length))||busy||loading||sendLock.current)return;
@@ -732,6 +769,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
     const continueReply=Boolean(opts?.continueReply&&active);
     const related=asked!==undefined; // a Related question (or Continue) is not the typed text a one-message search belongs to
     const web=searchForSend({searchOn,searchOnce:searchOnce!==null,quizStart:firstQuizTurn,continueReply,related});let toolPath=false;
+    const voiceRefusal=(code:unknown)=>{if(voice)voiceText=voiceErrorText(code,{searchOn:web});};
     setPhase(startingPhase({web,live:usage?.live}));
     // Once the server accepts the turn, an accepted suggestion has been used: the next message is plain again.
     // Tester round 3 (S5): like Stop, an error after Orbit confirmed the turn leaves the files on the saved question.
@@ -758,7 +796,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
             notices:Array.isArray(ev.notices)?ev.notices:undefined,search:typeof ev.search==="string"?ev.search:undefined,...(streamedToolDetails(ev)?{orbit_details:streamedToolDetails(ev)}:{})});
         }
         else if(ev.t==="done"){terminal=true;completed=true;patch({content:ev.content,status:"complete"});if(ev.warning)showError(orbitErrorText(ev.warning,"finish"));}
-        else if(ev.t==="error"&&toolPath){terminal=true;patch({status:"partial",...(streamedToolDetails(ev)?{orbit_details:streamedToolDetails(ev)}:{})});restoreAfter();showError(toolErrorText(ev.code,withFiles));}
+        else if(ev.t==="error"&&toolPath){terminal=true;patch({status:"partial",...(streamedToolDetails(ev)?{orbit_details:streamedToolDetails(ev)}:{})});restoreAfter();voiceRefusal(ev.code);showError(toolErrorText(ev.code,withFiles));}
         else if(ev.t==="error"){terminal=true;patch({status:ev.code==="study_widget_invalid"?"error":"partial",...(ev.code==="study_widget_invalid"?{content:STUDY_WIDGET_ERROR_TEXT}:{})});if(ev.code==="study_widget_invalid"){setInput("Regenerate the interactive study set.");setSearchOnce(prev=>searchOnceAfterEdit(prev,{text:"Regenerate the interactive study set.",replaced:true}));}restoreAfter();showError(orbitErrorText(ev.code,"finish"));}
       };
       // One request (fix round 6): Orbit offers the AI no tools, so a reply never waits for a tool round.
@@ -767,7 +805,8 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
       if(!res.ok){
         refused=true;
         const d=await res.json().catch(()=>({}));
-        if(d.error==="budget"&&d.tool)setUsageLink(true);
+        if(d.error==="budget"&&(d.tool||voice))setUsageLink(true);
+        voiceRefusal(d.error);
         // A refused file turn in a new chat may already have saved the chat with the files in it: resend there.
         if(d.tool&&!active&&sentFiles.length&&typeof d.conversationId==="string")setActive(d.conversationId);
         throw new OrbitSendError(d.tool||res.status===401?toolErrorText(d.error,withFiles):orbitErrorText(d.error,accepted?"finish":"start"));
@@ -844,10 +883,21 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
   },[quizLaunch,courseLaunch,visible,busy,uploading,files,loading,active,quizReadyIds,input]);
   // #146 PR 9b: dictation adds the transcript to the box (never sends it), as an edit: image mode, a one-message search
   // whose text still starts the box and file chips all stay. Latest state via a ref: the recording outlives a render.
+  // Fix round 1: the chat a dictation started in (view.current), and the last error a dictation showed, so a new
+  // dictation clears only its own old error, and words heard in one chat never land in another.
   const dictated=useRef<(heard:string)=>void>(()=>{});
+  const dictationView=useRef<number|null>(null),dictationError=useRef<string|null>(null);
+  const dictationFailed=(text:string)=>{dictationError.current=text;setError(text);};
+  const clearDictationError=()=>{const old=dictationError.current;dictationError.current=null;setError(current=>errorAfterDictation(current,old));};
+  const dictationState=(next:"idle"|"recording"|"working")=>{
+    setDictation(next);
+    if(next==="recording"){dictationView.current=view.current;clearDictationError();}
+  };
   useEffect(()=>{dictated.current=(heard:string)=>{
+    if(!dictationLands(dictationView.current,view.current)){dictationFailed(VOICE_TEXT.dictationMoved);return;}
     const next=appendDictation(input,heard);
-    if("error" in next){setError(next.error);return;}
+    if("error" in next){dictationFailed(next.error);return;}
+    clearDictationError();
     setInput(next.text);setSearchOnce(prev=>searchOnceAfterEdit(prev,{text:next.text,replaced:false}));setImageMode(on=>imageModeAfterEdit(on,{text:next.text,replaced:false}));
     requestAnimationFrame(()=>{const box=messageBox.current;if(!box)return;box.focus();box.setSelectionRange(next.text.length,next.text.length);box.style.height="auto";box.style.height=`${Math.min(box.scrollHeight,200)}px`;});
   };});
@@ -863,7 +913,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
     requestAnimationFrame(()=>{const b=talkButton.current;(b&&!b.disabled?b:messageBox.current)?.focus();});
   };
   const quizChat=Boolean(active&&((voicePreview?.chat===active&&voicePreview.quiz)||quizReadyIds.has(active)));
-  const talk=voiceButtonState({supported:voiceSupported,busy,loading,quiz:quizChat});
+  const talk=voiceButtonState({supported:voiceSupported,busy,loading,quiz:quizChat,dictation});
   const previewAI=voicePreview?.voice??null;
   const answeredAI=newestReply&&newestReply.id!==voiceBaseline&&newestReply.status!=="streaming"?replyAI(newestReply.model_id):null;
   const empty=!messages.length&&!loading;
@@ -920,7 +970,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
           <span className="flex-1"/>
           {/* #146 PR 9b: dictation and Talk with Orbit sit beside Send, not inside Tools. Both 44px. */}
           <VoiceButton size="large" label={VOICE_TEXT.dictate} describedBy="orbit-dictation-note" disabled={busy||loading} hint={course?.name}
-            onError={text=>setError(text)} onText={heard=>dictated.current(heard)} onState={setDictation}/>
+            onError={dictationFailed} onText={heard=>dictated.current(heard)} onState={dictationState}/>
           {talk.show&&<button ref={talkButton} type="button" onClick={openVoice} disabled={talk.disabled} aria-label={VOICE_TEXT.talk} title={talk.reason??VOICE_TEXT.talk}
             aria-describedby={talk.reason?"orbit-voice-reason":undefined}
             className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-ink-muted transition hover:bg-surface-300 hover:text-ink disabled:opacity-40">

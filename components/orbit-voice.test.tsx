@@ -7,7 +7,8 @@ import { ORBIT } from "@/config/orbit";
 import { imageModeAfterEdit } from "./orbit-image";
 import {
   appendDictation, orbitRequestBody, replyAI, searchForSend, searchOnceAfterEdit, searchOnceAfterSend, searchPrivacyText, showListen,
-  TOO_LONG_TEXT, TOOL_TEXT, toolErrorText, VOICE_TEXT, voiceAIText, voiceButtonState, voiceNotes, voiceReply, voiceSendResult,
+  dictationLands, errorAfterDictation, TOO_LONG_TEXT, TOOL_TEXT, toolErrorText, VOICE_ERROR_TEXT, VOICE_TEXT, voiceAIText, voiceButtonState, voiceErrorText, voiceNotes,
+  voiceReply, voiceSendResult,
 } from "./orbit-chat";
 import { sendRefusal, VoiceMode, voiceModeSizes } from "./voice-mode";
 import { voiceButtonSizes } from "./voice-button";
@@ -92,11 +93,27 @@ describe("C. voice conversation in Orbit", () => {
   });
 
   it("the Talk with Orbit button: hidden where the browser can't record, disabled while busy and in quiz chats (with a reason)", () => {
-    expect(voiceButtonState({ supported: false, busy: false, loading: false, quiz: false }).show).toBe(false);
-    expect(voiceButtonState({ supported: true, busy: false, loading: false, quiz: false })).toEqual({ show: true, disabled: false, reason: null });
-    expect(voiceButtonState({ supported: true, busy: true, loading: false, quiz: false }).disabled).toBe(true);
-    expect(voiceButtonState({ supported: true, busy: false, loading: true, quiz: false }).disabled).toBe(true);
-    expect(voiceButtonState({ supported: true, busy: false, loading: false, quiz: true })).toEqual({ show: true, disabled: true, reason: VOICE_TEXT.quiz });
+    const idle = "idle" as const;
+    expect(voiceButtonState({ supported: false, busy: false, loading: false, quiz: false, dictation: idle }).show).toBe(false);
+    expect(voiceButtonState({ supported: true, busy: false, loading: false, quiz: false, dictation: idle })).toEqual({ show: true, disabled: false, reason: null });
+    expect(voiceButtonState({ supported: true, busy: true, loading: false, quiz: false, dictation: idle }).disabled).toBe(true);
+    expect(voiceButtonState({ supported: true, busy: false, loading: true, quiz: false, dictation: idle }).disabled).toBe(true);
+    expect(voiceButtonState({ supported: true, busy: false, loading: false, quiz: true, dictation: idle })).toEqual({ show: true, disabled: true, reason: VOICE_TEXT.quiz });
+  });
+
+  it("fix round 1: Talk with Orbit is hidden and disabled while a dictation records or transcribes (one microphone at a time)", () => {
+    for (const dictation of ["recording", "working"] as const) {
+      expect(voiceButtonState({ supported: true, busy: false, loading: false, quiz: false, dictation })).toEqual({ show: false, disabled: true, reason: null });
+    }
+  });
+
+  it("fix round 1: a new or successful dictation clears only its own old error", () => {
+    const offline = TRANSCRIBE_OFFLINE;
+    expect(errorAfterDictation(offline, offline)).toBe("");
+    expect(errorAfterDictation("", offline)).toBe("");
+    // A file or refused-send error shown since then stays.
+    expect(errorAfterDictation("That file couldn't be read.", offline)).toBe("That file couldn't be read.");
+    expect(errorAfterDictation("Please wait a minute before starting another turn.", null)).toBe("Please wait a minute before starting another turn.");
   });
 
   it("names the AI truthfully: the server's choice before a reply, the AI that answered after one", () => {
@@ -105,7 +122,8 @@ describe("C. voice conversation in Orbit", () => {
     expect(voiceAIText(haiku, null)).toBe("One AI answers: Claude Haiku 5.5 (Anthropic).");
     // Haiku paused between the preview and the send: the screen says Luna answered.
     expect(voiceAIText(haiku, luna)).toBe("Answered by GPT-6 Luna (OpenAI).");
-    expect(voiceAIText(null, null)).toBe(TOOL_TEXT.unavailable);
+    expect(voiceAIText(null, null)).toBe(VOICE_ERROR_TEXT.unavailable);
+    expect(voiceAIText(null, null)).toBe(voiceErrorText("orbit_tool_unavailable", { searchOn: false }));
     expect(replyAI(undefined)).toBeNull();
   });
 
@@ -144,6 +162,41 @@ describe("C. voice conversation in Orbit", () => {
     expect(toolErrorText("orbit_busy")).toBe("Another Orbit turn is running on your account. Wait for it to finish.");
     expect(toolErrorText("not_signed_in")).toBe(TOOL_TEXT.signIn);
     expect(toolErrorText("orbit_turn_budget")).toContain(TOOL_TEXT.noRoom);
+  });
+
+  it("fix round 1: the voice screen has its own wording for each refusal; Search the web only when it was on", () => {
+    const off = { searchOn: false }, on = { searchOn: true };
+    for (const code of ["orbit_tool_unavailable", "orbit_files_unavailable", "not_configured", "provider_disabled"]) {
+      expect(voiceErrorText(code, off)).toBe("Voice answers aren't available right now. Try again later.");
+    }
+    for (const code of ["orbit_turn_budget", "orbit_call_limit", "context_too_large"]) {
+      expect(voiceErrorText(code, off)).toBe("That question is too big for a voice answer. Try a shorter question.");
+      expect(voiceErrorText(code, on)).toBe("That question is too big for a voice answer. Try a shorter question, or turn off Search the web.");
+    }
+    expect(voiceErrorText("budget", off)).toBe("You've used your AI allowance for now. Close voice to open Usage.");
+    expect(voiceErrorText("timeout", off)).toBe(VOICE_ERROR_TEXT.timeout);
+    expect(voiceErrorText("orbit_turn_timeout", off)).toBe(VOICE_ERROR_TEXT.timeout);
+    expect(voiceErrorText("voice_quiz_chat", off)).toBe(VOICE_TEXT.quiz);
+    expect(voiceErrorText("orbit_busy", off)).toBe(VOICE_TEXT.wait);
+    expect(voiceErrorText("not_signed_in", off)).toBe(TOOL_TEXT.signIn);
+    expect(voiceErrorText("rate_limited", off)).toBe("Please wait a minute before starting another turn.");
+    for (const code of ["orbit_call_failed", "orbit_incomplete_response", "something_new", undefined]) {
+      expect(voiceErrorText(code, off)).toBe(VOICE_ERROR_TEXT.failed);
+    }
+    // No voice line says "tool", and Search the web appears only with it on.
+    for (const text of Object.values(VOICE_ERROR_TEXT)) expect(text).not.toMatch(/tool/i);
+    expect(Object.values(VOICE_ERROR_TEXT).filter(t => t.includes("Search the web"))).toEqual([VOICE_ERROR_TEXT.tooBigSearch]);
+    // The typed text (and the four chats) are unchanged.
+    expect(toolErrorText("orbit_tool_unavailable")).toBe(TOOL_TEXT.unavailable);
+    expect(toolErrorText("orbit_turn_budget")).toBe(`${TOOL_TEXT.noRoom} Try a shorter question, or turn off Search the web.`);
+    expect(toolErrorText("budget")).toBe(TOOL_TEXT.allowance);
+  });
+
+  it("fix round 1: words heard in one chat aren't added in another", () => {
+    expect(dictationLands(3, 3)).toBe(true);
+    expect(dictationLands(3, 4)).toBe(false); // the student opened another chat while it was transcribing
+    expect(dictationLands(null, 4)).toBe(true);
+    expect(VOICE_TEXT.dictationMoved).toMatch(/switched chats/);
   });
 
   it("the voice screen for Orbit: a named dialog with the AI line and privacy lines; the four chats' screen has neither", () => {
