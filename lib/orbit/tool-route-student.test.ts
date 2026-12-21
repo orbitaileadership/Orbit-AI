@@ -311,3 +311,48 @@ describe("orbitToolRoute round 6: controls", () => {
     expect(orbitToolRoute({ content }).kind).toBe("search");
   });
 });
+
+// Round 7 (decision round 6: the rule only suggests search, it never starts one). A wrong suggestion now costs nothing
+// until the student accepts it, but a missed one means a student who literally typed "search the web for…" or
+// "google the…" gets a plain answer and no offer. These start with an explicit web-search imperative and name no
+// own material ("my", "our"); the study guard still catches a study word in the topic (R7-2).
+describe("orbitToolRoute round 7: an explicit web-search request offers search even with a study word in the topic (R7-2)", () => {
+  it.each([
+    "search the web for the best free note taking app",
+    "search online for exam tips",
+    "search the web for how to compress files",
+    "search online for free online courses on python",
+    "look online for a used chemistry textbook",
+    "google the final score of the Raptors game",
+  ])("%s", (content) => {
+    expect(orbitToolRoute({ content }).kind).toBe("search");
+  });
+});
+
+describe("orbitToolRoute round 7: controls", () => {
+  it.each([
+    "check my lab report for grammar",
+    "look up the definition of osmosis in my notes",
+    "can you look over my CV",
+    "search my readings for the word hegemony",
+    "translate this to spanish: good morning",
+    "look over my answers for the problem set",
+    "search through my uploaded pdf for the definition",
+    "google docs vs word for essays?",
+    "search online for the cheapest calculator for my stats class",
+  ])("stays plain (no suggestion): %s", (content) => {
+    expect(orbitToolRoute({ content })).toEqual({ kind: "plain" });
+  });
+
+  it.each([
+    "Search the web for scholarships for first year students",
+    "google when the library closes tonight",
+    "can you check online when reading week is",
+    "look up the current price of bitcoin",
+    "search the internet for summer internships in toronto",
+    "what's the latest on the TTC strike",
+    "Is the gym open today? check online",
+  ])("suggests search: %s", (content) => {
+    expect(orbitToolRoute({ content }).kind).toBe("search");
+  });
+});

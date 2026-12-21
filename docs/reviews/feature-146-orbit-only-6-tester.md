@@ -338,3 +338,55 @@ The study guard matches words, not ownership, so clear web asks with an ordinary
 ### Test files changed
 
 - `lib/orbit/tool-route-student.test.ts` (round 6 block: 17 failing R6-1 cases, 11 failing R6-2 cases, 3 passing plain and 15 passing search controls; the decision round 5 block unchanged)
+
+## Round 7
+
+**2 bugs found** (1 major, 1 minor). Tested at HEAD `f21286c` (decision round 6: the free rule only suggests search), 2026-12-21.
+
+Setup: dev server on port 3047 through the safe-env wrapper (live keys, `TAVILY_API_KEY` and remote Supabase variables removed, `LIVE_MODELS=off`), local Supabase, synthetic accounts `orbitonly6-a@example.test` and `orbitonly6-b@example.test`. Headless Playwright (Chromium) at 375×812 (touch) and 1280×800, light and dark, plus 375×420 to stand in for a phone with the keyboard open. Demo replies only: no live model call, no Tavily call. Scripts, logs and screenshots are in `/tmp/claude-0/s/782726663303/scratchpad/pr6r7/` (not committed). No redirect went to port 3000. The server was stopped afterwards.
+
+### R7-1. Accepting "Search the web for this?" leaves Search the web on for every later message (major, cost and privacy)
+
+- **Where:** `components/orbit-chat.tsx`: `acceptSearchSuggestion` (around line 165) calls `setSearchOn(true)`, the same switch as Tools → Search the web, and nothing turns it off after the send (around line 479 only resets busy/phase). The button's words say "for this", so a student reads it as one question.
+- **Steps:**
+  1. Sign in as `orbitonly6-a@example.test`, open Orbit (1280 dark or 375 light).
+  2. Type "google the boiling point of ethanol"; tap "Search the web for this?"; send. The reply is a tool turn (`web:true`, Grok 4.7) as expected.
+  3. Type a follow-up that isn't a web ask: "Explain that more simply". No suggestion shows (search is already on); the "Search the web" chip and the Tavily line are still there.
+  4. Send it.
+- **Expected:** the follow-up is a plain voting turn; accepting the suggestion applied to that one question.
+- **Actual:** the request is `{"content":"Explain that more simply",…,"web":true}` and is answered on the tool path by `xai-default`. Live, every later message in that session ("thanks", "quiz me on this", a pasted paragraph of their essay) would be sent to Tavily as search words and cost a tool turn (about 2.6× a plain question) with no voting, until the student finds and taps the chip's ×. A reload turns it off, which hides the problem in short tests. On a phone the chip is the only cue.
+- **Test:** none (needs a full `OrbitChat` render with a stubbed stream; no existing test renders it). Browser evidence: `pr6r7/stop.mjs` output at 1280 dark and 375 light.
+
+### R7-2. A student who literally types "search the web for…" or "google the…" gets no offer when the topic has a study word (minor)
+
+- **Where:** `lib/orbit/tool-route.ts`, the study guard (decision round 5 step 3) runs before the explicit web phrases. In round 6 this was accepted because a wrong guess bought a search; now a wrong guess only shows a button, while a miss means the student's explicit request is answered plainly with no offer.
+- **Steps:** in Orbit, type "search online for exam tips", "search the web for the best free note taking app", "search the web for how to compress files", "search online for free online courses on python", "look online for a used chemistry textbook", "google the final score of the Raptors game".
+- **Expected:** "Search the web for this?" shows (no "my"/"our", the message starts by asking for a web search).
+- **Actual:** no suggestion; sending is a plain turn that can't search. Tools → Search the web by hand still works.
+- **Test:** `lib/orbit/tool-route-student.test.ts`, "round 7: an explicit web-search request offers search even with a study word in the topic (R7-2)" (6 failing).
+
+### Notes (not counted)
+
+- Still no suggestion (phrase shapes, known since round 5): "whats the weather today in london ontario", "who won the leafs game last night".
+- `POST /api/orbit` with both `content` and a `run` body is a plain legacy turn (the `run` is ignored), not a 400. No tool turn or search happens, so no harm; noted in case a 400 was intended.
+- The suggestion is inside the composer, above the text. On the empty home screen the text box moves down 57px when it appears (at 375×812 and 375×420). The text box and the button both stay on screen at 375×420, nothing overlaps, and the caret stays in the box.
+
+### What passed
+
+- **Item 1, suggestion:** 21 cases typed at all four size/theme pairs, 0 misses: shows for 6 web asks ("can you look online for cheap textbooks", "google the boiling point of ethanol", "What's in the news today?", "find me recent articles about AI in education", "look up the latest Leafs score", "Can you look up when the drop deadline is?"); hidden for R6-1 own work ("check my draft online for grammar", "Look up my deadlines for this week", "Please find articles I saved last week", "Can you check my cover letter online?", "Search my thesis online for plagiarism", "look up my timetable", "Summarize the article I pasted…"), R6-2 writing ("Rewrite this sentence: students search online…", "What happens when you search the web?", "Teach me how to google effectively", "Proofread: I need you to find sources for the claim"), plain study ("Explain the chain rule", "What is mitosis?", "Help me study for my bio midterm", "Search my notes online for more chain rule examples"). No Tavily line in any of these while Search the web is off. Hidden when the box is empty or only spaces, while sending (Stop shown, box disabled), and while Search the web is on; it comes back when the chip's × turns search off. Keyboard: reachable with Shift+Tab from the box; Enter (1280 light, 375 dark) and Space (1280 dark, 375 light) accept it; focus returns to "Message Orbit" with the text kept; the visible focus outline is 2px solid (ink colour, 2px offset). Pointer tap does the same. 229×44. Contrast 17.37:1 light, 16.33:1 dark; Tavily line 9.29:1 light, 9.98:1 dark. No horizontal scrolling. The 89 round-6 phrasings run through the rule: only the 16 known accepted-by-design cases differ, as in round 6. Of 34 new phrasings, the 9 misses are R7-2 (6), one with "my stats class" (arguable, kept as a plain control) and the two notes above.
+- **Item 2, web ask without accepting:** "google the boiling point of ethanol …" (1280 light, 375 dark): request has no `web`, meta `path:"legacy"`, no Tavily line before or after, saved reply `orbit-v2` with no search state. `ledger` rows in local Supabase: none before and none after (demo mode writes no ledger rows, so this can't show a charge either way; the path and saved details show no tool turn).
+- **Item 3, accept then send:** request carries `web:true`, meta `orbit:true`, `xai-default`; the line read "Search words go to Tavily. The results and your question go to Grok 4.7 (xAI)." and the answer chip reads "Demo reply from Grok 4.7", so it's accurate; "This tool isn't available yet." shows; saved details `search:"unavailable"`, `status:"complete"` (1280 light, 375 dark).
+- **Item 4, server:** `POST /api/orbit` with "google the boiling point of ethanol" and no `web` → `path:"legacy"`; `web:false` and `web:"true"` (a string) → legacy; `web:true` → tool path. Any `run` body (well-formed steps, empty steps, `{}`, with `web:true`) → 400 `bad_request`; account B with A's ids also gets 400 before any ownership read.
+- **Item 5, regressions:** Length note on a reply marked `status:"partial"`, `finishReason:"length"` in local Supabase (after an accepted search): "This answer reached its length limit." and Continue (84×44) on open and after reload (1280 light, 375 dark); Continue sends `{content:"Continue", continueReply:true}` (no `web`), answered by the same `xai-default`; the bubble reads "Continue" and the instruction never shows after reload. Stop on a search turn (4 s network latency, 1280 dark and 375 light): the request is aborted, the text goes back in the box, "Stopped locally. A dispatched answer may still finish and use allowance. Reopen the chat to check the saved result." shows, and the saved chat has the demo reply. #161: `POST /api/chat` (openai, anthropic, google, xai) and `POST /api/orbit` (plain, `web:true`, rule-matching) with B's folder or a missing id → 404 and no new conversation; own folder → 200. ChatGPT, Claude, Gemini, Grok (1280) and ChatGPT, Grok (375): send, regenerate and edit with "ñ", all 200 demo replies; with "Always search first" on, ChatGPT shows main's "Web search isn't set up, so this answer didn't search the web." (#145 PR 5b) at both sizes. Signed out: `POST /api/orbit` (plain, `web:true`, Continue, run), `GET /api/orbit?tools=search`, `GET /api/orbit?conversationId=…`, `GET /api/conversations/<id>` all 401 `not_signed_in`. Account B with A's chat: `POST /api/orbit` plain, `web:true`, Continue, and `GET /api/orbit`, `GET`/`PATCH`/`DELETE /api/conversations/<id>` all 404 `not_found`; A still opens it. Stubbed failures (budget with Open Usage 99×44, sign-in, tool unavailable, busy, rate limit, 500) each show a plain message with the text kept (375 light, 1280 dark). Offline (accepted search, 375 dark and 1280 light; plain, 375 dark): "You’re offline or the connection dropped. Your message wasn’t sent. Try again." with the text and the chip kept; Send once online worked (`web:true` tool turn, then a plain legacy turn). Double-click Send adds one message; emoji and accents kept; a 24,000-character message gets "This request is too large for Orbit's context limit…" with the text kept. No text under 4.5:1 except the dark gradient greeting (unmeasurable, as before).
+- **Tests:** `safe-env.sh npx vitest run lib/orbit app/api/orbit lib/chat components/orbit-search.test.tsx app/api/chat`: 39 files, 892 passed, 6 failed (the R7-2 cases; all round 1–6 cases pass, including the R6-1 and R6-2 blocks). ESLint on the test file and `tsc --noEmit` clean.
+
+### Not checked in round 7
+
+- Real search results, cost limits and what a live AI says when asked to "search the web" on the plain path: need live models and Tavily, not allowed.
+- A real ledger charge for a tool turn vs a plain turn: demo mode writes no ledger rows.
+- A real length-limit cut: demo replies never hit it; the saved reply was edited in local Supabase.
+- A real on-screen keyboard: a 375×420 viewport stood in for it.
+
+### Test files changed
+
+- `lib/orbit/tool-route-student.test.ts` (round 7 block: 6 failing R7-2 cases, 9 passing plain and 7 passing search controls)
