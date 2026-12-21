@@ -15,7 +15,7 @@ In Orbit, students can add a photo, a pasted screenshot, a scanned PDF or a full
 
 **Screen**
 - `components/orbit-chat.tsx`: images and scanned PDFs attach; paste a screenshot; drop files on the chat (desktop; the attach button covers phones); send files with no text; the box stops at 15,000 characters with a plain note for a too-long paste; the privacy lines and the memory note by the files; file source cards and `[S#]` chips (the four chats' components); the pages-read and partial-read notes; plain words for each refusal.
-- After merging PR 9a (Create image): files-only sends and Create image mode both work in the same composer; a paste or drop while Create image is on says "Turn off Create image to add files.", and dragging files over the chat in that mode shows the same words instead of "Drop files to add them" A connection error after Orbit has taken the question no longer brings the files back as chips, so a resend can't attach them twice.
+- After merging PR 9a (Create image): files-only sends and Create image mode both work in the same composer; a paste or drop while Create image is on says "Turn off Create image to add files.", and dragging files over the chat in that mode shows the same words instead of "Drop files to add them". A connection error after Orbit has taken the question no longer brings the files back as chips, so a resend can't attach them twice.
 - `components/file-chip.tsx`: an optional 44px remove button (Orbit only); focus moves to the next chip or the box after removing one.
 
 ## Cost per question (estimates from docs/ORBIT_TOOLS_PLAN.md section 7; no live calls)
@@ -32,7 +32,8 @@ File questions no longer buy a planner or four votes (about $0.0005 saved) but s
 
 ## How it was tested
 
-- `npm run lint`: passed. `npm run typecheck`: passed. `npm test`: 197 files, 2,299 passed, 0 failing. `npm run build`: passed. Run locally through the safe wrapper (live models off, no keys, local Supabase), after merging `origin/main` `5364505`.
+- Final checks at `eab018b` (December 21, 2026; `origin/main` still `b545079`): `npm run lint` passed; `npm run typecheck` passed; `npm test` 205 files, 2,397 passed, 0 failing; `npm run build` passed. Run locally through the safe wrapper (live models off, no keys, local Supabase).
+- First checks, after merging `origin/main` `5364505`: lint passed; typecheck passed; `npm test` 197 files, 2,299 passed, 0 failing; build passed.
 - New tests (all mocked): `app/api/orbit/files-route.test.ts` (44 cases: one AI per file turn with adaptive on and off, AI choice and fallbacks, none available, follow-ups for text, images and scans, empty text, 4 files, too long, each ownership case with zero writes and reservations, another student's chat, the engine's late refusal, quiz chats, one reserve and settle with `parentRequestId`, image and page tokens in the reservation, release on 429, uncertain on mid-stream error, Stop, fewer pages with the notice, refusal when no page fits, the 8-page cap, partial-read notice, `[S#]` kept and stripped and returned to the owner only, a scanned page cited by page, Continue on the same AI with the files, memory off and on, no content in logs, demo mode, the GET preview and "more than one AI"); `lib/orbit/tool-route-files.test.ts`; `lib/chat/material-pages.test.ts`; `components/orbit-files.test.tsx`.
 - Existing tests changed, with why: 6 attachment tests in `app/api/orbit/route.test.ts` and 1 in `app/api/orbit/adaptive-route.test.ts` now run in a legacy quiz chat, because files take the plain path only there now (assertions unchanged). `components/orbit-chat-screen.test.ts` checked the removed "use ChatGPT…" text; it now checks the text is gone. No test in `app/api/chat` or `lib/chat/*.test.ts` changed.
 - Student-tester round 1 (phone 375×812 and desktop 1280×800, light and dark, demo replies): 4 bugs, all addressed in fix round 1 with the reviewer's 5 defects: a scan read in full was called "read part of your files" (now not, in Orbit and in the AI's note, only for files with no text); the quiz-chat privacy line named one AI (now "In a quiz chat, your files go to the AIs that answer.", or the quiz refusal for an image or scan); Stop before the reply started left a chip that couldn't be sent (the screen now opens the saved chat or drops the chips and says to open it from the chat list); a file dropped outside the message box opened in the browser (now the whole chat area takes drops, and drops elsewhere are blocked). Also: a failed "does this chat have files?" check now refuses (500) instead of answering without the files, no Copy button under a files-only message, and the tool path's length limit matches the box (15,000 characters).
@@ -48,7 +49,7 @@ File questions no longer buy a planner or four votes (about $0.0005 saved) but s
 
 ## Reviewer verdict
 
-Round 1 CHANGES_REQUESTED; round 2 PASS at `7558b11` on condition of tester round 3 (no bugs); round 3 PASS (`93016d0`) on the merge and fix round 3. The second-model review of paid-call routing and accounting found the silent image drop, fixed in `3a3e142`; its re-check PASS. Student-tester rounds 1–4 (round 4: no bugs). Reviewer round 4 on this nit round pending. Review file: `docs/reviews/feature-146-orbit-only-7a.md`.
+Round 1 CHANGES_REQUESTED; round 2 PASS at `7558b11` on condition of tester round 3 (no bugs); round 3 PASS (`93016d0`) on the merge and fix round 3. The second-model review of paid-call routing and accounting found the silent image drop, fixed in `3a3e142`; its re-check PASS. Student-tester rounds 1–4 (round 4: no bugs). Reviewer round 4 on the nit round: PASS, HUMAN REVIEW REQUIRED. Review file: `docs/reviews/feature-146-orbit-only-7a.md`.
 
 ## HUMAN REVIEW REQUIRED
 
@@ -61,7 +62,7 @@ The second-model review of the paid-call routing and accounting found one defect
 
 ## Not verified yet
 
-The nit round (unit tests only); the fewer-pages path in a live session (demo mode skips the $0.15 check, so it is unit-test evidence only); real image and scanned-PDF reading and real costs; staging and production. Before merge, Noah checks one real question per kind in production: a pasted screenshot with no text, a scanned PDF page question, and two questions about a text PDF.
+The nit round (unit tests only); the fewer-pages path in a live session (demo mode skips the $0.15 check, so it is unit-test evidence only); real image and scanned-PDF reading and real costs; staging and production. Next: this PR has the `needs-human` label and no auto-merge; Noah or Jake approves it by replying `approve` in its Slack thread (#orbit-releases or the feature channel), and the Slack approvals workflow merges that commit once checks pass. Before approving, Noah checks one real question per kind in production: a pasted screenshot with no text, a scanned PDF page question, and two questions about a text PDF.
 
 ## Rollback
 
