@@ -272,19 +272,21 @@ describe("B. ownership, section scope and the AI named before sending", () => {
     expect((await get(`conversationId=${id}`)).status).toBe(404);
   });
 
-  it("D4: text-only course → Grok; scanned syllabus → Claude; Claude unavailable → Sol; none → nothing charged", async () => {
+  it("D4: text-only course → Grok; a question naming the scanned syllabus → Claude; Claude unavailable → Sol; none → nothing charged", async () => {
     const text = course(); courseFile(text.id);
     const preview = async (projectId: string) => (await get(`tools=files&courseOnly=1&projectId=${projectId}`)).json();
-    expect(await preview(text.id)).toMatchObject({ files: { modelId: "xai-default", label: "Grok 4.7", company: "xAI" }, pages: false });
+    expect(await preview(text.id)).toEqual({ files: { modelId: "xai-default", label: "Grok 4.7", company: "xAI" }, pages: false, readers: [] });
     const scanned = course({ course_data: { items: [] } });
     const syl = await scannedCourseFile(scanned.id); scanned.syllabus_id = syl.id;
-    expect(await preview(scanned.id)).toMatchObject({ files: { modelId: "anthropic-default", company: "Anthropic" }, pages: true });
+    // Review round 1 (problem 1): the preview has no question, so it names the AI for one that doesn't name the scan, and
+    // the AI that reads the scan when a question names it.
+    expect(await preview(scanned.id)).toMatchObject({ files: { modelId: "xai-default" }, pages: false, scans: { ai: { modelId: "anthropic-default", company: "Anthropic" } } });
     await events(await POST(post({ content: "What is on the syllabus?", projectId: scanned.id, courseOnly: true })));
     expect(s.args.map(a => a.provider)).toEqual(["anthropic"]);
     s.keys.anthropic = false;
-    expect(await preview(scanned.id)).toMatchObject({ files: { modelId: expect.stringMatching(/^openai/), company: "OpenAI" } });
+    expect(await preview(scanned.id)).toMatchObject({ files: { modelId: "xai-default" }, scans: { ai: { modelId: expect.stringMatching(/^openai/), company: "OpenAI" } } });
     s.keys.openai = false; s.args = []; vi.mocked(budget.reserve).mockClear(); s.rpc.mockClear();
-    expect(await preview(scanned.id)).toMatchObject({ files: null, pages: true });
+    expect(await preview(scanned.id)).toMatchObject({ files: { modelId: "xai-default" }, pages: false, scans: { ai: null } });
     const before = counts();
     const res = await POST(post({ content: "What is on the syllabus?", projectId: scanned.id, courseOnly: true }));
     expect(res.status).toBe(503); expect(await res.json()).toEqual({ error: "orbit_files_unavailable", tool: true });
@@ -296,7 +298,9 @@ describe("B. ownership, section scope and the AI named before sending", () => {
     const syl = await scannedCourseFile(parent.id); parent.syllabus_id = syl.id;
     const section = course({ is_folder: true, parent_course_id: parent.id }); courseFile(section.id);
     const id = chat({ project_id: parent.id, section_folder_id: section.id, course_only: true });
-    expect(await (await get(`tools=files&courseOnly=1&conversationId=${id}`)).json()).toMatchObject({ files: { modelId: "anthropic-default" }, pages: true });
+    expect(await (await get(`tools=files&courseOnly=1&conversationId=${id}`)).json()).toMatchObject({ files: { modelId: "xai-default" }, pages: false, scans: { ai: { modelId: "anthropic-default" } } });
+    await events(await POST(post({ content: "What does the syllabus scan say?", conversationId: id })));
+    expect(s.args.map(a => a.provider)).toEqual(["anthropic"]);
     // Without courseOnly=1 the course files don't count (7a's preview, unchanged).
     expect(await (await get(`tools=files&conversationId=${id}`)).json()).toEqual({ files: null, pages: false, readers: [] });
     const theirs = course({ user_id: "u2" });
@@ -404,12 +408,92 @@ describe("tester round 1: a scanned course syllabus with course-only on", () => 
     const syl = await scannedCourseFile(c.id); c.syllabus_id = syl.id;
     const ev = await events(await POST(post({ content: "How long does the first phase last?", projectId: c.id, courseOnly: true })));
     // D4 picks a page reader (Claude) because of the scanned syllabus.
-    expect(s.args.map(a => a.provider)).toEqual(["anthropic"]);
+    expect(s.args.map(a => a.provider)).toEqual(["xai"]);
     const history = s.args[0].history as { documents?: unknown[] }[];
     const pagesSent = history.some(t => (t.documents ?? []).length > 0);
     const notices = (reply().orbit_details as { notices?: string[] } | null)?.notices ?? [];
     // Either Claude actually sees the scanned pages, or the student is told the scanned file wasn't read this time,
     // never "One AI reads your course material: Claude" followed by a silent "I couldn't find this".
     expect(pagesSent || notices.length > 0, JSON.stringify({ notices, system: s.args[0].system?.slice(-600), done: ev.at(-1) })).toBe(true);
+  });
+});
+
+describe("review round 1", () => {
+  const SCAN_NOTE = "synthetic-syllabus-scan.pdf is a scanned file with no searchable text and wasn't read for this question";
+  const noticesOf = (m: Record<string, unknown>) => (m.orbit_details as { notices?: string[] } | null)?.notices ?? [];
+
+  it("problem 1 (i): a question that doesn't name the scanned syllabus → Grok; the AI and the student are told it wasn't read, also after reload", async () => {
+    const c = course({ course_data: { items: [] } });
+    const syl = await scannedCourseFile(c.id); c.syllabus_id = syl.id;
+    const ev = await events(await POST(post({ content: "How long does the first phase last?", projectId: c.id, courseOnly: true })));
+    expect(s.args.map(a => a.provider)).toEqual(["xai"]);
+    expect(s.args[0].system).toContain(SCAN_NOTE);
+    expect(noticesOf(reply())).toContain("course_scan_unread");
+    expect(ev.at(-1)).toMatchObject({ t: "done", notices: expect.arrayContaining(["course_scan_unread"]) });
+    const got = await (await get(`conversationId=${ev[0].conversationId}`)).json();
+    expect(got.messages.at(-1).orbit_details.notices).toContain("course_scan_unread");
+  });
+
+  it("problem 1 (ii): naming the scanned file and a page → Claude, the page sent as [S1], no unread notice", async () => {
+    const c = course(); await scannedCourseFile(c.id);
+    s.rounds = [[{ delta: "The first phase lasts 40 days [S1]." }, { finish: "stop" }, { usage }]];
+    const ev = await events(await POST(post({ content: "What does the syllabus scan say on page 1?", projectId: c.id, courseOnly: true })));
+    expect(s.args.map(a => a.provider)).toEqual(["anthropic"]);
+    expect(s.args[0].system).toContain("[S1] synthetic-syllabus-scan.pdf, p. 1");
+    expect(s.args[0].system).not.toContain(SCAN_NOTE);
+    expect((s.args[0].history as { documents?: unknown[] }[]).some(t => (t.documents ?? []).length > 0)).toBe(true);
+    expect(ev.at(-1).sources).toEqual([expect.objectContaining({ n: 1, fileName: "synthetic-syllabus-scan.pdf", page: 1 })]);
+    expect(noticesOf(reply())).not.toContain("course_scan_unread");
+  });
+
+  it("problem 1 (iii): Claude unavailable → Sol reads the named scan; neither → 503 with nothing saved or charged", async () => {
+    const c = course(); await scannedCourseFile(c.id);
+    s.keys.anthropic = false;
+    await events(await POST(post({ content: "What does the syllabus scan say on page 1?", projectId: c.id, courseOnly: true })));
+    expect(s.args.map(a => a.provider)).toEqual(["openai"]);
+    s.keys.openai = false; s.args = []; vi.mocked(budget.reserve).mockClear(); s.rpc.mockClear();
+    const before = counts();
+    const res = await POST(post({ content: "What does the syllabus scan say on page 1?", projectId: c.id, courseOnly: true }));
+    expect(res.status).toBe(503); expect(await res.json()).toEqual({ error: "orbit_files_unavailable", tool: true });
+    expectNothingDone(before);
+    // A question that doesn't name it still goes to Grok, told the scan wasn't read.
+    await events(await POST(post({ content: "When is the first lab?", projectId: c.id, courseOnly: true })));
+    expect(s.args.map(a => a.provider)).toEqual(["xai"]);
+    expect(s.args[0].system).toContain(SCAN_NOTE);
+  });
+
+  it("problem 2: a chat that left its course, turned off → courseOnly: false is a plain turn and saved off", async () => {
+    s.live = false;
+    const id = chat({ course_only: true });
+    const ev = await events(await POST(post({ content: "Explain osmosis", conversationId: id, courseOnly: false })));
+    expect(ev[0]).toMatchObject({ t: "meta", path: "legacy" });
+    expect(ev[0].orbit).toBeUndefined();
+    expect(conv(id).course_only).toBe(false);
+    expect(s.args).toHaveLength(0);
+    expect((await (await get(`conversationId=${id}`)).json()).courseOnly).toBe(false);
+  });
+
+  it("problem 3: a course-only turn with no attachments says when only part of a course file was read, also after reload", async () => {
+    const c = course(); courseFile(c.id, { name: "synthetic-big-reader.pdf", mime: "application/pdf", size_bytes: 25 * 1024 * 1024 });
+    const ev = await events(await POST(post({ content: "Explain osmosis", projectId: c.id, courseOnly: true })));
+    expect(s.args[0].system).toContain("synthetic-big-reader.pdf: background indexing captured text only");
+    expect(noticesOf(reply())).toContain("files_partial");
+    expect(ev.at(-1)).toMatchObject({ t: "done", notices: expect.arrayContaining(["files_partial"]) });
+    const got = await (await get(`conversationId=${ev[0].conversationId}`)).json();
+    expect(got.messages.at(-1).orbit_details.notices).toContain("files_partial");
+  });
+
+  it("problem 3: a course-only turn that read everything has no partial notice", async () => {
+    const c = course(); courseFile(c.id);
+    await events(await POST(post({ content: "Explain osmosis", projectId: c.id, courseOnly: true })));
+    expect(noticesOf(reply())).toEqual([]);
+  });
+
+  it("problem 5: a quiz chat saved with course_only reads as off (GET), and its preview names no course AI", async () => {
+    const c = course(); courseFile(c.id);
+    const id = chat({ project_id: c.id, mode: "quiz", course_only: true });
+    const got = await (await get(`conversationId=${id}`)).json();
+    expect(got).toMatchObject({ courseOnly: false, quiz: true });
+    expect(await (await get(`tools=files&courseOnly=1&conversationId=${id}`)).json()).toMatchObject({ files: null, quiz: true });
   });
 });

@@ -96,11 +96,30 @@ export function filesPreviewQuery(i: { fileKey: string; active: string | null; c
 export const NO_COURSE_AI_TEXT = "No AI can read your course material right now. Turn off Only my course material or try again later.";
 export const NO_COURSE_PAGE_AI_TEXT = "No AI can read your course material right now: scanned pages. Turn off Only my course material or try again later.";
 export const COURSE_LINE_TEXT = "Text from this course goes to the AIs that answer.";
-/** Pure (D1, D2): offered in a chat or draft with a course, or while saved on (so it can be turned off); never in a quiz chat. */
-export const courseOnlyOffered = (i: { course: boolean; on: boolean; quiz: boolean }) => !i.quiz && (i.course || i.on);
-/** Pure: the course line while Only my course material is on. Names the one AI the server would use (GET ?tools=files). */
-export function courseOnlyPrivacyText(ai: AIName | null, pages: boolean) {
-  return ai ? `One AI reads your course material: ${ai.label} (${ai.company}).` : pages ? NO_COURSE_PAGE_AI_TEXT : NO_COURSE_AI_TEXT;
+/** Pure (D1, D2): listed in Tools in a chat or draft with a course, or while saved on (so it can be turned off); never in a quiz chat. */
+export const courseOnlyListed = (i: { course: boolean; on: boolean; quiz: boolean }) => !i.quiz && (i.course || i.on);
+/**
+ * Pure: whether a send says courseOnly (true or false): every send except a quiz's. So turning it off is saved on the
+ * next send even in a chat that has left its course (review round 1, problem 2); where nothing is saved, false changes
+ * nothing. A quiz never sends it: the server keeps the plain quiz path.
+ */
+export const courseOnlyOffered = (i: { course: boolean; on: boolean; quiz: boolean }) => !i.quiz;
+/**
+ * Pure: the course line while Only my course material is on. Names the one AI the server would use (GET ?tools=files)
+ * and, when the course has scanned files, the AI that reads one a question names (D4, review round 1).
+ */
+export function courseOnlyPrivacyText(ai: AIName | null, pages: boolean, scans?: { ai: AIName | null }) {
+  if (!ai) return pages ? NO_COURSE_PAGE_AI_TEXT : NO_COURSE_AI_TEXT;
+  const main = `One AI reads your course material: ${ai.label} (${ai.company}).`;
+  if (!scans || (scans.ai && scans.ai.label === ai.label && scans.ai.company === ai.company)) return main;
+  return `${main} ${scans.ai ? `A scanned file you ask about by name goes to ${scans.ai.label} (${scans.ai.company}).` : "No AI can read scanned course files right now."}`;
+}
+/**
+ * Pure (review round 1, problem 4): the files preview only for the query it answered, so another chat, a new chat, a
+ * folder or a course launch never shows the previous view's AI; until the new preview answers, no AI is named.
+ */
+export function currentPreview<T extends { query: string }>(stored: T | null, query: string): T | null {
+  return stored && stored.query === query ? stored : null;
 }
 /**
  * Pure (D3): Only my course material and Search the web (standing or this message) are never on together. Turning one
@@ -234,6 +253,7 @@ export const TOOL_NOTICE_TEXT: Record<string, string> = {
   summary_skipped: "Older messages weren't summarized for this answer, so it may not remember them.",
   results_shortened: "Orbit read part of this, not all of it.",
   files_partial: "Orbit read part of your files, not all of it.",
+  course_scan_unread: "A scanned course file wasn't read for this question. Ask about it by name to read it.",
 };
 export const SEARCH_STATE_TEXT: Record<string, string> = {
   failed: TOOL_TEXT.failed,
@@ -512,7 +532,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
   const [usage,setUsage]=useState<{live:boolean;allowance:number;spent:number;reserved:number;available?:number;typical?:Record<string,number>}|null>(null);
   const [usageLink,setUsageLink]=useState(false);
   // #146 PR 7a: the one AI that would read the files now, and who has read this chat's files (GET ?tools=files).
-  const [fileAI,setFileAI]=useState<{files:AIName|null;pages:boolean;readers:AIName[];quiz?:boolean;quizRefused?:boolean;forCourse?:boolean}|null>(null);
+  const [fileAI,setFileAI]=useState<{files:AIName|null;pages:boolean;readers:AIName[];quiz?:boolean;quizRefused?:boolean;scans?:{ai:AIName|null};query:string}|null>(null);
   const [memoryOn,setMemoryOn]=useState(false), [dragging,setDragging]=useState(false);
   const loadToolState=useCallback(()=>{
     void fetch("/api/orbit?tools=search").then(r=>r.ok?r.json():null).then(d=>setSearchAI(d?.search??null)).catch(()=>{});
@@ -583,19 +603,21 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
   const chatHasFiles=Boolean(active)&&messages.some(m=>m.attachments?.length);
   const showFileLine=Boolean(fileKey)||chatHasFiles;
   const courseOnlyOn=courseOnly&&Boolean(course);
+  const previewQuery=filesPreviewQuery({fileKey,active,courseOnly:courseOnlyOn,projectId:course?.id});
+  const preview=currentPreview(fileAI,previewQuery);
   useEffect(()=>{
     if(!fileKey&&!chatHasFiles&&!courseOnlyOn)return;
     let alive=true;
-    void fetch(`/api/orbit?${filesPreviewQuery({fileKey,active,courseOnly:courseOnlyOn,projectId:course?.id})}`).then(r=>r.ok?r.json():null).then(d=>{if(alive)setFileAI(d&&typeof d.pages==="boolean"?{...d,forCourse:courseOnlyOn}:null);}).catch(()=>{});
+    void fetch(`/api/orbit?${previewQuery}`).then(r=>r.ok?r.json():null).then(d=>{if(alive)setFileAI(d&&typeof d.pages==="boolean"?{...d,query:previewQuery}:null);}).catch(()=>{});
     return()=>{alive=false;};
-  },[fileKey,chatHasFiles,active,busy,courseOnlyOn,course?.id]);
+  },[fileKey,chatHasFiles,courseOnlyOn,previewQuery,busy]);
   async function openChat(id:string,preserveInput=false) {
     if(!preserveInput)cancelLaunch();
     const token=++view.current;setFiles([]);setLoading(true);setSidebar(false);setError("");setUsageLink(false);setSearchOn(false);setSearchOnce(null);setImageMode(false);setToolNote("");if(!preserveInput)setInput("");
     try {
       const res=await fetch(`/api/orbit?conversationId=${id}`);if(!res.ok)throw new Error();
       const data=await res.json();if(token!==view.current)return;
-      setCourse(data.course??null);setCourseOnly(data.courseOnly===true);setQuizChat(data.quiz===true);setActive(id);setMessages(data.messages.map((message:Message)=>({...message,orbit_details:readOrbitDetails(message.orbit_details)})));setDropped(data.olderMessages);setDecision(null);
+      setCourse(data.course??null);setCourseOnly(data.courseOnly===true&&data.quiz!==true);setQuizChat(data.quiz===true);setActive(id);setMessages(data.messages.map((message:Message)=>({...message,orbit_details:readOrbitDetails(message.orbit_details)})));setDropped(data.olderMessages);setDecision(null);
       setQuizReadyIds(previous=>{const next=new Set(previous);if(data.quizStartReady)next.add(id);else next.delete(id);return next;});
       if(data.quizStartReady&&data.course?.id&&!preserveInput)void fetch(`/api/courses/${data.course.id}/quiz?conversationId=${id}`)
         .then(r=>r.ok?r.json():null).then(saved=>{if(saved?.prompt&&token===view.current)setInput(current=>current||saved.prompt);}).catch(()=>{});
@@ -799,7 +821,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
   // #146 PR 6 (fix round 6): search runs only when Search the web is on, or the suggestion is accepted for one message.
   const searching=(searchOn||searchOnce!==null)&&!imageMode; // Create image (#146 PR 9a) doesn't search
   const suggest=!imageMode&&!courseOnly&&suggestSearch({input,searchOn:searching,disabled:busy||loading}); // no search suggestion while course-only is on (D3)
-  const offerCourseOnly=courseOnlyOffered({course:Boolean(course),on:courseOnly,quiz:quizChat||Boolean(active&&quizReadyIds.has(active))});
+  const offerCourseOnly=courseOnlyListed({course:Boolean(course),on:courseOnly,quiz:quizChat||Boolean(active&&quizReadyIds.has(active))});
   // D3: Only my course material and Search the web are never on together; the short note says what was turned off.
   const chooseTool=(change:{courseOnly:boolean}|{searchOn:boolean})=>{const next=exclusiveTools({courseOnly,searchOn,searchOnce:searchOnce!==null},change);
     setCourseOnly(next.courseOnly);setSearchOn(next.searchOn);if(next.clearSearchOnce)setSearchOnce(null);setToolNote(next.note);};
@@ -821,7 +843,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
       </p>}
       {lowForImage&&<p role="status" className="mx-auto mb-2 max-w-3xl rounded-xl border border-line bg-surface-200 px-4 py-2.5 text-sm">{IMAGE_TEXT.noRoom}</p>}
       {toolNote&&<p role="status" className="mx-auto mb-2 max-w-3xl break-words px-2 text-xs text-ink-muted">{toolNote}</p>}
-      {course&&<p className="mx-auto mb-2 max-w-3xl break-words px-2 text-xs text-ink-muted"><span className="mr-1.5 inline-block align-[-2px]">{folderIcon}</span><span className="font-medium text-ink">{course.name}</span> · {courseOnly&&fileAI?.forCourse?courseOnlyPrivacyText(fileAI.files,fileAI.pages):COURSE_LINE_TEXT}</p>}
+      {course&&<p className="mx-auto mb-2 max-w-3xl break-words px-2 text-xs text-ink-muted"><span className="mr-1.5 inline-block align-[-2px]">{folderIcon}</span><span className="font-medium text-ink">{course.name}</span> · {courseOnlyOn&&preview?courseOnlyPrivacyText(preview.files,preview.pages,preview.scans):COURSE_LINE_TEXT}</p>}
       <div className="orbit-composer chat-column relative mx-auto max-w-3xl rounded-[28px] border border-line bg-surface-100 p-2.5 pl-4 shadow-composer transition focus-within:border-line-strong">
         {suggest&&<div className="mb-1 flex flex-wrap gap-2 pt-1"><SearchSuggestion onAccept={()=>acceptSearchSuggestion(setSearchOnce,input,messageBox.current)}/></div>}
         {searching&&<div className="mb-1 flex flex-wrap gap-2 pt-1">
@@ -835,7 +857,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
           {files.map(f=><FileChip key={f.id} name={f.name} kind={f.kind} state={f.status} detail={fileNote(f)} touch onOpen={()=>setPreviewFileId(f.id)} onRemove={busy?undefined:()=>removeFile(f.id)}/>)}
           {uploading&&<FileChip name="Uploading" state="uploading"/>}
         </div>}
-        {showFileLine&&fileAI&&<FilesPrivacyNote ai={fileAI.files} pages={fileAI.pages} readers={chatHasFiles?fileAI.readers:[]} memory={memoryOn&&files.length>0} quiz={fileAI.quiz?{refused:fileAI.quizRefused===true}:undefined}/>}
+        {showFileLine&&preview&&<FilesPrivacyNote ai={preview.files} pages={preview.pages} readers={chatHasFiles?preview.readers:[]} memory={memoryOn&&files.length>0} quiz={preview.quiz?{refused:preview.quizRefused===true}:undefined}/>}
         <textarea ref={messageBox} aria-label="Message Orbit" placeholder={imageMode?IMAGE_TEXT.placeholder:empty?"Ask Orbit anything":"Reply to Orbit…"} maxLength={ORBIT.messageChars}
           onPaste={e=>{const pasted=Array.from(e.clipboardData.files),t=e.currentTarget;
             const action=pasteAction({files:pasted.length,text:e.clipboardData.getData("text"),length:input.length,selected:t.selectionEnd-t.selectionStart});

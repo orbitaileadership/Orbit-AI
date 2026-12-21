@@ -9,16 +9,18 @@ In an Orbit chat that belongs to a course, a section or a course folder, student
 **Routing and paid calls (server)**
 - `app/api/orbit/route.ts`: a question with course-only on (in the request, or saved on the chat) goes to the existing tool path (`toolTurn` → `runChatTurn`, Orbit policy) with `courseOnly`, with adaptive Orbit on or off. No planner, votes or specialist. Follow-ups and Continue stay strict; Continue stays on the same AI.
 - Refused before anything is saved, reserved or called: `courseOnly` not a boolean (400); no course (400 `course_only_no_course`); a quiz chat or quiz start (400 `course_only_quiz`); with Search the web (400 `course_only_web`, instead of the engine silently dropping the search); another student's chat (404) or course (404 `course_unavailable`); a removed section (409 `section_unavailable`, never the whole course).
-- Which AI: chosen before any paid call with the existing `chooseToolModel`, from the chat's files plus the course files the engine reads for that chat (section or folder: its files plus the parent syllabus; course with course details: its syllabus; other courses: their files; every query checks the student). A scanned or picture course PDF goes to Claude Sonnet 5.5, then GPT-6.1 Sol; otherwise Grok 4.7 first. None available → 503, nothing saved or charged.
-- Turning it off takes effect on that send: on a tool turn the engine saves it; on a plain turn the route saves it off just before the question is saved.
-- `GET /api/orbit?conversationId=` returns `courseOnly` and `quiz` (owner only). `GET /api/orbit?tools=files&courseOnly=1` (with `projectId` for a new chat) names the AI with the course files counted.
+- Which AI: chosen before any paid call with the existing `chooseToolModel`, from the chat's files plus the course files the engine reads for that chat (section or folder: its files plus the parent syllabus; course with course details: its syllabus; other courses: their files; every query checks the student). A picture course PDF goes to Claude Sonnet 5.5, then GPT-6.1 Sol; otherwise Grok 4.7 first. A scanned course file (no searchable text) counts only when the question names it, because only then are its pages sent; otherwise the AI is told the file wasn't read and the student sees "A scanned course file wasn't read for this question. Ask about it by name to read it." None available → 503, nothing saved or charged.
+- Partial reading: a course-only reply now says "Orbit read part of your files, not all of it." (or which pages were read) when passages were cut to fit, a large PDF was read as text only or the page limit skipped pages, like a question with attached files, also after a reload (`lib/chat/turn.ts`, Orbit only).
+- Turning it off takes effect on that send: on a tool turn the engine saves it; on a plain turn the route saves it off just before the question is saved. The screen says `courseOnly` on every non-quiz send, so a chat that left its course can turn it off and be used again.
+- `GET /api/orbit?conversationId=` returns `courseOnly` (always off in a quiz chat) and `quiz` (owner only). `GET /api/orbit?tools=files&courseOnly=1` (with `projectId` for a new chat) names the AI with the course files counted and, for a course with scanned files, the AI that reads one asked about by name.
 
 **Shared prompt (also used by the four chats)**
 - `lib/chat/context.ts` and one line in `lib/chat/turn.ts`: with course-only on and no matching text passage, an AI that was shown images is now told to answer only from those images, instead of being told "nothing in their files matched" while it can see them. The four chats get the same correction; every existing `lib/chat` test passes unedited.
 
 **Screen**
 - `components/orbit-tools.tsx`: the "Only my course material" checkbox item (44px, hint "Answers only from your course files, with sources"), only where offered (a course, section or folder, or already on; never in quiz chats).
-- `components/orbit-chat.tsx`: the chip with a 44px ×, focus back to the message box; the exclusivity line; no "Search the web for this?" while on; the course line naming the one AI; state from GET and the stream's `meta`; plain messages for the three new refusal codes.
+- `components/orbit-chat.tsx`: the chip with a 44px ×, focus back to the message box; the exclusivity line; no "Search the web for this?" while on; the course line naming the one AI (never the previous chat's AI: the preview only counts for the view it was asked for); state from GET and the stream's `meta`; plain messages for the three new refusal codes and the new notice.
+- `lib/orbit/details.ts`: the new notice `course_scan_unread` (older saved replies still read).
 
 **Docs**: `docs/ORBIT_MODE.md` dated note; PR 7b section in `docs/handoffs/2026-12-19-orbit-only.md`.
 
@@ -26,30 +28,32 @@ No migration (`conversations.course_only` already exists). No change to prices, 
 
 ## Cost
 
-Estimates, no live calls: about $0.013–0.037 per course-only question on Grok 4.7 (1.3–3.5× a plain Orbit question; "summarize the syllabus" is the top of that range), about $0.052 for a course with a scanned PDF read on Claude Sonnet 5.5 (8 pages), and never more than the existing $0.15 per-question limit (fewer pages are read). No new paid call: one answer call through the existing reserve → call → reconcile, with the reply ID as `parentRequestId`, and no web search. Only students who turn it on pay this.
+Estimates, no live calls: about $0.013–0.037 per course-only question on Grok 4.7 (1.3–3.5× a plain Orbit question; "summarize the syllabus" is the top of that range), about $0.052 when a question names a scanned course PDF and Claude Sonnet 5.5 reads it (8 pages), and never more than the existing $0.15 per-question limit (fewer pages are read). No new paid call: one answer call through the existing reserve → call → reconcile, with the reply ID as `parentRequestId`, and no web search. Only students who turn it on pay this. One known cost: a course whose text PDF has a picture or diagram page sends every course-only question to Claude Sonnet 5.5 (7a's rule for picture pages), even when that page isn't matched.
 
 ## How it was tested
 
 - `npm run lint`: passed
 - `npm run typecheck`: passed
-- `npm test`: 207 files, 2,434 tests passed, 0 failing
+- `npm test`: 208 files, 2,445 tests passed, 0 failing (review round 1 fixes; no existing `lib/chat`, `app/api/chat` or other test from `main` edited)
 - `npm run build`: passed
-- New tests (all mocked, no live model call): `app/api/orbit/course-only-route.test.ts` (24: routing with adaptive on and off, saved setting and follow-ups, turning it off on plain and file turns, every refusal with zero reservations, inserts, lease claims and provider calls, a second student's course and files, section scope, `[S#]` kept and invented ones stripped and saved, GET `courseOnly` for the owner and 404 for another student, the AI choice and preview for text-only, scanned syllabus, Claude unavailable and none, the strict "couldn't find" and "no course files yet" prompts, the image case, a still-processing file, one reserve and one settle with `parentRequestId` and no search, out of allowance, provider error and timeout, cut-off answer and Continue); `components/orbit-course-only.test.tsx` (13: the Tools item, where it is offered, the chip, exclusivity, the request body, the preview query, the privacy line, the error texts).
-- Phone (375×812) and desktop (1280×800) checks: waiting for the student-tester.
+- New tests (all mocked, no live model call): `app/api/orbit/course-only-route.test.ts` (32, including the tester's scanned-syllabus case and review round 1: an unnamed scan → Grok with the note and notice, after reload too; a named scan and page → Claude with `[S1]` and its page; Sol fallback; 503 with nothing charged; a chat that left its course turned off → plain turn saved off; partial-reading notice with no attachments, after reload too; a quiz chat reads as off; plus round 0's 24: routing with adaptive on and off, saved setting and follow-ups, turning it off on plain and file turns, every refusal with zero reservations, inserts, lease claims and provider calls, a second student's course and files, section scope, `[S#]` kept and invented ones stripped and saved, GET `courseOnly` for the owner and 404 for another student, the AI choice and preview for text-only, scanned syllabus, Claude unavailable and none, the strict "couldn't find" and "no course files yet" prompts, the image case, a still-processing file, one reserve and one settle with `parentRequestId` and no search, out of allowance, provider error and timeout, cut-off answer and Continue); `components/orbit-course-only.test.tsx` (15: the Tools item, where it is listed, which sends say `courseOnly`, the chip, exclusivity, the request body, the preview query, the privacy line with scanned files, the preview only for its own view, the error texts); `components/orbit-course-only-tester.test.tsx` (the tester's case, unedited).
+- Phone (375×812) and desktop (1280×800), tester round 1: offered where it should be, chip and keyboard, exclusivity, saved after reload, sources, another account refused, refusals, failures, layout and contrast passed. Four bugs found, fixed in review round 1: a chat that left its course couldn't send again; a scanned course syllabus picked Claude but wasn't read and nobody was told; the previous chat's AI showed on the course line for a few seconds; a quiz chat saved with course-only showed the chip. Round 2 re-check: waiting for the student-tester.
 
 ## Reviewer verdict
 
-Waiting for the reviewer (`docs/reviews/feature-146-orbit-only-7b.md`) and the second-model review of the paid-call routing.
+Round 1: CHANGES_REQUESTED (five items, all addressed in the round 1 fix commit). Round 2: waiting for the reviewer (`docs/reviews/feature-146-orbit-only-7b.md`) and the second-model review of the paid-call routing.
 
 ## HUMAN REVIEW REQUIRED
 
 - `app/api/orbit/route.ts`: which paid AI answers course-only questions, course ownership, GET and preview.
-- `lib/chat/turn.ts`: the shared billable engine (one line: the image flag for the prompt).
+- `lib/chat/turn.ts`: the shared billable engine (the image flag for the prompt; Orbit only: the unread-scan note and notice, and partial-reading notices on course-only turns).
 - `lib/chat/context.ts`: shared prompt, also used by the four chats.
 
 ## Not verified yet
 
-Browser checks on phone and desktop, a deadline question with course-only on (D6), the live $0.15 fewer-pages branch for course pages (unit evidence only), real answer quality and costs, staging and production. Next step: student-tester and reviewer rounds; before merge Noah checks in production that a course question with course-only on answers with `[S#]` sources and that an unrelated question says the material doesn't cover it.
+The round 1 fixes in the browser (student-tester round 2), what a real AI says to a deadline question with course-only on (D6; the demo cited the syllabus passage, the course details still go in unnumbered), an unrelated question that matches a passage by keyword (the tester's "Final exam" match), the live $0.15 fewer-pages branch for course pages (unit evidence only), real answer quality and costs, staging and production. Next step: student-tester and reviewer rounds; before merge Noah checks in production that a course question with course-only on answers with `[S#]` sources and that an unrelated question says the material doesn't cover it.
+
+Follow-ups outside this PR: the phone "Open menu" button is about 26px; a section chat opened from the sidebar names the parent course on the course line.
 
 ## Rollback
 

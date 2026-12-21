@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_THINKING_LEVEL } from "@/config/thinking";
 import { COURSE_ONLY_TEXT, OrbitTools } from "./orbit-tools";
 import {
-  COURSE_LINE_TEXT, courseOnlyOffered, courseOnlyPrivacyText, ERRORS_FOR_TEST, exclusiveTools, filesPreviewQuery, NO_COURSE_AI_TEXT, NO_COURSE_PAGE_AI_TEXT,
+  COURSE_LINE_TEXT, courseOnlyListed, courseOnlyOffered, courseOnlyPrivacyText, currentPreview, ERRORS_FOR_TEST, exclusiveTools, filesPreviewQuery, NO_COURSE_AI_TEXT, NO_COURSE_PAGE_AI_TEXT,
   orbitRequestBody, SearchChip, TOOL_TEXT, toolErrorText, DISCLOSURE, FILES_TOO_BIG_TEXT,
 } from "./orbit-chat";
 
@@ -30,11 +30,17 @@ describe("A. the Tools item", () => {
     expect(tools()).not.toContain(COURSE_ONLY_TEXT.item);
   });
 
-  it("D1/D2: offered with a course, or while saved on; never in a quiz chat", () => {
-    expect(courseOnlyOffered({ course: true, on: false, quiz: false })).toBe(true);
-    expect(courseOnlyOffered({ course: false, on: false, quiz: false })).toBe(false);
-    expect(courseOnlyOffered({ course: false, on: true, quiz: false })).toBe(true); // moved out of its course: can be turned off
-    expect(courseOnlyOffered({ course: true, on: false, quiz: true })).toBe(false);
+  it("D1/D2: listed with a course, or while saved on; never in a quiz chat", () => {
+    expect(courseOnlyListed({ course: true, on: false, quiz: false })).toBe(true);
+    expect(courseOnlyListed({ course: false, on: false, quiz: false })).toBe(false);
+    expect(courseOnlyListed({ course: false, on: true, quiz: false })).toBe(true); // moved out of its course: can be turned off
+    expect(courseOnlyListed({ course: true, on: false, quiz: true })).toBe(false);
+    expect(courseOnlyListed({ course: true, on: true, quiz: true })).toBe(false);
+  });
+
+  it("review round 1, problem 2: every send but a quiz's says courseOnly, so turning it off is saved even without a course", () => {
+    expect(courseOnlyOffered({ course: false, on: false, quiz: false })).toBe(true);
+    expect(courseOnlyOffered({ course: true, on: true, quiz: false })).toBe(true);
     expect(courseOnlyOffered({ course: true, on: true, quiz: true })).toBe(false);
   });
 
@@ -83,8 +89,23 @@ describe("B. the privacy line names one AI", () => {
     expect(courseOnlyPrivacyText({ label: "Grok 4.7", company: "xAI" }, false)).toBe("One AI reads your course material: Grok 4.7 (xAI).");
     expect(courseOnlyPrivacyText(null, false)).toBe(NO_COURSE_AI_TEXT);
     expect(courseOnlyPrivacyText(null, true)).toBe(NO_COURSE_PAGE_AI_TEXT);
+    // D4 (review round 1): a course with scanned files also names the AI that reads one a question names.
+    const grok = { label: "Grok 4.7", company: "xAI" }, claude = { label: "Claude Sonnet 5.5", company: "Anthropic" };
+    expect(courseOnlyPrivacyText(grok, false, { ai: claude })).toBe("One AI reads your course material: Grok 4.7 (xAI). A scanned file you ask about by name goes to Claude Sonnet 5.5 (Anthropic).");
+    expect(courseOnlyPrivacyText(grok, false, { ai: null })).toBe("One AI reads your course material: Grok 4.7 (xAI). No AI can read scanned course files right now.");
+    expect(courseOnlyPrivacyText(claude, true, { ai: claude })).toBe("One AI reads your course material: Claude Sonnet 5.5 (Anthropic).");
     expect(COURSE_LINE_TEXT).toBe("Text from this course goes to the AIs that answer.");
     expect(DISCLOSURE).toBe("Orbit can make mistakes. Your message is shared with the AIs that answer it.");
+  });
+});
+
+describe("review round 1, problem 4: no AI from the previous view", () => {
+  it("a stored preview counts only for the query it answered; until the new one answers, none is named", () => {
+    const stored = { files: { label: "Grok 4.7", company: "xAI" }, pages: false, readers: [], query: filesPreviewQuery({ fileKey: "", active: "c1", courseOnly: true }) };
+    expect(currentPreview(stored, filesPreviewQuery({ fileKey: "", active: "c1", courseOnly: true }))).toBe(stored);
+    for (const next of [{ active: "c2", courseOnly: true }, { active: null, courseOnly: true, projectId: "p2" }, { active: "c1", courseOnly: false }])
+      expect(currentPreview(stored, filesPreviewQuery({ fileKey: "", ...next }))).toBeNull();
+    expect(currentPreview(null, stored.query)).toBeNull();
   });
 });
 

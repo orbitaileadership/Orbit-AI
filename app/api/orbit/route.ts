@@ -26,6 +26,7 @@ import { isToolDetails, readOrbitDetails } from "@/lib/orbit/details";
 import { ORBIT_TOOLS } from "@/config/orbit";
 import { adaptiveDispatchGate } from "@/lib/billing/budget";
 import { runChatTurn, type ChatTurnInput } from "@/lib/chat/turn";
+import { namedFiles } from "@/lib/chat/material";
 import { chooseToolModel, COMPANY, CONTINUE_INSTRUCTION, CONTINUE_MESSAGE, needsPageReader, type FileFacts } from "@/lib/orbit/tool-route";
 import { signedImageUrls } from "@/lib/orbit/image-urls";
 import { withImageMarker } from "@/lib/orbit/image-marker";
@@ -63,7 +64,8 @@ export async function GET(request: Request) {
   return json({course,messages:(rows??[]).reverse().map(({image_path,...row})=>({...row,...(image_path?{imageUrl:imageUrls.get(image_path)??null}:{}),orbit_details:readOrbitDetails(row.orbit_details),attachments:((row.attachment_ids??[]) as string[]).map(fileId=>byId.get(fileId)).filter(Boolean)})),olderMessages:(rows?.length??0)>=ORBIT.contextRows,
     quizStartReady:conv.mode==="quiz"&&(conv.study_config as {start_state?:string}|null)?.start_state==="ready",
     // #146 PR 7b: the chat's saved "Only my course material" setting, and whether it is a quiz chat (not offered there).
-    courseOnly:conv.course_only===true,quiz:conv.mode==="quiz"});
+    // A quiz chat keeps the plain quiz path whatever is saved, so it reads as off there (review round 1, problem 5).
+    courseOnly:conv.course_only===true&&conv.mode!=="quiz",quiz:conv.mode==="quiz"});
 }
 
 export async function POST(request: Request) {
@@ -442,6 +444,20 @@ async function courseOnlyFiles(supabase: AppUser["supabase"], userId: string, sc
   return found;
 }
 
+/** A scanned course file (no searchable text), as opposed to one of this chat's own files. */
+const isCourseScan = (f: FileRow) => f.kind === "document" && f.status === "needs_ocr";
+/**
+ * #146 PR 7b, D4 (review round 1, problem 1): the files that decide which AI answers a course-only turn. A scanned
+ * course file counts only when the question names it (namedFiles, the matcher gatherMaterial uses to decide which
+ * file's pages to send): otherwise its pages aren't sent, so it must not pick a page reader the student would pay for
+ * while nothing is read (the AI and the student are told it wasn't read instead, policy.courseScans). Chat files and
+ * ready course PDFs with picture pages keep 7a's rule. The preview (question null) and the POST both use this.
+ */
+function choiceFiles(course: FileRow[], question: string | null): FileRow[] {
+  const named = new Set(question ? namedFiles(question, course.filter(isCourseScan)).map(f => f.id) : []);
+  return course.filter(f => !isCourseScan(f) || named.has(f.id));
+}
+
 /** "Grok 4.7 (xAI)" for the privacy line. */
 const aiName = (model: ModelOption) => ({ modelId: model.id, label: model.label, company: COMPANY[model.provider] });
 
@@ -494,9 +510,14 @@ async function filesPreview(request: Request, auth: AppUser): Promise<Response> 
     if (!Array.isArray(found)) return json({ error: found.error }, found.status);
     course = found;
   }
-  const files = [...saved, ...fresh, ...course];
+  // D4: the AI for a question that names no scanned course file; if the course has scanned files, also the AI that
+  // reads one a question names (the line says both, so the AI named is always the one that reads what is sent).
+  const files = [...saved, ...fresh, ...choiceFiles(course, null)];
   const model = files.length || (courseOnly && scope?.project_id) ? await toolModel(isLive(), undefined, files) : null;
-  return json({ files: model ? aiName(model) : null, pages: needsPageReader(files), readers });
+  const scans = course.filter(isCourseScan);
+  const scanModel = scans.length ? await toolModel(isLive(), undefined, [...files, ...scans]) : null;
+  return json({ files: model ? aiName(model) : null, pages: needsPageReader(files), readers,
+    ...(scans.length ? { scans: { ai: scanModel ? aiName(scanModel) : null } } : {}) });
 }
 
 const FILES_ONLY_INSTRUCTION = "The student sent the attached files with no question. Say briefly what they contain, then ask what they would like to do with them.";
@@ -584,9 +605,9 @@ async function toolTurn(request: Request, auth: AppUser, body: ToolBody, started
   const fresh = await ownFiles(supabase, user.id, newIds, isUuid(body.conversationId) ? body.conversationId : null);
   if (fresh === "load_failed") return json({ error: "load_failed", tool: true }, 500);
   if (fresh === null) return json({ error: "attachment_unavailable", tool: true }, 404);
-  // D4: the AI is chosen from the chat's files and, for a course-only question, the course files it can read, so a
-  // scanned syllabus goes to a page reader, as 7a does for a chat's files.
-  const files = [...saved, ...fresh, ...course];
+  // D4: the AI is chosen from the chat's files and, for a course-only question, the course files it can read: a
+  // scanned course file only when this question names it (choiceFiles), so it goes to a page reader that reads it.
+  const files = [...saved, ...fresh, ...choiceFiles(course, content)];
   const live = isLive();
   // One AI, chosen before any paid call, from what the files need. Continue stays on the AI that wrote the cut-off
   // reply; it never swaps.
@@ -614,6 +635,8 @@ async function toolTurn(request: Request, auth: AppUser, body: ToolBody, started
   const response = await runChatTurn({ user, supabase, request, input, policy: {
     kind: "orbit", ...(thinkingLevel ? { thinkingLevel } : {}), maxOutputTokens: ORBIT.answerOutput,
     deadline: startedAt + ADAPTIVE_ORBIT.deadlineMs, afterStream: release,
+    // Scanned course files in scope: any whose pages aren't sent is named to the AI and noticed to the student.
+    ...(courseOnly && course.some(isCourseScan) ? { courseScans: course.filter(isCourseScan).map(f => ({ id: f.id, name: f.name })) } : {}),
     // Continue passed its checks above: the AI gets the full instruction; the saved question stays "Continue".
     ...(continuing ? { systemNote: CONTINUE_INSTRUCTION } : !content ? { systemNote: FILES_ONLY_INSTRUCTION, title: fresh[0]?.name } : {}),
   } });
