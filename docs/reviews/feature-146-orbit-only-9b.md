@@ -154,6 +154,7 @@ Sources: `docs/ORBIT_TOOLS_PLAN.md` sections 2 (Voice), 4 ("Which AI answers" ro
 | 0 | 2026-12-21 | (this commit) | Checklist written | None yet | None (docs only; no code to check) |
 | 1 | 2026-12-21 | `d478a63` (build `fccb26d`) | CHANGES_REQUESTED | 5 (1 major, 4 minor); see "Review round 1" | lint, typecheck, test (208 files, 2,454 tests), build: all pass |
 | 2 | 2026-12-21 | `a572225` (merge `3d63af3` with main `a6c0004`, fix round 2) | PASS (ready for human review; HUMAN REVIEW REQUIRED stays) | 0 blocking; 1 minor non-blocking wording defect, 2 notes; see "Review round 2" | lint, typecheck, test (214 files, 2,541 tests), build: all pass |
+| 3 | 2026-12-21 | `e89e7ed` (fix round 3 `92b7b11`, tester rounds 3 and 4) | PASS (ready for human review; HUMAN REVIEW REQUIRED stays) | 0 defects; round 2 defect 1 fixed; PR description placeholders to fill before the PR opens; see "Review round 3" | lint, typecheck, test (215 files, 2,549 tests), build: all pass |
 
 ## Review round 1
 
@@ -284,3 +285,57 @@ This PR adds paid calls from Orbit (transcription, a voice answer, an optional s
 ### HUMAN REVIEW REQUIRED
 
 This PR adds paid calls from Orbit (transcription, a voice answer, an optional search, speech) and changes the shared engine's Orbit policy. Voice in a course-only chat now combines two paid paths. Files: `app/api/orbit/route.ts`, `lib/chat/turn.ts`, `lib/orbit/tool-route.ts`, `config/orbit.ts`, `components/orbit-chat.tsx`, `components/voice-mode.tsx`, `components/voice-button.tsx`, `lib/voice/recorder.ts`, `lib/voice/client.ts`, `app/chat/chat-app.tsx`. It ends with `needs-human`, no auto-merge, and Slack approval after the second-model review. A PASS doesn't replace that review. No `lib/auth`, `lib/billing`, `config/economics.ts` or migration is in the diff.
+
+## Review round 3
+
+**Verdict: PASS** (the code is ready for human review). **HUMAN REVIEW REQUIRED** stays: this PR gets `needs-human`, no auto-merge, and Slack approval.
+
+- Date: 2026-12-21. Commit reviewed: `e89e7ed`. Since round 2 (`5ba0145`): tester round 3 (`dbab4ed`), fix round 3 (`92b7b11`), tester round 4 (`e89e7ed`, no bugs).
+- Inputs: `git diff 5ba0145..HEAD`, `git log 5ba0145..HEAD`, tester rounds 3 and 4, the PR description and handoff changes, and the feature session's summary of the second-model review.
+
+### Checks I ran (local, `LIVE_MODELS=off`, through the session's safe-env wrapper; no live or paid call)
+
+- `npm run lint`: pass (exit 0).
+- `npm run typecheck`: pass (exit 0).
+- `npm test`: pass, 215 files, 2,549 tests.
+- `npm run build`: pass (exit 0).
+- `git status` clean after the checks.
+- Closing keywords: `git log origin/main..HEAD --format=%B | grep -niE "(fix|close|resolve)[a-z]* *#[0-9]+"` found nothing.
+
+### Scope
+
+`git diff --stat 5ba0145..HEAD`: 6 files. `components/orbit-chat.tsx` (wording and `voiceNotes`), `components/orbit-voice.test.tsx`, `components/orbit-voice-r3.test.tsx` (new tester test), the handoff, the PR description and the tester report. Nothing else changed. No harness, screenshot, script, log, config, dependency or migration. No server, billing, auth or config file is touched since round 2.
+
+### What changed and whether it is right
+
+- **Round 2 minor defect 1 is fixed.** `VOICE_COMPOSER_TEXT.wait` ("Another Orbit turn is running on your account. Wait a moment and try again.") replaces the voice screen's line under the message box (`voiceComposerText`, `components/orbit-chat.tsx:352`). The test across codes is now case-insensitive (`/tap the circle/i`), and the tester's `orbit-voice-r3.test.tsx` checks every code with search on and off.
+- **Account-wide busy wording.** `VOICE_TEXT.wait` now names the account, not "this chat", which matches `orbit_busy` being an account lease. Tested on both screens.
+- **Course-only voice notes.** `voiceNotes` takes `courseOnly`. With it on, the short-answer line is "Voice gives short, quick answers, only from your course material." and there is no Tavily line, even if `searchOn` is somehow true. The call passes `courseOnly:courseOnlyOn` (`:1192`), which is `courseOnly&&Boolean(course)` (`:741`), so a chat without a course keeps the old lines. The default (`courseOnly` absent) is unchanged (tested). This is truthful: the server refuses web with course-only (round 2).
+- Display text only; no request, reservation or routing change.
+
+### Problems
+
+**Defects:** none.
+
+**Before the PR opens (process, not code):** `docs/reviews/feature-146-orbit-only-9b-pr.md` still has three placeholders: "Retest of fix round 3: _to be filled._" (fill from tester round 4), the reviewer verdict line, and "Second-model review: _to be filled._" (fill with the summary below). Checklist item 31 needs them filled.
+
+### Second-model review (for the human reviewer)
+
+The feature session ran a second-model review (Sonnet) of `92b7b11`. Its verdict: PASS, with HUMAN REVIEW REQUIRED. Two notes, informational, not defects:
+
+1. **Hiding the screen doesn't cancel a transcription that is already uploading.** That transcription is reserved and settled as usual, and its text lands in the hidden screen's box or as the "you switched chats" note. Only a recording or a pending microphone request is cancelled. I agree this is acceptable (the student pressed Stop, so they asked for it), and the PR description says so.
+2. **Voice with Search the web (not course-only) runs one reserved search sized to the 1,200-token voice cap.** This is how round 2 found it (one cap sizes the search-fit check, the reservation and `maxOutput`). The product question for Noah or Jake: is one web search per voice turn the intended cost and behaviour?
+
+### Notes carried forward (not defects, not changed in this PR)
+
+- Leaving Orbit while a voice answer is thinking finishes it as saved, settled text instead of stopping it.
+- Ctrl+K in Orbit opens the four chats' hidden search dialog and blocks clicks until Escape. Found by the tester in passing; it is on `main`, so it belongs in a separate follow-up.
+- A four-AI transcription in flight is lost when the student opens Orbit and taps that AI again (same on `main`).
+
+### Checklist status
+
+Unchanged from round 2 except: C.16 (voice wording) is now met in full, including busy and course-only lines; E.22 is retested by tester rounds 3 and 4 at 1280×800, 375×812 and 375×600; F.28 is met at `e89e7ed` (above); G.31 needs the PR description placeholders filled. Safeguards: unchanged from round 2, all met.
+
+### HUMAN REVIEW REQUIRED
+
+Same files as round 2: `app/api/orbit/route.ts`, `lib/chat/turn.ts`, `lib/orbit/tool-route.ts`, `config/orbit.ts`, `components/orbit-chat.tsx`, `components/voice-mode.tsx`, `components/voice-button.tsx`, `lib/voice/recorder.ts`, `lib/voice/client.ts`, `app/chat/chat-app.tsx`. This PR adds paid calls from Orbit (transcription, voice answers, an optional search, speech). It ends with `needs-human`, no auto-merge, and Slack approval. A PASS doesn't replace that review.
