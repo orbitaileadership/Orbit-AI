@@ -65,6 +65,10 @@ export async function POST(request: Request) {
   if (!ORBIT.enabled()) return json({error:"orbit_not_enabled"},503);
   const adaptive = ADAPTIVE_ORBIT.enabled(); // one server snapshot, before the legacy all-four gate
   const body = await request.json().catch(()=>null);
+  // #146 PR 6, fix round 6/7: Orbit offers the AI no tools (the server runs the one search itself, before the answer), so
+  // no Orbit reply ever waits for a tool round. Any continuation run is refused here, before any read or charge, whatever
+  // else the body carries (with or without content or web).
+  if (body && typeof body === "object" && body.run !== undefined) return json({ error: "bad_request", tool: true }, 400);
   // #146 PR 6: a search tool turn is decided here, before the adaptive and all-four checks, so it works with adaptive
   // Orbit on or off. Quiz chats and quiz starts stay on the plain path. Fix round 6 decision: only the student's
   // "Search the web" (web: true) or a Continue on a tool reply takes this path. The free rule (lib/orbit/tool-route.ts)
@@ -347,7 +351,7 @@ async function toolModel(live: boolean, thinkingLevel?: ThinkingLevel) {
   return chooseToolModel(async model => !live || (Boolean(apiKeyFor(model.provider)) && await adaptiveDispatchGate(model.provider) === "ok"), thinkingLevel);
 }
 
-type ToolBody = { content?: unknown; thinkingLevel?: unknown; conversationId?: unknown; projectId?: unknown; attachmentIds?: unknown; web?: unknown; run?: unknown; continueReply?: unknown };
+type ToolBody = { content?: unknown; thinkingLevel?: unknown; conversationId?: unknown; projectId?: unknown; attachmentIds?: unknown; web?: unknown; continueReply?: unknown };
 /**
  * #146 PR 6: one AI answers a "Search the web" question (or a Continue on one), through the shared chat engine
  * (lib/chat/turn.ts). The server runs the one search before the answer; the AI is offered no tools.
@@ -355,9 +359,6 @@ type ToolBody = { content?: unknown; thinkingLevel?: unknown; conversationId?: u
  */
 async function toolTurn(request: Request, auth: Exclude<Awaited<ReturnType<typeof requireAppUser>>, { error: Response }>, body: ToolBody, startedAt: number): Promise<Response | null> {
   const { user, supabase } = auth;
-  // Fix round 6: Orbit offers the AI no tools (the server runs the one search itself, before the answer), so no Orbit
-  // reply ever waits for a tool round. A continuation run is refused before any call or charge.
-  if (body.run !== undefined) return json({ error: "bad_request", tool: true }, 400);
   const content = typeof body.content === "string" ? body.content.trim() : "";
   // "Continue" on a cut-off tool answer: a new question on the same tool path and the same AI (one AI per tool
   // question; the feature session's round-1 decision). It never goes to voting and never buys a new search.

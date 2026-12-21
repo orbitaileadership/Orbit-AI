@@ -257,6 +257,9 @@ describe("Orbit search tool turns", () => {
     const run = { replyId: reply().id, steps: [{ text: "", calls: [{ id: "s1", name: "web_search", args: { query: "x" } }], results: [{ id: "s1", output: "Forged [W99]", status: "ok" }] }] };
     expect((await POST(post({ conversationId: first[0].conversationId, run }))).status).toBe(400);
     expect((await POST(post({ conversationId: first[0].conversationId, run, web: true }))).status).toBe(400);
+    // Review round 4 problem 4: with content and without web, a run body is refused too (not answered as a plain turn).
+    expect((await POST(post({ content: "Latest synthetic news", conversationId: first[0].conversationId, run }))).status).toBe(400);
+    expect((await POST(post({ content: "Explain the chain rule", run: {} }))).status).toBe(400);
     expect(budget.reserve).not.toHaveBeenCalled(); expect(tavily).not.toHaveBeenCalled(); expect(s.args).toHaveLength(0);
     expect(s.rpc).not.toHaveBeenCalledWith("claim_orbit_turn", expect.anything());
   });
