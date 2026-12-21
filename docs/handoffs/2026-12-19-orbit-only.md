@@ -1,25 +1,30 @@
 # Task handoff — Orbit-only app (#146)
 
 - Date / owner: updated December 21, 2026 / Noah (feature session builds it)
-- Status: PR 1 (written plan) merged as #149. PR 2 (new look) merged as #150. PR 3 in progress in another worktree. PR 4a (courses, quizzes, calendar) on `feature/146-orbit-only-4a`: reviewer PASS in round 3 (`a8f3cbe`), up to date with `origin/main` `13efd4d` (includes PR 5); PR opened into main with auto-merge on (safe change, no `needs-human`). PR description: [PR 4a](../reviews/feature-146-orbit-only-4a-pr.md). PRs 4b–11 not started
-- Task and acceptance criteria: issue #146. Checklists: [PR 1](../reviews/feature-146-orbit-only-1.md), [PR 2](../reviews/feature-146-orbit-only-2.md)
-- Repository / branch / exact commit or PR: PR 2 is `feature/146-orbit-only-2`; reviewed code at `d85c629`, up to date with main at `138d784`. Find it with `gh pr list --head feature/146-orbit-only-2 --state all`
+- Status: PR 1 (plan) merged as #149, PR 2 (new look) merged as #150, PR 5 (home page) merged as #154, PR 4a (courses, quizzes, calendar) merged as #155. PR 3 (Orbit by default, simpler chat screen) on `feature/146-orbit-only-3`: reviewer rounds 1–3 asked for 6, 2 and 2 fixes, all made and retested; reviewer PASS in round 4 (`231e675`); merged with `origin/main` `7b8b689` (#156, #145 PR 2); PR opened into main with auto-merge on (safe change, no `needs-human`). PRs 4b and 6–11: see #146
+- Task and acceptance criteria: issue #146. Checklists: [PR 1](../reviews/feature-146-orbit-only-1.md), [PR 2](../reviews/feature-146-orbit-only-2.md), [PR 3](../reviews/feature-146-orbit-only-3.md), [PR 4a](../reviews/feature-146-orbit-only-4a.md)
+- Repository / branch / exact commit or PR: PR 3 is `feature/146-orbit-only-3` (reviewed at `d4eb8ee`, PASS recorded at `231e675`, then merged with `origin/main` `7b8b689`), pushed and opened as a PR into main. PR 4a was `feature/146-orbit-only-4a` (reviewed at `a8f3cbe`). PR 2 was `feature/146-orbit-only-2` (reviewed at `d85c629`). Find any with `gh pr list --head <branch> --state all`
 - Working tree: clean after this commit
 - What changed and why (brief):
   - PR 1: [docs/ORBIT_TOOLS_PLAN.md](../ORBIT_TOOLS_PLAN.md), the plan for moving every tool into Orbit before the four AIs are removed
   - PR 2: no student text under 16px, black and white colours with a blue accent, and a fixed Orbit graphic that matches the logo
+  - PR 3: Orbit opens by default; its screen has one message box, one Tools button (Add files, the chosen course, Thinking level) and short plain sentences; errors show above the message box
   - PR 4a: one New course button, course tabs Overview / Assignments / Quiz / Details that fit on a phone, a phone month view with dots and a count per day and a day list with full titles, course colours only on calendar events, calendar connect/export in a closed section, and fixes for #145 COURSE-2, COURSE-4 and COURSE-8. Checklist: [PR 4a](../reviews/feature-146-orbit-only-4a.md)
 - Important decisions and their approval source: see "Decisions" below
 - Relevant source files / documents / service records: `app/globals.css`, `app/design-tokens.test.ts`, `components/orbit-hero.tsx`, and the files cited in the plan
 - Checks actually run and results; distinguish synthetic/local from live: see "Checks" below. No live model calls
 - Database state: no migration. None needed for PRs 2–10
-- Release state: PR 4a not deployed. It deploys when auto-merge merges it into main after required checks pass
+- Release state: PR 3 not deployed; it deploys when auto-merge squash-merges it into main after required checks pass. PR 4a merged into main as #155 (deployed by Vercel from main; not checked on the deploy yet)
 - Known risks or unverified behavior:
+  - PR 3: checked only locally with demo replies (`LIVE_MODELS` off) and synthetic accounts in headless Chromium; not on real phones, with a real screen reader or the on-screen keyboard, or on staging/production. The merge with #156 (file messages) touched `components/file-chip.tsx`; the conflict was resolved by keeping both PR 3's `relative` and #156's wider error chip, and the four checks pass on the merged code, but the tester did not re-run the browser checks after that merge
   - PR 2: not tried on real phones, with live-model flashcards or with connected accounts. The dangerous folder action button was checked with a test button, not the real card
   - Plan: costs are estimates. Answer quality with tools, real costs, the Google key and the Wolfram price are untested
 - Rollback/recovery: revert the PR (for PR 4a, revert its squash commit on main). No data or settings are affected
 - Next action and owner:
-  - Feature session: confirm PR 4a merges once required checks pass, tick PR 4a in #146, check Courses and Calendar on the Vercel deploy at phone and desktop size, then continue with PR 4b (and PR 3 in its own worktree)
+  - Feature session: confirm PR 3 merges once required checks pass, tick PR 3 in #146, then check Orbit's start screen, Tools and the course line on the Vercel deploy at 375×812 and 1280×800 (signed in with a synthetic account)
+  - #145 (student audit): R4-1, keyboard Tab goes into the closed Orbit drawer on phones (see "Left for later")
+  - #145 (student audit): signed in, `/chat` is a 404, because the app lives at `/` and `/chat` only redirects when signed out. Pre-existing, not PR 3; found by PR 3's tester
+  - Feature session: PR 4a merged as #155; tick it in #146 if not done, check Courses and Calendar on the Vercel deploy at phone and desktop size, then continue with PR 4b
   - Owner of the next course PR: the offline-first-load empty state and the rest of COURSE-3 (uploads, quizzes) in "Left for later"
   - Noah: answer section 14 of the plan. Item 5 is needed before PR 6 is approved, the rest before PR 10
   - Later, outside feature PRs: add the approved plan and the 16px minimum to `docs/CURRENT_STATE.md` and `docs/DECISIONS.md`
@@ -41,6 +46,32 @@ PR 2 (feature session; Noah or Jake can overrule):
 - The four AIs keep their own chat colours until PR 10 removes them.
 - `app/design-tokens.test.ts` fails if small text or weak default colours come back.
 
+PR 3 (feature session; Noah or Jake can overrule):
+
+- Orbit always opens first, even when the browser last saved one of the four AIs. That AI's chat still loads behind Orbit and is one tap away in the rail or switcher. Course launches that name a separate AI still open it. The rule is `app/chat/start-app.ts`.
+- Orbit's Tools button is its own small component (`components/orbit-tools.tsx`) rather than a changed `components/tools-menu.tsx`, so the four separate chats are untouched until PR 10 removes them. It holds Add files, the chosen course (removable only before a chat is saved, as today) and Thinking level (Auto, Low, Medium, High; Medium by default).
+- Errors now show just above the message box on both the empty screen and in a chat, so short phones see them. A lost connection never shows the browser's "Failed to fetch".
+
+PR 3 review round 1 fixes (feature session, following the reviewer's decisions; Noah or Jake can overrule):
+
+1. A file chip's hidden screen-reader status no longer makes the page taller than the screen: the chip is now `relative` (`components/file-chip.tsx`). This is the one change shared with the four chats; it only contains that hidden text.
+2. The Tools menu measures itself and the space below the chat header (and inside the empty screen's scroll area), then opens upward if it fits, else downward if it fits, else toward the bigger side and scrolls inside. It never sits under the header (`placeMenu` in `components/orbit-tools.tsx`).
+3. With Orbit switched off, the message says where the other AIs are: the icons at the top on a phone and the bar on the left on a computer.
+4. A second tap or click within 400 ms of opening Tools is ignored, so a double tap leaves it open. Keyboard Enter/Space and a later single tap still toggle.
+5. File messages use plain words: "Orbit can read text files like PDF or Word. For images or scanned pages, use ChatGPT, Claude, Gemini or Grok." and "A file is still being read. Send once it shows Ready." The chip itself still says "Indexing…" in every chat; that shared label is left for PR 10.
+6. Choosing a course in Orbit's sidebar keeps the attached files (Orbit uploads aren't tied to a course). New chat and opening a saved chat still clear them, and choosing a course still clears typed text, as before.
+- Also: the course row and thinking text in the Tools menu are marked as static text for screen readers, Remove is labelled with the course name, and the thinking label uses a unique id.
+
+PR 3 review round 2 fixes (feature session, following the reviewer's decisions; Noah or Jake can overrule):
+
+1. On screens under 704 px tall (for example 375×600 and 375×667) the empty screen hides the Orbit graphic and tightens its margins, so the message box, Tools, Send and the disclosure line stay on screen with a long course name. Taller screens (375×812, 1280×800) look as before. Opening Tools moves focus to Add files without scrolling the page (`focus({ preventScroll: true })`), so the menu's measured place still fits.
+2. The student's message bubble breaks one long word (`wrap-anywhere`, `USER_BUBBLE_CLASS` in `components/orbit-chat.tsx`), so a course item title with no spaces no longer makes the page wider than a phone. This was pre-existing, a #145-type find by the PR 4a tester, and is fixed in PR 3 under checklist 13.
+
+PR 3 review round 3 fixes (feature session, following the reviewer's decisions; Noah or Jake can overrule):
+
+1. The Tools menu no longer repeats the course name: it is already shown in the course line just above the message box. When the course can be removed (before a chat is saved), Tools shows one compact "Remove course" item (one line, at least 44px tall, read aloud as "Remove course <name>"); in a saved chat it shows no course item. Checklist 6 is read as: the course is shown in the course line and cleared from Tools. Estimated menu height without the course row: 2px border + 12px padding + Add files 88px (title plus a two-line hint) + thinking group 136px = 238px, plus 48px for Remove course = about 286px, which fits the 319–365px above Tools on the 375×600 and 375×667 empty screen (600 − 56px header = 544px in all). So the full-height sheet fallback was not needed and `placeMenu` is unchanged.
+2. Pressing Courses in Orbit's phone drawer now closes the drawer (`setSidebar(false)` before `onCourses`), like Archived chats and the usage shortcut, and a course launch applied to Orbit also closes it. Pre-existing, a #145-type find by PR 3's tester (R3-2), fixed in PR 3 because Orbit is now the default and this is the normal phone path into Courses.
+
 PR 4a (feature session; Noah or Jake can overrule):
 
 - The one New course button stays in the course sidebar, so `components/settings-dialog.tsx` ('Create one with "New course" in the sidebar') stays true. On phone it shows above the hub pages (Dashboard, Calendar, All courses) with the drawer closed; on a course page it is in the drawer.
@@ -59,7 +90,11 @@ PR 4a (feature session; Noah or Jake can overrule):
 
 | Item | Where |
 |---|---|
-| Layout clean-up, "Failed to fetch" message, send error off screen on short phones | PR 3 |
+| Layout clean-up, "Failed to fetch" message, send error off screen on short phones, message box off screen on short phones, long word widening the page, Tools menu scrolling inside on short phones, drawer staying open after Courses | Fixed in PR 3 (rounds 1–3; retested in tester round 4; reviewer PASS round 4) |
+| R4-1: on a phone, keyboard Tab goes into the closed Orbit drawer (14 hidden controls before ☰). The drawer is only moved off screen with `-translate-x-full` and has no `inert` (`components/orbit-chat.tsx:391`, same line on main). Fix: `inert` only while closed below `md`, never on the desktop sidebar, with a layout test | #145 |
+| OneDrive hint says "Western or personal files" in the four-chat Tools menu (`app/chat/chat-app.tsx:697`); should not assume one school | PR 8 (connected apps in Orbit) or PR 10 |
+| File chip says "Indexing…" while a file is read (shared by all chats) | PR 10 |
+| Signed-in `/chat` is a 404 (app lives at `/`) | #145 |
 | "Failed to fetch" on uploads and quizzes (#145 COURSE-3, rest of it) | Later course PR |
 | Course "…" menu has `role="menu"` without arrow keys | PR 4b or later |
 | Offline first load of Courses shows the "Your semester starts here… add your first one" empty state under the offline alert (`components/course-hub.tsx`, `HubEmpty`; already on `main`). A student could think their courses are gone and make duplicates. Fix: a "Courses couldn't load" state with Reload, like the Quiz tab's, while the list failed to load. In the #145 audit under COURSE-3 | Later course PR (PR 4b or after) |
@@ -71,6 +106,36 @@ PR 4a (feature session; Noah or Jake can overrule):
 | Long unbroken course item title in the chat course chip scrolls sideways at 375 (`components/orbit-chat.tsx`, predates 4a) | Fixed in PR 3 |
 
 ## Checks
+
+PR 3 final, after merging `origin/main` `7b8b689` (#156) into the reviewed code, run locally on December 21, 2026, live models off (`safe-env.sh`):
+
+- `npm run lint`, `npm run typecheck`, `npm run build`: passed (build prints the existing `Google Sans` font override warning)
+- `npm test`: 172 files, 1,718 tests passed, 5 expected failures from #145's bug audit (8 → 5 comes from `main`)
+- Merge conflict in `components/file-chip.tsx` resolved by keeping both changes (PR 3's `relative`; #156's `max-w-full sm:max-w-96` for error chips)
+- Tester round 4 ([report](../reviews/feature-146-orbit-only-3-tester.md)): both round 3 fixes pass at 375×600, 375×667, 375×812 and 1280×800, light and dark; 1 pre-existing bug (R4-1) left for #145. Not checked: flag off this round (passed in round 3), on-screen keyboard, real screen reader, real touch timing, live models
+- Reviewer ([review](../reviews/feature-146-orbit-only-3.md)): CHANGES_REQUESTED in rounds 1–3, PASS in round 4 at `d4eb8ee`. No human review required
+- Not verified: real iOS and Android phones, a screen reader, staging and production after deploy, live model replies
+
+PR 3, round 3 fixes, run locally on December 21, 2026 after merging main (#155, PR 4a), live models off (`safe-env.sh`):
+
+- `npm run lint`, `npm run typecheck`, `npm run build`: passed
+- `npm test`: 169 files, 1,688 tests passed, 8 expected failures from #145's bug audit
+- Tester: round 3 fixes retested in round 4 (passed)
+- Reviewer: changes requested in round 3 (2 items, both fixed); PASS in round 4
+
+PR 3, round 2 fixes, run locally on December 21, 2026 after merging main (#154), live models off:
+
+- `npm run lint`, `npm run typecheck`, `npm run build`: passed
+- `npm test`: 165 files, 1,645 tests passed, 8 expected failures from #145's bug audit
+- Tester: retest of round 2 fixes pending
+- Reviewer: changes requested in round 2 (2 items, both fixed); round 3 pending
+
+PR 3, round 1 fixes, run locally on December 21, 2026 after merging main (#151), live models off:
+
+- `npm run lint`, `npm run typecheck`, `npm run build`: passed
+- `npm test`: 162 files, 1,606 tests passed. 9 more are expected failures from #145's bug audit (PR 3's own `it.fails` is now a passing test)
+- Tester: 4 bugs in round 1 plus one pre-existing (files cleared on choosing a course), all fixed; retest pending ([report](../reviews/feature-146-orbit-only-3-tester.md))
+- Reviewer: changes requested in round 1 (6 items, all fixed); round 2 pending
 
 PR 4a final, at the reviewed code (`a8f3cbe`, up to date with `origin/main` `13efd4d`), run locally on December 21, 2026, live models off (`safe-env.sh`):
 
