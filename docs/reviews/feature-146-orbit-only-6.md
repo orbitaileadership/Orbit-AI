@@ -468,3 +468,49 @@ Suggestion (not blocking):
 - Server-side secrets: met. No student content in logs: met (no `console.*` added since round 3). Ownership/RLS: met (#161 check before insert/reserve; `run` refused before ownership reads; another student's chat 404, tester round 7). Eligibility/early access: met. Reserve → call → reconcile: met at every call site on the forced and Continue paths. No silent substitution: met. Truthful citations and incomplete states: met; the "Searching the web…" status in problem 3 (a) is shown only when a search can run. Payments disabled: met. Config in `config/`: met. Privacy of what goes to Tavily: problem 1.
 
 **HUMAN REVIEW REQUIRED:** `lib/chat/turn.ts` (paid Tavily search and AI answers for Orbit, the Orbit budget checks, Continue system note, #161 folder check, reserve-before-delete for the four live chats, and the removal in problem 3), `lib/orbit/tool-budget.ts` (ledger reads, $0.15/8-call checks), `app/api/orbit/route.ts` (only `web: true` or Continue reaches the paid tool path; model choice and lease), `lib/chat/summary.ts` and `lib/chat/retrieval.ts` (reservation metadata). A later PASS doesn't replace that review or the second-model review.
+
+### Round 5 — 2026-12-21, HEAD `7c41e1f`
+
+**Verdict: PASS.** **HUMAN REVIEW REQUIRED** stands regardless (paid Tavily search and AI answers in Orbit, cost accounting, reserve-before-delete for the four live chats). It still needs the second-model review, then `needs-human` and Slack approval, never auto-merge.
+
+New commits since round 4 (`101481b`): fix round 7 (`f6de3aa`, `f320d61`, `fcd00a5`, `956ded8`, `3dd4d34`), tester round 8 (`5d3b15d`), fix round 8 (`a04821d`), tester round 9 (`cf3a7a0`), fix round 9 (`177446b`), tester round 10 (`7c41e1f`, no bugs at 375×812 and 1280×800, light and dark). `origin/main` is still `cd25850` (the merge base), so no new merge. I read every code and test change in `git diff 7a8d9f7 HEAD`, the PR draft, the handoff's PR 6 section and tester rounds 8–10.
+
+#### Checks I ran (safe-env wrapper: live models, provider keys, Tavily key and remote Supabase removed; no live calls)
+
+- `npm run lint`: passed (exit 0).
+- `npm run typecheck`: passed (exit 0).
+- `npm test`: passed, 188 files, 2,184 tests, 0 failing.
+- `npm run build`: passed (exit 0).
+- Closing-keyword grep (`fix/fixes/fixed/close/closes/closed/resolve/resolves/resolved #<n>`) over every commit message in `origin/main..HEAD` (45 commits), the PR draft, the handoff, this file and the tester report: no matches.
+
+#### Round 4 problems
+
+1. One-message search (R7-1): **met.** `components/orbit-chat.tsx`: (a) accepting sets `searchOnce` (the trimmed accepted text), never `searchOn`; (b) `searchForSend` sends `web: true` for `searchOn || searchOnce`, never for a quiz start or Continue; `acceptTurn` clears `searchOnce` only when the server's `meta` arrives (`searchOnceAfterSend`), so a failed send keeps it; (c) "Search the web: this message" chip with a 44px × (`SearchChip`, tokens only, focus back to the box), Tavily line and low-allowance warning keyed on `searching`, suggestion hidden while on; (d) `openChat`, `newChat`, `openFolder` and a course launch clear it; tester R8-1/R9-1 follow-ups also clear it when the box is emptied, replaced, typed over or cut short (`searchOnceAfterEdit`); (e) helper tests in `components/orbit-search.test.tsx`, and tester rounds 8–10 confirmed in the browser that the next message is sent without `web` on `path:"legacy"`.
+2. Explicit web imperative with a study word (R7-2): **met.** `lib/orbit/tool-route.ts` `WEB_IMPERATIVE` (start of message, optional please / can-could-would-will you) checked after the link and before the study guard, excluded by `OWN_WORDS` (my/our, I/we + pasted/saved/…); why-comment present. `lib/orbit/tool-route-student.test.ts` is unedited since round 4 and passes; `lib/orbit/tool-route.test.ts` only gains the two exclusion and two imperative cases asked for, plus the reworded stale comment (suggestion 5, done).
+3. Dead code and "Searching the web…": **met.** (a) `startingPhase` gives `tool_searching` only for a live send carrying `web` (tested; `PHASES.tool_searching` = "Searching the web…", shown in the existing `role="status"` line). (b) `chatTurn` refuses `orbit && run` with 400 as its first statement; `waitingMatches`, the Orbit waiting check, `webOnceInTool`/`webInToolResult` (`lib/chat/context.ts` back to main), the tools-offered budget branch, the Orbit `SEARCH_RESULT_TOKENS` cap in `toolBudget` and the `toolHeadroom` term are gone; `toolHeadroom` and the tools argument are removed from `lib/orbit/tool-budget.ts` with their tests; `roundRequestId`, `callHash` (still used for the four chats' saved details), `checkCall`, `SEARCH_MICROS`, `SEARCH_RESULT_TOKENS` (search pre-check) and `summaryBoundMicros` stay where used. (c) `runToolLoop` and its tests removed; header comment fixed. (d) No `app/api/chat` test edited (diff against `origin/main` is additions only, unchanged since round 4); the new engine test calls `runChatTurn` with an Orbit policy and a `run`: 400, no `from`, no reservation, no Tavily, lease still released. (e) The PR's "Round 1 money changes" bullet now says the Orbit-only pieces were removed.
+4. `run` at the top of `POST`: **met.** `app/api/orbit/route.ts:71` refuses any `run` after sign-in and before the tool-path branch, any read or charge; the test covers `{ content, run }` without `web` and `run: {}`.
+
+#### Whole diff against `origin/main` (docs/code_review.md)
+
+- Scope: 29 files, all the change, its tests, or the review/tester/handoff/PR files. No harnesses, screenshots, logs, temporary configs or dependency changes (tester scripts and shots stayed in the scratchpad). `lib/auth`, `proxy.ts`, `app/login`, `app/signup`, `lib/billing/*`, `config/economics.ts`, `supabase/migrations`, `lib/orbit/direct-context.ts` untouched; `config/` change is the additive `ORBIT_TOOLS` in `config/orbit.ts`.
+- Secrets server-side and no student content in logs: no `console.*`, `process.env` or raw colours added since round 4 (grep); earlier rounds' findings stand.
+- Reserve → call → reconcile: search (`checkCall` with a final-answer bound, question-derived ledger ID, settled or uncertain) and answer (`largestInput` cap, `checkCall` against $0.15 and 8 calls, reserve, settle/release/uncertain) on every `web: true` turn and Continue; summary and older-message lookup carry `parentRequestId`. No path to Tavily or a tool turn without `web: true` or an accepted Continue: `automaticSearch` is false for Orbit, `run` refused in the route and engine, rule match without `web` is legacy (test).
+- Four chats: only early reply IDs, reserve-before-delete, #161's folder check and main's `webSkipped` differ; the round 7 removals were all behind `orbit`. `lib/chat/context.ts` equals main.
+- Design tokens and ≥44px targets: new chip uses existing tokens, `min-h-11` and `h-11 w-11`; tester measured 44×44 and no sideways scroll.
+
+#### Checklist and safeguards
+
+All 48 items **met** (items 21–23's multi-round parts no longer apply to Orbit after decision round 6 and remain met for the four chats; Continue met). Item 47: checks above. Item 48: tester round 10, no open bugs. Safeguards: server-side secrets, no content in logs, ownership/RLS (#161 check, `run` refused before ownership reads, other student's chat 404), eligibility/early access, reserve → call → reconcile, no silent substitution, truthful citations and incomplete states, payments disabled, config in `config/`, design tokens: all **met**. Not verifiable here: a real Tavily search, real answer quality and real cost (live tests not allowed), staging, real phones and a screen reader.
+
+#### PR draft and handoff
+
+`docs/reviews/feature-146-orbit-only-6-pr.md` starts with "Part of #146", ends with the Claude Code line and session URL, states the cost estimates, the second-model review, the privacy-page question for Jake and what wasn't verified (live search, real cost). Required before the PR opens (step 6, docs only, no new review round):
+
+1. `docs/reviews/feature-146-orbit-only-6-pr.md` "HUMAN REVIEW REQUIRED" — `lib/chat/summary.ts` and `lib/chat/retrieval.ts` (reservation metadata, `parentRequestId`) are not named — add them to the paid-calls bullet.
+2. Same file, "Reviewer" — "The verdict on fix rounds 7–9 is pending" — say round 5 at `7c41e1f`: PASS, HUMAN REVIEW REQUIRED.
+3. Same file, "Not verified yet" — the fix round 9 browser line and "Next step: tester round 10 … reviewer" are done — keep only live search, real cost, "Searching the web…" in a live session, Prepare retry/course launch (unit tests only), staging, real phones, screen reader; next step is the second-model review, then `needs-human`.
+4. `docs/handoffs/2026-12-19-orbit-only.md` PR 6 — status line, "Not yet verified" and "Next action" still say tester round 10 and the reviewer are pending — update the same way.
+
+Suggestion (not blocking): `components/orbit-chat.tsx` `send(asked)` — tapping a Related question while a one-message search is accepted for typed text sends the Related question with `web: true` (the chip says "this message"). Low risk (the chip is visible and a Related question follows a web answer), but `searchForSend` could ignore `searchOnce` when `asked` is set.
+
+**HUMAN REVIEW REQUIRED:** `lib/chat/turn.ts` (paid Tavily search and AI answers for Orbit, Orbit budget checks, Continue system note, `orbit && run` refusal and the dead-code removal, #161 folder check, reserve-before-delete for the four live chats), `lib/orbit/tool-budget.ts` (ledger reads, $0.15/8-call checks), `app/api/orbit/route.ts` (only `web: true` or Continue reaches the paid tool path; `run` refused; model choice and lease), `lib/chat/summary.ts` and `lib/chat/retrieval.ts` (reservation metadata), `components/orbit-chat.tsx` (what sends `web: true`). This PASS doesn't replace that review or the second-model review.
