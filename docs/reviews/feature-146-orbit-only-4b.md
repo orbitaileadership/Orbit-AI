@@ -170,3 +170,42 @@ Suggestion (not blocking): `docs/handoffs/2026-12-19-orbit-only.md` PR 4b entry 
 - Record for #145: unchanged controls under 44 px, accented plugin search, duplicate SKILL.md upload, and `DELETE /api/memories/<other student's id>` returning 200. Agreed. The last one is **not** an isolation problem: `app/api/memories/[id]/route.ts` deletes through the signed-in student's RLS-scoped client, so another student's row matches nothing, and the tester confirmed A's memory was still there. Returning 200 for both "missing" and "not yours" also reveals nothing about other students' ids. It is a wording and idempotency choice only.
 
 **Human review:** none required for this round's diff.
+
+### Round 2 — 2026-12-21 — `351e5dc` — CHANGES_REQUESTED
+
+Compared against the merge base `7b8b689` (the round 1 fixes `1e6a5b1` and the merge `2eb7d70` of origin/main with PR 4a). origin/main has since moved to `d2607f7` (PR 3, #157); the updater merges it next round.
+
+**Checks re-run by the reviewer** (`safe-env.sh`, `LIVE_MODELS=off`, at `351e5dc`):
+- `npm run lint`: exit 0.
+- `npm run typecheck`: exit 0.
+- `npm test`: 170 files passed; 1,716 passed, 5 expected failures. `it.fails` count is 5 on this branch, on the merge base and on origin/main, so item 5's "stays 8" now reads "same as main" (other PRs fixed three).
+- `npm run build`: exit 0.
+
+**Scope:** `git diff --stat 7b8b689...HEAD` lists 18 files, all under "In scope" (round 1's 16 plus `components/account-menu.tsx` and the new `components/settings-dialog.test.tsx`). `account-menu.tsx` changes only a ref, a `data-account-menu` marker and focusing its own button before `onSettings()`; Sign out wiring untouched. No PR 3, PR 4a or #145 file, no harness, screenshot, script, log, config or dependency. Met.
+
+**Needs a human: not touched.** The Billing change is copy only ("Every paid plan includes…", "Student yearly: …"); values still come from `ECONOMICS`, "Coming soon" stays disabled. No `lib/auth`, `proxy.ts`, `app/login`, `app/signup`, `lib/billing`, `config/economics.ts`, `supabase/migrations` or paid call in the diff. Still a safe change.
+
+**Round 1 problems**
+1. Met. Tab is "Folders" with "Folder instructions" and points to Folders > New folder; search still finds it by "course"; test and tester confirm. Item 14 met as amended.
+2. Met. Visible Billing text is true with the section closed (test and tester).
+3. **Partly met.** Plugin sheets opened from a row, Soon, ✓, Connections and the skill tile return focus; desktop Settings returns to "Account and settings". Two cases left: problems 1 and 2 below.
+4. Met. Hint uses `text-ink-muted`; tester measured 5.27:1 or higher on focused and resting backgrounds in every theme.
+5. Met. Both summaries show an `aria-hidden` chevron that turns when open, 44 px tall, Enter, Space and tap work.
+6. Met. All 10 strip items scroll fully into view at 375 px; desktop list unaffected.
+
+**Checklist:** items 1-15, 17-19 and 21-27 met as in round 1, with the round 1 problems above fixed (tester round 2 table; checks above). Item 16 and item 20 (focus returned on close) **not met** for the two cases below. Tester round 2 found no other open bug.
+
+**Safeguards:** unchanged from round 1; the round 2 diff adds no server, logging, config, billing or model-call code. Met.
+
+**Problems (most serious first; both real defects)**
+1. `components/settings-dialog.tsx:68-73` (`settingsFocusTarget`) — on the phone, closing Settings opened from the sidebar's account menu or its "Usage & limits" shortcut focuses a button in the slid-away sidebar (x = −276), so focus is invisible and Shift+Tab goes back to it (tester R2-2). The check uses `getClientRects().length`, which is true for an off-screen element, and the opener is returned when merely connected. — Done: the opener and the fallback are used only if their box is actually inside the viewport (for example `getBoundingClientRect()` intersects `0..innerWidth` × `0..innerHeight`); otherwise focus goes to a visible "Open menu" button (`button[aria-label="Open menu"]`, already in `app/chat/chat-app.tsx`), then any visible `[data-account-menu]`. No change to `app/chat/chat-app.tsx` (it is PR 3's file and now on main). A unit test with plain objects covers the off-screen opener and off-screen account button cases; tester confirms at 375 (Escape and ✕, from both the account menu and Usage & limits, light and dark) that the focused element is on screen with a visible ring, and that 1280 still lands on "Account and settings".
+2. `components/plugins-page.tsx:145` (Add > "Create skill") with `rememberFocus` at `:397-401` — the menu item has unmounted when the sheet records focus, so closing by ✕, Escape or outside tap leaves focus on `BODY` (tester R2-1). — Done: a sheet opened from the Add menu returns focus to the Add button in all three ways of closing (for example focus `addButton` before `setSkillOpen("new")`, as `account-menu.tsx` now does for Settings). The "+ Create a skill" tile and other sheets keep returning to their own opener; busy lock unchanged. Tester re-measures at both sizes. Upload skill opens the file picker, not a sheet; leave it as is.
+
+**Feature session decisions (reviewer agrees)**
+- Fix R2-1 and R2-2 in 4b: agreed; they are problems 2 and 1.
+- Leave the closed phone sidebar in the Tab order: agreed. It predates 4b, needs `app/chat/chat-app.tsx`, and is already recorded for #145 (PR 3's R4-1).
+- Account menu items at 40 px: not changed by this PR; leave for #145 with the other under-44 px controls.
+
+Suggestion (not blocking): after merging origin/main (`d2607f7`), confirm `button[aria-label="Open menu"]` still exists in PR 3's chat-app before relying on it, and that the merge doesn't touch PR 3's files.
+
+**Human review:** none required for this round's diff.
