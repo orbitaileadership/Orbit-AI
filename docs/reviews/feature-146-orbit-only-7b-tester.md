@@ -211,3 +211,45 @@ Setup: dev server from this worktree on port 3046 with local Supabase, `LIVE_MOD
 ### Tests added (round 3)
 
 - `app/api/orbit/course-only-route.test.ts`: added the "tester round 3: a second follow-up in a row about the same scanned course file" block. It fails today (bug 6).
+
+## Round 4 (HEAD 197ec6e)
+
+No bugs found.
+
+Setup as in round 3: local Supabase, `LIVE_MODELS` off (demo replies, no paid calls), dev server on port 3046, student7b1 and student7b2@example.test, SCAN 1010 with `scanned-notes.pdf`. Checked with Playwright and Chrome at 375×812 (touch) and 1280×800, light and dark. Scripts and screenshots were kept outside the repo in the session scratchpad (`pr7b-r4/`).
+
+### Round 3 bug 6 re-checked: passed
+
+- **Named question with three follow-ups:** "What does page 2 of scanned-notes.pdf say?", then "and page 1?", "and page 2 again?" and "and why?". All four go to Claude Sonnet 5.5 with sources p. 2, p. 1, p. 2 and p. 2. No reply shows "wasn't read" or "Ask about fewer pages". The saved rows are all `anthropic-default`. Reopening the chat from the sidebar shows the same four answers and sources. Checked on desktop (light) and phone (dark).
+- **Unnamed question then a follow-up:** "Explain osmosis", then "and page 2 again?". Both go to Grok 4.7 with "A scanned course file wasn't read for this question. Ask about it by name to read it." Reopening shows the same. Checked on desktop (dark).
+- **A question that isn't a follow-up breaks the chain:** the named question, then "Explain osmosis", then "and page 2 again?". The first goes to Claude (p. 2) and the other two go to Grok. Checked on desktop (light).
+
+### Chain longer than 3 follow-ups: works as expected
+
+On phone (light), the named question was followed by "and page 1?", "and page 2 again?", "and why?", "and page 1 once more?" and "and page 2?".
+- The first three follow-ups go to Claude with the right page cited.
+- The 4th and 5th follow-ups go to Grok 4.7 with the "wasn't read ... Ask about it by name to read it." notice. By then the named question is more than 3 questions back.
+- The notice tells the student what to do, and nothing is claimed that wasn't read. This is the intended limit, not a bug. A student in a long back-and-forth has to say the file name again.
+
+### Regression pass: all passed
+
+- **Text course `[S#]`:** in ASTR 1777, "When is problem set 2 due?" goes to Grok with `[1] syllabus-astr1777.pdf, p. 1`. Checked on phone (dark) and desktop (light).
+- **Plain Orbit question:** from the home page, sent with `courseOnly: false`, gets a normal Orbit answer at both sizes.
+- **Another student:** student7b2 sent POST `/api/orbit` with A's chat ID, both as a follow-up and as a named question. Both return 404 `not_found`. B sending to A's course ID returns 404 `course_unavailable`. GET of A's chat returns 404, and opening `/?c=<A's chat>` shows none of A's content. Before and after these checks, A's chat stayed at 8 messages and B's conversation count didn't change.
+- **Signed out:** POST `/api/orbit` and GET of the chat both return 401 `not_signed_in`, and nothing is saved.
+- **Layout:** there is no sideways scroll at 375 or 1280 on any screen checked.
+
+### Four-AI chat with an attached PDF: passed
+
+In ChatGPT (non-Orbit), I attached `lecture3-frost-moons.pdf` through Tools → Add files. Then I sent "What does lecture3-frost-moons.pdf say about the moons?", "and the second moon?" and "and why does that happen?".
+- All three get normal complete GPT demo replies.
+- Each reply reports matching passages from `lecture3-frost-moons.pdf, p. 1`.
+- There are no alerts and no sideways scroll. Checked on desktop (light) and phone (dark).
+
+### Not checked (round 4)
+
+- Real answers and real cost need live models, which #146 doesn't allow.
+
+### Tests added (round 4)
+
+None. The round 3 test in `app/api/orbit/course-only-route.test.ts` now passes. `lib/chat/material-follow-up.test.ts` already covers the lookback limit and a chain broken by a non-follow-up. Both files pass (45 tests).
