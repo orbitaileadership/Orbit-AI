@@ -376,7 +376,7 @@ const STOP = new Set(["the", "and", "for", "what", "this", "that", "with", "from
 export async function loadImages(supabase: SupabaseClient, attachmentIdsByMessage: { messageIndex: number; ids: string[] }[]) {
   const wanted = attachmentIdsByMessage.flatMap((m) => m.ids.map((id) => ({ messageIndex: m.messageIndex, id }))).reverse();
   const out = new Map<number, TurnImage[]>();
-  if (!wanted.length) return { images: out, leftOut: [] as string[] };
+  if (!wanted.length) return { images: out, leftOut: [] as string[], sent: 0 };
   const { data } = await supabase.from("files").select("id, name, storage_path, mime, kind").in("id", wanted.map((w) => w.id)).eq("kind", "image");
   const rows = new Map(((data ?? []) as Pick<FileRow, "id" | "name" | "storage_path" | "mime">[]).map((r) => [r.id, r]));
   const sent = new Set<string>(), missed: string[] = [];
@@ -394,14 +394,18 @@ export async function loadImages(supabase: SupabaseClient, attachmentIdsByMessag
   }
   // Oldest first; an image also sent from a newer message isn't left out.
   const leftOut = [...new Set(missed.filter((id) => !sent.has(id)))].reverse().map((id) => rows.get(id)!.name || "image");
-  return { images: out, leftOut };
+  return { images: out, leftOut, sent: count };
 }
 
-/** The note for the AI when some of the chat's images weren't sent with this question (empty: no note). */
-export function imagesLeftOutNote(leftOut: readonly string[]) {
+/**
+ * The note for the AI when some of the chat's images weren't sent with this question (empty: no note). `sent` is how
+ * many were sent: "newest N" only when the limit was the cause; fewer means the others failed to download.
+ */
+export function imagesLeftOutNote(leftOut: readonly string[], sent: number) {
   if (!leftOut.length) return "";
-  const names = leftOut.slice(0, 15).join(", ") + (leftOut.length > 15 ? "…" : "");
-  return `Only the newest ${MAX_IMAGES} images in this chat were sent with this question. ${leftOut.length === 1 ? "This image was" : `These ${leftOut.length} images were`} not sent, so you can't see ${leftOut.length === 1 ? "it" : "them"}: ${names}. Don't describe ${leftOut.length === 1 ? "it" : "them"} or say you read all of the student's images; if the student asks about ${leftOut.length === 1 ? "it" : "them"}, ask them to attach ${leftOut.length === 1 ? "it" : "them"} again.`;
+  const names = leftOut.slice(0, 15).map((n) => n.slice(0, 100)).join(", ") + (leftOut.length > 15 ? "…" : "");
+  const opening = sent >= MAX_IMAGES ? `Only the newest ${MAX_IMAGES} images in this chat were sent with this question.` : "Some images in this chat were not sent with this question.";
+  return `${opening} ${leftOut.length === 1 ? "This image was" : `These ${leftOut.length} images were`} not sent, so you can't see ${leftOut.length === 1 ? "it" : "them"}: ${names}. Don't describe ${leftOut.length === 1 ? "it" : "them"} or say you read all of the student's images; if the student asks about ${leftOut.length === 1 ? "it" : "them"}, ask them to attach ${leftOut.length === 1 ? "it" : "them"} again.`;
 }
 
 /** Which [S#] markers the answer actually cites — only those are shown as references. */

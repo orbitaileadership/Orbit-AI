@@ -51,6 +51,8 @@ export const FILES_TOO_BIG_TEXT = "This is too much to read in one question. Ask
 export const NO_FILE_AI_TEXT = "No AI can read all of this right now. Remove it or try again later.";
 export const NO_PAGE_AI_TEXT = "No AI can read all of this right now: scanned pages. Remove it or try again later.";
 export const DROP_TEXT = "Drop files to add them";
+/** Pure: the text over the chat while files are dragged. Create image mode refuses files, so it says so (#146 PR 7a). */
+export const dropOverlayText = (i: { imageMode: boolean }) => i.imageMode ? IMAGE_TEXT.noFiles : DROP_TEXT;
 export const QUIZ_FILE_TEXT = "In a quiz chat, your files go to the AIs that answer.";
 type AIName = { label: string; company: string };
 /** Pure: the privacy line by the files. Names the one AI the server would use now (GET ?tools=files, same choice as sending). */
@@ -773,7 +775,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
   const chooseImage=(on:boolean)=>{setImageMode(on);if(on)setSearchOnce(null);messageBox.current?.focus();};
   const composer=(
     <form onSubmit={e=>{e.preventDefault();const by=(e.nativeEvent as SubmitEvent).submitter;if(acceptSubmit({stopping:stopping.current,submitter:by?(by.hasAttribute("data-orbit-send")?"send":"other"):null}))void send();}} className="relative w-full">
-      {dragging&&<div aria-hidden className="pointer-events-none absolute inset-0 z-10 grid place-items-center rounded-[28px] border-2 border-dashed border-brand bg-surface-100/90 text-[16px] font-medium text-ink">{DROP_TEXT}</div>}
+      {dragging&&<div aria-hidden className="pointer-events-none absolute inset-0 z-10 grid place-items-center rounded-[28px] border-2 border-dashed border-brand bg-surface-100/90 text-[16px] font-medium text-ink">{dropOverlayText({imageMode})}</div>}
       {error&&<p ref={errorLine} role="alert" className="mx-auto mb-2 max-w-3xl rounded-xl border border-line-strong bg-surface-100 px-4 py-3 text-sm">{error}{usageLink&&onUsage&&<>{" "}<button type="button" onClick={onUsage} className="inline-flex min-h-11 items-center px-1 font-medium text-brand underline underline-offset-4">Open Usage</button></>}</p>}
       {lowForSearch&&searchModel&&<p role="status" className="mx-auto mb-2 max-w-3xl rounded-xl border border-line bg-surface-200 px-4 py-2.5 text-sm">
         {remainingNow<perSearchAnswer?`Not enough allowance left for an answer with ${searchModel.label}.`:`Running low: ${answersText(answersLeft(remainingNow,searchModel,usage?.typical))} with ${searchModel.label}. A search answer can use more.`}

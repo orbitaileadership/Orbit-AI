@@ -518,9 +518,9 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
 
   // ---- images on the kept turns go to the vision model
   const keptRows = rows.slice(rows.length - ctx.turns.length);
-  const { images, leftOut: imagesLeftOut } = await loadImages(supabase, keptRows.map((r, i) => ({ messageIndex: i, ids: r.attachment_ids ?? [] })).filter((m) => m.ids.length));
-  // Images beyond the newest MAX_IMAGES aren't sent: the AI is told which, so it never claims to have seen them.
-  if (imagesLeftOut.length) promptBase.notes.push(imagesLeftOutNote(imagesLeftOut));
+  const { images, leftOut: imagesLeftOut, sent: imagesSent } = await loadImages(supabase, keptRows.map((r, i) => ({ messageIndex: i, ids: r.attachment_ids ?? [] })).filter((m) => m.ids.length));
+  // Images beyond the newest MAX_IMAGES (or not downloadable) aren't sent: the AI is told which, so it never claims to have seen them.
+  if (imagesLeftOut.length) promptBase.notes.push(imagesLeftOutNote(imagesLeftOut, imagesSent));
   // PDF pages to read visually and matching course images go with the question (the newest student message).
   const questionAt = ctx.turns.map((t) => t.role).lastIndexOf("user");
   const turns: ChatTurn[] = [

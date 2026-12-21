@@ -10,7 +10,7 @@ import {
   canSend, dragHasFiles, ERRORS_FOR_TEST, FILE_LIMIT_TEXT, FILES_TOO_BIG_TEXT, FilesPrivacyNote, filesPrivacyText, MEMORY_FILE_TEXT, NO_FILE_AI_TEXT, NO_PAGE_AI_TEXT,
   OrbitChat, orbitRequestBody, pageRanges, pagesReadText, pasteAction, readersText, TOO_LONG_TEXT, TOOL_NOTICE_TEXT, TOOL_TEXT, toolErrorText, DISCLOSURE,
   blockFileDrop, fileDropHandlers, filesPreviewQuery, lostFileSendAction, MAYBE_SAVED_TEXT, newChatTitle, QUIZ_FILE_TEXT, SAVED_CHAT_OPENED_TEXT,
-  acceptSubmit, chipsToRestore, ComposerAction,
+  acceptSubmit, chipsToRestore, ComposerAction, DROP_TEXT, dropOverlayText,
 } from "./orbit-chat";
 
 const grok = { label: "Grok 4.7", company: "xAI" }, claude = { label: "Claude Sonnet 5.5", company: "Anthropic" };
@@ -182,6 +182,10 @@ describe("review round 1", () => {
     const busy = fileDropHandlers({ enabled: () => false, setDragging: vi.fn(), attach });
     const busyOver = { dataTransfer: { types: ["Files"], files: [] as File[] }, preventDefault: vi.fn() };
     busy.onDragOver(busyOver); expect(busyOver.preventDefault).toHaveBeenCalled();
+  });
+  it("S10: in Create image mode the drag overlay says files can't be added, not 'Drop files to add them'", () => {
+    expect(dropOverlayText({ imageMode: false })).toBe(DROP_TEXT);
+    expect(dropOverlayText({ imageMode: true })).toBe("Turn off Create image to add files");
   });
   it("defect 4: a file dropped elsewhere on the screen is preventDefault'ed so the browser never opens it", () => {
     const fileDrop = { dataTransfer: { types: ["Files"], files: [] as File[] }, preventDefault: vi.fn() };
