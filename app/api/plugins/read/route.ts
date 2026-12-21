@@ -10,7 +10,12 @@ const MAX_CHARS = 60_000;
 export async function POST(request: Request) {
   const auth = await requireAppUser();
   if ("error" in auth) return auth.error;
-  const name = decodeURIComponent(request.headers.get("x-file-name") ?? "file").slice(0, 200);
+  let name: string;
+  try {
+    name = decodeURIComponent(request.headers.get("x-file-name") ?? "file").slice(0, 200);
+  } catch {
+    return json({ error: "bad_name" }, 400); // not percent-encoded (the app always encodes it)
+  }
   const len = Number(request.headers.get("content-length") ?? 0);
   if (len > MAX_BYTES) return json({ error: "too_large" }, 413);
   const bytes = new Uint8Array(await request.arrayBuffer());

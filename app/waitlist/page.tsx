@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { getUserAccess } from "@/lib/auth/session";
 import { AuthShell, linkButtonClass } from "@/components/auth-ui";
+import { SignOutForm } from "@/components/sign-out-form";
 import { signOut } from "../login/actions";
 
 export const metadata = { title: "You're on the waitlist · Orbit AI" };
@@ -34,9 +35,7 @@ export default async function WaitlistPage() {
         </p>
         <p className="mt-6 text-xs text-ink-subtle">Joined {joined}</p>
       </div>
-      <form action={signOut} className="mt-4 text-center">
-        <button className={linkButtonClass}>Sign out</button>
-      </form>
+      <SignOutForm action={signOut} className="mt-4 text-center" buttonClassName={linkButtonClass} />
     </AuthShell>
   );
 }

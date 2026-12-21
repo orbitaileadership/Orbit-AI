@@ -68,6 +68,24 @@ export async function msSignOut() {
   for (const a of app.getAllAccounts()) await app.clearCache({ account: a }).catch(() => {});
 }
 
+/** Orbit sign-out (or another student's data found in this browser): forget every Microsoft sign-in here, including in
+ *  memory. MSAL keeps everything under "msal." keys (encrypted with the key in its session cookie), so those are removed
+ *  even when MSAL was never loaded on this page; a loaded client is dropped and its cache cleared too. */
+export async function forgetMicrosoft() {
+  const loaded = msal;
+  msal = null;
+  for (const store of [globalThis.localStorage, globalThis.sessionStorage]) {
+    try {
+      const keys = Array.from({ length: store.length }, (_, i) => store.key(i) ?? "");
+      for (const k of keys) if (k.startsWith("msal.")) store.removeItem(k);
+    } catch {}
+  }
+  try {
+    document.cookie = "msal.cache.encryption=; Max-Age=0; path=/";
+  } catch {}
+  if (loaded) await loaded.then((app) => app.clearCache()).catch(() => {});
+}
+
 const token = () => msToken();
 
 async function graph<T>(path: string): Promise<T> {
