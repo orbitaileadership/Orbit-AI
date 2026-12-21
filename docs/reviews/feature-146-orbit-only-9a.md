@@ -1,3 +1,5 @@
+> **Split (feature session, issue #146 comment "PR 9 plan"):** this branch is **9a**, Create image (section A) plus the shared sections D–G as they apply to images. Sections B and C (dictation, read aloud, voice conversation) moved to **9b** (`feature/146-orbit-only-9b`, `docs/reviews/feature-146-orbit-only-9b.md`).
+
 # Review: feature/146-orbit-only-9 (#146 PR 9)
 
 ## Goal
