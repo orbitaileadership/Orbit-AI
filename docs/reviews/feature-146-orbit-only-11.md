@@ -207,3 +207,93 @@ The PR ends with the `needs-human` label and no auto-merge (AGENTS.md, Agent loo
 ## Rounds
 
 <!-- Reviewer appends one entry per round: date, commit SHA, verdict, problems, checks run. -->
+
+### Round 1 — December 21, 2026, commit `d6d61a0` (build `166d6bb`), compared with merge base `99deaa8`
+
+**Verdict: CHANGES_REQUESTED** (and HUMAN REVIEW REQUIRED at the end, as for every round of this PR)
+
+**Checks run by the reviewer** (all through `safe-env.sh`, live models off, at `d6d61a0`):
+- `npm run lint`: passed (exit 0)
+- `npm run typecheck`: passed (exit 0)
+- `npm test`: 170 files passed; 1,685 tests passed, 8 expected failures (#145 audit, count unchanged)
+- `npm run build`: passed (exit 0)
+- Form contract against `main`: the three new contract test files were copied into a scratch checkout of `99deaa8`
+  (outside the repo, removed afterwards) and run there. Every contract case passed on `main` (login 3/3, reset 2/2,
+  sign-up form details and verify steps, listed-school hint, checked tile, signed-in redirect). The only 4 failures on
+  `main` are the intended changes: the 16px/`line-clamp` assertion, the two Other school hints and the
+  `schoolEmailsOnly` prop. So actions, field names, types, `required`, `minLength`, `maxLength`, `autoComplete`,
+  `inputMode`, hidden values, `intent` values and `formNoValidate` are identical to `main`. The diff confirms this:
+  `signup-form.tsx`, `reset-form.tsx`, the `Field`/`FormAlert` components and all `page.tsx` redirects are untouched;
+  `login-form.tsx` changes only the class of the "Forgot password?" link and its wrapper margin.
+
+**Scope.** `git diff --stat 99deaa8...HEAD`: 15 files, all in scope (5 app/component files, `app/design-tokens.test.ts`,
+5 new `*.test.tsx`, the handoff, review, tester report and PR description). No action, `lib/auth`, `config/`,
+`proxy.ts`, `app/auth`, `app/api`, `lib/supabase`, `supabase/`, `package*.json` file. No screenshots, scripts, logs,
+harnesses or configs. No raw hex, `rgb(`, `bg-[`, `text-[#` or `border-[` added. Size fits the task.
+
+**Checklist**
+- 1 met (path list above). 2 met (contract tests, run on both branches). 3 met (no auth test edited; suite passes).
+- 4 met: page sources unchanged except `app/signup/page.tsx` passing a prop; `app/waitlist/page.test.tsx` and
+  `registration-form.test.tsx` pin the redirects; tester checked each one.
+- 5 met for login, sign-out, reset and both sign-up paths; the sign-up code step is not verifiable locally
+  (`enable_confirmations = false`), but `signup-form.tsx` is unchanged and its verify markup is pinned by test.
+- 6, 7, 8 met: hint tests for both modes, page test with `vi.stubEnv`, `schoolEmailsOnly()` read in the server page,
+  `eligibility.ts` not edited; tester saw both modes and the server refusals.
+- 9, 10, 11, 12 met: old strings gone (tests), non-affiliation lines present for providers and schools, no price,
+  plan or "unlimited" claims. "We're opening access school by school" kept (early access still per account).
+- 13 met (`LATER` removed, token test passes; `text-xs`/`text-sm` are 16px in `app/globals.css` line 154–159;
+  tester sweep). 14 met (grep). 15 met (tester sweep, every theme; no new token pairs).
+- 16, 17 met (tests, tester). 18 met (tester keyboard pass); the unverified-login `autoFocus` quirk is the same on
+  `main` (see decisions).
+- 19 **not met for overlap**: no sideways scroll and all targets 44px, but at 1280×800 the backdrop's logo badges sit
+  on the wordmark, side-panel heading, school list, "Get started" and "Sign out" (tester issue 2). See problem 1.
+- 20 not applicable (no orbit graphic added; the existing `OrbitBackdrop` is problem 1). 21 met: `primaryButtonClass`
+  unchanged; `components/landing-page.test.tsx` and `app/page.test.tsx` pass.
+- 22, 23, 24 met (tester), except the sign-up code step (see 5). 25 met as "same as `main`" (tester issue 3).
+- 26 met: waitlist reads only `getUserAccess()`'s own user; no new data read anywhere.
+- 27 met (above). 28 met.
+
+**Safeguards.** Secrets: only the `schoolEmailsOnly()` boolean reaches the client — met. Logging: none added — met.
+Eligibility, early access, RLS: server code untouched — met. Reserve/reconcile, model substitution: not applicable,
+no model calls. Truthful claims: met. Payments: untouched — met. Config: school names and domains still from
+`config/institutions.ts` — met. Design tokens: met. Live model calls: none.
+
+**Feature session decisions — reviewer agrees with all three.**
+- Tester issue 1 (two tiles per row; "Other school" starts at 761px on an 812px phone): agree to keep two columns,
+  since full names without cutting are worth more than one tile fitting on the first screen, and part of the tile is
+  still visible. Must be written in the PR description and handoff for Noah (problem 3).
+- Tester issue 2 (badges over text on desktop): agree to fix here; it is the auth look and checklist item 19 is not
+  fully met without it (problem 1).
+- Tester issue 3 (offline submit loses the email) and the unverified-login `autoFocus` quirk: agree to leave for
+  #145; both are identical on `main` and fixing them changes submission or action behaviour, which is out of scope.
+
+**Problems (most serious first)**
+
+Defects:
+1. `components/auth-ui.tsx:46-56` (`AuthShell`) — at 1280×800 the `OrbitBackdrop` logo badges (`components/brand.tsx`
+   line 51–75) are drawn under the wordmark, the side-panel heading, the school list, "Get started" on `/login` and
+   "Sign out" on `/waitlist`, which makes them hard to read. Note: `brand.tsx` line 76 already paints the children
+   above the SVG, so changing stacking order alone does not help; the badges must move, shrink, fade or be left out
+   behind text on auth pages. — Done: at 1280×800 and 375×812, light and dark, no auth-page text or link box
+   (`/login` both steps, `/signup` both modes, `/reset` both steps, `/waitlist`) intersects a badge's bounding box,
+   measured by the tester; all text still 4.5:1. The home page's `OrbitBackdrop` renders exactly as before: if
+   `brand.tsx` gets an option, it is optional with today's output as the default and `components/landing-page.test.tsx`
+   passes unchanged. A render test pins the auth-page choice (for example the option passed by `AuthShell`).
+2. Branch is behind `origin/main` (`d2607f7`, #146 PR 3 merged). `docs/handoffs/2026-12-19-orbit-only.md` changed on
+   both sides. — Done: `origin/main` merged, conflict resolved keeping both sides' entries, lint, typecheck, test and
+   build re-run after the merge and their results reported.
+3. `docs/handoffs/2026-12-19-orbit-only.md` (PR 11 section, "Tester and reviewer: pending", "Not yet verified: phone
+   and desktop in a browser…") and `docs/reviews/feature-146-orbit-only-11-pr.md` ("How it was tested", "Reviewer:
+   Pending") are stale. — Done: both record the tester results, the three decisions above (issue 1 written as a
+   trade-off for Noah to overrule; issue 3 and the `autoFocus` quirk handed to #145), the backdrop fix, and the PR
+   description says the PR gets the `needs-human` label with no auto-merge.
+
+Suggestion (not blocking):
+- `docs/reviews/feature-146-orbit-only-11-tester.md` ("Home `/`" row) says the home page no longer imports
+  `components/auth-ui.tsx`; it still does (`components/landing-page.tsx:6`, `components/pricing.tsx:6` import the
+  unchanged `primaryButtonClass`). Correct it in the next tester report.
+
+**HUMAN REVIEW REQUIRED:** `app/login/login-form.tsx`, `app/signup/page.tsx`, `app/signup/registration-form.tsx`,
+`app/waitlist/page.tsx`, `components/auth-ui.tsx` (login, sign-up and waitlist pages; the sign-up hint reads
+`schoolEmailsOnly()` from `lib/auth/eligibility.ts`, which is not edited). A reviewer PASS will not replace Noah's or
+Jake's approval; the PR ends with `needs-human` and no auto-merge.
