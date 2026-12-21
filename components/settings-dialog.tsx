@@ -95,6 +95,8 @@ export function SettingsDialog({ open, tab: initialTab, onClose, email, appName,
   const [loading, setLoading] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [newMemory, setNewMemory] = useState("");
+  const [adding, setAdding] = useState(false);
+  const addingRef = useRef(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const [look, setLook] = useState<Appearance>(DEFAULT_APPEARANCE);
   const [usage, setUsage] = useState<UsageData | null | "error">(null);
@@ -157,36 +159,48 @@ export function SettingsDialog({ open, tab: initialTab, onClose, email, appName,
     return () => { cancelled = true; window.clearInterval(timer); document.removeEventListener('visibilitychange', onVisible); };
   }, [open, tab, usageRefresh]);
 
-  async function save(next: Profile, note = "Saved.") {
+  // `only` saves one setting (the Memory toggle) without replacing Profile edits the student hasn't saved yet.
+  async function save(next: Profile, note = "Saved.", only?: keyof Profile) {
     if (!profileLoaded || loading || !ready) return;
     setStatus("Saving…");
     const res = await fetch("/api/profile", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(next) }).catch(() => null);
     if (!res?.ok) return setStatus("Couldn't save. Try again.");
     const out = (await res.json()) as { profile: Profile };
-    setProfile(out.profile);
+    setProfile(only ? (draft) => ({ ...draft, [only]: out.profile[only] }) : out.profile);
     setSaved(out.profile);
     setStatus(note);
   }
 
   async function addMemory() {
     const content = newMemory.trim();
-    if (!content) return;
-    const res = await fetch("/api/memories", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ content }) }).catch(() => null);
-    if (!res?.ok) {
-      const err = (await res?.json().catch(() => ({}))) as { error?: string } | undefined;
-      return setStatus(err?.error === "too_many" ? `You can keep up to ${LIMITS.memories} memories. Delete some first.` : "Couldn't save that memory.");
+    // A ref, not only state: two clicks (or Enter twice) in the same frame must not both send.
+    if (!content || addingRef.current) return;
+    addingRef.current = true;
+    setAdding(true);
+    try {
+      const res = await fetch("/api/memories", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ content }) }).catch(() => null);
+      if (!res?.ok) {
+        const err = (await res?.json().catch(() => ({}))) as { error?: string } | undefined;
+        return setStatus(err?.error === "too_many" ? `You can keep up to ${LIMITS.memories} memories. Delete some first.` : "Couldn't save that memory.");
+      }
+      const out = (await res.json().catch(() => null)) as { memory?: Memory } | null;
+      if (!out?.memory) return setStatus("Couldn't save that memory.");
+      const { memory } = out;
+      setMemories((m) => [memory, ...m]);
+      setNewMemory("");
+      setStatus(null);
+    } finally {
+      addingRef.current = false;
+      setAdding(false);
     }
-    const { memory } = (await res.json()) as { memory: Memory };
-    setMemories((m) => [memory, ...m]);
-    setNewMemory("");
-    setStatus(null);
   }
 
   async function forget(id: string) {
     const before = memories;
     setMemories((m) => m.filter((x) => x.id !== id));
     const res = await fetch(`/api/memories/${id}`, { method: "DELETE" }).catch(() => null);
-    if (!res?.ok) {
+    // 404: already deleted (for example in another tab), so the row stays removed.
+    if (!res?.ok && res?.status !== 404) {
       setMemories(before);
       setStatus("Couldn't delete that memory.");
     }
@@ -444,7 +458,7 @@ export function SettingsDialog({ open, tab: initialTab, onClose, email, appName,
                 {heading("Memory", "Short notes the AI keeps between chats, like your courses or how you like things explained. You can see and delete every one.")}
                 <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-2xl border border-line p-3.5">
                   <input type="checkbox" checked={profile.memory_enabled} disabled={loading || !ready}
-                    onChange={(e) => save({ ...saved, memory_enabled: e.target.checked }, e.target.checked ? "Memory is on." : "Memory is off.")}
+                    onChange={(e) => save({ ...saved, memory_enabled: e.target.checked }, e.target.checked ? "Memory is on." : "Memory is off.", "memory_enabled")}
                     className="mt-0.5 h-4 w-4 accent-[var(--brand)]" />
                   <span>
                     <span className="block text-sm font-medium">Use memory</span>
@@ -459,7 +473,7 @@ export function SettingsDialog({ open, tab: initialTab, onClose, email, appName,
                 <form className="mt-4 flex gap-2" onSubmit={(e) => { e.preventDefault(); addMemory(); }}>
                   <input value={newMemory} onChange={(e) => setNewMemory(e.target.value)} maxLength={LIMITS.memory} placeholder="Add a memory, e.g. I'm in Engineering 1st year" aria-label="New memory"
                     className="min-w-0 flex-1 rounded-xl border border-line-strong bg-surface-000 px-3.5 py-2 text-sm outline-none focus:border-brand" />
-                  <button type="submit" disabled={!newMemory.trim() || !ready} className={secondary}>Add</button>
+                  <button type="submit" disabled={!newMemory.trim() || !ready || adding} aria-busy={adding} className={secondary}>{adding ? "Adding…" : "Add"}</button>
                 </form>
                 {status && <p role="status" className="mt-2 text-sm text-ink-muted">{status}</p>}
 
