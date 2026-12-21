@@ -154,6 +154,7 @@ Before merge, Noah checks in production (plan section 13): in a course, a questi
 | 2026-12-21 | (round 0, base `25fa649`) | Checklist written | None yet. #143 open, so plain-path `[S#]` and `lib/orbit/direct-context.ts` stay out. Decisions D1–D8 open for the feature session | None (no code yet) |
 | 2026-12-21 | `e3fd904` (build `8415353`, tester `e3fd904`) | CHANGES_REQUESTED | 2 major (scanned course file chosen for but never sent; chat that left its course can't send), 1 major-adjacent (partial-reading notices never shown on course-only turns without attachments), 2 minor (stale AI on course line; quiz chat chip). Details in Round 1 below | lint pass, typecheck pass, test FAIL (2 failing of 2,436: the tester's two cases), build pass |
 | 2026-12-21 | `6c8a512` (fixes `21b3596`, tester `29f5e56`, fixes `6c8a512`) | PASS, conditional (concurrent tester retest of bug 5; item 21 before the PR is marked ready). HUMAN REVIEW REQUIRED stands | None blocking. All 5 round 1 items met; the scan-AI addition accepted; bug 5 fixed in code. Suggestions and two stale handoff lines in Round 2 below | lint pass, typecheck pass, test pass (209 files, 2,452 tests), build pass |
+| 2026-12-21 | `197ec6e` (tester `adb5107`, fixes `197ec6e`) | PASS, conditional (concurrent browser retest of bug 6 and second-model re-check of `197ec6e`). HUMAN REVIEW REQUIRED stands | None blocking. Bug 6 fixed in code and by the tester's unedited test; both round 2 suggestions done; items 20 and 21 recorded. Two suggestions in Round 3 below | lint pass, typecheck pass, test pass (209 files, 2,458 tests), build pass |
 
 ### Round 1 — December 21, 2026, commit `e3fd904`
 
@@ -348,3 +349,67 @@ This PASS does not replace human review. This PR is `needs-human`:
 - `lib/chat/material.ts` (shared material code used by the four chats; follow-up rule exported, behaviour unchanged) — **HUMAN REVIEW REQUIRED**
 - `lib/chat/context.ts` (shared prompt, also used by the four chats) — **HUMAN REVIEW REQUIRED**
 - Plus the second-model review of the paid-call routing (item 21) before the PR is marked ready.
+
+### Round 3 — December 21, 2026, commit `197ec6e`
+
+**Verdict: PASS, conditional** on (a) the concurrent student retest at `197ec6e` confirming bug 6 is fixed in the browser with no new open bug, and (b) the concurrent second-model re-check of `197ec6e` finding no defect. **HUMAN REVIEW REQUIRED stands** (end of this round); this PR ends with `needs-human`, never auto-merge.
+
+Inputs: `git log origin/main..HEAD` (`b3cfc5e` review round 2, `adb5107` tester round 3, `197ec6e` fix round 3); `git show 197ec6e`; tester round 3 report (bug 6: "and page 2 again?" after "and page 1?" lost the scan and went to Grok); second-model review PASS (no defects; nits recorded in the handoff). `git fetch origin`: `origin/main` is still `25fa649` (has not moved), so the branch needs no rebase.
+
+#### Checks (run by the reviewer through `safe-env.sh`: live models off, no live keys; no paid call)
+
+- `npm run lint`: pass (exit 0, no warnings printed)
+- `npm run typecheck`: pass (exit 0)
+- `npm test`: pass, 209 files, 2,458 tests, 0 failing (includes the tester's round 3 case, unedited)
+- `npm run build`: pass (compiled successfully)
+
+#### Scope
+
+`git diff --stat origin/main...HEAD`: 16 files, the same set as round 2; `197ec6e` adds no file. It changes `app/api/orbit/route.ts`, `lib/chat/material.ts`, `lib/chat/turn.ts`, two test files (appended only), the handoff and the PR description. No harness, screenshot, log, config or dependency. No test from `main` edited (`git diff --name-status 25fa649 HEAD` shows no modified test file; `lib/chat` and `app/api/chat` tests untouched). The tester's round 3 block in `course-only-route.test.ts` is unedited (the fix only appends). Met.
+
+#### Fix round 3 findings
+
+- **Route and engine agree.** Both use `followUpReference` (`lib/chat/material.ts`). The route's `earlierQuestions` (`app/api/orbit/route.ts`) reads the newest 20 user rows, owner-scoped (`conversation_id` + `user_id`, RLS client, after the conversation owner check), filters them like the engine's history (`kind === "text"`, `status !== "error"`, content or attachments; `lib/chat/turn.ts:241-243`) and keeps 3. The engine passes `rows` user rows minus the current one, newest first, 3 (`lib/chat/turn.ts:283`). The route reads before the current message is saved, the engine after, so both see the same earlier questions. Tool turns are never retry or edit, so the current question can't appear in the route's list. They could only differ if more than 17 of the newest 20 user rows were failed or empty; then the route sees fewer and the result stays truthful (Grok plus `course_scan_unread`, never a page reader that reads nothing).
+- **Four chats' behaviour change: acceptable.** One follow-up behaves exactly as before: the chain is just the previous question, the pages come from it, and the search query is still "previous + question" (also when the follow-up names a file). Only a second or third follow-up in a row changes: it now finds the file named at the start of its chain (before, it found no file and used the previous follow-up's pages against every file). Wrong-file risk is low: the chain only walks follow-ups (`isFollowUp`), stops at the first question that isn't one, stops at the nearest question that names a file, and is capped at 3. Pages come from the nearest question in the chain that gave some, or from this question if it names pages. The search query grows by at most 3 short questions. Attachment-only rows have `""` content, which ends the chain (no crash). No new provider call.
+- **Bounds as code constants: acceptable.** `FOLLOW_UP_LOOKBACK = 3` and `EARLIER_ROWS = 20` are algorithm bounds, not model IDs, prices, allowances or feature flags, so `config/` isn't required (the updater's decision is recorded in the handoff).
+- **Paid-call safety: met.** The new read runs only when the course has a scan and the message is a follow-up, before claim, insert and reserve. On failure it returns 500 `load_failed` (new test: nothing saved, claimed or reserved, no model call). No new paid call; reserve → call → reconcile unchanged.
+- **Ownership: met.** The read adds `.eq("user_id", userId)` on top of the earlier conversation owner check and RLS.
+- **Tests: met.** 3 helper cases (chain reaches the file; cap at 3; a non-follow-up ends the chain) and 2 route cases (third question in the chain reads page 2 as `[S1]` on Claude; the read failing returns 500 with nothing done). The tester's bug 6 case passes unedited.
+- **Round 2 suggestions: both done** (engine row filters on the route read; a route test for the read failing).
+- **Docs: accurate.** The handoff and PR description describe the chain, the cap, the 20-row read, the second-model PASS and its nits, and the remaining unverified items. "After that the student is told to ask about the file by name" matches the `course_scan_unread` notice text (`components/orbit-chat.tsx:256`) and the AI note (`lib/chat/turn.ts:467`). The PR description now says the follow-up rule applies to the four chats too. No "fix/close/resolve #" keyword in the commits, handoff or PR description; commits say "Part of #146".
+
+#### Suggestions (not blocking)
+
+- `lib/chat/material.ts:58` keeps `previousQuestion` in `gatherMaterial`'s options, but no caller passes it now. It could be removed in a later cleanup; keeping it is harmless.
+- `lib/chat/turn.ts:342` (web search query) still reads only the previous question for a follow-up. Unchanged behaviour and outside this PR's routing; note it if search follow-ups come up.
+
+#### Checklist status (changes since round 2)
+
+| Item | Status | Evidence |
+|---|---|---|
+| 7 Right AI named before sending | Met | Bug 6 fixed: the chain resolves in the route and the engine with the same helper and rows |
+| 9 Truthful `[S#]` | Met | Third question in the chain cites `[S1] synthetic-syllabus-scan.pdf, p. 2` (new route test) |
+| 13 Plain, files, quiz unchanged | Met, with an intended change | Four chats get the bounded chain (above); a single follow-up is identical; every `main` test passes unedited |
+| 16 Tests | Met | 39 route cases, 6 follow-up cases, 15 component cases; the 500 read failure now tested |
+| 19 Checks pass | Met | All four pass (above) |
+| 20 Tester report, no open bugs | **Pending** | Bug 5 confirmed fixed (tester round 3); bug 6 fixed in code and by its test; browser retest at `197ec6e` running concurrently |
+| 21 Second-model review | Met at `6c8a512`; re-check of `197ec6e` **pending** | PASS, no defects (recorded in the handoff and PR description); re-check running concurrently |
+| 22 Docs | Met | Round 2's two stale handoff lines are updated |
+
+All other items stay as in round 2 (met).
+
+#### Safeguards
+
+- Server-side secrets: met. No student content in logs: met (no `console.` or `trackEvent(` added; the 500 body is a code only).
+- Ownership and RLS: met (the new read is owner-scoped and after the owner check).
+- Reserve → call → reconcile: met; no new paid call; the new read and its 500 come before the lease and any charge.
+- No silent model substitution or dropped history: met (a chain past the cap gets Grok and says the scan wasn't read).
+- Truthful citations: met. Payments disabled; config in `config/`: met (no `config/` or `supabase/` change).
+
+#### HUMAN REVIEW REQUIRED
+
+This PASS does not replace human review. This PR is `needs-human`:
+- `app/api/orbit/route.ts` (paid-call routing for course-only turns, including follow-up chains choosing a page reader) — **HUMAN REVIEW REQUIRED**
+- `lib/chat/turn.ts` (shared billable engine; now passes earlier questions to `gatherMaterial` for all chats) — **HUMAN REVIEW REQUIRED**
+- `lib/chat/material.ts` (shared material code used by the four chats; follow-up chain up to 3 questions) — **HUMAN REVIEW REQUIRED**
+- `lib/chat/context.ts` (shared prompt, also used by the four chats) — **HUMAN REVIEW REQUIRED**
