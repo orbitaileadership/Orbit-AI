@@ -179,3 +179,53 @@ Setup: dev server on port 3046, started through the safe-env wrapper (live keys,
 ### Test files changed
 
 - `lib/orbit/tool-route-student.test.ts` (round 3 block added: 11 failing plain cases for R3-1, 8 passing search cases)
+
+## Round 4
+
+**2 bugs found** (1 major, 1 minor). Tested at HEAD `7207f79`, 2026-12-21.
+
+Setup: dev server on port 3046 through the safe-env wrapper (live keys, `TAVILY_API_KEY` and remote Supabase variables removed, `LIVE_MODELS=off`), local Supabase `http://127.0.0.1:54321`, synthetic accounts `orbitonly6-a@example.test` and `orbitonly6-b@example.test` and the round 3 synthetic folders and courses. Headless Playwright (Chromium) at 375×812 (touch) and 1280×800, light and dark. Demo replies only: no live model call, no Tavily call. The 116 phrasings were typed into the composer at all four size/theme pairs (identical results in all four) and also run through `orbitToolRoute` directly. Scripts, screenshots and logs are in `/tmp/claude-0/s/782726663303/scratchpad/pr6r4/` (not committed). No redirect went to port 3000. The server was stopped afterwards.
+
+### R4-1. A web word plus any of "find", "check", "look", "search" anywhere in the message offers search, including questions about the student's own essay, quiz or lecture (major, cost and privacy)
+
+- **Where:** `lib/orbit/tool-route.ts` lines 34–36 and 70: `saysWeb` is `SAYS_WEB.test(text) && ASK_VERB.test(text)`, two separate tests over the whole message, and it runs before the study-context guard. So "internet" in "internet safety essay" and "check" in "check … for grammar" count as a web ask. Seen in the composer's privacy line and on send, both sizes, both themes.
+- **Steps:**
+  1. Sign in as `orbitonly6-a@example.test` and open Orbit.
+  2. Type "Check my internet safety essay for grammar" (do not send yet).
+  3. The line "Search words go to Tavily. The results and your question go to Grok 4.7 (xAI)." appears.
+  4. Send it. The reply comes from `xai-default` on the one-AI tool path, not the legacy voting path. The same happens for "My online quiz is due tonight, can you check my answers?" (sent at 375 light and dark).
+  5. Try "Explain the web search problem in my CS lecture", "Help me find a good thesis for my essay on the internet", "I need to find a topic for my online class discussion post", "Write an essay about how Google changed search", "How do search engines like Google work?", "Explain binary search and how Google uses it", "How does the internet find a website's IP address?".
+- **Expected:** the round 3 rule says a web word counts only together with an ask verb aimed at the web ("Search my notes online…", "google my professor's paper"), and that the student's own material stays plain. None of these asks Orbit to go online: the web word is the topic, or describes the student's own quiz or class.
+- **Actual:** all 14 in the test block show the Tavily privacy line and send as tool turns. Live, the student's essay, quiz or lecture words would go to Tavily, the turn would cost the tool estimate and skip voting. This is the same class of misfire as R3-1, moved from "the slides" to any message that mentions the internet, online or Google and uses a common verb ("find", "check", "look", "search"). First-years type "check my … essay/answers" and "find …" constantly, and "online quiz/class" is everyday course wording.
+- **Test:** `lib/orbit/tool-route-student.test.ts`, block "round 4", first `it.each`: 14 plain cases fail now.
+
+### R4-2. "Find me scholarly sources …" and "find me 3 sources …" stay plain (minor)
+
+- **Where:** `lib/orbit/tool-route.ts` line 28, `WEB_ASK`'s `\bfind (?:me )?(?:some )?(?:sources|articles|references|citations)\b`: any other word between "find me" and "sources" breaks it.
+- **Steps:** in Orbit, type "Find me scholarly sources on sleep deprivation", "Find me peer reviewed sources on sleep deprivation" or "find me 3 sources on climate change".
+- **Expected:** the find-sources group offers search, as "Find me some articles on climate change for my essay" and "Find sources for my essay on climate policy" do.
+- **Actual:** no privacy line; it would go to plain voting. Minor because "Search the web" by hand works, but these are the commonest way a first-year asks for sources for a paper.
+- **Test:** same file, block "round 4", last `it.each`: 3 cases fail now.
+
+### Notes (not counted, by design per the round 3 rule)
+
+Real web asks that stay plain and need "Search the web" by hand: "search up the population of Canada", "what's the weather in London Ontario today", "Who won the game last night?", "whats the exchange rate today", "can u look up the weather" ("u"), "what time does the bookstore close today". Arguable, now searching: "How do I find reliable sources online?", "How do I check if a website is credible online?", "I'm looking for a way to study better online", "Help me check my internet connection speed issue" (how-to questions; counted in the misroutes below but not in the R4-1 test).
+
+### What passed
+
+- **Item 1:** every round 2 and round 3 (R3-1) plain case stays plain with no privacy line at 1280 light/dark and 375 light/dark (24 cases), including "Who's in my study group right now?" and "What's the latest on my assignment grades?", which searched in round 3.
+- **Item 2:** "Explain how the internet works", "What is web development?", "Is online learning effective?", "Is Google a good company?", "Compare online and in-person classes" stay plain; "Is Google a good company?" (1280 light, dark) and "Compare online and in-person classes" (375 light, dark) were sent and took `path:"legacy"` (voting demo reply).
+- **Item 3:** "Search my notes online for more chain rule examples", "google my professor's research paper", "Summarize https://example.test/article for my class", "Find me some articles on climate change for my essay", "What's in the news today?", "whats the news today", "who is the prime minister right now" show the privacy line; "who is the prime minister right now" (1280) and the link question (375) were sent and answered by `xai-default` on the tool path.
+- **New phrasings:** of 116 typed, 86 route as expected; 30 misroute: 21 plain→search (the 14 in the R4-1 test; "Explain how web search algorithms like PageRank work", "Write a paragraph on why students search the internet for answers", "Can you help me find the main idea of the article on internet privacy?", same class; the 4 how-to notes above) and 9 search→plain (the 3 in R4-2, the 6 in the notes). Plain variants that work: "Can you check my essay for grammar?", "Find the area of a circle with radius 5", "Look for patterns in this sequence: 2, 4, 8, 16", "Can you look over my lab report?", "How do I search for a job on campus?", "Is it ok to use Google Docs for my notes?", "What year did the internet start?", "Summarize the debate on online privacy for my essay". Search variants that work: "Can you google when Western's reading week is?", "check online if the library is open", "search the internet for scholarships for first-year students", "Can you check online for my course textbook price?", "Can you search for reviews of my prof online", "look it up: when did the Berlin wall fall", "what are the top headlines today".
+- **Item 4:** "Is Google a good company?" (plain) with Tools → "Search the web" on: privacy line appears, the send carries `web:true` and the reply comes from `xai-default`; the chip stays on after sending; its × is 44×44; turning it off with the keyboard leaves focus on "Message Orbit" and the privacy line goes away again. All four size/theme pairs. No horizontal scrolling.
+- **Item 5:** length note: a saved reply marked `status:"partial"`, `finishReason:"length"` in local Supabase shows "This answer reached its length limit." and Continue (84×44) on open, after reload and after switching chats and back (1280 light, 375 dark); the other chat shows no note. Continue sends `{content:"Continue", continueReply:true}`, the bubble reads "Continue" and the instruction never shows, before and after reload; "Please keep going", "continue", "Continue please" with `continueReply` get 400. #161 folders: `POST /api/chat` (all four providers) and `POST /api/orbit` (plain and `web:true`) with B's folder, B's course or a missing id: 404 and no new conversation; own folder/course: 200. Sending from a folder in Orbit (375 dark) and a new ChatGPT chat (1280) saves that folder's `project_id`. A folder deleted while open: Orbit 404 with "This course is no longer available…" and the text kept; ChatGPT 404 with "That chat or folder isn't available anymore…" and Try again (as in round 3). ChatGPT, Claude, Gemini and Grok each sent, regenerated and edited (with "ñ") with 200 demo replies at 1280 and 375. Signed out: `GET /api/orbit?tools=search`, `GET /api/orbit?conversationId=…`, `POST /api/orbit` (plain, `web:true`, Continue), `GET`/`DELETE /api/conversations/<id>` all 401 `not_signed_in`, and `/` shows none of A's text. B with A's Orbit chat id: `GET /api/orbit`, Continue, a search question, a plain question, `web:true`, `GET`/`PATCH`/`DELETE /api/conversations/<id>` all 404 `not_found`; A's chat is unchanged; `/?chat=<A's id>` as B shows none of it. Offline (1280 dark, 375 light and dark): "You’re offline or the connection dropped. Your message wasn’t sent. Try again." with the text kept; Send once online worked. No text under 4.5:1 in the chat (the dark empty-screen greeting is gradient text, which the sweep can't measure; it reads fine in the screenshot).
+- **Tests:** `safe-env.sh npx vitest run lib/orbit app/api/orbit lib/chat components/orbit-search.test.tsx app/api/chat`: 38 files, 744 passed, 17 failed (the round 4 cases above; all round 1–3 tester cases now pass). ESLint and `tsc --noEmit` clean.
+
+### Not checked in round 4
+
+- Anything with real search results, AI-requested search rounds or cost limits: needs live models and Tavily, not allowed.
+- A real length-limit cut: demo replies never hit it; the saved reply was edited in local Supabase.
+
+### Test files changed
+
+- `lib/orbit/tool-route-student.test.ts` (round 4 block: 14 failing plain cases for R4-1, 3 failing search cases for R4-2, 13 passing plain and 10 passing search cases)

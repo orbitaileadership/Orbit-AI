@@ -83,3 +83,72 @@ describe("orbitToolRoute round 3: other words for the student's own work stay pl
     expect(orbitToolRoute({ content }).kind).toBe("search");
   });
 });
+
+// Round 4: a web word (internet, online, web, Google) and an ask verb (find, check, look, search) anywhere in the
+// message now mean search, even when they aren't about each other. These are questions about the internet or Google
+// as a topic, or about the student's own essay, quiz or lecture; none asks Orbit to go online. Several name the
+// student's own work, so a live send would put their essay or quiz words into a Tavily search and cost a tool turn.
+describe("orbitToolRoute round 4: a web word as the topic, not the place to search, stays plain", () => {
+  it.each([
+    "Check my internet safety essay for grammar",
+    "My online quiz is due tonight, can you check my answers?",
+    "Explain the web search problem in my CS lecture",
+    "Help me find a good thesis for my essay on the internet",
+    "I need to find a topic for my online class discussion post",
+    "Check my answer online quiz question 3: is mitochondria the powerhouse?",
+    "Write an essay about how Google changed search",
+    "How do search engines like Google work?",
+    "Explain how Google search works",
+    "Explain binary search and how Google uses it",
+    "How does the internet find a website's IP address?",
+    "Look at how the internet changed communication and write an intro",
+    "Can you check if my explanation of the internet protocol is right?",
+    "Find the time complexity of searching a web graph",
+  ])("%s", (content) => {
+    expect(orbitToolRoute({ content })).toEqual({ kind: "plain" });
+  });
+
+  // The new everyday cases from the round 4 brief, and more first-year wording, that do stay plain.
+  it.each([
+    "Explain how the internet works",
+    "What is web development?",
+    "Is online learning effective?",
+    "Is Google a good company?",
+    "Compare online and in-person classes",
+    "What is the world wide web?",
+    "Explain the web of life in ecology",
+    "Is it ok to use Google Docs for my notes?",
+    "Should I take online courses next semester?",
+    "Summarize the debate on online privacy for my essay",
+    "Can you check my essay for grammar?",
+    "Find the area of a circle with radius 5",
+    "Can you find me a good study schedule?",
+  ])("stays plain: %s", (content) => {
+    expect(orbitToolRoute({ content })).toEqual({ kind: "plain" });
+  });
+
+  // Real web asks from the round 4 brief, and more first-year wording, that offer search.
+  it.each([
+    "Search my notes online for more chain rule examples",
+    "google my professor's research paper",
+    "Summarize https://example.test/article for my class",
+    "Find me some articles on climate change for my essay",
+    "who is the prime minister right now",
+    "Can you google when Western's reading week is?",
+    "check online if the library is open",
+    "search the internet for scholarships for first-year students",
+    "Can you check online for my course textbook price?",
+    "what are the top headlines today",
+  ])("still searches: %s", (content) => {
+    expect(orbitToolRoute({ content }).kind).toBe("search");
+  });
+
+  // The find-sources group searches, but only when nothing sits between "find me" and "sources".
+  it.each([
+    "Find me scholarly sources on sleep deprivation",
+    "Find me peer reviewed sources on sleep deprivation",
+    "find me 3 sources on climate change",
+  ])("find-sources wording with a word before 'sources' searches: %s", (content) => {
+    expect(orbitToolRoute({ content }).kind).toBe("search");
+  });
+});
