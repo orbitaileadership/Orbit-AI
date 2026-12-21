@@ -139,22 +139,26 @@ export function needsPageReader(files: readonly FileFacts[]): boolean {
   return files.some(f => f.kind === "document" && (f.status === "needs_ocr" || (f.mime === "application/pdf" && (f.visual_pages?.length ?? 0) > 0)));
 }
 
-/** The order a tool turn tries AIs in: page readers for scanned or picture PDFs, else the search order. Pure. */
-export function toolOrder(files: readonly FileFacts[] = []): readonly string[] {
-  return needsPageReader(files) ? ORBIT_TOOLS.pageModels : ORBIT_TOOLS.searchModels;
+/**
+ * The order a tool turn tries AIs in: the voice order for a voice-conversation turn (#146 PR 9b; it comes first, plan
+ * section 4 row 2), page readers for scanned or picture PDFs, else the search order. Pure.
+ */
+export function toolOrder(files: readonly FileFacts[] = [], voice = false): readonly string[] {
+  return voice ? ORBIT_TOOLS.voiceModels : needsPageReader(files) ? ORBIT_TOOLS.pageModels : ORBIT_TOOLS.searchModels;
 }
 
 /**
  * The AI that answers a tool turn: the first in toolOrder(files) that is enabled, available (the caller's strict
- * check: key present and not paused) and supports the student's thinking level. null = none, so nothing is sent or
+ * check: key present and not paused) and supports the student's thinking level (not for voice). null = none, so nothing is sent or
  * charged. Chosen once, before any paid call; never swapped afterwards. The privacy line's preview (GET) and the
  * question (POST) both use this function, so the AI named before sending is the AI the server uses.
  */
-export async function chooseToolModel(available: (model: ModelOption) => boolean | Promise<boolean>, thinkingLevel?: ThinkingLevel, files: readonly FileFacts[] = []): Promise<ModelOption | null> {
-  for (const id of toolOrder(files)) {
+export async function chooseToolModel(available: (model: ModelOption) => boolean | Promise<boolean>, thinkingLevel?: ThinkingLevel, files: readonly FileFacts[] = [], voice = false): Promise<ModelOption | null> {
+  for (const id of toolOrder(files, voice)) {
     const model = getModel(id);
     if (!model?.enabled) continue;
-    if (thinkingLevel && !supportsThinkingLevel(model.apiModel)) continue;
+    // A voice turn ignores the thinking level (#146 PR 9b): it never skips a voice AI, and it is never sent.
+    if (thinkingLevel && !voice && !supportsThinkingLevel(model.apiModel)) continue;
     if (await available(model)) return model;
   }
   return null;

@@ -85,6 +85,10 @@ export const ORBIT_TOOLS = Object.freeze({
   // pages (config/models.ts PDF_INPUT; Grok can't): Claude Sonnet 5.5, then GPT-6.1 Sol. Every other file or image
   // question uses searchModels. Existing IDs only; no price, limit or model change.
   pageModels: Object.freeze(["anthropic-default", "openai-default"] as const),
+  // #146 PR 9b (plan section 4, row 2): a voice-conversation turn goes to a quick AI: Claude Haiku 5.5, then GPT-6 Luna.
+  // Both read images and PDF pages (config/models.ts PDF_INPUT). It ignores the thinking level and answers in at most
+  // VOICE_MAX_OUTPUT tokens (lib/chat/turn.ts). Existing IDs only; no price, limit or model change.
+  voiceModels: Object.freeze(["anthropic-haiku-5-5", "openai-luna"] as const),
 });
 
 /** #146 PR 9a: Create image in Orbit. Only OpenAI makes Orbit's images (docs/ORBIT_TOOLS_PLAN.md section 5; the issue's

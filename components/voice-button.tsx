@@ -13,12 +13,27 @@ function pickType(): string {
   return options.find((t) => typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported(t)) ?? "";
 }
 
-export function VoiceButton({ onText, onError, hint, disabled, className = "" }: {
+/**
+ * #146 PR 9b: the button sizes. "large" (Orbit only) makes the mic, cancel and done buttons 44px tap targets; the
+ * default is the four chats' 36px mic and 32px cancel, unchanged. Pure.
+ */
+export function voiceButtonSizes(size: "default" | "large" = "default") {
+  // Orbit's size also respects reduced motion for the recording dot and the spinner.
+  return size === "large" ? { main: "h-11 w-11", cancel: "h-11 w-11", pulse: "motion-safe:animate-pulse", spin: "motion-safe:animate-spin" }
+    : { main: "h-9 w-9", cancel: "h-8 w-8", pulse: "animate-pulse", spin: "animate-spin" };
+}
+
+export function VoiceButton({ onText, onError, hint, disabled, className = "", size = "default", label = "Ask by voice", describedBy, onState }: {
   onText: (text: string) => void;
   onError: (message: string) => void;
   hint?: string; // course name etc., helps with technical words
   disabled?: boolean;
   className?: string;
+  // #146 PR 9b, optional and used only by Orbit; without them the button is exactly as before.
+  size?: "default" | "large";
+  label?: string; // the button's name, e.g. "Dictate a message"
+  describedBy?: string; // id of the line that says where the audio goes
+  onState?: (state: "idle" | "recording" | "working") => void;
 }) {
   const [state, setState] = useState<State>({ kind: "idle" });
   const [now, setNow] = useState(0);
@@ -36,6 +51,14 @@ export function VoiceButton({ onText, onError, hint, disabled, className = "" }:
       rec.current?.stream.getTracks().forEach((t) => t.stop());
     };
   }, []);
+
+  const onStateRef = useRef(onState);
+  useEffect(() => {
+    onStateRef.current = onState;
+  });
+  useEffect(() => {
+    onStateRef.current?.(state.kind);
+  }, [state.kind]);
 
   useEffect(() => {
     if (state.kind !== "recording") return;
@@ -88,18 +111,19 @@ export function VoiceButton({ onText, onError, hint, disabled, className = "" }:
   }
 
   if (!supported) return null;
-  const base = `grid h-9 w-9 shrink-0 place-items-center rounded-full transition disabled:opacity-40 ${className}`;
+  const sizes = voiceButtonSizes(size);
+  const base = `grid ${sizes.main} shrink-0 place-items-center rounded-full transition disabled:opacity-40 ${className}`;
 
   if (state.kind === "recording") {
     const secs = Math.max(0, Math.floor((now - state.started) / 1000));
     return (
       <div className="flex shrink-0 items-center gap-1">
         <button type="button" onClick={() => stop(true)} aria-label="Cancel recording" title="Cancel"
-          className="grid h-8 w-8 place-items-center rounded-full text-ink-muted hover:bg-surface-300 hover:text-ink">
+          className={`grid ${sizes.cancel} place-items-center rounded-full text-ink-muted hover:bg-surface-300 hover:text-ink`}>
           <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>
         </button>
         <span className="flex items-center gap-1.5 text-xs tabular-nums text-ink-muted" aria-live="polite">
-          <span aria-hidden className="h-2 w-2 animate-pulse rounded-full bg-danger" />
+          <span aria-hidden className={`h-2 w-2 ${sizes.pulse} rounded-full bg-danger`} />
           {Math.floor(secs / 60)}:{String(secs % 60).padStart(2, "0")}
         </span>
         <button type="button" onClick={() => stop()} aria-label="Stop recording and transcribe" title="Done"
@@ -111,10 +135,10 @@ export function VoiceButton({ onText, onError, hint, disabled, className = "" }:
   }
   return (
     <button type="button" onClick={start} disabled={disabled || state.kind === "working"}
-      aria-label={state.kind === "working" ? "Transcribing…" : "Ask by voice"} title={state.kind === "working" ? "Transcribing…" : "Ask by voice"}
+      aria-label={state.kind === "working" ? "Transcribing…" : label} title={state.kind === "working" ? "Transcribing…" : label} aria-describedby={describedBy}
       className={`${base} text-ink-muted hover:bg-surface-300 hover:text-ink`}>
       {state.kind === "working" ? (
-        <span aria-hidden className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
+        <span aria-hidden className={`h-4 w-4 ${sizes.spin} rounded-full border-2 border-current border-t-transparent`} />
       ) : (
         <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden>
           <rect x="7.25" y="2.75" width="5.5" height="9.5" rx="2.75" fill="none" stroke="currentColor" strokeWidth="1.5" />

@@ -8,7 +8,12 @@ const ERRORS: Record<string, string> = {
   too_long: "That recording was too long. Keep it under 5 minutes.",
   rate_limited: "Too many requests. Wait a moment and try again.",
   bad_audio: "Your browser recorded audio in a format we can't read.",
+  // #146 PR 9b: these used to show the generic "Couldn't turn that into text."
+  paused: "Voice is paused by the Orbit team right now. Try again later.",
+  not_signed_in: "Please sign in again.",
 };
+/** #146 PR 9b: no answer from the server at all (offline or the connection dropped). */
+export const TRANSCRIBE_OFFLINE = "You're offline or the connection dropped. Check your connection and try again.";
 
 export async function transcribeAudio(audio: Blob, seconds: number, hint?: string): Promise<{ text: string } | { error: string; code?: string }> {
   const form = new FormData();
@@ -16,8 +21,9 @@ export async function transcribeAudio(audio: Blob, seconds: number, hint?: strin
   form.append("seconds", String(Math.round(seconds)));
   if (hint) form.append("hint", hint);
   const res = await fetch("/api/transcribe", { method: "POST", body: form }).catch(() => null);
-  if (!res?.ok) {
-    const err = (await res?.json().catch(() => ({}))) as { error?: string } | undefined;
+  if (!res) return { error: TRANSCRIBE_OFFLINE, code: "offline" };
+  if (!res.ok) {
+    const err = (await res.json().catch(() => ({}))) as { error?: string } | undefined;
     return { error: ERRORS[err?.error ?? ""] ?? "Couldn't turn that into text. Try again.", code: err?.error };
   }
   const { text } = (await res.json()) as { text: string };
