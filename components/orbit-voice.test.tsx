@@ -138,6 +138,21 @@ describe("C. voice conversation in Orbit", () => {
     expect(searchPrivacyText(ai)).toContain("Tavily");
   });
 
+  it("in a course-only chat says answers come only from the course material, never to turn on Search the web (fix round 3)", () => {
+    const ai = { label: "Claude Haiku 5.5", company: "Anthropic" };
+    for (const searchOn of [false, true]) {
+      const notes = voiceNotes({ searchOn, ai, courseOnly: true });
+      expect(notes).toEqual([
+        "Your voice is sent to OpenAI to turn into text. Orbit sends what it hears as your question.",
+        "Voice gives short, quick answers, only from your course material.",
+      ]);
+      expect(notes.join(" ")).not.toContain("Search the web");
+      expect(notes.join(" ")).not.toContain("Tavily");
+    }
+    expect(voiceNotes({ searchOn: false, ai, courseOnly: false })).toEqual(voiceNotes({ searchOn: false, ai }));
+    expect(readFileSync("components/orbit-chat.tsx", "utf8")).toContain("voiceNotes({searchOn,ai:answeredAI??previewAI,courseOnly:courseOnlyOn})");
+  });
+
   it("reads the newest text answer, never an image reply, without hidden markers or [W#] numbers", () => {
     const messages = [
       { id: "a1", role: "assistant" as const, content: "Osmosis moves water [W1].", status: "complete", model_id: "anthropic-haiku-5-5" },
@@ -179,6 +194,11 @@ describe("C. voice conversation in Orbit", () => {
     expect(voiceErrorText("orbit_turn_timeout", off)).toBe(VOICE_ERROR_TEXT.timeout);
     expect(voiceErrorText("voice_quiz_chat", off)).toBe(VOICE_TEXT.quiz);
     expect(voiceErrorText("orbit_busy", off)).toBe(VOICE_TEXT.wait);
+    // Fix round 3: orbit_busy is account-wide; the voice screen and the composer name the account, never "this chat".
+    expect(VOICE_TEXT.wait).toContain("on your account");
+    expect(VOICE_TEXT.wait).not.toMatch(/this chat/i);
+    expect(voiceComposerText("orbit_busy", off)).toBe("Another Orbit turn is running on your account. Wait a moment and try again.");
+    expect(voiceComposerText("orbit_busy", off)).not.toMatch(/this chat|tap the circle/i);
     expect(voiceErrorText("not_signed_in", off)).toBe(TOOL_TEXT.signIn);
     expect(voiceErrorText("rate_limited", off)).toBe("Please wait a minute before starting another turn.");
     for (const code of ["orbit_call_failed", "orbit_incomplete_response", "something_new", undefined]) {
@@ -248,7 +268,7 @@ describe("D. voice with Only my course material, hidden screens, and the compose
       const text = voiceComposerText(code, { searchOn: false });
       expect(text).not.toMatch(/\([a-z_]+\)/);
       expect(text).not.toContain("Search the web");
-      expect(text).not.toContain("Tap the circle");
+      expect(text).not.toMatch(/tap the circle/i);
       expect(text).not.toContain("Close voice");
     }
   });

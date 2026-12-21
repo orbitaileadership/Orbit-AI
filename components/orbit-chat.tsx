@@ -301,8 +301,11 @@ export const VOICE_TEXT = {
   dictationPrivacy: "Your voice is sent to OpenAI to turn into text.",
   sendsHeard: "Orbit sends what it hears as your question.",
   short: "Voice gives short, quick answers. Turn on Search the web if you need recent facts.",
+  // Fix round 3: with Only my course material on, Search the web can't be turned on, so voice says where answers come from.
+  shortCourse: "Voice gives short, quick answers, only from your course material.",
   quiz: "Voice isn't available in quiz chats.",
-  wait: "Orbit is still busy with this chat. Wait a moment, then tap the circle.",
+  // Fix round 3: orbit_busy is account-wide, so the busy line names the account, not this chat.
+  wait: "Another Orbit turn is running on your account. Wait a moment, then tap the circle.",
   notFinished: "This answer didn't finish. What Orbit said is saved in the chat.",
   // Fix round 1: what a dictation shows if the student opened another chat while it was being transcribed.
   dictationMoved: "You switched chats while Orbit was transcribing, so those words weren't added. Dictate again here.",
@@ -335,6 +338,8 @@ export const VOICE_COMPOSER_TEXT = {
   allowance: "You've used your AI allowance for now.",
   timeout: "That voice answer took too long and stopped. Try again.",
   failed: "Orbit couldn't answer that voice question. Try again.",
+  // Fix round 3: busy, without the voice screen's circle.
+  wait: "Another Orbit turn is running on your account. Wait a moment and try again.",
 } as const;
 /**
  * Pure (fix round 2): what the composer shows for a voice turn's refusal or failure. The same words as the voice screen
@@ -344,7 +349,7 @@ export const VOICE_COMPOSER_TEXT = {
 export function voiceComposerText(code: unknown, i: { searchOn: boolean }) {
   const text = voiceErrorText(code, i);
   return text === VOICE_ERROR_TEXT.allowance ? VOICE_COMPOSER_TEXT.allowance : text === VOICE_ERROR_TEXT.timeout ? VOICE_COMPOSER_TEXT.timeout
-    : text === VOICE_ERROR_TEXT.failed ? VOICE_COMPOSER_TEXT.failed : text;
+    : text === VOICE_ERROR_TEXT.failed ? VOICE_COMPOSER_TEXT.failed : text === VOICE_TEXT.wait ? VOICE_COMPOSER_TEXT.wait : text;
 }
 type VoiceAI = { label: string; company: string };
 /**
@@ -367,9 +372,14 @@ export function replyAI(modelId: string | null | undefined): VoiceAI | null {
   const model = modelId ? getModel(modelId) : undefined;
   return model ? { label: model.label, company: COMPANY[model.provider] } : null;
 }
-/** Pure: the voice screen's privacy lines: where the voice and question go, short answers, and Tavily when Search the web is on. */
-export function voiceNotes(i: { searchOn: boolean; ai: VoiceAI | null }): string[] {
-  return [`${VOICE_TEXT.dictationPrivacy} ${VOICE_TEXT.sendsHeard}`, VOICE_TEXT.short, ...(i.searchOn ? [searchPrivacyText(i.ai)] : [])];
+/**
+ * Pure: the voice screen's privacy lines: where the voice and question go, short answers, and Tavily when Search the web is
+ * on. Fix round 3: with Only my course material on, the short-answer line says answers come only from the course material
+ * (never "Turn on Search the web", which that chat refuses) and there is no Tavily line.
+ */
+export function voiceNotes(i: { searchOn: boolean; ai: VoiceAI | null; courseOnly?: boolean }): string[] {
+  return [`${VOICE_TEXT.dictationPrivacy} ${VOICE_TEXT.sendsHeard}`, i.courseOnly ? VOICE_TEXT.shortCourse : VOICE_TEXT.short,
+    ...(i.searchOn && !i.courseOnly ? [searchPrivacyText(i.ai)] : [])];
 }
 /** Pure: the reply the voice screen reads: the newest text answer (never an image), without hidden markers or [W#] numbers. */
 export function voiceReply(messages: readonly Pick<Message, "id" | "role" | "content" | "status" | "kind" | "model_id" | "error">[]) {
@@ -1179,6 +1189,6 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
     {/* #146 PR 9b: the existing voice screen, for Orbit: one AI, named truthfully; refusals are shown on it. */}
     {voiceOpen&&<VoiceMode open onClose={closeVoice} appName="Orbit" modelLabel={voiceAIText(previewAI,answeredAI)} reply={voiceReply(messages)}
       onSend={sendByVoice} onStop={()=>controller.current?.abort()} hint={course?.name} size="large"
-      notes={voiceNotes({searchOn,ai:answeredAI??previewAI})}/>}
+      notes={voiceNotes({searchOn,ai:answeredAI??previewAI,courseOnly:courseOnlyOn})}/>}
   </div>;
 }
