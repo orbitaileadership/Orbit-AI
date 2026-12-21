@@ -26,7 +26,7 @@ import { isToolDetails, readOrbitDetails } from "@/lib/orbit/details";
 import { ORBIT_TOOLS } from "@/config/orbit";
 import { adaptiveDispatchGate } from "@/lib/billing/budget";
 import { runChatTurn, type ChatTurnInput } from "@/lib/chat/turn";
-import { chooseToolModel, COMPANY, CONTINUE_INSTRUCTION, CONTINUE_MESSAGE } from "@/lib/orbit/tool-route";
+import { chooseToolModel, COMPANY, CONTINUE_INSTRUCTION, CONTINUE_MESSAGE, needsPageReader, type FileFacts } from "@/lib/orbit/tool-route";
 
 export const maxDuration = 300;
 type Row = { id: string; seq: number; role: "user" | "assistant"; content: string; model_id: string | null };
@@ -39,6 +39,9 @@ export async function GET(request: Request) {
     const model = await toolModel(isLive());
     return json({ search: model ? { modelId: model.id, label: model.label, company: COMPANY[model.provider] } : null });
   }
+  // #146 PR 7a: which one AI would read these files now (the composer's files and, in a saved chat, its files), with the
+  // same choice function as POST, and which AIs have read files in this chat. Owner only. No paid call, no content.
+  if (new URL(request.url).searchParams.get("tools") === "files") return filesPreview(request, auth);
   const id = new URL(request.url).searchParams.get("conversationId");
   if (!isUuid(id)) return json({error:"bad_request"},400);
   const {data:conv,error} = await auth.supabase.from("conversations").select("id,project_id,mode,study_config").eq("id",id).eq("user_id",auth.user.id).eq("orbit_mode",true).maybeSingle();
@@ -73,7 +76,9 @@ export async function POST(request: Request) {
   // Orbit on or off. Quiz chats and quiz starts stay on the plain path. Fix round 6 decision: only the student's
   // "Search the web" (web: true) or a Continue on a tool reply takes this path. The free rule (lib/orbit/tool-route.ts)
   // only suggests search on the screen; a message it matches, sent without web: true, is a plain turn with no Tavily call.
-  if (body && typeof body === "object" && body.startQuiz !== true && (body.web === true || body.continueReply === true)) {
+  // #146 PR 7a: a question with attached files, or in a chat that has files, is a tool turn too (a fact about the
+  // request, not a word rule). toolTurn returns null for everything else, which stays on the plain path unchanged.
+  if (body && typeof body === "object" && body.startQuiz !== true) {
     const tool = await toolTurn(request, auth, body, startedAt);
     if (tool) return tool;
   }
@@ -83,6 +88,13 @@ export async function POST(request: Request) {
       (body.attachmentIds !== undefined && (!Array.isArray(body.attachmentIds) || body.attachmentIds.length>ORBIT.maxAttachments || !body.attachmentIds.every(isUuid)))) return json({error:"bad_request"},400);
   const content = body.content.trim();
   if (estimateTokens(content)>5_000) return json({error:"context_too_large"},413);
+  // #146 PR 7a (feature session decision): files reach this path only in quiz chats (and quiz starts), which keep
+  // today's text excerpts. Images and scanned files are refused there with a clear message, never sent.
+  if (Array.isArray(body.attachmentIds) && body.attachmentIds.length) {
+    const kinds = await auth.supabase.from("files").select("id,kind,status").in("id", body.attachmentIds).eq("user_id", auth.user.id);
+    if (kinds.error) return dbError(kinds.error, "load_failed");
+    if ((kinds.data ?? []).some(f => f.kind === "image" || f.status === "needs_ocr")) return json({ error: "orbit_quiz_files" }, 400);
+  }
   const live = isLive();
   let adaptiveAvailable: AdaptiveAvailability | undefined;
   if (adaptive) {
@@ -346,27 +358,102 @@ export async function POST(request: Request) {
   }
 }
 
-/** The first available AI for a search tool turn, with adaptive Orbit's strict check (key, not paused, readable switches). */
-async function toolModel(live: boolean, thinkingLevel?: ThinkingLevel) {
-  return chooseToolModel(async model => !live || (Boolean(apiKeyFor(model.provider)) && await adaptiveDispatchGate(model.provider) === "ok"), thinkingLevel);
+/** The first available AI for a tool turn (for these files, if any), with adaptive Orbit's strict check (key, not paused, readable switches). */
+async function toolModel(live: boolean, thinkingLevel?: ThinkingLevel, files: readonly FileFacts[] = []) {
+  return chooseToolModel(async model => !live || (Boolean(apiKeyFor(model.provider)) && await adaptiveDispatchGate(model.provider) === "ok"), thinkingLevel, files);
 }
 
+type AppUser = Exclude<Awaited<ReturnType<typeof requireAppUser>>, { error: Response }>;
+type FileRow = FileFacts & { id: string; name: string; project_id: string | null; conversation_id: string | null };
+const FILE_COLS = "id,name,kind,status,mime,visual_pages,project_id,conversation_id";
+/** Usable on Orbit: a document that is read (or scanned), or an image. Failed or still-processing files are not. */
+const usable = (f: FileRow) => (f.kind === "document" && (f.status === "ready" || f.status === "needs_ocr")) || (f.kind === "image" && f.status === "ready");
+
+/**
+ * #146 PR 7a: the student's own files for this question, or null if any is refused: not theirs, already in another chat
+ * or a course, failed, still processing, or missing. A file already in THIS chat is allowed (a failed send resent).
+ * Checked against the signed-in student and RLS, before any chat, message, link or reservation.
+ */
+async function ownFiles(supabase: AppUser["supabase"], userId: string, ids: string[], conversationId: string | null): Promise<FileRow[] | "load_failed" | null> {
+  if (!ids.length) return [];
+  const found = await supabase.from("files").select(FILE_COLS).in("id", ids).eq("user_id", userId);
+  if (found.error) return "load_failed";
+  const rows = (found.data ?? []) as FileRow[];
+  const ok = rows.filter(f => f.project_id === null && (f.conversation_id === null || (conversationId !== null && f.conversation_id === conversationId)) && usable(f));
+  return ok.length === ids.length ? ok : null;
+}
+
+/** The files already in this chat (owner-checked), which follow-up questions keep reading. */
+async function chatFiles(supabase: AppUser["supabase"], userId: string, conversationId: string): Promise<FileRow[] | "load_failed"> {
+  const found = await supabase.from("files").select(FILE_COLS).eq("conversation_id", conversationId).eq("user_id", userId);
+  return found.error ? "load_failed" : (found.data ?? []) as FileRow[];
+}
+
+/** "Grok 4.7 (xAI)" for the privacy line. */
+const aiName = (model: ModelOption) => ({ modelId: model.id, label: model.label, company: COMPANY[model.provider] });
+
+async function filesPreview(request: Request, auth: AppUser): Promise<Response> {
+  const params = new URL(request.url).searchParams;
+  const ids = [...new Set((params.get("ids") ?? "").split(",").filter(Boolean))];
+  const conversationId = params.get("conversationId");
+  if (ids.length > ORBIT.maxAttachments || !ids.every(isUuid) || (conversationId !== null && !isUuid(conversationId))) return json({ error: "bad_request" }, 400);
+  let saved: FileRow[] = [], readers: { label: string; company: string }[] = [];
+  if (conversationId) {
+    const owned = await auth.supabase.from("conversations").select("id").eq("id", conversationId).eq("user_id", auth.user.id).eq("orbit_mode", true).maybeSingle();
+    if (owned.error) return dbError(owned.error, "load_failed");
+    if (!owned.data) return json({ error: "not_found" }, 404);
+    const inChat = await chatFiles(auth.supabase, auth.user.id, conversationId);
+    if (inChat === "load_failed") return json({ error: "load_failed" }, 500);
+    saved = inChat;
+    if (saved.length) {
+      // Replies that read this chat's files: tool-turn replies after the first message with files. Saved model IDs only.
+      const { data: rows, error } = await auth.supabase.from("messages").select("seq,role,model_id,orbit_details,attachment_ids").eq("conversation_id", conversationId).order("seq", { ascending: true });
+      if (error) return dbError(error, "load_failed");
+      const first = (rows ?? []).find(r => r.role === "user" && ((r.attachment_ids ?? []) as string[]).length)?.seq;
+      const byProvider = new Map<string, { label: string; company: string }>();
+      for (const r of rows ?? []) {
+        const details = readOrbitDetails(r.orbit_details);
+        const model = r.model_id ? getModel(r.model_id) : undefined;
+        if (first === undefined || r.role !== "assistant" || r.seq < first || !model || !details || !isToolDetails(details)) continue;
+        byProvider.set(model.provider, { label: model.label, company: COMPANY[model.provider] });
+      }
+      readers = [...byProvider.values()];
+    }
+  }
+  const fresh = await ownFiles(auth.supabase, auth.user.id, ids, conversationId);
+  if (fresh === "load_failed") return json({ error: "load_failed" }, 500);
+  if (fresh === null) return json({ error: "attachment_unavailable" }, 404);
+  const files = [...saved, ...fresh];
+  const model = files.length ? await toolModel(isLive(), undefined, files) : null;
+  return json({ files: model ? aiName(model) : null, pages: needsPageReader(files), readers });
+}
+
+const FILES_ONLY_INSTRUCTION = "The student sent the attached files with no question. Say briefly what they contain, then ask what they would like to do with them.";
 type ToolBody = { content?: unknown; thinkingLevel?: unknown; conversationId?: unknown; projectId?: unknown; attachmentIds?: unknown; web?: unknown; continueReply?: unknown };
 /**
  * #146 PR 6: one AI answers a "Search the web" question (or a Continue on one), through the shared chat engine
  * (lib/chat/turn.ts). The server runs the one search before the answer; the AI is offered no tools.
  * Returns null when the question should stay on the plain path (an existing quiz chat).
  */
-async function toolTurn(request: Request, auth: Exclude<Awaited<ReturnType<typeof requireAppUser>>, { error: Response }>, body: ToolBody, startedAt: number): Promise<Response | null> {
+async function toolTurn(request: Request, auth: AppUser, body: ToolBody, startedAt: number): Promise<Response | null> {
   const { user, supabase } = auth;
   const content = typeof body.content === "string" ? body.content.trim() : "";
+  const newIds = Array.isArray(body.attachmentIds) && body.attachmentIds.every(isUuid) ? [...new Set(body.attachmentIds as string[])] : [];
+  // #146 PR 7a: "Search the web", Continue, or files on this message ask for a tool turn. Otherwise only a saved chat
+  // that already has files does (its follow-ups keep going to one AI, plan section 10); everything else stays plain.
+  if (body.web !== true && body.continueReply !== true && !newIds.length) {
+    if (!isUuid(body.conversationId)) return null;
+    const has = await supabase.from("files").select("id").eq("conversation_id", body.conversationId).eq("user_id", user.id).limit(1);
+    if (has.error || !(has.data ?? []).length) return null;
+  }
   // "Continue" on a cut-off tool answer: a new question on the same tool path and the same AI (one AI per tool
   // question; the feature session's round-1 decision). It never goes to voting and never buys a new search.
   const continuing = body.continueReply === true;
   // Continue: a boolean, in an existing chat, with no tool run or files, and the message the screen shows ("Continue").
   if (body.continueReply !== undefined && (typeof body.continueReply !== "boolean" || !isUuid(body.conversationId) ||
       body.attachmentIds !== undefined || (continuing && content !== CONTINUE_MESSAGE))) return json({ error: "bad_request" }, 400);
-  if (!content || content.length > 24_000 ||
+  // Files with no question are allowed (the AI is asked to say what they contain); no files and no question is not.
+  if ((!content && !newIds.length) || content.length > 24_000 ||
       (body.thinkingLevel !== undefined && !isThinkingLevel(body.thinkingLevel)) || (body.web !== undefined && typeof body.web !== "boolean") ||
       (body.conversationId !== undefined && !isUuid(body.conversationId)) || (body.projectId !== undefined && !isUuid(body.projectId)) ||
       (body.attachmentIds !== undefined && (!Array.isArray(body.attachmentIds) || body.attachmentIds.length > ORBIT.maxAttachments || !body.attachmentIds.every(isUuid)))) return json({ error: "bad_request" }, 400);
@@ -374,6 +461,7 @@ async function toolTurn(request: Request, auth: Exclude<Awaited<ReturnType<typeo
   const thinkingLevel = body.thinkingLevel as ThinkingLevel | undefined;
   // Ownership before anything else: another student's chat, reply or course is refused with no paid call.
   let savedModelId: string | null = null;
+  let saved: FileRow[] = [];
   if (isUuid(body.conversationId)) {
     const owned = await supabase.from("conversations").select("id,mode").eq("id", body.conversationId).eq("user_id", user.id).eq("orbit_mode", true).maybeSingle();
     if (owned.error) return dbError(owned.error, "load_failed");
@@ -387,16 +475,26 @@ async function toolTurn(request: Request, auth: Exclude<Awaited<ReturnType<typeo
       if (!last.data || last.data.status !== "partial" || !details || !isToolDetails(details) || details.status !== "partial" || last.data.model_id !== details.modelId) return json({ error: "bad_request", tool: true }, 400);
       savedModelId = details.modelId;
     }
+    const inChat = await chatFiles(supabase, user.id, body.conversationId);
+    if (inChat === "load_failed") return json({ error: "load_failed", tool: true }, 500);
+    saved = inChat;
   } else if (body.projectId) {
     const course = await supabase.from("projects").select("id").eq("id", body.projectId).eq("user_id", user.id).maybeSingle();
     if (course.error || !course.data) return json({ error: "course_unavailable" }, 404);
   }
+  // #146 PR 7a: only the student's own usable, unused (or this chat's) files; refused before any write or reservation.
+  const fresh = await ownFiles(supabase, user.id, newIds, isUuid(body.conversationId) ? body.conversationId : null);
+  if (fresh === "load_failed") return json({ error: "load_failed", tool: true }, 500);
+  if (fresh === null) return json({ error: "attachment_unavailable", tool: true }, 404);
+  const files = [...saved, ...fresh];
   const live = isLive();
-  // One AI, chosen before any paid call. Continue stays on the AI that wrote the cut-off reply; it never swaps.
-  const chosen = await toolModel(live, thinkingLevel);
+  // One AI, chosen before any paid call, from what the files need. Continue stays on the AI that wrote the cut-off
+  // reply; it never swaps.
+  const chosen = await toolModel(live, thinkingLevel, files);
   const model = continuing ? (chosen && savedModelId === chosen.id ? chosen : savedModelId && (ORBIT_TOOLS.searchModels as readonly string[]).includes(savedModelId) &&
     (await chooseToolModel(async m => m.id === savedModelId && (!live || (Boolean(apiKeyFor(m.provider)) && await adaptiveDispatchGate(m.provider) === "ok")), thinkingLevel))) || null : chosen;
-  if (!model) return json({ error: "orbit_tool_unavailable", tool: true }, 503);
+  // No AI that can read everything is available: nothing is saved, sent or charged (no silent substitution).
+  if (!model) return json({ error: !continuing && needsPageReader(files) ? "orbit_files_unavailable" : "orbit_tool_unavailable", tool: true }, 503);
   if (await overRateLimit(user.id)) return json({ error: "rate_limited", tool: true }, 429);
   const turnId = crypto.randomUUID(), admin = createAdminClient();
   const { data: claimed, error: claimError } = await admin.rpc("claim_orbit_turn", { p_user_id: user.id, p_request_id: turnId });
@@ -404,7 +502,7 @@ async function toolTurn(request: Request, auth: Exclude<Awaited<ReturnType<typeo
   if (!claimed) return json({ error: "orbit_busy", tool: true }, 409);
   let released = false;
   const release = async () => { if (released) return; released = true; await admin.rpc("release_orbit_turn", { p_user_id: user.id, p_request_id: turnId }); };
-  const attachmentIds = Array.isArray(body.attachmentIds) ? body.attachmentIds as string[] : [];
+  const attachmentIds = newIds;
   const input: ChatTurnInput = {
     // Only what Orbit offers: no study mode, course-only, folder, Python, plugins, skills or voice on this path.
     body: { content, conversationId: body.conversationId, projectId: body.projectId, attachmentIds, web: body.web === true && !continuing },
@@ -415,7 +513,7 @@ async function toolTurn(request: Request, auth: Exclude<Awaited<ReturnType<typeo
     kind: "orbit", ...(thinkingLevel ? { thinkingLevel } : {}), maxOutputTokens: ORBIT.answerOutput,
     deadline: startedAt + ADAPTIVE_ORBIT.deadlineMs, afterStream: release,
     // Continue passed its checks above: the AI gets the full instruction; the saved question stays "Continue".
-    ...(continuing ? { systemNote: CONTINUE_INSTRUCTION } : {}),
+    ...(continuing ? { systemNote: CONTINUE_INSTRUCTION } : !content ? { systemNote: FILES_ONLY_INSTRUCTION, title: fresh[0]?.name } : {}),
   } });
   if (response.ok) return response;
   // Refusals keep their status; the screen is told this was a tool turn so it can explain it in tool words.
