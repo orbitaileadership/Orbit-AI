@@ -326,3 +326,64 @@ Unchanged from round 1. This PR is `needs-human` whatever the verdict:
 - `lib/chat/material.ts` — HUMAN REVIEW REQUIRED (page counts that feed the reservation; scan partial rule)
 
 Second-model review of the paid-call routing and accounting is still required before merge. This PASS does not replace Noah's or Jake's approval.
+
+## Round 3 (December 21, 2026, commit `3a3e142`)
+
+**Verdict: PASS** (code, merge and checks), on the condition that the two passes running at the time of this review (the second-model re-check of fix round 3 and the student-tester pass on the merged composer) report no open defect or bug. If either does, this PASS lapses and the loop goes back to the updater. HUMAN REVIEW REQUIRED stands.
+
+Reviewed since round 2 (`6eb6fe6`): tester round 3 (`687bc7d`, no bugs, S5 confirmed), merge of `origin/main` `b545079` (`1f86cda`: PR 9a Create image #165 and #145 PR 5d #164), fix round 3 (`3a3e142`). Diff taken against `origin/main...HEAD` (`b545079`).
+
+### Checks I ran (worktree `Orbit-AI-7`, through `safe-env.sh`: LIVE_MODELS off, no provider keys, no live or paid calls, no dev server)
+
+- `npm run lint`: passed (exit 0)
+- `npm run typecheck`: passed (exit 0)
+- `npm test`: 205 files, 2,393 tests passed, 0 failing
+- `npm run build`: passed (exit 0)
+
+### Scope
+
+`git diff --stat origin/main...HEAD`: 23 files. App code is the same 8 files as round 2 (`app/api/orbit/route.ts`, `components/file-chip.tsx`, `components/orbit-chat.tsx`, `config/orbit.ts`, `lib/chat/material.ts`, `lib/chat/turn.ts`, `lib/orbit/details.ts`, `lib/orbit/tool-route.ts`). New since round 2: one line in `components/orbit-image.test.tsx` (judged below). The rest are tests and the review, tester, handoff, PR description and `docs/ORBIT_MODE.md` files. No harnesses, screenshots, logs, temp configs or dependencies (`package.json` and lockfile not in the diff). No `supabase/`, `lib/auth`, `lib/billing`, `proxy.ts`, login/sign-up or `config/economics.ts` change. No existing `lib/chat/*.test.ts` or `app/api/chat` test changed (only the three new `lib/chat` test files). No GitHub closing keyword in any commit message, the handoff, the PR description, the tester report or this file (grep).
+
+### Merge resolution (`1f86cda`)
+
+- `app/api/orbit/route.ts`: the only conflict was the import block; both kept (7a's `needsPageReader`/`FileFacts`, 9a's `signedImageUrls`/`withImageMarker`). The GET keeps 7a's attachment rows and 9a's signed image URLs (`route.ts:52-62`); the plain path keeps 9a's `kind` filter and image marker (`route.ts:151-168`). `lib/chat/turn.ts` merged cleanly and keeps 9a's marker for image replies on the tool path (`turn.ts:236-238`), which 7a's file chats now use. Kept: both.
+- `components/orbit-chat.tsx`: 7a's files-only send, paste, drop, 15,000-character box, `ComposerAction` and `stop()` are kept; 9a's image mode, placeholder, image-mode reset on edit and the disabled button while an image is created are kept (`orbit-chat.tsx:811-813`). `ComposerAction` takes 9a's label. An empty description in image mode never calls `createImage` and Send is disabled anyway (`canSend`). Create image can't be turned on with files attached or uploading (`canImage`), and the new `attach()` guard refuses a paste or drop in image mode with "Turn off Create image to add files." (`orbit-chat.tsx:615`), so a file can never reach `/api/images` or sit unseen next to an image request. Kept: both, and the guard closes a gap the merge would otherwise open (the Add files button was already disabled there, but paste and drop are 7a's). Accepted.
+- `docs/ORBIT_MODE.md`: both sections kept, in date order.
+- `components/orbit-image.test.tsx:128`: **justified.** PR 9a's test pinned `addFilesHint`'s non-image-mode text, which 9a copied from the old "text documents" hint. PR 7a's whole point is that Orbit now takes images and scans, so the old text would be false. Only that one expected string changed; the image-mode hint and the "the most for one message" assertions are unchanged, so nothing 9a tests was weakened.
+
+### Fix round 3 (`3a3e142`) against the second-model finding
+
+- **Silent image drop: fixed.** `loadImages` (`lib/chat/material.ts:376-398`) now returns `{ images, leftOut }`: every image row on the kept turns that wasn't sent (beyond the newest `MAX_IMAGES`, or not downloadable), oldest first, deduplicated against images also sent from a newer message. `turn.ts:521-523` adds `imagesLeftOutNote` to the AI's notes when any were left out, and `turn.ts:610-611` saves `files_partial` on an Orbit reply in that case, also when a pages-read note shows. `MAX_IMAGES` is unchanged. The only caller is `turn.ts` (grep).
+- **Reservation:** the note is pushed before `system` is built (`turn.ts:538`), and the reserved input estimate uses `estimateTokens(system)` and counts only sent images (`turn.ts:540`), so the note is reserved for and no unsent image is charged. Reserve → call → reconcile unchanged.
+- **Four chats:** they now get the same AI note (same silent drop existed there); no student-visible change in them. This extends round 1's accepted decision on shared truthfulness notes and is documented in the handoff and PR description. Accepted.
+- **Test:** `files-route.test.ts` "6 images across 2 messages": first turn of 3 → no note, no `files_partial`; second turn of 3 more → 4 images sent, the note names exactly `synthetic-1.png` and `synthetic-2.png`, `files_partial` saved. Passes.
+- **S5: fixed.** Both stream `error` branches call `restoreAfter()` → `chipsToRestore({accepted,…})` (`orbit-chat.tsx:653, 677-678`), so after meta the chips don't come back and a resend can't attach the same file twice; before meta (`accepted` false) they are restored as before. Test passes; the browser check is the concurrent tester pass.
+- **Nit:** `TOO_LONG_TEXT` reads `ORBIT.messageChars`. Keeping the plain path's earlier `> 24_000` 400 check is reasonable (unchanged behaviour).
+
+### Docs
+
+- PR description and handoff describe the merge, fix round 3, the four-chat note, the new test counts (205 files, 2,393, which I reproduced), and keep the HUMAN REVIEW REQUIRED list and "Part of #146". Accurate, with the doc nits below.
+
+### Suggestions (not blocking; apply when the updater finalizes the PR description)
+
+- S7. `lib/chat/material.ts` `imagesLeftOutNote` — when an image is left out only because its download failed (fewer than `MAX_IMAGES` sent), the note still opens "Only the newest 4 images in this chat were sent", which gives the AI a wrong reason to repeat. The rest of the note is true. A neutral opening ("Some of this chat's images weren't sent with this question.") would fix it. Rare (storage failure), so not blocking.
+- S8. `docs/reviews/feature-146-orbit-only-7a-pr.md:12` — "`lib/chat/turn.ts` (Orbit policy only; the four chats are unchanged)" now contradicts the next bullet: the four chats get the left-out-images note. Say "Orbit policy only, except the left-out-images note, which the four chats get too".
+- S9. `docs/reviews/feature-146-orbit-only-7a-pr.md` "Reviewer verdict" still says round 3 pending; update it to this round, and record the outcome of the concurrent second-model re-check and tester pass. The handoff's fix round 2 bullet ("Orbit has no separate image mode") was true before the merge; a short "(before PR 9a)" avoids confusion.
+- S10. In image mode a file drag still shows "Drop files to add them" before the drop is refused. Fine to leave.
+
+### Checklist changes since round 2
+
+Item 33 (checks) met again after the merge (above). Item 34 (tester, no open bugs): met at `7558b11` (tester round 3); the merged composer and fix round 3 are pending the concurrent tester pass. Item 35 (second-model review): done, one defect found and fixed in code; its re-check is pending. Items 3 and 19 (no silent drop, honest partial reading) re-checked with the image fix: met. All other items unchanged (met).
+
+### Safeguards
+
+- Server-side secrets: met. No student content in logs: met (no added `console.*` or `trackEvent` in `3a3e142`; file names go only into the AI prompt, as file names already do in material blocks). Ownership and RLS: unchanged, met. Reserve → call → reconcile: met (above). No silent substitution or dropped history: met, now including images beyond the newest 4. Payments disabled; config in `config/`: met.
+
+### HUMAN REVIEW REQUIRED
+
+Unchanged. This PR is `needs-human` whatever the verdict; a PASS here doesn't replace Noah's or Jake's approval:
+
+- `app/api/orbit/route.ts` — HUMAN REVIEW REQUIRED (paid-call routing for file turns, file ownership, GET preview, merged with PR 9a)
+- `lib/chat/turn.ts` — HUMAN REVIEW REQUIRED (shared billable engine; now also the left-out-images note for all chats)
+- `lib/orbit/tool-route.ts`, `config/orbit.ts` — HUMAN REVIEW REQUIRED (which paid AI reads files)
+- `lib/chat/material.ts` — HUMAN REVIEW REQUIRED (page counts that feed the reservation; `loadImages` return shape)
