@@ -4,7 +4,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { FOLDER_ACCESS, IMAGE_MODELS, MENU_MAIN, PROVIDERS, defaultModelFor, getModel, modelsFor, type ProviderId } from "@/config/models";
 import { THEMES } from "@/config/themes";
+import { CHAT_TITLE_MAX_CHARS } from "@/config/context";
 import { missedConcepts, type QuizState } from "@/lib/chat/quiz";
+import { lostConnectionText, refusalText, retryPlan, savedQuestionPlan, type RetryPlan } from "@/lib/chat/resend";
 import { STUDY_WIDGET_ERROR_TEXT } from "@/lib/courses/quiz-output";
 import { claimQuizSubmit, consumeQuizSubmit, quizLaunchBlocksSend } from "@/lib/courses/quiz-launch";
 import { answersLeft, answersText, isLow, timesCheaper, typicalAnswerMicros } from "@/lib/billing/estimate";
@@ -84,6 +86,9 @@ type Message = {
   activity?: Activity[]; // file actions in the connected folder
   toolLog?: ToolLogEntry[]; // saved file actions, as loaded from the server
   remembered?: string[]; // memories this answer saved (Settings → Memory)
+  retryPlan?: RetryPlan; // a failed reply: what "Try again" does (lib/chat/resend.ts)
+  resendMentions?: PluginId[]; // the @-mentioned plugins of a question that may need sending again
+  webSkipped?: boolean; // "Always search first" was on but web search isn't set up, so no search ran
 };
 type Pending = { key: string; file?: UploadedFile; name: string; sig?: string; uploading: boolean; progress?: number; error?: string };
 type ChatSettings = { mode: StudyMode; courseOnly: boolean; web?: boolean; summarized?: boolean; summaryIncomplete?: boolean; quiz?: QuizState | null };
@@ -567,13 +572,25 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
     if (viewKeyRef.current === fromKey) setActive(newId);
   }
 
+  // CHAT-8: while a chat's model change is saving, sending (and another change) waits, so a message never goes to the
+  // old model while the picker already shows the new one.
+  const savingModelRef = useRef(false);
+  const [savingModel, setSavingModel] = useState(false);
   async function setModel(id: string) {
     cancelLaunch();
-    if (!getModel(id)?.enabled) return;
+    if (!getModel(id)?.enabled || savingModelRef.current) return;
     if (active) {
-      const res=await fetch(`/api/conversations/${active.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ modelId: id }) }).catch(()=>null);
-      if(!res?.ok) {alertLine("Couldn't save the model change. Try again."); return;}
-      setConvs((prev) => ({ ...prev, [provider]: (prev[provider] ?? []).map((c) => (c.id === active.id ? { ...c, modelId: id } : c)) }));
+      savingModelRef.current = true;
+      setSavingModel(true);
+      try {
+        const res=await fetch(`/api/conversations/${active.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ modelId: id }) }).catch(()=>null);
+        if (res && handleAuth(res)) return;
+        if(!res?.ok) {alertLine("Couldn't save the model change. Try again."); return;}
+        setConvs((prev) => ({ ...prev, [provider]: (prev[provider] ?? []).map((c) => (c.id === active.id ? { ...c, modelId: id } : c)) }));
+      } finally {
+        savingModelRef.current = false;
+        setSavingModel(false);
+      }
     } else setDraftModels((prev) => ({ ...prev, [provider]: id }));
   }
 
@@ -613,8 +630,11 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
   }
 
   async function deleteChat(id: string) {
+    const title = (convs[provider] ?? []).find((c) => c.id === id)?.title || "this chat";
+    if (!window.confirm(`Delete “${title}”? Its messages are deleted too. This can’t be undone.`)) return;
     const res = await fetch(`/api/conversations/${id}`, { method: "DELETE" }).catch(() => null);
-    if (!res?.ok) return;
+    if (res && handleAuth(res)) return;
+    if (!res?.ok) { alertLine(res ? "Couldn't delete the chat. Try again." : "Couldn't delete the chat. Check your connection and try again."); return; }
     try { for (const key of Object.keys(localStorage)) if (key.startsWith(`orbit.quiz.v1.${userId}:${id}:`) || key.startsWith(`orbit.study.v1.${userId}:${id}:`) || key.startsWith(`orbit.quiz.v1.${id}:`)) localStorage.removeItem(key); } catch { /* Browser storage may be unavailable. */ }
     setConvs((prev) => ({ ...prev, [provider]: (prev[provider] ?? []).filter((c) => c.id !== id) }));
     if (activeId === id) setActive(null);
@@ -622,15 +642,25 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
 
   async function renameChat(id: string, title: string) {
     setRenaming(null);
-    const t = title.trim();
-    if (!t) return;
-    setConvs((prev) => ({ ...prev, [provider]: (prev[provider] ?? []).map((c) => (c.id === id ? { ...c, title: t } : c)) }));
-    await fetch(`/api/conversations/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title: t }) });
+    const t = title.trim().slice(0, CHAT_TITLE_MAX_CHARS);
+    const target = provider;
+    const old = (convs[target] ?? []).find((c) => c.id === id)?.title;
+    if (!t || t === old) return;
+    const setTitle = (from: string | undefined, to: string) =>
+      setConvs((prev) => ({ ...prev, [target]: (prev[target] ?? []).map((c) => (c.id === id && (from === undefined || c.title === from) ? { ...c, title: to } : c)) }));
+    setTitle(undefined, t);
+    const res = await fetch(`/api/conversations/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title: t }) }).catch(() => null);
+    if (res && handleAuth(res)) return;
+    if (res?.ok) return;
+    // Put the saved name back, unless the student renamed it again meanwhile.
+    if (old !== undefined) setTitle(t, old);
+    alertLine(res ? "Couldn't rename the chat. Try again." : "Couldn't rename the chat. Check your connection and try again.");
   }
 
   async function moveToProject(id: string, projectId: string | null) {
-    const res = await fetch(`/api/conversations/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ projectId }) });
-    if (!res.ok) alertLine("Couldn't move the chat. Make sure migration 0002 has been run.");
+    const res = await fetch(`/api/conversations/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ projectId }) }).catch(() => null);
+    if (res && handleAuth(res)) return;
+    if (!res?.ok) alertLine(res ? "Couldn't move the chat. Try again." : "Couldn't move the chat. Check your connection and try again.");
     else setConvs((prev) => ({ ...prev, [provider]: (prev[provider] ?? []).map((c) => (c.id === id ? { ...c, projectId: groupProjectId(projectId), sectionFolderId: projects[provider].find(p => p.id === projectId)?.parent_course_id ? projectId : null } : c)) }));
   }
 
@@ -802,6 +832,12 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
   // Voice conversations send through the latest send() once any earlier reply has finished.
   const busyRef = useRef(false);
   const sendRef = useRef(send);
+  const refocusComposer = useRef(false);
+  useEffect(() => {
+    if (!refocusComposer.current || empty) return;
+    refocusComposer.current = false;
+    document.querySelector<HTMLTextAreaElement>("textarea[data-composer]")?.focus();
+  }, [empty]);
   useEffect(() => {
     busyRef.current = run !== null;
     sendRef.current = send;
@@ -825,30 +861,36 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
   }, []);
 
   // ---------------------------------------------------------------- sending
-  async function send(text: string, retry = false, opts: { voice?: boolean; edit?: boolean; related?: boolean } = {}) {
+  async function send(text: string, retry = false, opts: { voice?: boolean; edit?: boolean; related?: boolean; fromComposer?: boolean; resend?: { attachments: NonNullable<Message["attachments"]>; mentions: PluginId[]; replaces: string[] } } = {}) {
     // A clicked "Related" question is sent as text on its own: the composer draft, pending files, @mentions and image
-    // mode are left exactly as the student set them.
+    // mode are left exactly as the student set them. So is a question sent again after a lost connection (`resend`).
+    const resend = retry ? undefined : opts.resend;
     const related = Boolean(opts.related && !retry);
-    const image = imageMode && !related;
-    const sentMentions = related ? [] : mentions;
+    const image = imageMode && !related && !resend;
+    const sentMentions = related ? [] : resend ? resend.mentions : mentions;
     // A ready quiz has no saved first user turn. Retry the optimistic question as
     // a fresh first turn; the normal regeneration path requires a saved turn.
     const readyQuizRetry = Boolean(retry && active?.id && quizReadyIds.has(active.id));
     const priorQuestion = readyQuizRetry ? [...(messages[msgKey] ?? [])].reverse().find(m => m.role === "user") : null;
     const content = text.trim() || (readyQuizRetry ? priorQuestion?.content?.trim() ?? "" : "");
-    const ready = related ? [] : pending.filter((p) => p.file);
-    if ((!content && (!retry || readyQuizRetry) && !ready.length) || runRef.current || archiveRef.current || (!related && pending.some((p) => p.uploading))) return;
+    const ready = related || resend ? [] : pending.filter((p) => p.file);
+    const sentFiles = resend ? resend.attachments : ready.map((p) => ({ id: p.file!.id, name: p.file!.name, kind: p.file!.kind, status: p.file!.status, error: p.file!.error }));
+    if ((!content && (!retry || readyQuizRetry) && !sentFiles.length) || runRef.current || archiveRef.current || (!related && !resend && pending.some((p) => p.uploading)) || savingModelRef.current) return;
     if (quizLaunchBlocksSend(quizLaunch?.conversationId, active?.id, Boolean(messages[msgKey]), Boolean(settings[msgKey]))) return;
     cancelLaunch();
     const key = msgKey;
     const label = currentModel?.label ?? theme.appName;
     stick.current = true; // a new question always brings the view to the bottom
 
-    const attachmentIds = readyQuizRetry ? (priorQuestion?.attachments ?? []).map(a => a.id) : retry || image ? [] : ready.map((p) => p.file!.id);
+    const attachmentIds = readyQuizRetry ? (priorQuestion?.attachments ?? []).map(a => a.id) : retry || image ? [] : sentFiles.map((f) => f.id);
     if (!retry) {
-      const attachments = image ? [] : ready.map((p) => ({ id: p.file!.id, name: p.file!.name, kind: p.file!.kind, status: p.file!.status, error: p.file!.error }));
-      patchMessages(key, (m) => [...m, { id: tmpId(), role: "user", kind: "text", content, status: "complete", attachments }]);
-      if (!related) {
+      const attachments = image ? [] : sentFiles;
+      // A resent question takes the place of the failed one (and its error reply).
+      patchMessages(key, (m) => [...m.filter((x) => !resend?.replaces.includes(x.id)), { id: tmpId(), role: "user", kind: "text", content, status: "complete", attachments }]);
+      if (!related && !resend) {
+        // The first message moves the composer from the greeting to below the thread (a new textarea), so keep the focus.
+        // Enter in the box or a click or tap on Send: focus was somewhere in the composer form. iOS doesn't focus a tapped button, so the form's submit says so too.
+        refocusComposer.current = empty && (Boolean(opts.fromComposer) || Boolean(document.activeElement?.closest("form")?.querySelector("textarea[data-composer]")));
         setInput("");
         setMentions([]);
         setMention(null);
@@ -889,7 +931,7 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
 
     // Data files the Python sandbox gets in /data: this chat's attachments and the course's files.
     const dataFiles = new Map<string, string>();
-    for (const f of [...(messages[key] ?? []).flatMap((m) => m.attachments ?? []), ...ready.map((p) => p.file!), ...(activeProject ? courseFiles[activeProject.id] ?? [] : [])]) {
+    for (const f of [...(messages[key] ?? []).flatMap((m) => m.attachments ?? []), ...sentFiles, ...(activeProject ? courseFiles[activeProject.id] ?? [] : [])]) {
       if (f.status !== "failed" && DATA_FILE.test(f.name)) dataFiles.set(f.id, f.name);
     }
     const code = codeSupported();
@@ -905,6 +947,16 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
     let body: object = { ...common, content, retry: retry && !readyQuizRetry, startQuiz: firstQuizTurn, ...(opts.edit ? { edit: true } : {}), attachmentIds, conversationId: convId, projectId: active ? undefined : filter };
     const steps: Step[] = [];
     const dataCache = new Map<string, RunFile>(); // data files downloaded once per reply
+    // CHAT-2: `meta` proves the server saved the question. Before it, "Try again" must not regenerate an older one.
+    let accepted = false;
+    let streamStarted = false;
+    // `uncertain`: the server may have saved the question (a stream that broke, or a refusal with no error code).
+    const failedPlan = (uncertain = streamStarted) => {
+      const plan = retryPlan({ accepted, streamStarted: uncertain, conversationId: convId });
+      // A new chat that may exist under an id we never got: reload the Chats list so the student can see it.
+      if (plan === "unknown") void reloadChatList(provider);
+      return { retryPlan: plan, resendMentions: sentMentions };
+    };
     try {
       // One request per model round. When the model asks for file actions, run them here (after Apply for changes),
       // then send the results back to continue the same reply.
@@ -922,9 +974,12 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
             adoptConversation(err.conversationId, content.slice(0, 60), key);
             currentKey = convId = err.conversationId;
           }
-          patchReply((m) => ({ ...m, status: "error", error: errorText(err.error ?? "unknown", label, theme.appName) }));
+          const plan = failedPlan(streamStarted || (!err.error && !accepted));
+          const error = refusalText(err.error, { accepted, conversationId: convId }, (code) => errorText(code, label, theme.appName));
+          patchReply((m) => ({ ...m, status: "error", error, ...plan }));
           return;
         }
+        streamStarted = true;
         let toolTurn: { replyId: string; text: string; calls: ToolCall[] } | null = null;
         const reader = res.body.getReader();
         const decoder = new TextDecoder();
@@ -940,6 +995,8 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
             if (!line.trim()) continue;
             const ev = JSON.parse(line);
             if (ev.t === "meta") {
+              accepted = true;
+              if (ev.webSkipped === true) patchReply((m) => ({ ...m, webSkipped: true }));
               if (!convId) {
                 adoptConversation(ev.conversationId, ev.title, key);
                 currentKey = convId = ev.conversationId;
@@ -964,7 +1021,7 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
               }
             }
             else if (ev.t === "tool_calls") toolTurn = { replyId: ev.replyId, text: ev.text ?? "", calls: ev.calls ?? [] };
-            else if (ev.t === "error") patchReply((m) => ({ ...m, status: "error", error: errorText(ev.code, label, theme.appName) }));
+            else if (ev.t === "error") patchReply((m) => ({ ...m, status: "error", error: errorText(ev.code, label, theme.appName), ...failedPlan() }));
           }
         }
         if (!toolTurn) break;
@@ -982,7 +1039,10 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
       }
     } catch (e) {
       const stopped = (e as Error).name === "AbortError";
-      patchReply((m) => ({ ...m, status: stopped ? "partial" : "error", error: stopped ? undefined : errorText("unknown", label, theme.appName) }));
+      // A lost connection is a TypeError ("Failed to fetch"); never show it raw, and say whether the question was saved.
+      const error = stopped ? undefined : e instanceof TypeError || !accepted ? lostConnectionText({ accepted, streamStarted, conversationId: convId }) : errorText("unknown", label, theme.appName);
+      const plan = stopped ? {} : failedPlan();
+      patchReply((m) => ({ ...m, status: stopped ? "partial" : "error", error, ...plan }));
     } finally {
       if (firstQuizTurn && convId) {
         const checked = await fetch(`/api/conversations/${convId}`).catch(() => null);
@@ -997,6 +1057,53 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
       abortRef.current = null;
       loadUsage();
     }
+  }
+
+  // Reload this app's chat list without dropping what is shown when the reload fails (offline), and without opening
+  // another chat (the error stays in view).
+  async function reloadChatList(p: ProviderId) {
+    const res = await fetch(`/api/conversations?provider=${p}`).catch(() => null);
+    if (res && handleAuth(res)) return;
+    const out = res?.ok ? ((await res.json().catch(() => null)) as { conversations?: ConvSummary[] } | null) : null;
+    if (!out?.conversations) { alertLine("Couldn't reload your chats. Check your connection, then reload the page."); return; }
+    setConvs((prev) => ({ ...prev, [p]: out.conversations! }));
+  }
+
+  // "Try again" under a failed reply (#145 CHAT-2). Regenerating is right only when the server saved this question;
+  // otherwise the question (and its files) is sent again as a new turn. When that can't be told, the chat is reloaded
+  // first, so a question is never saved twice. Every send still goes through /api/chat (one request per press).
+  const retryingRef = useRef(false);
+  const [retrying, setRetrying] = useState(false);
+  async function tryAgain(reply: Message) {
+    if (runRef.current || archiveRef.current || retryingRef.current) return;
+    const plan = reply.retryPlan ?? "regenerate";
+    const key = msgKey;
+    const list = messages[key] ?? [];
+    const at = list.findIndex((x) => x.id === reply.id);
+    const question = at > 0 ? [...list.slice(0, at)].reverse().find((x) => x.role === "user") : undefined;
+    // A ready course quiz keeps its own first-turn retry.
+    if (plan === "unknown") return; // no button: the student checks their chats first
+    if (plan === "regenerate" || !question || (active && quizReadyIds.has(active.id))) return send("", true);
+    let again = plan === "resend";
+    if (plan === "check") {
+      if (!active) return;
+      retryingRef.current = true;
+      setRetrying(true);
+      try {
+        const res = await fetch(`/api/conversations/${active.id}`).catch(() => null);
+        if (res && handleAuth(res)) return;
+        const out = res?.ok ? ((await res.json().catch(() => null)) as { messages?: Message[] } | null) : null;
+        if (!out?.messages) { alertLine("Couldn't check whether your message was saved. Check your connection and try again."); return; }
+        again = savedQuestionPlan(out.messages, { content: question.content, attachmentIds: (question.attachments ?? []).map((a) => a.id) }) === "resend";
+      } finally {
+        retryingRef.current = false;
+        setRetrying(false);
+      }
+      if (viewKeyRef.current !== key) return; // the student moved to another chat while it checked
+    }
+    // After the check, use the latest send (this render's state is stale).
+    if (!again) return sendRef.current("", true);
+    return sendRef.current(question.content, false, { resend: { attachments: question.attachments ?? [], mentions: reply.resendMentions ?? [], replaces: [question.id, reply.id] } });
   }
 
   // Run the model's file actions on the connected folder. Reads run straight away; changes are checked
@@ -1251,7 +1358,7 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
       <span className="h-3 w-3 rounded-[2px] bg-current" />
     </button>
   ) : (
-    <button type="submit" disabled={(!input.trim() && !pending.some((p) => p.file)) || run !== null || archiving !== null || pending.some((p) => p.uploading)} aria-label={imageMode ? "Create image" : "Send"}
+    <button type="submit" disabled={(!input.trim() && !pending.some((p) => p.file)) || run !== null || archiving !== null || pending.some((p) => p.uploading) || savingModel} aria-label={imageMode ? "Create image" : "Send"}
       className={`grid shrink-0 place-items-center bg-brand text-on-brand transition hover:bg-brand-strong disabled:cursor-not-allowed disabled:opacity-30 ${theme.sendClass}`}>
       <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden>
         <path d="M8 13V3M3.5 7.5L8 3l4.5 4.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
@@ -1429,10 +1536,10 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
       <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden><path d="M3 9v2M6.5 6.5v7M10 4v12M13.5 6.5v7M17 9v2" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>
     </button>
   );
-  const modelMenu = imageMode ? null : <ModelMenu provider={generationProvider} app={provider} value={modelId} onChange={setModel} disabled={busy} />;
+  const modelMenu = imageMode ? null : <ModelMenu provider={generationProvider} app={provider} value={modelId} onChange={setModel} disabled={busy || savingModel} />;
 
   const composer = (
-    <form onSubmit={(e) => { e.preventDefault(); send(input); }} className="relative w-full"
+    <form onSubmit={(e) => { e.preventDefault(); send(input, false, { fromComposer: true }); }} className="relative w-full"
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => { e.preventDefault(); if (e.dataTransfer.files.length) attachFiles(Array.from(e.dataTransfer.files)); }}
       onPaste={(e) => { const imgs = Array.from(e.clipboardData.files); if (imgs.length) { e.preventDefault(); attachFiles(imgs); } }}>
@@ -1580,7 +1687,7 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
               {visibleConvs.map((c) => (
                 <div key={c.id} className={`group flex items-center transition-colors ${theme.itemClass} ${c.id === activeId ? "bg-surface-300 font-medium" : "hover:bg-surface-200"}`}>
                   {renaming === c.id ? (
-                    <input autoFocus defaultValue={c.title} aria-label="Chat name"
+                    <input autoFocus defaultValue={c.title} aria-label="Chat name" maxLength={CHAT_TITLE_MAX_CHARS}
                       onBlur={(e) => renameChat(c.id, e.target.value)}
                       onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") setRenaming(null); }}
                       className="min-w-0 flex-1 rounded-lg bg-surface-000 px-3 py-2 text-[16px] outline-none ring-1 ring-brand" />
@@ -1801,6 +1908,8 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
                           )
                         ) : (
                           <>
+                          {/* PLUGINS-8: "Always search first" was on, but no search could run. Never shown beside web sources. */}
+                          {m.webSkipped && !m.sources?.some((x) => x.kind === "web") && <p className="mb-2 text-xs text-ink-muted">Web search isn&apos;t set up, so this answer didn&apos;t search the web.</p>}
                           <WebSourcesRow sources={m.sources} text={m.content} />
                           <div className={`${theme.replyClass} ${m.status === "streaming" ? "md-streaming" : ""}`} aria-busy={m.status === "streaming"}>
                             {m.content && !(m.status === "error" && m.content === STUDY_WIDGET_ERROR_TEXT) ? <Markdown text={m.content} sources={m.sources} final={m.status !== "streaming"} interaction={{
@@ -1853,7 +1962,7 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
                                 Switch to {cheapest.short}
                               </button>
                             )}
-                            {m.kind === "text" && <button onClick={() => send("", true)} disabled={busy} className="font-medium underline underline-offset-[3px]">Try again</button>}
+                            {m.kind === "text" && m.retryPlan !== "unknown" && <button onClick={() => void tryAgain(m)} disabled={busy || retrying} className="font-medium underline underline-offset-[3px]">Try again</button>}
                             {m.kind === "image" && idx === thread.length - 1 && <button onClick={() => retryImage(m)} disabled={busy} className="font-medium underline underline-offset-[3px]">Try again</button>}
                           </div>
                         )}

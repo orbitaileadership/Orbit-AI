@@ -14,6 +14,8 @@ export const CONTEXT = {
   summaryBatchChars: 16_000,
   summaryMaxPasses: 1,
 };
+/** A chat's name: the server keeps this many characters, and both rename boxes stop here too. */
+export const CHAT_TITLE_MAX_CHARS = 120;
 export const SEMANTIC_MEMORY = {
   model: "text-embedding-3-small", dimensions: 1536, inputPrice: 0.02,
   indexBatch: 8, sourceChars: 1_800, limit: 4, minSimilarity: 0.35,

@@ -251,6 +251,7 @@ export async function POST(request: Request): Promise<Response> {
   type SavedSearch = { query: string; results: WebResult[]; at: string; failed?: boolean; earlier?: {count:number;at:string} };
   let web: SavedSearch | null = null;
   const webNotes: string[] = [];
+  let webSkipped = false; // asked to search, but search isn't available here: the student is told too (meta.webSkipped)
   let searchCall: ReturnType<typeof requestedSearch> = null;
   try { searchCall = run ? requestedSearch(run.steps) : null; }
   catch { return json({error:"bad_request",conversationId:conversation.id},400); }
@@ -274,6 +275,7 @@ export async function POST(request: Request): Promise<Response> {
   }
   if (wantsWeb && !web) {
     const key = searchKey();
+    if (!live || !key) webSkipped = true;
     if (!live) webNotes.push("The student asked to search the web, but Orbit AI is in demo mode, so no search ran. Say so in one sentence.");
     else if (!key) webNotes.push("The student asked to search the web, but web search isn't set up yet (no search key). Say so in one sentence and answer from what you know, clearly marked as not from a search.");
     else {
@@ -510,7 +512,7 @@ export async function POST(request: Request): Promise<Response> {
       send({
         t: "meta", conversationId: conversation.id, title: conversation.title, userMessageId, replyId, modelId: model.id,
         dropped: ctx.dropped, toolContextCompacted, summaryIncomplete, summarized: Boolean(ctx.dropped && summary), mode: conversation.mode, courseOnly: conversation.course_only,
-        attachmentIds: linked,
+        attachmentIds: linked, ...(webSkipped ? { webSkipped: true } : {}),
       });
 
       let text = priorText;

@@ -1,3 +1,4 @@
+import { CHAT_TITLE_MAX_CHARS } from "@/config/context";
 import { getModel } from "@/config/models";
 import { dbError, isUuid, json, requireAppUser } from "@/lib/api";
 import { ownedCourseEvidenceFiles } from "@/lib/courses/evidence";
@@ -74,7 +75,7 @@ export async function PATCH(request: Request, ctx: RouteContext<"/api/conversati
     // Restored chats return to Recents even when their old date is outside the list limit.
     if (!body.archived) patch.updated_at = new Date().toISOString();
   }
-  if (typeof body.title === "string" && body.title.trim()) patch.title = body.title.trim().slice(0, 120);
+  if (typeof body.title === "string" && body.title.trim()) patch.title = body.title.trim().slice(0, CHAT_TITLE_MAX_CHARS);
   if (body.projectId === null || isUuid(body.projectId)) {
     // Another student's folder or course (or a missing one) is "not found"; RLS stays as the backstop.
     if (body.projectId) {

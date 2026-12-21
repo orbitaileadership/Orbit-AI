@@ -1,9 +1,19 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { getModel, isPremium, MENU_MAIN, modelsFor, type ModelOption, type ProviderId } from "@/config/models";
 
 type Sub = null | "more";
+type Edge = { top: number; bottom: number };
+
+/** Where the menu fits (#145 PR 5b): above or below the box it is positioned against (the composer), whichever has
+ * more room, and at most as tall as that room. A taller list scrolls inside it. */
+export function menuPlacement(anchor: Edge, viewportHeight: number, gap = 8, margin = 8): { up: boolean; maxHeight: number } {
+  const above = anchor.top - gap - margin;
+  const below = viewportHeight - anchor.bottom - gap - margin;
+  const up = above >= below;
+  return { up, maxHeight: Math.max(0, Math.floor(up ? above : below)) };
+}
 
 const Check = () => (
   <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden className="shrink-0 text-brand"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
@@ -36,6 +46,8 @@ export function ModelMenu({ provider, app, value, onChange, disabled }: {
   const [sub, setSub] = useState<Sub>(null);
   const [wide, setWide] = useState(true);
   const root = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const [place, setPlace] = useState<{ up: boolean; maxHeight: number } | null>(null);
   const current = getModel(value);
   const own = modelsFor(home);
   const main = MENU_MAIN[home].map((id) => own.find((m) => m.id === id)).filter((m): m is ModelOption => Boolean(m));
@@ -60,6 +72,13 @@ export function ModelMenu({ provider, app, value, onChange, disabled }: {
     return () => { document.removeEventListener("pointerdown", onDown); document.removeEventListener("keydown", onKey); };
   }, [open, sub, main, onChange]);
 
+  // Measure before paint, against the panel's positioning box (the composer on phones, this menu from sm up).
+  useLayoutEffect(() => {
+    const anchor = panel.current?.offsetParent;
+    if (!open || !anchor) return;
+    setPlace(menuPlacement(anchor.getBoundingClientRect(), window.innerHeight));
+  }, [open, sub, wide]);
+
   const item = (m: ModelOption, index?: number) => (
     <button key={m.id} type="button" role="menuitemradio" aria-checked={m.id === value} onClick={() => pick(m.id)}
       className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[16px] text-ink transition-colors hover:bg-surface-200 ${m.id === value ? "font-medium" : ""}`}>
@@ -82,9 +101,11 @@ export function ModelMenu({ provider, app, value, onChange, disabled }: {
   const subList = sub === "more" ? more.map((m) => item(m)) : null;
   const moreSelected = Boolean(current && more.includes(current));
 
-  // Opens upward and to the left from the bottom-right corner of the composer.
-  const panelPos = "bottom-full right-0 mb-2 origin-bottom-right";
-  const flyoutPos = "right-full bottom-0 mr-1.5 origin-bottom-right";
+  // Opens to the left from the composer's right edge: upward when there is more room above (the usual case), else down.
+  const up = place?.up ?? true;
+  const panelPos = up ? "bottom-full right-0 mb-2 origin-bottom-right" : "top-full right-0 mt-2 origin-top-right";
+  const flyoutPos = up ? "right-full bottom-0 mr-1.5 origin-bottom-right" : "right-full top-0 mr-1.5 origin-top-right";
+  const maxHeight = place?.maxHeight;
 
   return (
     <div ref={root} className="sm:relative">
@@ -97,7 +118,9 @@ export function ModelMenu({ provider, app, value, onChange, disabled }: {
       </button>
 
       {open && (
-        <div role="menu" className={`model-menu absolute z-40 w-80 rounded-2xl border border-line bg-composer p-1.5 shadow-menu ${panelPos}`}>
+        <div ref={panel} role="menu" className={`model-menu absolute z-40 w-80 rounded-2xl border border-line bg-composer p-1.5 shadow-menu ${panelPos}`}>
+          {/* The list scrolls here, not on the panel, so the desktop "More models" flyout beside it isn't clipped. */}
+          <div className="overflow-y-auto overscroll-contain" style={maxHeight !== undefined ? { maxHeight: Math.max(0, maxHeight - 14) } : undefined}>
           {wide || !sub ? (
             <>
               {main.map((m, i) => item(m, i))}
@@ -109,11 +132,12 @@ export function ModelMenu({ provider, app, value, onChange, disabled }: {
               <button type="button" onClick={() => setSub(null)} className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm text-ink-muted hover:bg-surface-200">
                 <span className="rotate-180"><Chevron /></span>More models
               </button>
-              <div className="max-h-[50vh] overflow-y-auto">{subList}</div>
+              <div>{subList}</div>
             </>
           )}
+          </div>
           {wide && sub && (
-            <div role="menu" className={`model-menu absolute max-h-[70vh] w-72 overflow-y-auto rounded-2xl border border-line bg-composer p-1.5 shadow-menu ${flyoutPos}`}>
+            <div role="menu" className={`model-menu absolute w-72 overflow-y-auto rounded-2xl border border-line bg-composer p-1.5 shadow-menu ${flyoutPos}`} style={{ maxHeight: maxHeight ?? "70vh" }}>
               {subList}
             </div>
           )}

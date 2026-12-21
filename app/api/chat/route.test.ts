@@ -717,6 +717,36 @@ describe("web search", () => {
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
   });
+
+  // #145 PLUGINS-8: "Always search first" on, but no search could run. The student is told, not only the model.
+  describe("tells the student when no search could run", () => {
+    afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
+    const meta = async (body: object) => (await readEvents(await POST(req({ provider: "anthropic", modelId: "anthropic-default", content: "synthetic question", ...body }))))[0];
+
+    it("flags demo mode and a missing search key on meta, with no search and no extra charge", async () => {
+      vi.stubEnv("TAVILY_API_KEY", "");
+      const fetchMock = vi.fn();
+      vi.stubGlobal("fetch", fetchMock);
+      expect(await meta({ web: true })).toMatchObject({ t: "meta", webSkipped: true });
+      state.live = true;
+      expect(await meta({ web: true })).toMatchObject({ t: "meta", webSkipped: true });
+      expect(state.lastArgs!.system).toContain("web search isn't set up yet");
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(vi.mocked(budget.reserve).mock.calls.some((c) => c[2] === "web-search")).toBe(false);
+    });
+
+    it("has no flag when the toggle is off, in course-only chats, or when a search ran", async () => {
+      vi.stubEnv("TAVILY_API_KEY", "");
+      expect((await meta({})).webSkipped).toBeUndefined();
+      expect((await meta({ web: true, courseOnly: true })).webSkipped).toBeUndefined();
+      state.live = true;
+      vi.stubEnv("TAVILY_API_KEY", "tvly-test");
+      vi.stubGlobal("fetch", tavily([]));
+      expect((await meta({ web: true })).webSkipped).toBeUndefined();
+      vi.stubGlobal("fetch", tavily([page]));
+      expect((await meta({ web: true })).webSkipped).toBeUndefined();
+    });
+  });
 });
 
 describe("response completion quality",()=>{
