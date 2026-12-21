@@ -189,3 +189,39 @@ Problems (no blocking defects). Suggestions only:
 Human review: none required. The diff touches none of `lib/auth`, `proxy.ts`, `app/login`, `app/signup`, `lib/billing`, `config/economics.ts` or `supabase/migrations`. The new signed-out test only mocks `@/lib/auth/session` and does not change it. There are no live model calls. The PR is safe: auto-merge after the required checks (AGENTS.md "Agent loop" step 7).
 
 Awaiting staging: item 23 (real resumable upload over 6 MB); items 26–27 against a real server and a second real account; upload → ready → ask with real Storage.
+
+### Round 2 — 2026-12-21 — commit `26f157b`, base `origin/main` `99deaa8`
+
+**Verdict: PASS**
+
+Since round 1 (`308ce6a`) there are three commits:
+- `abeceaf`: review and tester files.
+- `e1e6135`: merge of `origin/main` `99deaa8` (#154, #155).
+- `26f157b`: fix for tester bug 2 (the phone notice was clipped), a timeout that scales with the notice's length, the audit totals and the handoff.
+
+Checks (reviewer ran them, with the same unset variables and `LIVE_MODELS=off`):
+- `npm run lint`: exit 0.
+- `npm run typecheck`: exit 0.
+- `npm test`: 168 files passed; 1692 passed, 5 expected fail, 0 failed.
+- `npm run build`: exit 0, with only the `Google Sans` font warning.
+
+Merge resolution in `components/course-hub.test.tsx`:
+- `git diff 99deaa8 26f157b` on the file adds only this PR's `ProjectDialog` FILES-12 test.
+- The test counts add up: 31 `it(` on main + 1 from this PR = 32 at HEAD.
+- Both test sets are kept, and both pass.
+
+Notice (`app/chat/chat-app.tsx`, `fixed inset-x-4 bottom-6 mx-auto w-fit max-w-md rounded-2xl text-center`). The tester harness was rebuilt at HEAD. The script `/tmp/claude-0/s/050387677479/scratchpad/rev2/notice.mjs`, outside the repo, measured it in headed Chrome at 375×812 and 1280×800, in light and dark. Results:
+- **10-file toast:** 375 px gives 16–344 (2 lines; the right edge is the viewport less the scrollbar). 1280 px gives 416–864 (448 px, 2 lines).
+- **Short texts** ("Copied", "Connected to Notion."): 86 px and 193 px wide, 1 line, centred at both sizes. Short notices still look like small pills.
+- **Long folder notice:** 4 lines at 375 px, 3 lines at 1280 px.
+- **Every case:** not clipped, within the viewport, topmost at its centre point.
+- **Contrast**, measured from computed colours (`bg-ink` with `text-surface-000`, harness theme openai): 19.4:1 light, 13.6:1 dark. Worked from the `app/globals.css` tokens for every theme, the lowest is 13.6:1 (openai dark) and the highest is 19.8:1. All are at least 4.5:1. The token pair is the same as on main.
+- **Timeout:** `min(15 s, max(6 s, 70 ms × length))`. Short notices keep 6 s; the long folder notice stays about 9 s.
+
+Scope: `git diff origin/main...HEAD` is still the same 23 files, all the change, its tests or docs. The round 3 commit changes only `chat-app.tsx` (2 lines), the audit table (totals 34 and 5, and the PLUGINS-6 row "none (fixed in PR 3)") and the handoff. Round 1 suggestions S2 and S3 are done. S1 (another folder's notice under an open dialog's backdrop) remains a non-blocking suggestion.
+
+Tester: bug 1 was verified fixed on `308ce6a` in the tester's Round 2. Bug 2 (minor) is fixed in `26f157b` and measured above. No open bugs.
+
+Human review: none required. No changed file is under `lib/auth`, `proxy.ts`, `app/login`, `app/signup`, `lib/billing`, `config/economics.ts` or `supabase/migrations`, and there are no live model calls. The PR is safe: auto-merge after the required checks.
+
+Awaiting staging (unchanged): a real resumable upload over 6 MB; signed-out use and a second account against a real server; upload → ready → ask with real Storage.
