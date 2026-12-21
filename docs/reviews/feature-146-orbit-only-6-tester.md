@@ -390,3 +390,49 @@ Setup: dev server on port 3047 through the safe-env wrapper (live keys, `TAVILY_
 ### Test files changed
 
 - `lib/orbit/tool-route-student.test.ts` (round 7 block: 6 failing R7-2 cases, 9 passing plain and 7 passing search controls)
+
+## Round 8
+
+**1 bug found** (minor). Tested at HEAD `3dd4d34` (fix round 7: one-message search, explicit web imperatives, `run` → 400, dead code removed), 2026-12-21.
+
+Setup: dev server on port 3048 through the safe-env wrapper (live keys, `TAVILY_API_KEY` and remote Supabase variables removed, `LIVE_MODELS=off`), local Supabase, synthetic accounts `orbitonly6-a@example.test` and `orbitonly6-b@example.test`. Headless Playwright (Chromium) at 375×812 (touch) and 1280×800, light and dark. Demo replies only: no live model call, no Tavily call. Scripts, logs and screenshots are in `/tmp/claude-0/s/782726663303/scratchpad/pr6r8/` (not committed). No redirect went to port 3000. The server was stopped afterwards.
+
+### R8-1. The one-message search stays on after the student empties the box, so whatever they type next is searched (minor, privacy and cost)
+
+- **Where:** `components/orbit-chat.tsx`: `searchOnce` is set by `acceptSearchSuggestion` and only cleared by a server-accepted send, the chip's ×, `openChat`, `newChat` and `openFolder`. Editing or emptying the text, or tapping a starter ("Explain a concept"), keeps it. The suggestion was offered for the text that was in the box ("Search the web for this?").
+- **Steps:**
+  1. Sign in as `orbitonly6-a@example.test`, open Orbit (375 light or 1280 dark).
+  2. Type "google the boiling point of ethanol"; tap "Search the web for this?". The "Search the web: this message" chip shows.
+  3. Change your mind: select all and delete the text. The chip and the Tavily line stay on an empty box (`shots/edge-empty-1280-dark.png`).
+  4. Type "Here is my essay intro, fix the grammar: Last summer I worked at my uncles store and learned alot." and send.
+- **Expected:** emptying the box (or replacing the text it was offered for) drops the one-message search, as it would for a suggestion that no longer applies; the essay is a plain turn. (A smaller alternative: clear it when the box becomes empty.)
+- **Actual:** the request is `{"content":"Here is my essay intro…","web":true}` and is answered on the tool path. Live, the student's essay text goes to Tavily as search words and costs a tool turn (about 2.6× a plain question) with no voting. The chip does stay visible, which is why this is minor; a student who deleted the text that triggered it is unlikely to read it as still on.
+- **Test:** none (needs a full `OrbitChat` render; no existing test renders it). Browser evidence: `pr6r8/edge.mjs` at 375 light and 1280 dark.
+
+### Notes (not counted)
+
+- Still no suggestion for these explicit asks that don't start the message (the new rule needs the imperative first, optionally after "please" / "can/could you"): "hey can you search the web for exam tips", "i want you to search the web for exam tips", "google search best laptops for engineering students", "search up the best study apps". Tools → Search the web still works for them.
+- "search the web for the slides we were given in lecture" offers search (own material without my/our/I). Only a suggestion, so a wrong guess costs a tap.
+- Stop on an accepted-search turn before the reply arrives keeps the chip and the text (the send counts as failed), while the server may still finish and save a searched answer. Sending again searches and charges again. Same as any Stop-then-resend; the Stop notice already says a dispatched answer may finish.
+- `POST /api/orbit` with `run: null` is also 400 (the check is `run !== undefined`). The screen never sends `run`, so no effect.
+- Switching to ChatGPT and back to Orbit at 375 keeps both the text and the one-message chip; Send then searches once. Consistent with the text being kept.
+
+### What passed
+
+- **Item 1, one-message search (R7-1), all four size/theme pairs:** accepting shows "Search the web: this message" with a 44×44 × ("Don't search the web for this message"), the Tavily line, focus in "Message Orbit", and Tools → Search the web stays unchecked (`aria-checked="false"`). Send → `web:true`, tool path, `xai-default`; the chip and Tavily line go away; the follow-up "Explain that more simply" → no `web`, `path:"legacy"`. A new web ask then shows the suggestion again. Stubbed 503 after accepting: "Orbit could not start this turn. Your message was not sent; try again.", text and chip kept; Send → `web:true` tool turn, then "thanks" → plain legacy. Offline after accepting: "You’re offline or the connection dropped. Your message wasn’t sent. Try again.", text and chip kept; Send once online → `web:true` once, chip cleared. Accept then New chat, open another chat, or choose the folder "A synthetic folder r3": chip and Tavily line cleared; the folder chat's next send has no `web`. Continue on a length-cut reply while the chip is on: `{content:"Continue",continueReply:true}` with no `web`, chip kept, and the next Send carries `web:true` once (375 light, 1280 dark). Tools → Search the web on: "Search the web" chip, both sends `web:true` on the tool path, chip still on after each. Accept then turn Tools search on: one "Search the web" chip; its × turns both off (Tools unchecked) and the suggestion comes back. × on the one-message chip by pointer and by keyboard (Shift+Tab from the box, Enter; 2px solid outline): chip gone, focus back in "Message Orbit", text kept. Contrast: chip text 17.37:1 light, 16.33:1 dark; × 8.15:1 light, 8.59:1 dark; suggestion 17.37 / 16.33; Tavily line 9.29:1 light. No other text under 4.5:1 except the dark gradient greeting (unmeasurable, as before). No horizontal scrolling at any size, no page errors.
+- **Demo status:** with 4 s network latency on an accepted search, the status reads "Preparing this turn…", never "Searching the web…" (1280 light, 375 dark). The live status needs live mode (not checked).
+- **Item 2, suggestion (R7-2):** 35 typed cases at all four pairs, 0 misses: the six round-7 R7-2 asks plus "can you search online for exam tips", "please google a good study timetable app", "Search the web for study tips for finals", "Could you search the internet for scholarships for first year students?" and the round-7 web asks show it; own material ("search the web for the articles I saved on sleep", "google our group project topic", "search online for my lecture notes on mitosis", "search the web for the essay I wrote last week", "look online for the notes I uploaded", "google a cheap calculator for my stats class"), R5-1 ("Can you find papers I uploaded last week?", "Check the internet section of my notes…", "Look at the internet and society reading…", "Find three studies in my reading list…"), R6-1 ("check my draft online…", "Search my thesis online…", "Can you check my cover letter online?"…), R6-2 ("Rewrite this sentence: search the web for answers is lazy", "Proofread: search online for exam tips", "What happens when you search the web?", "Teach me how to google effectively") and plain study questions hide it. Also shown for "pls search online…", "Search Google for…", all caps, emoji and French text after "search the web for". Empty and spaces-only box: no suggestion. Suggestion 229×44.
+- **Item 3, `run` bodies:** `POST /api/orbit` with `run` → 400 `{"error":"bad_request","tool":true}` for: a well-formed run, `run` + `web:true`, `run:{}`, `{content, run}`, `{content, web:true, run}`, Continue + `run`, a new chat `{content, run}` (no `conversationId`). The conversation's message count (8) and `updated_at` were the same before and after, and no `ledger` rows exist (demo writes none, so a charge can't be shown either way). Account B with A's ids also 400; signed out 401.
+- **Item 4, regressions:** Length note and Continue (84×44) on open and after reload; Continue sends no `web`, answered by `xai-default`; after reload the bubble reads "Continue"; the next message is plain (1280 light, 375 dark). Stop on an accepted search (1280 light, 375 dark): request aborted, text and chip back, the Stop notice shows, and the saved chat has the demo reply. #161: `POST /api/chat` (openai, anthropic, google, xai) with B's folder or a missing id → 404 `not_found`, `POST /api/orbit` (plain, `web:true`, rule-matching) → 404 `course_unavailable`, no new conversation; own folder → 200. ChatGPT, Claude, Gemini, Grok (1280) and ChatGPT, Grok (375): send, regenerate and edit with "ñ", all 200 complete demo replies, no sideways scroll; "Always search first" on ChatGPT shows "Web search isn't set up…" at both sizes. Signed out: `POST /api/orbit` (plain, `web`, Continue, `run`), `GET /api/orbit?tools=search`, `GET /api/orbit?conversationId=…`, `GET /api/conversations/<id>` all 401 `not_signed_in`. Account B with A's chat: `POST /api/orbit` plain, `web:true`, Continue, `GET /api/orbit`, `GET`/`PATCH`/`DELETE /api/conversations/<id>` all 404 `not_found`; A still opens it. Stubbed failures (budget with Open Usage 99×44, sign-in, tool unavailable, busy, rate limit, 500) and offline each keep the text (375 light). Double-click Send adds one message; emoji kept; a 24,000-character message gets the context-limit message with the text kept.
+- **Tests:** `safe-env.sh npx vitest run lib/orbit app/api/orbit lib/chat components/orbit-search.test.tsx app/api/chat`: 39 files, 907 passed, 0 failed (the round 7 R7-2 block now passes).
+
+### Not checked in round 8
+
+- "Searching the web…" during a live search, real search results and real cost: need live models and Tavily, not allowed.
+- Related-question chips with an accepted one-message search: they only show on answers with web results, which demo mode never has.
+- A real ledger charge: demo mode writes no ledger rows.
+- Switching apps and back at 1280 (the harness couldn't find the desktop Orbit rail button; checked at 375 only).
+
+### Test files changed
+
+- None in round 8.
