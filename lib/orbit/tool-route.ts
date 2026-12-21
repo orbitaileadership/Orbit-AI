@@ -65,6 +65,11 @@ export function orbitToolRoute(i: { content: string; web?: boolean }): ToolRoute
   return clear ? { kind: "search", forced: false } : { kind: "plain" };
 }
 
+// Continue on a cut-off tool answer (review round 2): the student's bubble and saved message are just "Continue"; the
+// server gives the AI the full instruction as a system note, only after the Continue checks pass. Never saved.
+export const CONTINUE_MESSAGE = "Continue";
+export const CONTINUE_INSTRUCTION = "The student pressed Continue: continue your previous reply from where it stopped, without repeating the completed parts.";
+
 /** What the company behind each AI is called in the privacy line. */
 export const COMPANY: Record<ProviderId, string> = { openai: "OpenAI", anthropic: "Anthropic", google: "Google", xai: "xAI" };
 

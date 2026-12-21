@@ -73,6 +73,7 @@ export type OrbitToolPolicy = Readonly<{
   deadline: number; // ms since epoch; shared by search, summary and answer
   offerSearch: boolean; // the free rule (lib/orbit/tool-route.ts) matched: the AI may ask for one search
   afterStream: () => Promise<void>; // gives back the student's Orbit lease once the reply is saved and settled
+  systemNote?: string; // an instruction for the AI in the system prompt, never saved (Continue, review round 2)
 }>;
 export type ChatTurnPolicy = { readonly kind: "chat" } | OrbitToolPolicy;
 export const CHAT_POLICY: ChatTurnPolicy = Object.freeze({ kind: "chat" });
@@ -444,7 +445,7 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
     skillText,
   ].filter(Boolean).join("\n\n");
   const inputCeiling = Math.min(model.contextTokens - model.maxOutputTokens, CONTEXT.maximumInputTokens);
-  const fixedTokens = estimateTokens([systemPrompt(promptBase), activeStudyInstructions?.prompt, folderText].filter(Boolean).join("\n\n")) + imageCount * IMAGE_TOKENS + material.visualTokens + offeredToolAllowanceTokens;
+  const fixedTokens = estimateTokens([systemPrompt(promptBase), activeStudyInstructions?.prompt, folderText, orbit?.systemNote].filter(Boolean).join("\n\n")) + imageCount * IMAGE_TOKENS + material.visualTokens + offeredToolAllowanceTokens;
   // Tool evidence shares the same allowance as the question, instructions, summary and history.
   // Always protect the newest question; large tool results are excerpted automatically before history selection.
   // Orbit: the search round's results get no more room than round 1 kept for them (toolHeadroom: SEARCH_RESULT_TOKENS),
@@ -528,7 +529,7 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
   const videos = provider === "google" && questionAt >= 0 ? youtubeLinks(turns[questionAt].content) : [];
   if (videos.length) turns[questionAt] = { ...turns[questionAt], videos };
 
-  const system = [systemPrompt({ ...promptBase, summary, retrieved:retrieval.block }), activeStudyInstructions?.prompt, folderText].filter(Boolean).join("\n\n");
+  const system = [systemPrompt({ ...promptBase, summary, retrieved:retrieval.block }), activeStudyInstructions?.prompt, folderText, orbit?.systemNote].filter(Boolean).join("\n\n");
   // Tool definitions count as input too (~1.5k tokens for all of them).
   let inputTokens = ctx.tokens + runTokens + offeredToolAllowanceTokens + estimateTokens(system) + [...images.values()].flat().length * IMAGE_TOKENS + material.visualTokens;
   // Video duration cannot be inferred from a URL. Count the complete request before paid generation;

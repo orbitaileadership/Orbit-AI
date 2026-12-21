@@ -30,7 +30,7 @@ import { WebSourcesRow } from "@/components/web-sources";
 import { RelatedQuestions, relatedFor } from "@/components/related-questions";
 import { hideRelatedMarkers } from "@/lib/chat/related";
 import { runToolLoop, searchStepResult, type TurnEvent } from "@/lib/chat/tool-loop";
-import { orbitToolRoute } from "@/lib/orbit/tool-route";
+import { CONTINUE_MESSAGE, orbitToolRoute } from "@/lib/orbit/tool-route";
 import { answersLeft, answersText, isLow, typicalAnswerMicros } from "@/lib/billing/estimate";
 
 type Message = { id: string; displayKey?: string; role: "user" | "assistant"; content: string; status?: string; model_id?: string; orbit_details?: OrbitDetails | null; attachments?: UploadedFile[];
@@ -148,7 +148,8 @@ export function turnOffSearch(setSearchOn: (on: boolean) => void, messageBox: { 
   setSearchOn(false);
   messageBox?.focus();
 }
-export const CONTINUE_TEXT = "Continue your previous reply from where it stopped, without repeating the completed parts.";
+// What Continue sends and shows; the server adds the instruction for the AI (lib/orbit/tool-route.ts).
+export const CONTINUE_TEXT = CONTINUE_MESSAGE;
 /** Why a tool-turn reply stopped: the live stream's reason, or the saved one after a reload (review round 2). */
 export function toolFinishReason(m: { finishReason?: string; orbit_details?: OrbitDetails | null }): string | undefined {
   return m.finishReason ?? (m.orbit_details && isToolDetails(m.orbit_details) ? m.orbit_details.finishReason : undefined);

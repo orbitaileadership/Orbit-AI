@@ -27,7 +27,7 @@ import { ORBIT_TOOLS } from "@/config/orbit";
 import { adaptiveDispatchGate } from "@/lib/billing/budget";
 import { parseSteps } from "@/lib/folder/run";
 import { runChatTurn, type ChatTurnInput } from "@/lib/chat/turn";
-import { chooseToolModel, COMPANY, orbitToolRoute } from "@/lib/orbit/tool-route";
+import { chooseToolModel, COMPANY, CONTINUE_INSTRUCTION, CONTINUE_MESSAGE, orbitToolRoute } from "@/lib/orbit/tool-route";
 
 export const maxDuration = 300;
 type Row = { id: string; seq: number; role: "user" | "assistant"; content: string; model_id: string | null };
@@ -363,7 +363,10 @@ async function toolTurn(request: Request, auth: Exclude<Awaited<ReturnType<typeo
   // "Continue" on a cut-off tool answer: a new question on the same tool path and the same AI (one AI per tool
   // question; the feature session's round-1 decision). It never goes to voting and never buys a new search.
   const continuing = body.continueReply === true;
-  if (run === undefined || (body.continueReply !== undefined && (typeof body.continueReply !== "boolean" || run || !isUuid(body.conversationId) || body.attachmentIds !== undefined)) || (run && !isUuid(body.conversationId)) || (!run && (!content || content.length > 24_000)) ||
+  // Continue: a boolean, in an existing chat, with no tool run or files, and the message the screen shows ("Continue").
+  if (body.continueReply !== undefined && (typeof body.continueReply !== "boolean" || run || !isUuid(body.conversationId) ||
+      body.attachmentIds !== undefined || (continuing && content !== CONTINUE_MESSAGE))) return json({ error: "bad_request" }, 400);
+  if (run === undefined || (run && !isUuid(body.conversationId)) || (!run && (!content || content.length > 24_000)) ||
       (body.thinkingLevel !== undefined && !isThinkingLevel(body.thinkingLevel)) || (body.web !== undefined && typeof body.web !== "boolean") ||
       (body.conversationId !== undefined && !isUuid(body.conversationId)) || (body.projectId !== undefined && !isUuid(body.projectId)) ||
       (body.attachmentIds !== undefined && (run || !Array.isArray(body.attachmentIds) || body.attachmentIds.length > ORBIT.maxAttachments || !body.attachmentIds.every(isUuid)))) return json({ error: "bad_request" }, 400);
@@ -416,6 +419,8 @@ async function toolTurn(request: Request, auth: Exclude<Awaited<ReturnType<typeo
   const response = await runChatTurn({ user, supabase, request, input, policy: {
     kind: "orbit", ...(thinkingLevel ? { thinkingLevel } : {}), maxOutputTokens: ORBIT.answerOutput,
     deadline: startedAt + ADAPTIVE_ORBIT.deadlineMs, offerSearch: !continuing, afterStream: release,
+    // Continue passed its checks above: the AI gets the full instruction; the saved question stays "Continue".
+    ...(continuing ? { systemNote: CONTINUE_INSTRUCTION } : {}),
   } });
   if (response.ok) return response;
   // Refusals keep their status; the screen is told this was a tool turn so it can explain it in tool words.

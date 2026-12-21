@@ -88,9 +88,9 @@ describe("review round 1: live replies match reloaded ones, targets and focus", 
     expect(cut).toMatch(/<button[^>]*class="[^"]*min-h-11[^"]*min-w-11[^"]*"[^>]*>Continue<\/button>/);
     expect(renderToStaticMarkup(createElement(ToolPartialNote, { finishReason: "length", last: false, disabled: false, onContinue: () => {} }))).not.toContain("Continue");
   });
-  it("Continue stays on the tool path: it asks the server to continue, and never forces a search", () => {
+  it("Continue stays on the tool path: it sends \"Continue\", asks the server to continue, and never forces a search", () => {
     const body = orbitRequestBody({ content: CONTINUE_TEXT, thinkingLevel: "auto", startQuiz: false, attachmentIds: [], conversationId: "c", web: true, continueReply: true });
-    expect(body).toEqual({ content: CONTINUE_TEXT, startQuiz: false, conversationId: "c", continueReply: true });
+    expect(body).toEqual({ content: "Continue", startQuiz: false, conversationId: "c", continueReply: true });
   });
   it("a reloaded cut-off reply shows the length note and Continue from its saved details (review round 2)", () => {
     const saved = { orbit_details: { ...details, status: "partial" as const, search: undefined, finishReason: "length" as const } };

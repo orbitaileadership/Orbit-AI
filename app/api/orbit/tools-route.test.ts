@@ -68,6 +68,7 @@ import * as budget from "@/lib/billing/budget";
 import { ORBIT } from "@/config/orbit";
 import { SEARCH_RESULT_TOKENS, TOOL_TURN_LIMIT_MICROS } from "@/lib/orbit/tool-budget";
 import { CONTINUE_TEXT } from "@/components/orbit-chat";
+import { CONTINUE_INSTRUCTION } from "@/lib/orbit/tool-route";
 
 const usage = { input: 100, output: 20, reasoning: 0, cached: 0 };
 const page = { title: "Synthetic library news", url: "https://example.org/news", content: "The synthetic library opens at 9." };
@@ -442,6 +443,29 @@ describe("Orbit tool turns: review round 1", () => {
     expect(tavily).not.toHaveBeenCalled();
     expect(reserves().some(c => ["orbit_plan", "orbit_vote"].includes(String(c[5]?.operation)))).toBe(false);
     expect(reply().orbit_details).toMatchObject({ modelId: "anthropic-default", status: "complete" });
+  });
+
+  it("Continue saves \"Continue\" as the student's message; only the AI gets the full instruction, unsaved", async () => {
+    s.rounds = [[{ delta: "Half an answer" }, { finish: "length" }, { usage }]];
+    const first = await events(await POST(post({ content: "Latest synthetic news" })));
+    expect(s.args[0].system).not.toContain(CONTINUE_INSTRUCTION);
+    await events(await POST(post({ conversationId: first[0].conversationId, content: CONTINUE_TEXT, continueReply: true })));
+    expect(CONTINUE_TEXT).toBe("Continue");
+    expect(s.args.at(-1)!.system).toContain(CONTINUE_INSTRUCTION);
+    const users = s.fake!.db.messages.filter(m => m.role === "user");
+    expect(users.at(-1)!.content).toBe("Continue");
+    expect(s.fake!.db.messages.some(m => String(m.content).includes(CONTINUE_INSTRUCTION))).toBe(false);
+    const got = await (await GET(new Request(`http://x/api/orbit?conversationId=${first[0].conversationId}`))).json();
+    expect(got.messages.filter((m: { role: string }) => m.role === "user").at(-1).content).toBe("Continue");
+  });
+
+  it("Continue with any other text is refused before any call or charge", async () => {
+    s.rounds = [[{ delta: "Half an answer" }, { finish: "length" }, { usage }]];
+    const first = await events(await POST(post({ content: "Latest synthetic news" })));
+    vi.mocked(budget.reserve).mockClear(); s.args = [];
+    const res = await POST(post({ conversationId: first[0].conversationId, content: CONTINUE_INSTRUCTION, continueReply: true }));
+    expect(res.status).toBe(400);
+    expect(s.args).toHaveLength(0); expect(budget.reserve).not.toHaveBeenCalled();
   });
 
   it("Continue is refused when the same AI is gone, and when the last reply finished", async () => {
