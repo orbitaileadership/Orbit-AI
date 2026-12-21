@@ -1,27 +1,30 @@
 # Task handoff — Orbit-only app (#146)
 
 - Date / owner: updated December 21, 2026 / Noah (feature session builds it)
-- Status: PR 1 (plan) merged as #149, PR 2 (new look) merged as #150. PR 3 (Orbit by default, simpler chat screen) on `feature/146-orbit-only-3`: reviewer round 1 asked for 6 fixes, all made; reviewer round 2 confirmed them and asked for 2 more (message box below the screen on short phones with a long course name, and a long word widening the page), both made and merged with main (#154, PR 5); waiting for the tester's retest and reviewer round 3. PR 5 merged as #154; see #146 for the other PRs
-- Task and acceptance criteria: issue #146. Checklists: [PR 1](../reviews/feature-146-orbit-only-1.md), [PR 2](../reviews/feature-146-orbit-only-2.md), [PR 3](../reviews/feature-146-orbit-only-3.md)
-- Repository / branch / exact commit or PR: PR 3 is `feature/146-orbit-only-3`, not pushed yet. PR 2 was `feature/146-orbit-only-2` (reviewed at `d85c629`). Find either with `gh pr list --head <branch> --state all`
+- Status: PR 1 (plan) merged as #149, PR 2 (new look) merged as #150, PR 5 (home page) merged as #154, PR 4a (courses, quizzes, calendar) merged as #155. PR 3 (Orbit by default, simpler chat screen) on `feature/146-orbit-only-3`: reviewer rounds 1–3 asked for 6, 2 and 2 fixes, all made; round 3's two fixes (Tools no longer repeats the course name; the drawer closes on Courses) are made and merged with main (#155, PR 4a); waiting for the tester's retest and reviewer round 4. PRs 4b and 6–11: see #146
+- Task and acceptance criteria: issue #146. Checklists: [PR 1](../reviews/feature-146-orbit-only-1.md), [PR 2](../reviews/feature-146-orbit-only-2.md), [PR 3](../reviews/feature-146-orbit-only-3.md), [PR 4a](../reviews/feature-146-orbit-only-4a.md)
+- Repository / branch / exact commit or PR: PR 3 is `feature/146-orbit-only-3`, not pushed yet. PR 4a was `feature/146-orbit-only-4a` (reviewed at `a8f3cbe`). PR 2 was `feature/146-orbit-only-2` (reviewed at `d85c629`). Find any with `gh pr list --head <branch> --state all`
 - Working tree: clean after this commit
 - What changed and why (brief):
   - PR 1: [docs/ORBIT_TOOLS_PLAN.md](../ORBIT_TOOLS_PLAN.md), the plan for moving every tool into Orbit before the four AIs are removed
   - PR 2: no student text under 16px, black and white colours with a blue accent, and a fixed Orbit graphic that matches the logo
   - PR 3: Orbit opens by default; its screen has one message box, one Tools button (Add files, the chosen course, Thinking level) and short plain sentences; errors show above the message box
+  - PR 4a: one New course button, course tabs Overview / Assignments / Quiz / Details that fit on a phone, a phone month view with dots and a count per day and a day list with full titles, course colours only on calendar events, calendar connect/export in a closed section, and fixes for #145 COURSE-2, COURSE-4 and COURSE-8. Checklist: [PR 4a](../reviews/feature-146-orbit-only-4a.md)
 - Important decisions and their approval source: see "Decisions" below
 - Relevant source files / documents / service records: `app/globals.css`, `app/design-tokens.test.ts`, `components/orbit-hero.tsx`, and the files cited in the plan
 - Checks actually run and results; distinguish synthetic/local from live: see "Checks" below. No live model calls
 - Database state: no migration. None needed for PRs 2–10
-- Release state: PR 3 not deployed and not pushed. Merging to main deploys it
+- Release state: PR 3 not deployed and not pushed; merging to main deploys it. PR 4a merged into main as #155 (deployed by Vercel from main; not checked on the deploy yet)
 - Known risks or unverified behavior:
   - PR 3: checked only locally with demo replies (`LIVE_MODELS` off) and synthetic accounts; not on staging or real phones
   - PR 2: not tried on real phones, with live-model flashcards or with connected accounts. The dangerous folder action button was checked with a test button, not the real card
   - Plan: costs are estimates. Answer quality with tools, real costs, the Google key and the Wolfram price are untested
-- Rollback/recovery: revert the PR. No data is affected
+- Rollback/recovery: revert the PR (for PR 4a, revert its squash commit on main). No data or settings are affected
 - Next action and owner:
-  - Feature session: tester retests PR 3's round 2 fixes at 375×600, 375×667, 375×812 and 1280×800, then reviewer round 3, then open the PR
+  - Feature session: tester retests PR 3's round 3 fixes (whole Tools menu with no inner scroll at 375×600 and 375×667 with the long and accented courses, light and dark, empty screen and in a chat; ☰ → Courses → item → Start chat closes the drawer at 375×812 and 375×600), then reviewer round 4, then open the PR
   - #145 (student audit): signed in, `/chat` is a 404, because the app lives at `/` and `/chat` only redirects when signed out. Pre-existing, not PR 3; found by PR 3's tester
+  - Feature session: PR 4a merged as #155; tick it in #146 if not done, check Courses and Calendar on the Vercel deploy at phone and desktop size, then continue with PR 4b
+  - Owner of the next course PR: the offline-first-load empty state and the rest of COURSE-3 (uploads, quizzes) in "Left for later"
   - Noah: answer section 14 of the plan. Item 5 is needed before PR 6 is approved, the rest before PR 10
   - Later, outside feature PRs: add the approved plan and the 16px minimum to `docs/CURRENT_STATE.md` and `docs/DECISIONS.md`
 - Authorization still needed: Noah or Jake approval for PRs 6–11
@@ -63,19 +66,50 @@ PR 3 review round 2 fixes (feature session, following the reviewer's decisions; 
 1. On screens under 704 px tall (for example 375×600 and 375×667) the empty screen hides the Orbit graphic and tightens its margins, so the message box, Tools, Send and the disclosure line stay on screen with a long course name. Taller screens (375×812, 1280×800) look as before. Opening Tools moves focus to Add files without scrolling the page (`focus({ preventScroll: true })`), so the menu's measured place still fits.
 2. The student's message bubble breaks one long word (`wrap-anywhere`, `USER_BUBBLE_CLASS` in `components/orbit-chat.tsx`), so a course item title with no spaces no longer makes the page wider than a phone. This was pre-existing, a #145-type find by the PR 4a tester, and is fixed in PR 3 under checklist 13.
 
+PR 3 review round 3 fixes (feature session, following the reviewer's decisions; Noah or Jake can overrule):
+
+1. The Tools menu no longer repeats the course name: it is already shown in the course line just above the message box. When the course can be removed (before a chat is saved), Tools shows one compact "Remove course" item (one line, at least 44px tall, read aloud as "Remove course <name>"); in a saved chat it shows no course item. Checklist 6 is read as: the course is shown in the course line and cleared from Tools. Estimated menu height without the course row: 2px border + 12px padding + Add files 88px (title plus a two-line hint) + thinking group 136px = 238px, plus 48px for Remove course = about 286px, which fits the 319–365px above Tools on the 375×600 and 375×667 empty screen (600 − 56px header = 544px in all). So the full-height sheet fallback was not needed and `placeMenu` is unchanged.
+2. Pressing Courses in Orbit's phone drawer now closes the drawer (`setSidebar(false)` before `onCourses`), like Archived chats and the usage shortcut, and a course launch applied to Orbit also closes it. Pre-existing, a #145-type find by PR 3's tester (R3-2), fixed in PR 3 because Orbit is now the default and this is the normal phone path into Courses.
+
+PR 4a (feature session; Noah or Jake can overrule):
+
+- The one New course button stays in the course sidebar, so `components/settings-dialog.tsx` ('Create one with "New course" in the sidebar') stays true. On phone it shows above the hub pages (Dashboard, Calendar, All courses) with the drawer closed; on a course page it is in the drawer.
+- Tab ids changed with their labels (`Overview`, `Assignments`, `Quiz`, `Details`). They live only in `components/course-workspace.tsx` and `components/course-hub.tsx`; `app/chat/chat-app.tsx` is untouched.
+- The Assignments tab's heading and buttons say "Assignments" ("Manage assignments", "Search assignments") instead of "Graded sections".
+- Calendar connect (Google, Outlook / Teams) and `.ics` export moved into a closed "Connect or export" section. Saved quiz "Open" became a secondary button so Start is the one main action on Quiz.
+- The "Coming up" dashboard panel's top line uses `--line-strong` instead of a chart colour, to keep the page black, white and blue.
+- Confirm checks the draft in the browser first (`lib/courses/draft-check.ts`, same rules as the server for name, item titles and dates). The server check is unchanged.
+- No new design tokens. Three raw hex colours in `components/course-workspace-revamp.css` were swapped for existing tokens.
+- #145 COURSE-3 ("Failed to fetch") is partly fixed in 4a, though the first checklist listed it as out of scope. The tester hit it on 4a's own save paths and the audit already said "Fix: PR 4", so it is a small scope change the feature needs (AGENTS.md, Features step 7; reviewer agreed in round 1; noted on the issue). Course and calendar requests now share one message in `lib/courses/network.ts`, which archive and delete also use. Uploads and quizzes still show the raw error; they are listed in the audit.
+- The disabled Connect Google and Connect Outlook buttons stay at 3.67:1 (light). WCAG 1.4.3 exempts text in inactive controls, they look disabled and carry a "not configured" title, and they were like this before 4a. The reviewer agreed.
+- A failed background reload of the course list no longer replaces an error already showing, so a failed save offline keeps "…so nothing was saved…" (tester bug R2-1). The choice is made by `reloadError` in `lib/courses/network.ts`; a first load that fails on its own still shows its message.
+- The revised-syllabus dialog offers "Edit course details instead" (opens Edit course for that course) in place of "Enter course manually instead", so updating a course can't start a second one.
+
 ## Left for later
 
 | Item | Where |
 |---|---|
-| Layout clean-up, "Failed to fetch" message, send error off screen on short phones, message box off screen on short phones, long word widening the page | PR 3 (fixed in rounds 1 and 2; waiting for retest and review round 3) |
+| Layout clean-up, "Failed to fetch" message, send error off screen on short phones, message box off screen on short phones, long word widening the page, Tools menu scrolling inside on short phones, drawer staying open after Courses | PR 3 (fixed in rounds 1–3; waiting for retest and review round 4) |
 | File chip says "Indexing…" while a file is read (shared by all chats) | PR 10 |
 | Signed-in `/chat` is a 404 (app lives at `/`) | #145 |
-| Phone month view shows two letters per event, green course colours | PR 4 |
+| "Failed to fetch" on uploads and quizzes (#145 COURSE-3, rest of it) | Later course PR |
+| Course "…" menu has `role="menu"` without arrow keys | PR 4b or later |
+| Offline first load of Courses shows the "Your semester starts here… add your first one" empty state under the offline alert (`components/course-hub.tsx`, `HubEmpty`; already on `main`). A student could think their courses are gone and make duplicates. Fix: a "Courses couldn't load" state with Reload, like the Quiz tab's, while the list failed to load. In the #145 audit under COURSE-3 | Later course PR (PR 4b or after) |
+| Phone month view shows two letters per event, green course colours | Fixed in PR 4a |
+| Settings wording that points to "New course" | Check in PR 4b (still true after 4a) |
 | Weak grey text in the old AI themes (about 3.1 to 3.6 in light) | PR 10 |
 | Two small sizes in `app/signup/registration-form.tsx`, one in `components/auth-ui.tsx` (10–11px) | PR 11, needs human review |
 | Chat "…" menu cut off in the sidebar | #145, CHAT-3 |
+| Long unbroken course item title in the chat course chip scrolls sideways at 375 (`components/orbit-chat.tsx`, predates 4a) | Fixed in PR 3 |
 
 ## Checks
+
+PR 3, round 3 fixes, run locally on December 21, 2026 after merging main (#155, PR 4a), live models off (`safe-env.sh`):
+
+- `npm run lint`, `npm run typecheck`, `npm run build`: passed
+- `npm test`: 169 files, 1,688 tests passed, 8 expected failures from #145's bug audit
+- Tester: retest of round 3 fixes pending
+- Reviewer: changes requested in round 3 (2 items, both fixed); round 4 pending
 
 PR 3, round 2 fixes, run locally on December 21, 2026 after merging main (#154), live models off:
 
@@ -90,6 +124,32 @@ PR 3, round 1 fixes, run locally on December 21, 2026 after merging main (#151),
 - `npm test`: 162 files, 1,606 tests passed. 9 more are expected failures from #145's bug audit (PR 3's own `it.fails` is now a passing test)
 - Tester: 4 bugs in round 1 plus one pre-existing (files cleared on choosing a course), all fixed; retest pending ([report](../reviews/feature-146-orbit-only-3-tester.md))
 - Reviewer: changes requested in round 1 (6 items, all fixed); round 2 pending
+
+PR 4a final, at the reviewed code (`a8f3cbe`, up to date with `origin/main` `13efd4d`), run locally on December 21, 2026, live models off (`safe-env.sh`):
+
+- `npm run lint`, `npm run typecheck`, `npm run build`: passed
+- `npm test`: 165 files, 1,662 tests passed. 8 more are expected failures from #145's bug audit (9 → 8 comes from `main`, where PLUGINS-6 was fixed)
+- Tester ([report](../reviews/feature-146-orbit-only-4a-tester.md)): round 1 found 5 minor bugs, all fixed; round 2 found 1 (R2-1, caused by the round 1 fix), fixed; round 3 found none in 4a and noted the pre-existing offline-first-load empty state (in "Left for later"). Phone 375×812 and desktop 1280×800, light and dark, offline, signed out, a second synthetic account
+- Reviewer ([review](../reviews/feature-146-orbit-only-4a.md)): CHANGES_REQUESTED in rounds 1 and 2, PASS in round 3. No human review required
+- Not verified: live-model paths (syllabus review and confirm, Check source, revision comparison, real quiz cards), Google and Outlook connect, real iOS and Android phones, staging and production after deploy
+
+PR 4a round 2 fix, after merging `origin/main` (with PR 5), run locally on December 21, 2026, live models off (`safe-env.sh`):
+
+- `npm run lint`, `npm run typecheck`, `npm run build`: passed
+- `npm test`: 165 files, 1,662 tests passed. 8 more are expected failures from #145's bug audit
+- Browser retest of bug R2-1 (New course and Edit course offline at 375 and 1280): passed in tester round 3
+
+PR 4a round 1 fixes, run locally on December 21, 2026, live models off (`safe-env.sh`):
+
+- `npm run lint`, `npm run typecheck`, `npm run build`: passed
+- `npm test`: 162 files, 1,615 tests passed. 9 more are expected failures from #145's bug audit
+- Browser retest of the five tester bugs: done in tester round 2 (four fixed; bug 2 led to R2-1)
+
+PR 4a, run locally on December 21, 2026 before the tester and reviewer, live models off (shell variables removed with the scratch `safe-env.sh` wrapper):
+
+- `npm run lint`, `npm run typecheck`, `npm run build`: passed
+- `npm test`: 161 files, 1,605 tests passed. 9 more are expected failures from #145's bug audit
+- Browser checks at 375×812 and 1280×800: tester round 1 (5 minor bugs)
 
 PR 2, run locally on December 20, 2026 at `d85c629`, live models off:
 
