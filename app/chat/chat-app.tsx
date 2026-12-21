@@ -6,7 +6,7 @@ import { FOLDER_ACCESS, IMAGE_MODELS, MENU_MAIN, PROVIDERS, defaultModelFor, get
 import { THEMES } from "@/config/themes";
 import { missedConcepts, type QuizState } from "@/lib/chat/quiz";
 import { STUDY_WIDGET_ERROR_TEXT } from "@/lib/courses/quiz-output";
-import { claimQuizSubmit, consumeQuizSubmit } from "@/lib/courses/quiz-launch";
+import { claimQuizSubmit, consumeQuizSubmit, quizLaunchBlocksSend } from "@/lib/courses/quiz-launch";
 import { answersLeft, answersText, isLow, timesCheaper, typicalAnswerMicros } from "@/lib/billing/estimate";
 import { signOut } from "../login/actions";
 import { ProviderLogo } from "@/components/provider-logo";
@@ -787,7 +787,7 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
     const content = text.trim() || (readyQuizRetry ? priorQuestion?.content?.trim() ?? "" : "");
     const ready = related ? [] : pending.filter((p) => p.file);
     if ((!content && (!retry || readyQuizRetry) && !ready.length) || runRef.current || archiveRef.current || (!related && pending.some((p) => p.uploading))) return;
-    if (quizLaunch?.conversationId === active?.id && (!messages[msgKey] || !settings[msgKey])) return;
+    if (quizLaunchBlocksSend(quizLaunch?.conversationId, active?.id, Boolean(messages[msgKey]), Boolean(settings[msgKey]))) return;
     cancelLaunch();
     const key = msgKey;
     const label = currentModel?.label ?? theme.appName;
