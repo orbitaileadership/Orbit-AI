@@ -1,0 +1,87 @@
+# Student-tester report: feature/146-orbit-only-8d (#146 PR 8d), round 1
+
+Part of #146. Tested December 21, 2026 at `9cba619`. Dev server on port 3048 with a fresh local Supabase, `LIVE_MODELS=off` and demo replies only. No paid or live calls. Two synthetic accounts (`student8da@example.test`, `student8db@example.test`) with synthetic courses ("BIOL 1001 Test" with section "Week 1", "CHEM 1301 Test", "PSYC 1000 Other" for B), a standalone folder "Study notes", and seeded Orbit chats. One of them is a 130-message chat with a created-image row and a partial answer. The browser was headless Chrome driven by Playwright at 375×812 and 1280×800, in light and dark. Harnesses, screenshots, exports and the synthetic import file are in `/tmp/claude-0/s/782726663303/scratchpad/pr8d-r1/` and are not committed.
+
+**3 bugs found** (2 major, 1 minor).
+
+## Bugs
+
+### 1. Phone: the Export menu opens off the left edge of the screen (major)
+
+- **Where:** open Orbit chat header, 375×812, light and dark. `components/orbit-chat.tsx`, the phone `ExportMenu compact touch align="right"` (around line 1254). The menu is right-aligned to a button that sits near the left edge.
+- **Steps:**
+  1. On a phone, open the menu (☰) and open any chat with an answer.
+  2. Tap the download icon (Export) at the top left.
+- **Expected:** the three options ("Whole chat as Markdown", "…as text", "…as Word (.docx)") show fully on screen.
+- **Actual:** the menu box is at x = −109 and is 198px wide, so 109px of it is off screen. The labels read "s", "s text" and "s Word" (screenshot `shots/phone-export-open-light.png`). The options still work if tapped blind, but a student can't tell which is which.
+- **Test:** none (layout only; there is no DOM test environment).
+
+### 2. Phone: an open Orbit chat scrolls sideways; the Grok icon is cut off (major)
+
+- **Where:** open Orbit chat header at 375×812, light and dark. Same header row (`components/orbit-chat.tsx` around lines 1251–1262).
+- **Steps:**
+  1. On a phone, open any Orbit chat that has an answer, so Export shows.
+  2. Look at the top right, or swipe sideways.
+- **Expected:** no horizontal scrolling, and every app icon is fully visible.
+- **Actual:** `document.documentElement.scrollWidth` is 396 against a 375 viewport. The header's last control (Grok, 32px) ends at x = 396 and is cut in half (`shots/phone-header-light.png`). A new chat with no Export button is 375/375. Without the 44px Export button and its gap the row would end at about 348, so the new Export button is what pushes it over. Desktop is 1280/1280 in both themes.
+- **Test:** none (layout only).
+
+### 3. Course-chat rename: Escape doesn't cancel, and the next click saves the abandoned name (minor)
+
+- **Where:** Orbit sidebar → Courses → a chat's "⋯" → Rename, 1280×800 and 375×812. `components/course-chat-tree.tsx:19`: the rename box handles Enter but not Escape. Under "Chats", Orbit's own box handles Escape (`components/orbit-chat.tsx`, the `renaming===c.id` input).
+- **Steps:**
+  1. Under Courses → BIOL 1001 Test, open "⋯" on "Cell biology notes" and choose Rename.
+  2. Type "Cell bio ESC test" and press Escape.
+  3. Click anywhere else on the page.
+- **Expected:** Escape closes the box, the old name stays, and focus goes back to the row (this is what happens under "Chats").
+- **Actual:** after Escape the box stays open with the typed text and keeps focus. The click then saves "Cell bio ESC test" (it persisted after a reload).
+- **Test added:** `components/course-chat-tree-rename.test.tsx` fails on this commit: `expected false to be true` (nothing cancelled the rename on Escape). It accepts any reasonable fix: a cancel callback, putting the old name back, or committing the unchanged name.
+
+## Smaller observations (not counted as bugs; the feature session decides)
+
+- **Offline save to course** says "Couldn't save some files. Try again." even when every file failed for lack of a connection. That matches checklist item 5's wording, but rename, move, archive and delete each get a "Check your connection" version and this one doesn't.
+- **Errors under the chat stay on screen.** After an offline export failed ("Couldn't make that file. Try again."), the line stayed after later actions succeeded, until another chat was opened.
+- **Ctrl+K over another dialog.** With Archived chats open, Ctrl+K opens Search chats on top, so two dialogs are open. Each Escape closes one and the page is never frozen. One press still opens one dialog.
+- **After choosing a chat in Search chats with Enter, focus goes to `<body>`**, not to the message box. The four chats do the same today (checked in ChatGPT), so this isn't new.
+- **The row menu ignores arrow keys** (Tab works). This comes from the shared `ChatRowMenu` and is the same in the four chats.
+- **The "Put them in" select** in Settings → Import is about 30px tall. It isn't in item 17's 44px list.
+- **Importing a ChatGPT export from Orbit** still defaults to "ChatGPT", so the student has to pick Orbit. This follows decision "default stays as today".
+- **Moving a chat into a standalone folder** shows "Study notes · Text from this course goes to the AIs that answer." in the course line. That is the same line that reopening the chat shows, so it's consistent, but the folder is called a course.
+
+## What passed
+
+| # | Check | Phone 375×812 | Desktop 1280×800 | Notes |
+|---|---|---|---|---|
+| 1 | Rename from the row menu (Chats) | pass | pass | Enter, click away and Escape (Chats) work; empty name changes nothing; 200 typed characters are cut to 120 (`maxLength`); accents and emoji kept; reload keeps the name; focus returns to the row (Enter, Escape) or the options button (course tree). Phone rename box is 16px, so no zoom |
+| 1 | Rename (course tree) | pass except bug 3 | pass except bug 3 | Enter and click away save; Escape is bug 3 |
+| 2 | Move into course, section, folder, out | pass | pass | Menu lists BIOL, "BIOL 1001 Test · Week 1", CHEM, Study notes (no other student's course), and "Remove from folder" when in one. The tree updates without a reload. The open chat's course line changes at once (course → section keeps the course name → folder → CHEM → none). After a reload everything is where it was moved |
+| 2 | Course-only chat moved out of its course | pass | pass | The "My course material only" chip stays, the draft is kept, and sending shows "Only my course material needs a course. Turn it off in Tools, or open a chat in a course." No crash |
+| 3 | Search chats (sidebar, drawer, Ctrl+K) | pass | pass | Typing filters (course chats included, archived chats excluded), "No chats match “zzzz-nothing”." shows, arrows and Enter open the match (phone: the drawer closes), Escape closes and focus returns to the "Search chats" entry or the message box |
+| 4 | Ctrl+K freeze bug | n/a | pass | In Orbit, Ctrl+K opens exactly one visible dialog (640×399) and the page stays clickable after Escape. Pressing it twice toggles, three times in a row leaves one dialog. Ctrl+Shift+O starts a new Orbit chat and the hidden ChatGPT screen keeps its open chat. In ChatGPT, Ctrl+K opens ChatGPT's dialog once and again closes it. The ChatGPT draft clears on any app switch, with or without the shortcut (behaviour before 8d) |
+| 5 | Save file to course | pass | pass | "Save file to BIOL 1001 Test" (1 file) and "Save 2 files to BIOL 1001 Test" (one accented and emoji name). A double-click sends 2 PATCHes for 2 files (no duplicates). The confirmation reads "Saved to BIOL 1001 Test. Every chat in this course can use them." (and "…it." for one file), then the button goes away and stays gone after reopening. `GET /api/files?projectId=` and the database show all three files in the course. A new chat outside a course has no button. The 44px target was measured |
+| 6 | Export Markdown, text, Word | pass | pass except bug 1 | All 130 messages are in each format (128 `MSG-` lines, plus "[Image]" and the partial answer). The image is "[Image]" with no URL or storage path. The partial answer is followed by "_[Incomplete answer]_" (text: "[Incomplete answer]"). The Word document text has no URL and no "secret". Each AI is named ("Claude Sonnet 5.5"; the image author is "AI"). Export is disabled while a turn runs (sampled every frame: disabled from about 113 to 518 ms). Focus returns to Export after a choice or Escape. File names come from the title (`long-revision-chat-kb.txt`) |
+| 7 | Archive and restore; delete | pass | pass | A row Archive of a chat that isn't open keeps the open chat. The status says "Chat archived. You can restore it anytime from Archived chats." Delete confirms with "Delete “Random question”? Its messages are deleted too. This can’t be undone."; Cancel sent no request, OK sent DELETE. Archiving the open chat shows a new chat. Restore from Archived chats brings it back to the list |
+| 8 | Import a ChatGPT export into Orbit | pass | pass | "Put them in" lists ChatGPT, Claude, Gemini, Grok, Orbit. Status: "Imported 2 chats into Orbit. They're in its chat list." Both chats appear without a reload, open as plain answers (no vote panel), and a demo send continues the chat. A second import says "Imported 0 chats into Orbit (2 already imported, skipped)." The imported chats are not in ChatGPT's list. Rows are `provider=openai, orbit_mode=true, model_id=openai-default` |
+| 9 | Signed out (cookies cleared while the tab was open) | — | pass | Rename, Save file, Export, row Archive, header Archive, header Delete and Move each show "Please sign in again." |
+| 9 | Offline | — | pass | Rename: "Couldn't rename the chat. Check your connection and try again." (old name restored, and retrying online works). Move: "Couldn't move the chat. Check your connection and try again." Save: see observations. Export: "Couldn't make that file. Try again." |
+| 10 | Another student's chat (B using A's IDs through the API) | — | pass | GET, rename, move to B's course, remove from course, archive, DELETE and `/api/orbit?conversationId=` all return 404 `not_found`. B moving B's own chat into A's course returns 404. Import with a spoofed `user_id` gets 400. A's row is unchanged in the database. Signed-out GET, PATCH, DELETE, import, files PATCH and the list all return 401 `not_signed_in` |
+| 11 | 44px targets | pass | pass | Row "⋯" 44×44 (tree and Chats); menu items 44 tall (Move is 64, wrapped); Search chats 264×44; Export 44×44 (phone) and 92×44 (desktop); export options 44 or more; Save file 44; header Archive 78×44; Delete 44×44 |
+| 11 | Keyboard-only (desktop) | pass | pass | Tab reaches Search chats, row "⋯" (visible on focus), Rename (Enter opens the box, then focus goes back to the row), Export (Tab to an option, Enter downloads, focus back on Export) and Archive chat. Escape returns focus to the opener |
+| 11 | Contrast | pass | pass | Light: Search chats 18.6, "Ctrl K" 8.8, Export and Archive 9.3, menu items 17.4, export hint 5.9, Save file and the saved line 9.3, "No chats match" 5.9. Dark: 18.0, 9.4, 10.0, 16.3, 6.6, 10.0, 6.6 |
+| 11 | No sideways scroll | fail (bug 2) | pass | Phone new chat 375/375; phone open chat 396/375 |
+| 11 | Row menu in the phone drawer | pass | — | It opens inside the drawer, fully visible, upward from the bottom rows (light and dark) |
+| 12 | Four AI chats regression (ChatGPT) | — | pass | Row menu unchanged (28px button, "Move to folder"), rename saved, Ctrl+K search and Enter, Export shown, row Archive (appears in the archived list), `POST /api/import` with `provider: "openai"` still imports into ChatGPT, and an unknown provider gets 400 |
+
+## Not checked, and why
+
+- **Real phone hardware and iOS Safari:** I used headless Chrome at 375×812, not a device, so I checked no touch gestures or real-device zoom.
+- **The real "sign out in another tab" flow:** I simulated signing out by clearing the session cookies while the tab stayed open (every request then returns 401). I didn't use the account menu's Sign out.
+- **Course retrieval from another chat:** in demo mode, a course-only send in another course chat didn't quote the saved file. The files are in the course (API and database), but retrieval quality needs live models, so I skipped it.
+- **Claude-format import into Orbit:** only the ChatGPT format was tried in the UI. The route was also checked directly.
+- **Gemini, Claude and Grok four-chat apps:** only ChatGPT was checked for regression.
+- **Opening the Word file in Word:** I unzipped the .docx and checked the XML and text, but didn't open it in Microsoft Word.
+- **Screen reader output:** I checked labels in the accessibility tree, not with a real screen reader.
+
+## Test files added
+
+- `components/course-chat-tree-rename.test.tsx`: fails on `9cba619` because of bug 3. `npm run typecheck` and eslint on the file pass.
