@@ -91,3 +91,39 @@ landing-page tests: 15 files, 128 tests passed.
 - Added: this report. No test files added or changed.
 - Scratch (not committed): `/tmp/claude-0/s/782726663303/scratchpad/pr11/` (Playwright scripts, screenshots in
   `shots/`, server logs, base copy `main-src/`).
+
+## Round 2 — December 21, 2026, at `ad46590` (backdrop fix `9bf384f`, merge `410ad5e` of `origin/main` `b14eb5a`)
+
+**No bugs found.** Same setup as round 1: local Supabase and Mailpit only, `LIVE_MODELS` off, one server at a time on
+port 3061 through `safe-env.sh` (default, `SCHOOL_EMAILS_ONLY=on`, `WAITLIST_MODE=on` with a synthetic
+`EARLY_ACCESS_EMAILS`), headless Chrome at 375×812 (touch) and 1280×800, light, dark and Settings-dark. Synthetic
+`orbitonly11-r2*@example.test` / `@uwo.ca` / `@example.edu` accounts, plus `orbitonly11-wl@example.test` and
+`orbitonly11-access@example.test`.
+
+| Check | Result |
+|---|---|
+| Badges behind auth pages (measured) | 0 badges, 3 rings on every auth page and step: `/login`, `?error=link_expired`, login code step, `/reset` and its code step, `/signup` (no school, Other school, listed school) in default and school-only mode, `/waitlist`. 0 overlaps between a badge and any text line, link, button, input or logo, both sizes, light and dark. |
+| By eye | Desktop: the wordmark, side panel heading, school list, "Get started" and "Sign out" are clear (round 1 issue 2 is fixed). Rings and glow are still there and look as before; hairline rings pass behind the side panel text without hurting reading. Phone: only the faint outer ring shows at the edges. |
+| Home `/` | 4 badges, 4 logo images, 3 rings at both sizes, light and dark. Looks as before. |
+| Sweep (16px, contrast, `scrollWidth`, 44px) | Every page and step above, in all three themes and at both sizes: no text under 16px, nothing under 4.5:1, `scrollWidth` = viewport, every control ≥44px. On home, the only result is the visually hidden "Skip to content" link (1×1 until focused), which is expected. |
+| Login | Wrong password, malformed email, long email, unverified → code step, wrong code, Send a new code, Back keeps email, correct code → `/`. Same messages as round 1, both sizes, light and dark. |
+| Sign-up (default) | Western + gmail refused with the school message, email kept; switching schools keeps typed text; weak and mismatched passwords; Western `@uwo.ca` and Other school `@example.test` sign up, signed-in `/login` and `/signup` → `/`, sign in again, "An account with this email already exists. Sign in instead." |
+| Sign-up (school-only) | Other school hint "Use a school email from any university or college…"; gmail refused on sign-up (Other, Western) and login with "Orbit AI is for students: use your school email address (any university or college)."; `@example.edu` signs up. |
+| Reset | Forgot password → `/reset`; unknown email neutral message; Change email keeps email; wrong code, mismatch, empty code, Send a new code; new password works, old one refused. Focus lands on the code field. |
+| Waitlist | Signed out → `/login`; waitlist account sees only its own email (80-character email wraps in the card); Sign out 62×44 → `/login`, `/waitlist` then → `/login`; early-access account → `/`. |
+| Expired session (#145 PR 4, from the merge) | Signed in, opened Courses, cleared cookies, submitted a manual course: `/api/courses` answered 401 and the app went to `/` (signed-out home, no error text), "Log In" → `/login`, signing in again works, both sizes. The PR's diff against `origin/main` touches only auth pages, `components/brand.tsx` (badges default on) and docs, so this path runs main's code unchanged; nothing differed, so no side-by-side run of main was needed. No behaviour differences found. |
+| Unit tests | `npx vitest run` on auth-ui, landing page, home, login, sign-up, reset, waitlist, design tokens, `lib/auth`, `lib/courses`: 28 files, 232 tests passed. |
+
+Note for whoever reruns this: the waitlist mode needs `EARLY_ACCESS_EMAILS=orbitonly11-access@example.test` on the
+server command. Without it the "early-access" account correctly lands on `/waitlist` (the env has no early-access list).
+That's a test setup detail, not a bug.
+
+The fullPage screenshots at 1280 show the side panel faded because its `landing-rise` animation replays when the
+capture resizes. In the viewport its opacity is 1, so that's a capture artifact, not a bug.
+
+**Not checked:** the sign-up code step (local `enable_confirmations = false`, as in round 1); real phones, screen
+readers, the production build and Vercel. Round 1 issues 1 (two tiles per row on phone) and 3 (offline submit) are
+unchanged, as decided.
+
+**Files:** this section only. No test files added or changed. Scratch (not committed):
+`/tmp/claude-0/s/782726663303/scratchpad/pr11r2/` (scripts, `shots/`, server logs).
