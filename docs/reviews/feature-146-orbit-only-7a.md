@@ -258,3 +258,71 @@ This PR changes which paid AI reads files and how much a question can cost, so i
 - `lib/chat/material.ts` — HUMAN REVIEW REQUIRED (page counts that feed the reservation)
 
 A second-model review of the paid-call routing and accounting (item 35) is still needed before merge, and a PASS here would not replace Noah's or Jake's approval.
+
+## Round 2 (December 21, 2026, commit `7558b11`)
+
+**Verdict: PASS** (code and checks), on the condition that student-tester round 3 (running at the time of this review) reports no open bug. If it reports one, this PASS lapses and the loop goes back to the updater. HUMAN REVIEW REQUIRED stands, and the second-model review (item 35) is still needed before merge.
+
+Reviewed: fix round 1 (`5b54750`), tester round 2 (`caf0960`), fix round 2 (`7558b11`). `origin/main` fetched: still `5364505` (not moved); diff taken against `origin/main...HEAD`.
+
+### Checks I ran (worktree `Orbit-AI-7`, through `safe-env.sh`: LIVE_MODELS off, no provider keys, no live calls, no dev server)
+
+- `npm run lint`: passed (no problems reported)
+- `npm run typecheck`: passed
+- `npm test`: 199 files, 2,319 tests passed, 0 failing (round 1: 2 failing)
+- `npm run build`: passed
+
+### Scope
+
+`git diff --stat origin/main...HEAD`: 22 files. App code: `app/api/orbit/route.ts`, `components/file-chip.tsx`, `components/orbit-chat.tsx`, `config/orbit.ts`, `lib/chat/material.ts`, `lib/chat/turn.ts`, `lib/orbit/details.ts`, `lib/orbit/tool-route.ts`. The rest are tests and docs (`docs/ORBIT_MODE.md`, handoff, review, tester report, PR description). No harnesses, screenshots, logs, temp configs or new dependencies. No `supabase/` change. No removed test cases in `lib/chat/` or `app/api/chat`. No GitHub closing keyword in commits, handoff or PR description.
+
+### Round 1 change list
+
+| # | Status | Evidence |
+|---|---|---|
+| 1 Scan marked partial | Met | `lib/chat/material.ts:177-178` skips files with no text chunks (no note, no `partial`); files with chunks unchanged. `material-scan-partial.test.ts` passes; `files-route.test.ts` asserts a fully read 2-page scan saves no `files_partial` and no `pagesRead`. Tester round 2 confirmed. |
+| 2 Quiz privacy line | Met | `filesPreview` selects `mode`; a quiz chat returns `files: null, quiz: true, quizRefused` (owner-checked through `ownFiles`); the screen always sends `conversationId` for a saved chat (`filesPreviewQuery`) and shows `QUIZ_FILE_TEXT` or the `orbit_quiz_files` text. GET tests for text, image and scan; component test. |
+| 3 Stop before meta in a new chat | Met | `lostFileSendAction`: open the new chat when the refreshed list shows exactly one new chat with the server's title, drop the chips when the GET preview says 404 (files no longer free), otherwise restore. Refusals (`!res.ok`) unchanged. Tests for each branch. |
+| 4 Drops outside the composer | Met | handlers on `<main>` (`fileDropHandlers`); window-level `blockFileDrop` while Orbit is visible; text and link drags untouched. Tests. |
+| 5 Files check failing | Met | `route.ts:456`: query error → 500 `load_failed`, `tool: true`, before any save or reserve; route test asserts no reservation. |
+| S1–S4 | Met | comment points to `files-route.test.ts`; Copy hidden on files-only bubbles; tool path uses `ORBIT.messageChars`; `orbit_tool_unavailable` with files → `NO_FILE_AI_TEXT`. |
+
+### Tester round 2 bugs
+
+- **R2-1 (major), one Stop resubmitted the files: fixed in code.** Cause addressed: Stop and Send are separate keyed buttons (`ComposerAction`), so React never reuses the pressed Stop node as a submit button. Stop is `type="button"`, Send `type="submit"` with `data-orbit-send`. The form ignores a submit from another button or during the Stop task (`acceptSubmit`). After meta, Stop or a lost connection no longer restores chips (`chipsToRestore`), since the files are saved on the stopped message and follow-ups re-read the chat's files anyway. Any one of the three would stop the resend; together they are a sound fix. Browser retest is tester round 3's job.
+- **R2-2 (minor), box 15,000 vs server 14,988: fixed.** `orbitMessageTooLong = content.length > ORBIT.messageChars` on both Orbit paths (`route.ts:90` plain, `route.ts:471` tool), checked before any write, reserve or provider call. The plain-path change (14,988 → 15,000 characters, about 4 tokens more) is economically negligible; the plain path's later `ORBIT.inputTokens` checks and the reservation are unchanged. Route tests: 15,000 answered and 15,001 → 413 with no call (plain), 15,000 answered (tool).
+- **The tester's limit test was rewritten: justified.** The original test pinned `estimateTokens(15,000 chars) ≤ 5,000`, which was the server's rule at the time. The server no longer uses that rule, so the test would assert something the server doesn't do. The rewrite asserts the real check at the boundary (15,000 accepted, 15,001 refused) and keeps the limit at about 5,000 tokens. The tester's intent (a full box is never refused) is now covered end to end by the two route tests. Nothing was weakened.
+
+### Updater decisions judged
+
+- **Extra files check (GET preview) after Stop, before open/drop/restore: accepted.** It is owner-scoped and read-only, costs nothing, and keeps the offline case (the request never reached the server) restoring chips as before. It also catches the case where the chat isn't in the list yet but the files are already linked.
+- **The remaining race: accepted as a documented limit.** If the server links the files only after both checks, the chips come back and a resend is refused with the existing "no longer available" text. Nothing is saved or charged on that refusal, and the message tells the student what to do. Closing it fully would need a client-supplied request ID and server deduplication, which is out of scope for 7a. It is in the handoff's known limits.
+- **Helper-based screen tests instead of a DOM environment: accepted.** Vitest runs in node and adding jsdom or Testing Library would be a new dependency (AGENTS.md "Features" step 7). The helpers hold the decisions and the browser behaviour is covered by the tester. This is the same pattern earlier #146 PRs used.
+- **Drop highlight on the composer only: accepted.** A drop anywhere on the main column attaches the files and the highlight shows where they land. Item 24 is met. Not a defect.
+- **Stream `error` event after meta still restores chips (pre-existing, `components/orbit-chat.tsx:646-647`): 7a does not have to handle it.** R2-1 was harmful because it sent a paid question without the student asking. Here no submit happens on its own: the student must press Send. The server accepts files already linked to the same chat (`ownFiles` with `conversationId`), so a resend is a deliberate, normally reserved and priced retry, not a refusal and not a silent call. The only cost is redundant chips, since follow-ups re-read the chat's files anyway. See suggestion S5.
+
+### Paid-call safety on the tool path (re-checked)
+
+- Reserve → call → reconcile: unchanged since round 1. Round 2 code changes on the server are the length check and the files-query refusal, both before any claim, save or reservation. No new provider call outside `runChatTurn` (grep).
+- Nothing saved or reserved on refusals: 413 (length), 500 `load_failed` (files check), 400/404 (ownership) all return before `runChatTurn` claims the chat or reserves. Tests assert no reservation or messages for these.
+- Ownership: `ownFiles`, `chatFiles` and the quiz-chat preview all filter by `user_id`. The new quiz branch of `filesPreview` checks the chat's owner first and then the files' owner.
+
+### Checklist changes since round 1
+
+Items 4, 11, 12, 19, 20, 24, 27 and 33 are now **met** (evidence above). Item 29 is met: tests for each defect and for R2-1 and R2-2. Item 34 (tester, no open bugs) is **pending tester round 3**: tester round 2's two bugs are fixed in code but not yet retested in a browser. Item 35 (second-model review) is **not met yet** and is required before merge. Item 36: the handoff and PR description record the round 1 and round 2 decisions. All other items are unchanged from round 1 (met).
+
+### Suggestions (not blocking)
+
+- S5. `components/orbit-chat.tsx:646-647` — the tool-path `error` event after meta could use `chipsToRestore({accepted:true,…})` (no chips) like Stop does, so the chips and the saved message don't both show the same files. Fine to leave for a later PR. It is pre-existing behaviour and not a duplicate send.
+- S6. `lostFileSendAction` matches the new chat by title. Two new chats with the same first file name and no text, both created during the Stop window, fall to "drop", which is the safe choice. No change needed. Noted only so a later change keeps "drop" for ambiguous cases.
+
+### HUMAN REVIEW REQUIRED
+
+Unchanged from round 1. This PR is `needs-human` whatever the verdict:
+
+- `app/api/orbit/route.ts` — HUMAN REVIEW REQUIRED (paid-call routing for file turns, file ownership, GET preview, message length on both Orbit paths)
+- `lib/chat/turn.ts` — HUMAN REVIEW REQUIRED (shared billable engine)
+- `lib/orbit/tool-route.ts`, `config/orbit.ts` — HUMAN REVIEW REQUIRED (which paid AI reads files; `orbitMessageTooLong`)
+- `lib/chat/material.ts` — HUMAN REVIEW REQUIRED (page counts that feed the reservation; scan partial rule)
+
+Second-model review of the paid-call routing and accounting is still required before merge. This PASS does not replace Noah's or Jake's approval.
