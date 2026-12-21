@@ -44,8 +44,10 @@ function AuthAside() {
 }
 
 export function AuthShell({ children, wide = false }: { children: ReactNode; wide?: boolean }) {
+  // No logo badges here: on a computer they sat under the wordmark, side panel and links (#146 PR 11 review).
+  // The side panel already shows the four logos; rings and glow keep the look.
   return (
-    <OrbitBackdrop className="min-h-dvh">
+    <OrbitBackdrop badges={false} className="min-h-dvh">
       <main className="flex min-h-dvh items-center justify-center gap-20 px-4 py-10 text-ink">
         <AuthAside />
         <div className={`w-full ${wide ? "max-w-md" : "max-w-sm"}`}>

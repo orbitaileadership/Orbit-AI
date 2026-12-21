@@ -2,6 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { INSTITUTIONS } from "@/config/institutions";
+import { OrbitBackdrop } from "./brand";
 import { AuthCard, Field, FormAlert, linkButtonClass, primaryButtonClass } from "./auth-ui";
 
 // Shared look of login, sign-up, reset and waitlist (#146 PR 11): the home page pitch, labels, alerts and tap targets.
@@ -28,6 +29,20 @@ describe("auth side panel", () => {
   it("keeps one h1 for the page title", () => {
     expect([...html.matchAll(/<h1/g)]).toHaveLength(1);
     expect(html).toMatch(/<h1[^>]*>Sign in<\/h1>/);
+  });
+});
+
+describe("auth backdrop", () => {
+  it("keeps the orbit rings but leaves the logo badges out, so none sit under text", () => {
+    expect(html).toContain("orbit-glow");
+    expect(html).toMatch(/<circle[^>]*r="44"/);
+    expect(html).not.toContain("<image");
+    expect(html).not.toMatch(/<circle[^>]*r="3\.8"/);
+  });
+
+  it("leaves the home page backdrop as it was (badges on by default)", () => {
+    const home = renderToStaticMarkup(<OrbitBackdrop />);
+    expect([...home.matchAll(/<circle[^>]*r="3\.8"/g)]).toHaveLength(4);
   });
 });
 
