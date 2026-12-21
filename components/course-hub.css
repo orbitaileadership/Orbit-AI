@@ -78,8 +78,8 @@
 .hub-course-cards { display: grid; gap: 18px; }
 .hub-course-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .hub-course-card { border: 1px solid var(--line); border-radius: 17px; background: var(--surface-100); text-align: left; min-width: 0; overflow: hidden; transition: transform .2s, border-color .2s, box-shadow .2s; }
-.hub-course-card:hover { border-color: color-mix(in srgb, var(--course-color) 65%, var(--line)); transform: translateY(-3px); box-shadow: var(--elev-composer); }
-.hub-course-cover { display: flex; align-items: center; gap: 10px; padding: 22px; min-height: 94px; background: color-mix(in srgb, var(--course-color) 10%, var(--surface-100)); border-bottom: 1px solid color-mix(in srgb, var(--course-color) 15%, var(--line)); }
+.hub-course-card:hover { border-color: var(--brand); transform: translateY(-3px); box-shadow: var(--elev-composer); }
+.hub-course-cover { display: flex; align-items: center; gap: 10px; padding: 22px; min-height: 94px; background: var(--surface-100); border-bottom: 1px solid var(--line); }
 .hub-course-cover>span:nth-child(2) { flex: 1; text-align: right; font-size: 16px; text-transform: uppercase; letter-spacing: .08em; color: var(--ink-muted); }
 .hub-course-cover>svg { display: none; }
 .hub-course-body { padding: 20px 22px; }
@@ -125,6 +125,7 @@
 .hub-tabs button { display: inline-flex; align-items: center; gap: 8px; padding: 14px 13px; border-bottom: 2px solid transparent; font-size: 16px; color: var(--ink-muted); white-space: nowrap; transition: border-color .2s, color .2s; }
 .hub-tabs button:hover { color: var(--ink); }
 .hub-tabs button[aria-current] { color: var(--brand); border-bottom-color: var(--brand); font-weight: 600; }
+.hub-tabs button:focus-visible, .hub-new:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
 .hub-overview-grid { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 22px; margin-bottom: 22px; }
 .hub-overview-grid .hub-panel { margin-top: 0; }
 .hub-course-info>span { margin: 20px 0; }
@@ -262,3 +263,18 @@
 .hub-archived-banner p { flex: 1 1 240px; overflow-wrap: anywhere; }
 .hub-archived-name:focus-visible, .hub-restore .hub-button:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 @media (max-width: 520px) { .hub-restore { align-items: stretch; width: 100%; } .hub-restore .hub-button { width: 100%; } }
+/* #146 PR 4a. Phone: the four course tabs share the row without sideways scrolling (#145 COURSE-4), and the one
+   New course button stays visible above the hub pages while the rest of the course navigation sits in the drawer. */
+@media (max-width: 800px) {
+  .courses-hub[data-page=hub] .hub-sidebar:not(.is-open) { display: flex; padding: 16px 20px 0; border: 0; background: transparent; }
+  .courses-hub[data-page=hub] .hub-sidebar:not(.is-open) > :not(.hub-new) { display: none; }
+  .courses-hub[data-page=hub] .hub-sidebar:not(.is-open) .hub-new { margin: 0; padding: 12px 17px; justify-content: center; }
+  /* Rows keep their content height, so no blank space opens under New course when the page is short. */
+  .courses-hub[data-page=hub] .hub-layout:has(> .hub-sidebar:not(.is-open)) { align-content: start; }
+}
+@media (max-width: 520px) {
+  .courses-hub[data-page=hub] .hub-sidebar:not(.is-open) { padding: 16px 16px 0; }
+  .hub-tabs { gap: 0; }
+  .hub-tabs button { flex: 1 1 auto; justify-content: center; padding: 12px 6px; }
+  .hub-tabs button svg { display: none; }
+}

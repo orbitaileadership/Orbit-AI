@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { Course } from "@/lib/courses/types";
-import { ArchiveCourseDialog, CourseHub, DeleteCourseDialog, courseNameMatches } from "./course-hub";
+import { ArchiveCourseDialog, CourseHub, DeleteCourseDialog, TaskRow, courseNameMatches } from "./course-hub";
 import { shownCourseEvents } from "./course-calendar";
 import { standaloneFolders } from "./folder-browser";
 import { ProjectDialog } from "./project-dialog";
@@ -15,9 +15,9 @@ const course = (id: string, name: string, withData = true): Course => ({
 
 function render(courses: Course[], { loading = false, initialView, selected = null, archived = [] }: { loading?: boolean; initialView?: "home" | "week" | "library"; selected?: Course | null; archived?: Course[] } = {}) {
   return renderToStaticMarkup(createElement(CourseHub, {
-    courses, course: selected, files: [], chats: [], item: null, tab: "Dashboard", ai: "openai", loading,
+    courses, course: selected, files: [], chats: [], item: null, tab: "Overview", ai: "openai", loading,
     detailLoading: false, detailError: false, busy: false, active: true, userId: "synthetic-user", uploading: [],
-    onPick: noop, onTab: noop, onItem: noop, onAi: noop, onChat: noop, onLaunch: noop, onCreate: noop, onImport: noop,
+    onPick: noop, onTab: noop, onItem: noop, onAi: noop, onChat: noop, onLaunch: noop, onImport: noop,
     onEdit: noop, onUpload: noop, onOpenFile: noop, onRemoveFile: noop, onSource: noop, onChatsChanged: noop,
     onStatus: noop, onCourse: noop, onRetryDetails: noop, onDeleteCourse: async () => {}, archived, onArchiveCourse: async () => {}, initialView,
   }));
@@ -27,17 +27,19 @@ const buttonLabels = (html: string) => [...html.matchAll(/<button[^>]*>([\s\S]*?
 
 describe("CourseHub course list empty state", () => {
   for (const view of ["home", "library"] as const) {
-    it(`shows one 'Create your first course' action and no search, sort or layout controls with zero courses (${view})`, () => {
+    it(`points to New course and shows no search, sort or layout controls with zero courses (${view})`, () => {
       // A course without course_data is not counted, so this is still the zero-course state.
       const html = main(render([course("c0", "Draft only", false)], { initialView: view }));
       expect(html).toContain("Your semester starts here");
-      expect(html).toContain("Create your first course");
+      expect(html).toContain("Use New course to add your first one");
+      expect(html).not.toContain("Create your first course");
       expect(html).not.toContain("Upload a syllabus");
       expect(html).not.toContain("Search courses");
       expect(html).not.toContain("hub-sort-label");
       expect(html).not.toContain("hub-toolbar");
       expect(html).not.toContain("View layout");
-      if (view === "library") expect(buttonLabels(html)).toEqual(["Create your first course"]);
+      // The only create control is New course, outside the page body (#146 PR 4a).
+      if (view === "library") expect(buttonLabels(html)).toEqual([]);
     });
   }
 
@@ -60,7 +62,7 @@ describe("CourseHub course list empty state", () => {
       expect(html).toContain('aria-label="View layout"');
       expect(html).not.toContain("Your semester starts here");
       expect(html).not.toContain("Create your first course");
-      if (view === "library") expect(buttonLabels(html)).toContain("Create course");
+      expect(buttonLabels(html)).not.toContain("Create course");
     });
   }
 });
@@ -152,7 +154,8 @@ describe("Archive course", () => {
     expect(html).toContain("No active courses");
     expect(html).not.toContain("Your semester starts here");
     expect(html).not.toContain("Create your first course");
-    expect(buttonLabels(html)).toContain("Create a course");
+    expect(buttonLabels(html)).not.toContain("Create a course");
+    expect(html).toContain("use New course to start another");
     expect(html).toContain('aria-label="Restore Synthetic Old Term 1000"');
   });
 
@@ -241,4 +244,127 @@ it("ProjectDialog shows a folder file error inside the dialog", () => {
   const dialog = html.slice(html.indexOf("<dialog"), html.indexOf("</dialog>"));
   expect(dialog).toContain('role="alert"');
   expect(dialog).toContain("Old Word files (.doc) aren't supported.");
+});
+
+// #146 PR 4a: one New course button, four course tabs, phone month view, course colour only on calendar events.
+type Node = { type?: unknown; props?: Record<string, unknown> } | Node[] | string | number | null | undefined | boolean;
+/** Calls CourseHub inside a probe component so its hooks run, then returns the element tree it rendered. */
+function hubTree(props: Record<string, unknown>) {
+  let tree: Node = null;
+  function Probe() { tree = (CourseHub as unknown as (p: unknown) => Node)(props); return null; }
+  renderToStaticMarkup(createElement(Probe));
+  return tree;
+}
+function walk(node: Node, visit: (n: { type?: unknown; props?: Record<string, unknown> }) => void) {
+  if (!node || typeof node !== "object") return;
+  if (Array.isArray(node)) { node.forEach(n => walk(n, visit)); return; }
+  visit(node);
+  walk(node.props?.children as Node, visit);
+}
+const withWork = (): Course => ({
+  ...course("c5", "Synthetic Chemistry 1301"),
+  course_data: { name: "Synthetic Chemistry 1301", term: "Fall 2026", instructor: "", schedule: "", officeHours: "",
+    items: [{ id: "i5", title: "Synthetic Lab Report 2", kind: "assignment", due: "2099-01-10", weight: "10%", details: "", sourceId: null, status: "todo" }] },
+});
+const baseProps = (over: Record<string, unknown> = {}) => ({
+  courses: [], course: null, files: [], chats: [], item: null, tab: "Overview", ai: "openai", loading: false,
+  detailLoading: false, detailError: false, busy: false, active: true, userId: "synthetic-user", uploading: [],
+  onPick: noop, onTab: noop, onItem: noop, onAi: noop, onChat: noop, onLaunch: noop, onImport: noop,
+  onEdit: noop, onUpload: noop, onOpenFile: noop, onRemoveFile: noop, onSource: noop, onChatsChanged: noop,
+  onStatus: noop, onCourse: noop, onRetryDetails: noop, onDeleteCourse: async () => {}, archived: [], onArchiveCourse: async () => {}, ...over,
+});
+
+describe("One way to create a course", () => {
+  const createLabels = (html: string) => buttonLabels(html).filter(l => /create|new course|syllabus/i.test(l) && !/revis/i.test(l));
+  const archivedOnly = { archived: [{ ...course("a1", "Synthetic Old Term 1000"), archived_at: "2026-11-20T12:00:00Z" }] };
+  for (const view of ["home", "week", "library"] as const) {
+    for (const [name, list, extra] of [["courses", [course("c1", "Synthetic Biology 1001")], {}], ["no courses", [], {}], ["archived only", [], archivedOnly]] as const) {
+      it(`shows exactly one New course button (${view}, ${name})`, () => {
+        expect(createLabels(render([...list], { initialView: view, ...extra }))).toEqual(["New course"]);
+      });
+    }
+  }
+  it("New course opens the dialog without a course, so it offers both syllabus upload and manual entry", () => {
+    const calls: unknown[][] = [];
+    walk(hubTree(baseProps({ onImport: (...a: unknown[]) => calls.push(a) })), n => { if (n.type === "button" && n.props?.className === "hub-new") (n.props.onClick as () => void)(); });
+    expect(calls).toEqual([[]]);
+  });
+});
+
+describe("Course tabs (#145 COURSE-4)", () => {
+  it("shows Overview, Assignments, Quiz and Details in order and marks the current tab", () => {
+    const c = course("c1", "Synthetic Biology 1001");
+    const html = render([c], { selected: c });
+    const nav = html.slice(html.indexOf('<nav class="hub-tabs"'), html.indexOf("</nav>", html.indexOf('<nav class="hub-tabs"')));
+    expect(buttonLabels(nav)).toEqual(["Overview", "Assignments", "Quiz", "Details"]);
+    expect(nav).toMatch(/aria-current="page"[^>]*>.*Overview/);
+    expect(nav.match(/aria-current/g)).toHaveLength(1);
+    expect(nav).not.toContain("hub-grow");
+  });
+
+  it("sends each tab press to the tab with the same name", () => {
+    const c = course("c1", "Synthetic Biology 1001"), tabs: string[] = [];
+    walk(hubTree(baseProps({ courses: [c], course: c, onTab: (t: string) => tabs.push(t) })), n => {
+      if (n.type === "nav" && n.props?.className === "hub-tabs") walk(n.props.children as Node, b => { if (b.type === "button") (b.props?.onClick as () => void)(); });
+    });
+    expect(tabs).toEqual(["Overview", "Assignments", "Quiz", "Details"]);
+  });
+
+  it("opens Assignments from a task row and from View all", () => {
+    const c = withWork(), tabs: string[] = [], items: unknown[] = [];
+    walk(hubTree(baseProps({ courses: [c], course: c, onTab: (t: string) => tabs.push(t), onItem: (i: unknown) => items.push(i) })), n => {
+      if (typeof n.type === "function" && n.type.name === "TaskRow") (n.props?.onOpen as () => void)();
+      if (n.type === "button" && n.props?.children === "View all →") (n.props.onClick as () => void)();
+    });
+    expect(tabs.length).toBeGreaterThan(1);
+    expect(new Set(tabs)).toEqual(new Set(["Assignments"]));
+    expect(items).toContainEqual(expect.objectContaining({ id: "i5" }));
+  });
+
+  it("names the assignment back link and list Assignments", () => {
+    const c = withWork();
+    const list = main(renderToStaticMarkup(createElement(CourseHub, baseProps({ courses: [c], course: c, tab: "Assignments" }) as never)));
+    expect(list).toContain("<h2>Assignments</h2>");
+    expect(list).not.toContain("Graded Sections");
+  });
+});
+
+describe("Course colour only on calendar events", () => {
+  it("adds no course colour to the hub, cards, heading or badges", () => {
+    const c = withWork();
+    for (const html of [render([c], { initialView: "library" }), render([c], { selected: c })]) {
+      const outsideCalendar = html.replace(/<section class="workspace-calendar[\s\S]*?<\/section>/, "");
+      expect(outsideCalendar).not.toContain("--course-color");
+      expect(outsideCalendar).not.toContain("--viz-");
+    }
+  });
+});
+
+// #146 PR 4a, tester bug 5: a task row read "Assignment Assignment" (badge, then the kind again).
+describe("Task row", () => {
+  const c = course("c1", "Synthetic Biology 1001");
+  const row = (item: Partial<import("@/lib/courses/types").CourseItem>, showCourse = false) => renderToStaticMarkup(createElement(TaskRow, {
+    course: c, showCourse, onOpen: noop,
+    item: { title: "Synthetic Lab 1", kind: "assignment", due: null, weight: "", details: "", sourceId: null, status: "todo", ...item },
+  })).replace(/<[^>]+>/g, " ");
+  const count = (text: string, word: RegExp) => text.match(word)?.length ?? 0;
+
+  it("names the type once", () => {
+    expect(count(row({}), /assignment/gi)).toBe(1);
+    expect(count(row({ kind: "exam" }), /exam/gi)).toBe(1);
+    expect(count(row({ kind: "assignment", eventType: "assignment", weight: "10%" }), /assignment/gi)).toBe(1);
+    expect(row({ weight: "10%" })).toContain("10%");
+  });
+
+  it("adds the kind when the badge is a more specific type", () => {
+    const text = row({ kind: "exam", eventType: "midterm" });
+    expect(text).toContain("midterm");
+    expect(count(text, /exam/gi)).toBe(1);
+  });
+
+  it("shows the course name on the dashboard", () => {
+    const text = row({ weight: "15%" }, true);
+    expect(text).toContain("Synthetic Biology 1001 · 15%");
+    expect(count(text, /assignment/gi)).toBe(1);
+  });
 });

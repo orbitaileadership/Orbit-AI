@@ -1,5 +1,9 @@
 # Course workspace V1 — October 17, 2026
 
+## December 21, 2026 — simpler courses, quizzes and calendar (#146 PR 4a)
+
+Course tabs are now **Overview, Assignments, Quiz, Details** (previously Dashboard, Graded Sections, Quiz, Course details), with the same content. One **New course** button in the course sidebar (shown above the hub pages on phone) opens the one dialog with syllabus upload and manual entry. On phone the month view shows dots and a count per day; pressing a day lists its full titles. Course colours appear only as a small marker on calendar events. Calendar connect and `.ics` export sit in a closed "Connect or export" section. Confirm now marks a blank item title or bad date next to the field. No saved data, route, extraction, review, source evidence or quiz start behaviour changed.
+
 ## December 1, 2026 — new quiz auto-submit
 
 **Start in selected AI** creates the saved section quiz and submits its starting request once, after the selected provider or Orbit conversation and quiz state finish loading. This applies to multiple choice, short answer and flashcards. The one-time intent exists only on that creation handoff; opening a saved quiz, refreshing, remounting or returning to a chat never reconstructs it. An unstarted saved quiz still requires an explicit Send.

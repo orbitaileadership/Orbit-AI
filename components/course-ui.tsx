@@ -2,7 +2,10 @@
 // and progress. Presentation only; course data and saving stay in components/course-workspace.tsx.
 import type { Course, CourseItem } from '@/lib/courses/types';
 
-/** Each course keeps one categorical colour (--viz-1..8), chosen from its id so it never changes between visits. */
+/**
+ * Each course keeps one categorical colour (--viz-1..8), chosen from its id so it never changes between visits.
+ * Since #146 PR 4a it is used only as a small marker on calendar events; everything else about a course is neutral and blue.
+ */
 export function courseColor(id: string) {
   let h = 0;
   for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
@@ -16,10 +19,10 @@ function initials(name: string) {
   return name.split(/\s+/).filter(w => /^[A-Za-z]/.test(w) && !/^(to|of|and|the|in|for)$/i.test(w)).slice(0, 2).map(w => w[0]).join('').toUpperCase() || '·';
 }
 
+/** Course initials on a neutral tile (no course colour). */
 export function CourseBadge({ course, size = 32 }: { course: Pick<Course, 'id' | 'name'>; size?: number }) {
-  const c = courseColor(course.id);
-  return <span aria-hidden className="grid shrink-0 place-items-center rounded-lg font-semibold text-ink"
-    style={{ width: size, height: size, fontSize: Math.max(16, size * 0.38), background: `color-mix(in srgb, ${c} 22%, transparent)`, boxShadow: `inset 0 0 0 1px color-mix(in srgb, ${c} 45%, transparent)` }}>{initials(course.name)}</span>;
+  return <span aria-hidden className="grid shrink-0 place-items-center rounded-lg border border-line bg-surface-200 font-semibold text-ink"
+    style={{ width: size, height: size, fontSize: Math.max(16, size * 0.38) }}>{initials(course.name)}</span>;
 }
 
 /** Whole days from today (local) to a YYYY-MM-DD date; negative = past. */
@@ -84,7 +87,7 @@ export function ProgressBar({ course }: { course: Course }) {
   const p = courseProgress(course);
   return <span className="flex items-center gap-2 text-xs tabular-nums text-ink-subtle">
     <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-300" role="progressbar" aria-valuenow={p.pct} aria-valuemin={0} aria-valuemax={100} aria-label={`${course.name} progress`}>
-      <span className="block h-full rounded-full transition-[width] duration-500" style={{ width: `${p.pct}%`, background: courseColor(course.id) }} />
+      <span className="block h-full rounded-full transition-[width] duration-500" style={{ width: `${p.pct}%`, background: 'var(--brand)' }} />
     </span>
     {p.done}/{p.total}
   </span>;
