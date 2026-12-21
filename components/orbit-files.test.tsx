@@ -10,6 +10,7 @@ import {
   canSend, dragHasFiles, ERRORS_FOR_TEST, FILE_LIMIT_TEXT, FILES_TOO_BIG_TEXT, FilesPrivacyNote, filesPrivacyText, MEMORY_FILE_TEXT, NO_FILE_AI_TEXT, NO_PAGE_AI_TEXT,
   OrbitChat, orbitRequestBody, pageRanges, pagesReadText, pasteAction, readersText, TOO_LONG_TEXT, TOOL_NOTICE_TEXT, TOOL_TEXT, toolErrorText, DISCLOSURE,
   blockFileDrop, fileDropHandlers, filesPreviewQuery, lostFileSendAction, MAYBE_SAVED_TEXT, newChatTitle, QUIZ_FILE_TEXT, SAVED_CHAT_OPENED_TEXT,
+  acceptSubmit, chipsToRestore, ComposerAction,
 } from "./orbit-chat";
 
 const grok = { label: "Grok 4.7", company: "xAI" }, claude = { label: "Claude Sonnet 5.5", company: "Anthropic" };
@@ -188,5 +189,30 @@ describe("review round 1", () => {
     const textDrop = { dataTransfer: { types: ["text/uri-list"], files: [] as File[] }, preventDefault: vi.fn() };
     blockFileDrop(textDrop); expect(textDrop.preventDefault).not.toHaveBeenCalled();
     blockFileDrop({ dataTransfer: null, preventDefault: vi.fn() });
+  });
+});
+
+describe("Stop after the answer started (round 2, R2-1)", () => {
+  const sent = [{ id: "f1", name: "extra.txt" }];
+  it("puts the chips back only when Orbit never took the turn", () => {
+    expect(chipsToRestore({ accepted: false, sent })).toEqual(sent);
+    expect(chipsToRestore({ accepted: true, sent })).toEqual([]); // saved on the stopped message
+    expect(chipsToRestore({ accepted: false, sent: [] })).toEqual([]);
+  });
+  it("ignores a submit from the Stop click or from a button that isn't Send", () => {
+    expect(acceptSubmit({ stopping: false, submitter: "send" })).toBe(true);
+    expect(acceptSubmit({ stopping: true, submitter: "send" })).toBe(false); // the pressed Stop node, reused
+    expect(acceptSubmit({ stopping: false, submitter: "other" })).toBe(false);
+    expect(acceptSubmit({ stopping: false, submitter: null })).toBe(true); // requestSubmit()
+    expect(acceptSubmit({ stopping: true, submitter: null })).toBe(false);
+  });
+  it("Stop is type=button with its own key; Send is a separate submit button", () => {
+    const stop = ComposerAction({ busy: true, sendable: true, onStop: () => {} });
+    const send = ComposerAction({ busy: false, sendable: true, onStop: () => {} });
+    expect(stop.key).toBe("stop"); expect(send.key).toBe("send"); expect(stop.key).not.toBe(send.key);
+    const stopHtml = renderToStaticMarkup(stop), sendHtml = renderToStaticMarkup(send);
+    expect(stopHtml).toContain('type="button"'); expect(stopHtml).toContain('aria-label="Stop"'); expect(stopHtml).not.toContain("data-orbit-send");
+    expect(sendHtml).toContain('type="submit"'); expect(sendHtml).toContain('aria-label="Send"'); expect(sendHtml).toContain("data-orbit-send");
+    expect(renderToStaticMarkup(ComposerAction({ busy: false, sendable: false, onStop: () => {} }))).toContain("disabled");
   });
 });

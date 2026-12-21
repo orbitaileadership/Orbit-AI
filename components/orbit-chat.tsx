@@ -102,6 +102,24 @@ export function lostFileSendAction(i: { chats: readonly { id: string; title: str
   if (found.length > 1 || i.preview === 404) return { kind: "drop" };
   return { kind: "restore" };
 }
+/**
+ * Pure (round 2, R2-1): the chips to put back after a send ended early (Stop, lost connection). Once Orbit confirmed
+ * the turn (its first event), the server has saved the question with its files, so they stay on that message.
+ */
+export function chipsToRestore<T>(i: { accepted: boolean; sent: readonly T[] }): T[] { return i.accepted ? [] : [...i.sent]; }
+/**
+ * Pure (round 2, R2-1): whether a form submit is a real Send. A submit from the click that pressed Stop, or from any
+ * button other than Send, is ignored. Enter in the box calls send() directly and doesn't go through here.
+ */
+export function acceptSubmit(i: { stopping: boolean; submitter: "send" | "other" | null }) { return !i.stopping && i.submitter !== "other"; }
+/** Stop and Send have separate keys, so React never turns the pressed Stop button into a submit button. */
+export function ComposerAction({ busy, sendable, onStop }: { busy: boolean; sendable: boolean; onStop: () => void }) {
+  return busy
+    ? <button key="stop" type="button" onClick={onStop} aria-label="Stop" className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-ink text-surface-000 transition hover:opacity-85"><span className="h-3 w-3 rounded-[3px] bg-current"/></button>
+    : <button key="send" type="submit" data-orbit-send="" disabled={!sendable} aria-label="Send" className="orbit-send grid h-9 w-9 shrink-0 place-items-center rounded-full text-white transition disabled:opacity-35">
+        <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden><path d="M10 16V4M5 9l5-5 5 5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>
+      </button>;
+}
 /** Pure: Send is allowed with text, or with files and no text (#146 PR 7a). Never while a file is still uploading. */
 export const canSend = (i: { input: string; files: number; loading: boolean; uploading: boolean }) => (Boolean(i.input.trim()) || i.files > 0) && !i.loading && !i.uploading;
 /** Pure: "1–3, 5" from page numbers. */
@@ -420,7 +438,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
   const [courseFolders,setCourseFolders]=useState<TreeFolder[]>([]);
   const [draftFolder,setDraftFolder]=useState<{id:string;name:string}|null>(null);
   const [quizReadyIds,setQuizReadyIds]=useState<Set<string>>(()=>new Set());
-  const launchOwner=useRef({}), sendLock=useRef(false);
+  const launchOwner=useRef({}), sendLock=useRef(false), stopping=useRef(false);
   const [quizLaunch,setQuizLaunch]=useState<typeof courseLaunch>(null);
   const appliedLaunch=useRef<typeof courseLaunch>(null);
   const cancelLaunch=()=>{consumeQuizSubmit(quizLaunch?.submitQuiz);};
@@ -661,8 +679,9 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
         else if(next.kind==="drop")setError(MAYBE_SAVED_TEXT);
         else{setFiles(sentFiles);setError(failure);}
       }
-      else if(!accepted){setMessages(prev=>prev.filter(m=>m.id!==userId&&m.id!==localReply));setInput(content);setFiles(sentFiles);}
-      else if(!completed){patch({status:"partial"});setFiles(sentFiles);}
+      else if(!accepted){setMessages(prev=>prev.filter(m=>m.id!==userId&&m.id!==localReply));setInput(content);setFiles(chipsToRestore({accepted,sent:sentFiles}));}
+      // Stopped or cut off after the answer started: the files are saved on the stopped message, so no chips come back.
+      else if(!completed){patch({status:"partial"});const back=chipsToRestore({accepted,sent:sentFiles});if(back.length)setFiles(back);}
       if(accepted||refused||!newChat||!sentFiles.length)setError(orbitFailureText(e,{responded,accepted,completed,aborted:abort.signal.aborted}));
     }
     finally{
@@ -690,9 +709,11 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
   const remainingNow=usage?.live?(usage.available??usage.allowance-usage.spent-usage.reserved):Infinity;
   const perSearchAnswer=searchModel?typicalAnswerMicros(searchModel,usage?.typical):0;
   const lowForSearch=Boolean(searching&&usage?.live&&searchModel&&isLow(remainingNow,usage.allowance,perSearchAnswer));
+  // The click that presses Stop never also sends: a submit in the same task is ignored (round 2, R2-1).
+  const stop=()=>{stopping.current=true;setTimeout(()=>{stopping.current=false;},0);controller.current?.abort();};
   const drop=fileDropHandlers({enabled:()=>!busy&&!loading,setDragging,attach:list=>void attach(list)});
   const composer=(
-    <form onSubmit={e=>{e.preventDefault();void send();}} className="relative w-full">
+    <form onSubmit={e=>{e.preventDefault();const by=(e.nativeEvent as SubmitEvent).submitter;if(acceptSubmit({stopping:stopping.current,submitter:by?(by.hasAttribute("data-orbit-send")?"send":"other"):null}))void send();}} className="relative w-full">
       {dragging&&<div aria-hidden className="pointer-events-none absolute inset-0 z-10 grid place-items-center rounded-[28px] border-2 border-dashed border-brand bg-surface-100/90 text-[16px] font-medium text-ink">{DROP_TEXT}</div>}
       {error&&<p ref={errorLine} role="alert" className="mx-auto mb-2 max-w-3xl rounded-xl border border-line-strong bg-surface-100 px-4 py-3 text-sm">{error}{usageLink&&onUsage&&<>{" "}<button type="button" onClick={onUsage} className="inline-flex min-h-11 items-center px-1 font-medium text-brand underline underline-offset-4">Open Usage</button></>}</p>}
       {lowForSearch&&searchModel&&<p role="status" className="mx-auto mb-2 max-w-3xl rounded-xl border border-line bg-surface-200 px-4 py-2.5 text-sm">
@@ -725,11 +746,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
             addFilesHint={files.length>=ORBIT.maxAttachments?`${ORBIT.maxAttachments} files added, the most for one message`:`Up to ${ORBIT.maxAttachments} files: documents, PDFs (scanned too) or images. You can also paste or drop them`}
             course={course} onClearCourse={active?undefined:()=>{setCourse(null);setFolderFilter(null);setDraftFolder(null);}}/>
           <span className="flex-1"/>
-          {busy
-            ? <button type="button" onClick={()=>controller.current?.abort()} aria-label="Stop" className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-ink text-surface-000 transition hover:opacity-85"><span className="h-3 w-3 rounded-[3px] bg-current"/></button>
-            : <button disabled={!canSend({input,files:files.length,loading,uploading})} aria-label="Send" className="orbit-send grid h-9 w-9 shrink-0 place-items-center rounded-full text-white transition disabled:opacity-35">
-                <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden><path d="M10 16V4M5 9l5-5 5 5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>
-              </button>}
+          <ComposerAction busy={busy} sendable={canSend({input,files:files.length,loading,uploading})} onStop={stop}/>
         </div>
       </div>
       <SearchPrivacyNote on={searching} ai={searchAI}/>

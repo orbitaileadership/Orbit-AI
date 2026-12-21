@@ -7,7 +7,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { attachmentContext, AttachmentError } from "@/lib/orbit/attachments";
 import { conversationScope } from "@/lib/courses/conversation-scope";
 import { courseContext } from "@/lib/courses/context";
-import { ADAPTIVE_ORBIT, ADAPTIVE_PLANNERS, ORBIT } from "@/config/orbit";
+import { ADAPTIVE_ORBIT, ADAPTIVE_PLANNERS, ORBIT, orbitMessageTooLong } from "@/config/orbit";
 import { getModel, PROVIDERS, type ProviderId, type ModelOption } from "@/config/models";
 import { requireAppUser, json, isUuid, dbError } from "@/lib/api";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -87,7 +87,7 @@ export async function POST(request: Request) {
       (body.conversationId !== undefined && !isUuid(body.conversationId)) || (body.projectId !== undefined && !isUuid(body.projectId)) ||
       (body.attachmentIds !== undefined && (!Array.isArray(body.attachmentIds) || body.attachmentIds.length>ORBIT.maxAttachments || !body.attachmentIds.every(isUuid)))) return json({error:"bad_request"},400);
   const content = body.content.trim();
-  if (estimateTokens(content)>5_000) return json({error:"context_too_large"},413);
+  if (orbitMessageTooLong(content)) return json({error:"context_too_large"},413);
   // #146 PR 7a (feature session decision): files reach this path only in quiz chats (and quiz starts), which keep
   // today's text excerpts. Images and scanned files are refused there with a clear message, never sent.
   if (Array.isArray(body.attachmentIds) && body.attachmentIds.length) {
@@ -467,8 +467,8 @@ async function toolTurn(request: Request, auth: AppUser, body: ToolBody, started
       (body.thinkingLevel !== undefined && !isThinkingLevel(body.thinkingLevel)) || (body.web !== undefined && typeof body.web !== "boolean") ||
       (body.conversationId !== undefined && !isUuid(body.conversationId)) || (body.projectId !== undefined && !isUuid(body.projectId)) ||
       (body.attachmentIds !== undefined && (!Array.isArray(body.attachmentIds) || body.attachmentIds.length > ORBIT.maxAttachments || !body.attachmentIds.every(isUuid)))) return json({ error: "bad_request" }, 400);
-  // The same limit the message box has (config/orbit.ts), then the token check for text that counts heavier.
-  if (content.length > ORBIT.messageChars || estimateTokens(content) > 5_000) return json({ error: "context_too_large" }, 413);
+  // The same limit the message box has (config/orbit.ts).
+  if (orbitMessageTooLong(content)) return json({ error: "context_too_large" }, 413);
   const thinkingLevel = body.thinkingLevel as ThinkingLevel | undefined;
   // Ownership before anything else: another student's chat, reply or course is refused with no paid call.
   let savedModelId: string | null = null;

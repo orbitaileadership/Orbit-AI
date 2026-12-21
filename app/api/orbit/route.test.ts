@@ -68,6 +68,14 @@ beforeEach(()=>{vi.clearAllMocks();ORBIT.voteRetryDelayMs=0;s.attach.mockResolve
  });});
 afterEach(()=>{vi.unstubAllEnvs();ORBIT.voteRetryDelayMs=retryDelay;ORBIT.helperBudgetMicros=helperCap;});
 describe("Orbit endpoint",()=>{
+ it("accepts a message as long as the box allows (ORBIT.messageChars) and refuses one more character (#146 PR 7a, R2-2)",async()=>{
+   const text=await(await POST(req({content:"a".repeat(ORBIT.messageChars)}))).text();
+   expect(text).toContain('"t":"done"');
+   s.call.mockClear();
+   const over=await POST(req({content:"a".repeat(ORBIT.messageChars+1)}));
+   expect(over.status).toBe(413);expect(await over.json()).toEqual({error:"context_too_large"});
+   expect(s.call).not.toHaveBeenCalled();
+ });
  it("rejects an oversized existing lead summary before buying any routing calls",async()=>{
    const id=crypto.randomUUID();
    s.fake!.db.conversations.push({id,user_id:"u",orbit_mode:true,summary:"Synthetic summary. ".repeat(300),summary_upto:2});

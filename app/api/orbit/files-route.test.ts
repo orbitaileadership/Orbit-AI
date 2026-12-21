@@ -546,6 +546,12 @@ describe("review round 1", () => {
     expect(s.fake!.db.messages).toHaveLength(before);
   });
 
+  it("R2-2: a message exactly as long as the box allows is answered on the tool path", async () => {
+    const ev = await events(await POST(post({ content: "a".repeat(ORBIT.messageChars), attachmentIds: [textDoc().id] })));
+    expect(ev[0]).toMatchObject({ t: "meta", orbit: true });
+    expect(ev.at(-1)).toMatchObject({ t: "done", status: "complete" });
+  });
+
   it("S3: the tool path uses the message box's limit (ORBIT.messageChars)", async () => {
     const res = await POST(post({ content: "a".repeat(ORBIT.messageChars + 1), attachmentIds: [textDoc().id] }));
     expect(res.status).toBe(413);

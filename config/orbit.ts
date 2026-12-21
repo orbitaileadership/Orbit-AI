@@ -13,8 +13,8 @@ export const ORBIT = {
   inputTokens: 8_000,
   contextRows: 100,
   maxAttachments: 3,
-  // #146 PR 7a: the message box's limit. Matches the server's 5,000-token check (lib/chat/context.ts estimateTokens:
-  // about 3 characters a token), so a too-long message is caught in the box instead of after sending.
+  // #146 PR 7a: the message box's limit, and the server's (orbitMessageTooLong below, both Orbit paths), so a message
+  // the box accepts is never refused as too large after sending. About 5,000 tokens (lib/chat/context.ts).
   messageChars: 15_000,
   attachmentTokens: 2_000, // total file excerpts per turn; shared by all four voters, specialist and lead
   collaborationVotes: 3,
@@ -24,6 +24,9 @@ export const ORBIT = {
   answerTimeoutMs: 150_000,
   enabled: () => process.env.ORBIT_MODE_ENABLED === "on",
 };
+
+/** The server's message length check (#146 PR 7a round 2): the same limit as the Orbit message box. */
+export const orbitMessageTooLong = (content: string) => content.length > ORBIT.messageChars;
 
 /** Declarations only until the staged dispatcher lands. Activation needs separate approval. */
 export const ADAPTIVE_ORBIT = Object.freeze({
