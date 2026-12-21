@@ -292,3 +292,63 @@ The dev server on port 3047 is stopped. The servers on 3003 and 3044 were not to
 **Not checked:** real phones, Safari and Firefox; connected sign-in accounts; the live usage meter (it was stubbed).
 
 **Test files:** none added or changed. Both bugs depend on what is focused and where it sits on screen, which needs a real DOM. Vitest here has no DOM, and the fix could take more than one form (focus Add, focus Open menu, or reopen the sidebar), so a unit test would fix one implementation in place.
+
+## Round 3 — 2026-12-21 — `cccbc91`
+
+1 bug found. It is minor, it was there before this PR, and it is already deferred to #145. Both round 2 bugs (R2-1 and R2-2) are fixed. Everything else on the round 3 list passes.
+
+- **Commit tested:** `cccbc91` in `/home/user/Orbit-AI-4b`. It includes the merge `58bea0e` of origin/main `d2607f7` (PR 3).
+  - origin/main has since moved to `b14eb5a` (#145 PR 4), which is not merged into this branch yet.
+  - `git diff origin/main...HEAD` lists the same 18 files as before. None of them is `app/chat/chat-app.tsx` or `components/orbit-chat.tsx`.
+- **Server:** port 3047, started through `safe-env.sh`, against local Supabase, with `LIVE_MODELS=off`. It is stopped now.
+- **Live model calls:** none.
+- **Accounts:** `orbitonly4b-a@example.test` and `orbitonly4b-b@example.test`. A ends as it started: Wikipedia is enabled, with the same 4 skills and 1 memory. The test skill created through the tile was deleted again.
+- **Browser:** headless Chromium (Playwright) at 375×812 (touch) and 1280×800, light and dark.
+  - Scripts are in `/tmp/claude-0/s/782726663303/scratchpad/pr4b/r3/` and screenshots in `.../r3/shots/`. Nothing from there is committed.
+- **Unit tests:** `npx vitest run components/settings-dialog.test.tsx components/plugins-page.simplify.test.tsx` passed 27 of 27.
+
+### Bug R3-1. Phone: Shift+Tab from "Open menu" goes to the account button in the closed sidebar, off-screen (minor, pre-existing, out of 4b scope)
+- **Where:** 375×812, light and dark. The DOM order in `app/chat/chat-app.tsx` (sidebar `aside` at ~1492) and `components/orbit-chat.tsx` (sidebar, account at ~425) puts the slid-away sidebar before the top bar. The sidebar is still in the Tab order. This is the round 2 "Related, older" note, which the reviewer agreed to leave for #145 (PR 3's R4-1).
+- **Steps:**
+  1. At 375 wide, sign in as A. Switch to ChatGPT, or stay on Orbit.
+  2. Tap Open menu, then the account button, then Settings. Or, on either screen, tap Open menu, then "Usage & limits".
+  3. Press Escape, or tap ✕.
+  4. Press Shift+Tab.
+- **Expected:** focus moves to a control the student can see.
+- **Actual:**
+  - Step 3 is now right: focus lands on the visible "Open menu" button (16,15), with a 2 px ring.
+  - Step 4 then moves focus to "O orbitonly4b-a@example.test" at x = −276, with no visible focus. Tab brings it back to Open menu.
+  - This does not happen on the Orbit screen's account menu path: there, Settings leaves the Orbit sidebar open, so focus returns to the visible account button, and Shift+Tab goes to the visible "Usage & limits".
+- **This PR adds nothing new here.** Fixing it needs the sidebar files from PR 3 and #145.
+
+### Round 3 results
+
+| Check | 375 | 1280 | Notes |
+|---|---|---|---|
+| Settings from the account menu: Escape and ✕, by pointer and by keyboard (phone); also an outside click (desktop) | pass | pass | Light and dark, on the Orbit and ChatGPT screens. Phone ChatGPT lands on "Open menu" (16,15). Phone Orbit lands on the account button (12,752) in the Orbit sidebar, which stays open. Desktop lands on "Account and settings" (18,744) every time |
+| Settings from "Usage & limits": Escape and ✕, by pointer and by keyboard (phone); also an outside click (desktop) | pass | pass | Phone lands on "Open menu" (16,15) on both screens. Desktop lands on "Usage & limits" (88,748) |
+| Focus ring after closing Settings | pass | pass | After keyboard use and after Escape, `:focus-visible` gives a 2 px outline: light `rgb(21,87,224)` or `rgb(13,13,13)` in the openai theme; dark `rgb(77,163,255)` or `rgb(236,236,236)`. A pointer tap on ✕ shows no ring, which is normal `:focus-visible` behaviour |
+| Shift+Tab right after closing Settings | **fail** (R3-1, pre-existing) | pass | On the phone, Orbit's account menu path is fine (goes to "Usage & limits", visible). The other phone paths go to the hidden account button |
+| Add > Create skill, close by ✕, Escape and outside tap | pass | pass | Focus goes to Add every time, by pointer and by keyboard, in light and dark. With the keyboard, `:focus-visible` is on for ✕ and Escape. R2-1 is fixed |
+| "+ Create a skill" tile | pass | pass | Escape, ✕ and a successful create all return focus to the tile |
+| Plugin, Soon, ✓, skill row and Connections sheets | pass | pass | Each returns to its own opener. A sheet opened from Connections (GitHub "Connect") returns to Connections |
+| Busy lock | pass | pass | `aria-busy`, 2 disabled controls, and Escape and outside tap don't close the sheet. "Couldn't save that change. Check your connection and try again." takes focus. After ✕, focus is on "Wikipedia settings". Wikipedia is still enabled on the server |
+| Orbit opens by default | pass | pass | `/` shows Orbit with one "Tools" button (phone 87×36 at 33,533) and "Ask Orbit anything" |
+| Settings and Plugins from the Orbit screen, and back | pass | pass | Settings opens from Orbit. Settings > "Plugins & skills" closes Settings and shows Plugins with no sideways scroll. Desktop: the rail's "Orbit" button goes back to Orbit. Phone: browser Back, or Open menu > New chat > "Orbit mode", goes back to Orbit |
+| Settings > Folders | pass | pass | A: "Folder instructions :: Study group — Économie 🌍 No instructions Edit". B: "No folders in ChatGPT yet. …". Searches for course, courses, COURSE, folder and Folders all find Folders. No item is called "Courses" |
+| Billing text | pass | pass | With the section closed, it is the same as round 2. Open: the Student yearly and Regular lines. "Coming soon" is still there |
+| Chevrons | pass | pass | 293×44 on the phone. Turns 90° when open. Tap, Space and Enter all work |
+| Contrast | pass | pass | Add menu hint ≥ 5.27:1, focused and at rest, in all 5 themes, light and dark. No Folders or Billing text is under 4.5:1 |
+| Sideways scroll | pass | pass | No sideways scroll on any Settings tab, the Plugins page, or the Orbit screen |
+| Account menu | pass | pass | Send feedback goes to `/feedback`. Sign out goes to `/login`, and localStorage keeps only `polar.app.v1` |
+| Signed out | pass | pass | `/chat` and `/plugins` return 307 to `/login`. `/` is the public landing page and shows no account data. These all return 401 `not_signed_in`: `GET`/`PUT /api/extensions`, `/api/usage`, `GET`/`PUT /api/profile`, `/api/courses`, `GET /api/projects`, `PATCH /api/projects/<id>`, `POST /api/memories` and `DELETE /api/memories/<id>` |
+| Two accounts | pass | pass | B sees none of A's plugins, skills, memories, profile or folders, in the UI or through the API. As B: `PATCH` and `DELETE /api/projects/<A's id>` return 404 `not_found`. `DELETE /api/memories/<A's id>` returns 200 (known from round 1). `PUT` uninstall of A's skill id returns 200 and changes nothing of A's. A's folder, memory and skill were all still there afterwards |
+
+**Seen, not counted (not this PR's files):**
+- On the phone, the Plugins page has no app switcher. Getting back to Orbit takes Back, or Open menu > New chat > "Orbit mode".
+- On the phone, the account menu's Settings closes the sidebar on the ChatGPT screen but not on the Orbit screen (`chat-app.tsx:1483`). "Usage & limits" closes it on both screens.
+- The Tools button is 36 px tall, and the account menu items are 40 px.
+
+**Not checked:** real phones, Safari and Firefox; the live usage meter; a merge with origin/main `b14eb5a`.
+
+**Test files:** none added or changed. The one bug is outside this PR's files and needs a real DOM to show.
