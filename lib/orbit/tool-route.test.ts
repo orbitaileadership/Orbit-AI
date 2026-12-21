@@ -23,7 +23,7 @@ describe("orbitToolRoute (#146 PR 6)", () => {
     "What is the current exchange rate?",
     "Who won the election in 2024?",
     "What changed in the tax rules on March 3, 2026?",
-    // Review round 2: own material still searches when the message also says the web, online or internet.
+    // World news, "latest" and "right now" about the world.
     "What are the latest synthetic transit updates?",
     "Who is the synthetic prime minister right now?",
     // Review round 3: an explicit web word, or a link, wins over the study-context guard; "of course" isn't a course.
@@ -33,6 +33,9 @@ describe("orbitToolRoute (#146 PR 6)", () => {
     "Can you google when the synthetic reading week is?",
     "Find me scholarly sources on sleep deprivation",
     "find me 3 sources on climate change",
+    // Round 7 (tester R7-2): a message that starts with an explicit web-search imperative, even with a study word.
+    "can you search online for exam tips",
+    "please google a good study timetable app",
   ])("searches for %j", content => expect(orbitToolRoute({ content })).toEqual({ kind: "search", forced: false }));
 
   it.each([
@@ -77,6 +80,9 @@ describe("orbitToolRoute (#146 PR 6)", () => {
     "Write an essay about how Google changed search",
     "Can you check if my explanation of the internet protocol is right?",
     "Find my papers from last week",
+    // Round 7: the web imperative step doesn't apply when the message names the student's own material.
+    "search the web for the articles I saved on sleep",
+    "google our group project topic",
   ])("answers %j without searching", content => expect(orbitToolRoute({ content })).toEqual({ kind: "plain" }));
 
   it("Search the web forces a search; only a literal true counts", () => {

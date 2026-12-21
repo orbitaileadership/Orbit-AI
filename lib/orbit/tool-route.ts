@@ -44,6 +44,14 @@ const WEB_ASK = new RegExp([
 // "google" as an imperative verb ("google my professor's paper", "can you google …"), never Google the company or
 // product ("Is Google a good company?", "Google Docs").
 const GOOGLE_VERB = /(?:^\W*|\b(?:you|please|to|and|just|then)\s+)google\b(?!\s+(?:docs?|drive|sheets|slides|forms|maps|scholar|classroom|chrome|calendar|meet|search|is|was|has|uses?|changed|works?)\b|['’]s\b)/i;
+// Round 7 (tester R7-2): a message that STARTS with an explicit web-search imperative ("search the web for …", "search
+// online for …", "google the …", "look online for …", optionally after "please" or "can/could you") suggests search even
+// with a study word in the topic ("search online for exam tips"). Why this is safe now: since decision round 6 the rule
+// only shows a "Search the web for this?" button, so a wrong suggestion costs a tap and nothing goes to Tavily unless the
+// student accepts. Still not when the message names the student's own material: "my"/"our", or "I/we" + pasted, saved,
+// uploaded, bookmarked, attached or wrote ("search the web for the articles I saved on sleep").
+const WEB_IMPERATIVE = /^\W*(?:(?:please|pls)\s+)?(?:(?:can|could|would|will) (?:you|u) (?:please\s+)?)?(?:search (?:the web|online|the internet|on the internet|on the web|on google|google) for|google (?:the|a|an)|look (?:online|on the web|on the internet) for)\b/i;
+const OWN_WORDS = /\b(?:my|our)\b|\b(?:i|we)(?:['’]ve|\s+have|\s+had|\s+just|\s+already)*\s+(?:pasted|saved|bookmarked|uploaded|attached|wrote|shared|sent)\b/i;
 // Study-context guard (decision round 5, superseding rounds 3–4): a message about the student's own or course
 // material stays plain on the free rule, even with "online", "the web", "google" or "find sources" in it; the student
 // can still turn on "Search the web" by hand. Why conservative: a missed web ask costs the student one tap on "Search the
@@ -96,10 +104,12 @@ const FACTUAL_QUESTION = /^\W*(?:who|what|when|where|which|how (?:many|much)|did
 export function orbitToolRoute(i: { content: string; web?: boolean }): ToolRoute {
   if (i.web === true) return { kind: "search", forced: true };
   const text = i.content.replace(/`[^`]*`/g, " ").trim(); // code the student pasted isn't a request to search
-  // Order (decision round 5, superseding rounds 3–4): "Search the web" (above) → search; a link (the plain path can't
-  // open one) → search; the student's own or course material → plain; a writing or explaining prompt → plain; an
-  // explicit web phrase → search; news, latest, right now or a recent date about the world → search; else plain.
+  // Order (decision round 5, superseding rounds 3–4; round 7 adds the web imperative): "Search the web" (above) →
+  // search; a link (the plain path can't open one) → search; a message starting with an explicit web-search imperative
+  // and naming nothing of the student's own → search; the student's own or course material → plain; a writing or
+  // explaining prompt → plain; an explicit web phrase → search; news, latest, right now or a recent date about the world → search; else plain.
   if (LINK.test(text)) return { kind: "search", forced: false };
+  if (WEB_IMPERATIVE.test(text) && !OWN_WORDS.test(text)) return { kind: "search", forced: false };
   const guarded = text.replace(GENERIC_MATERIAL, " ");
   if (STUDY_CONTEXT.test(guarded) || TA.test(guarded)) return { kind: "plain" };
   if (WRITING.test(text)) return { kind: "plain" };
