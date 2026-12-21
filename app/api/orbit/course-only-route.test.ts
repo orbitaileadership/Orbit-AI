@@ -392,3 +392,24 @@ describe("D. cost, failure and incomplete states", () => {
     expect(s.args[0].system).toContain(CONTINUE_INSTRUCTION);
   });
 });
+
+describe("tester round 1: a scanned course syllabus with course-only on", () => {
+  // Seen in the browser on local Supabase too: "How long does Brightwake last?" in a course whose syllabus is a scanned
+  // PDF went to Claude Sonnet 5.5 ("One AI reads your course material: Claude Sonnet 5.5"), with no page sent, no source
+  // and notices []. pickVisualPages (lib/chat/material.ts) only sends scanned pages of chat attachments or of a file the
+  // question names. (The fake database can't run the engine's and(...) file filter, so here the AI is even told the
+  // course has no files; on real Supabase it is told nothing matched.)
+  it("a question that doesn't name the scanned syllabus: the AI is sent its pages, or the student is told it wasn't read", async () => {
+    const c = course({ course_data: { items: [] } });
+    const syl = await scannedCourseFile(c.id); c.syllabus_id = syl.id;
+    const ev = await events(await POST(post({ content: "How long does the first phase last?", projectId: c.id, courseOnly: true })));
+    // D4 picks a page reader (Claude) because of the scanned syllabus.
+    expect(s.args.map(a => a.provider)).toEqual(["anthropic"]);
+    const history = s.args[0].history as { documents?: unknown[] }[];
+    const pagesSent = history.some(t => (t.documents ?? []).length > 0);
+    const notices = (reply().orbit_details as { notices?: string[] } | null)?.notices ?? [];
+    // Either Claude actually sees the scanned pages, or the student is told the scanned file wasn't read this time,
+    // never "One AI reads your course material: Claude" followed by a silent "I couldn't find this".
+    expect(pagesSent || notices.length > 0, JSON.stringify({ notices, system: s.args[0].system?.slice(-600), done: ev.at(-1) })).toBe(true);
+  });
+});

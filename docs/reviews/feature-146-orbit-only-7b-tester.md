@@ -1,0 +1,93 @@
+# Student tester report: feature/146-orbit-only-7b (#146 PR 7b), round 1
+
+Part of #146. Tested commit `8415353` (worktree `Orbit-AI-7b`), December 21, 2026.
+
+**3 bugs found** (1 major, 2 minor), plus 1 major truthfulness gap for course files.
+
+Setup: dev server on port 3046 started through the safe wrapper (LIVE_MODELS off, no provider keys, demo replies), local throwaway Supabase at 127.0.0.1:54321. Two synthetic accounts: `student7b1@example.test` (A) and `student7b2@example.test` (B). Each has a made-up course "ASTR 1777" with course details (two items with due dates) and a text syllabus PDF, a section "Week 3 · Frost moons" with a text lecture PDF, a course whose syllabus is a scanned, image-only PDF (saved as `needs_ocr`), and a course with no files. Other files: a PNG, a `.txt` with accents and an emoji. Browser: headless Chrome driven by Playwright at 375×812 (touch, mobile) and 1280×800, light and dark. No redirect to port 3000. No paid or live calls; the ledger stayed empty (demo). Harness scripts, files and screenshots are in the scratchpad folder `pr7b-r1/` outside the repo and are not committed. I stopped only my own server, by PID.
+
+## Bugs
+
+### 1. Major: a chat that left its course with course-only on can never be sent in again
+
+- **Where:** an Orbit chat whose saved `course_only` is true and whose course is gone (moved out with `PATCH /api/conversations/<id>` `projectId: null`, or the course deleted, which sets `project_id` to null). Both sizes. `components/orbit-chat.tsx`: `offered=courseOnlyOffered({course:Boolean(course),on:courseOnly,…})` and `courseOnly:offered?courseOnly:undefined`. Once the student turns it off, `offered` is false, so `courseOnly: false` is never sent. The server (`toolTurn`, `savedCourseOnly`) then still reads the saved `true` and refuses.
+- **Steps:**
+  1. As A, in ASTR 1777, turn on Tools → Only my course material and ask "What topics are on the final?".
+  2. Move that chat out of the course (I set `project_id` to null in the local database, the same as `PATCH` `projectId: null` does).
+  3. Open the chat. The chip "My course material only" shows, and Tools lists the item as on (D1, as intended).
+  4. Send "Another question about the final". You get "Only my course material needs a course. Turn it off in Tools, or open a chat in a course." That part is right.
+  5. Press the chip's ×, as the message says. The chip goes and Tools no longer lists the item.
+  6. Send again.
+- **Expected:** the setting is saved off on this send (D8) and the question gets a normal answer.
+- **Actual:** the POST body has no `courseOnly`. The server answers 400 `course_only_no_course` again, with the same message. A reload brings the chip back, so the chat is stuck for good.
+- **Test:** `components/orbit-course-only-tester.test.tsx` fails today (the body after turning it off has no `courseOnly: false`).
+
+### 2. Major (truthfulness): with a scanned course syllabus, the AI is named as reading it, but its pages are never sent unless the question names the file
+
+- **Where:** a course-only question in a course (or a section, through its parent) whose syllabus is a scanned PDF. Both sizes. `lib/chat/material.ts` `pickVisualPages` sends scanned pages only for a chat's own attachments or a file the question names ("Scanned course files can't be searched; they're named in a note", but no such note is added). D4 in `app/api/orbit/route.ts` counts the scanned syllabus, so the turn goes to Claude Sonnet 5.5.
+- **Steps:**
+  1. As A, open the course "SCAN 1010 scanned syllabus" (its only file is a 2-page scanned PDF, with "Brightwake lasts 40 days" on page 1).
+  2. Tools → Only my course material. The line reads "SCAN 1010 scanned syllabus · One AI reads your course material: Claude Sonnet 5.5 (Anthropic)."
+  3. Ask "How long does Brightwake last?".
+- **Expected:** Claude is sent the scanned pages as `[S#]` (the reason it was chosen), or the student is told the scanned syllabus wasn't read for this question.
+- **Actual:** the reply has no sources, the saved `orbit_details.notices` is `[]`, and no page is sent. With live models the AI would get the "nothing in their files matched" instruction and say "I couldn't find this in your course files", even though the answer is in the syllabus. The student has just been told Claude reads their course material, and they pay Claude's price for a turn that read nothing. "What does page 2 of scanned-notes.pdf say?" does send page 2 and shows a `[S1]` source "scanned-notes.pdf, p. 2", so naming the file works.
+- **Test:** the "tester round 1: a scanned course syllabus with course-only on" block at the end of `app/api/orbit/course-only-route.test.ts` fails today (no document sent, notices empty). In the fake database the engine's `and(...)` file filter doesn't run, so there the AI is told "this chat has no course files yet". On real Supabase it is told nothing matched. Either way the scan isn't read and nobody is told.
+
+### 3. Minor: switching chats shows the previous chat's AI on the course line until the preview loads
+
+- **Where:** `components/orbit-chat.tsx`. `fileAI` isn't cleared when another chat opens, and the course line uses it while `forCourse` is still true.
+- **Steps:**
+  1. Open a course-only chat in ASTR 1777. The line names Grok 4.7 (xAI).
+  2. On a slow connection (I delayed `GET ?tools=files` by 2.5 s), open the course-only chat in "SCAN 1010 scanned syllabus".
+- **Expected:** no AI named until the preview answers, or the right one.
+- **Actual:** for about 3–4 s the line reads "SCAN 1010 scanned syllabus · One AI reads your course material: Grok 4.7 (xAI)." Then it changes to Claude Sonnet 5.5 (Anthropic). A question sent in that window goes to Claude, so the privacy line named the wrong AI and company.
+- **Test:** none. The repository has no DOM test environment, so this needs a browser. Harness: `t14.js`.
+
+### 4. Minor: a quiz chat with course-only saved on shows the chip and "No AI can read your course material right now"
+
+- **Where:** quiz chats whose saved `course_only` is true. `openChat` sets `courseOnly` from GET whatever `quiz` is. The chip renders on `courseOnly` alone, and the line uses the quiz preview (`files: null`).
+- **Steps:**
+  1. Have a quiz chat with `course_only = true`. I set `mode = 'quiz'` on a course-only chat in the local database; I didn't find a screen path that makes one.
+  2. Open it.
+- **Expected:** neither the chip nor any course-only text in a quiz chat (D2).
+- **Actual:** the chip "My course material only" shows. The course line reads "ASTR 1777 · No AI can read your course material right now. Turn off Only my course material or try again later." Tools doesn't list the item. Sending works and goes to the voters (correct), but the line is wrong. It is low-likelihood, which is why it's minor.
+
+## What passed
+
+At both sizes unless noted.
+
+- **Offered where it should be (A1):** Tools shows "Only my course material" (`menuitemcheckbox`, `aria-checked`, hint "Answers only from your course files, with sources" / "On: answers come only from your course files", 306×88 px) in a course draft, a section draft and saved course chats. It isn't shown in a chat with no course, or in a quiz chat. Keyboard: Tab to Tools, Enter, ArrowDown reaches it with a 2px brand outline, and Enter toggles it.
+- **Chip:** "My course material only" with a 44×44 × ("Turn off Only my course material"). The × works by tap and by Enter, and focus goes back to "Message Orbit".
+- **Exclusive with search (A2), both orders:** turning on Search the web drops the chip and says "Only my course material is off while Search the web is on." Turning course-only back on drops the search chip and says "Search the web is off while Only my course material is on." The "Search the web for this?" suggestion is hidden while it's on and comes back when it's off.
+- **Saved (A3):** reopening the chat (and after a page reload, from the sidebar) shows the chip and the line. New chat in the same course starts off. Turning it off and asking "Explain photosynthesis in one line" sent `courseOnly: false` and took the plain path ("Simulated lead Claude · 1 of 4 simulated votes"), and the database shows `course_only = false` (D8).
+- **Course line (B7):** "ASTR 1777 · One AI reads your course material: Grok 4.7 (xAI)." for text courses, sections and the empty course. "… Claude Sonnet 5.5 (Anthropic)." for the scanned-syllabus course. The always-visible line stays.
+- **Sources (C9):** a course chat question cites `[1] syllabus-astr1777.pdf, p. 1`. A section chat cites `lecture3-frost-moons.pdf, p. 1` and, for "When is the midterm?", the parent syllabus. "How wide is Velmora?" in the course chat (lecture is in the section only) found no passage, so the scope is right. The source cards are still there after reopening.
+- **Unrelated question:** "Who won the 1998 FIFA World Cup final?" matched the syllabus' "Final exam" line by keyword, so the AI gets the strict "answer only from these passages" branch with an unrelated passage. Whether a real AI then says "I couldn't find this in your course files" needs live models. With a question that matches nothing (the scanned and empty courses), no sources are shown.
+- **Course with no files:** the demo reply had no sources. The "no course files yet" prompt is unit-tested only.
+- **Deadline question (D6):** "When is problem set 2 due and what is it worth?" found the syllabus passage (`[1] syllabus-astr1777.pdf, p. 1`). The course details (items with due dates) also go in unnumbered. What a real AI says, and whether it cites, needs live models.
+- **Image with course-only (D5):** attaching a PNG and asking "What does my diagram show?" went to one AI (Grok, "One AI reads this: Grok 4.7 (xAI)" plus the course line). The D5 prompt branch is unit-tested only.
+- **Create image (D7):** works with the chip on (GPT Image demo), and the chip stays.
+- **Failures:** stubbed errors gave plain messages, kept the typed text and the chip, and ended loading:
+  - 402: "You've used your AI allowance for now." with Open Usage
+  - 503 `orbit_tool_unavailable`: "No AI can read all of this right now. Remove it or try again later."
+  - `orbit_files_unavailable`
+  - 400 `course_only_web` and `course_only_no_course`
+  - 409 `section_unavailable`
+  - 401: "Please sign in again."
+- **Timeout and network:** a mid-stream timeout shows "This took too long and stopped. Try again." with "[Incomplete answer]". Offline shows "You're offline or the connection dropped. Your message wasn't sent. Try again.", and the retry sent once after reconnecting (phone). Stop before the reply shows 7a's "Stopped locally…" text with the question and chip kept. A double-click on Send made one POST.
+- **Signed out:** GET chat, GET preview and both POSTs return 401 `not_signed_in`, with no data.
+- **Another account (B with A's IDs):** GET A's chat and the preview by chat → 404 `not_found`. The preview and POST with A's course or section → 404 `course_unavailable`. POST to A's chat with `courseOnly` true, false or missing → 404. Attaching A's syllabus → 404 `attachment_unavailable`. A's row counts and A's `course_only` were unchanged, and B had no rows saved.
+- **Refusals:** `web: true` plus `courseOnly` → 400 `course_only_web`; `courseOnly: "true"` → 400 `bad_request`; no course → 400 `course_only_no_course`; with `startQuiz` → 400 `course_only_quiz`. B's section chat, after the section was deleted, → 409 `section_unavailable` for on, saved and preview, with no rows added.
+- **Layout and contrast:** no sideways scroll at 375 or 1280. The Tools menu fits on the phone (320×480 at x 33). With the chip, a file chip, both lines and a 600-character message with emoji and accents, the message box stays on screen (top 486, bottom 686 of 812). All text measured is 16px. Contrast: course line 9.29 (light) / 9.98 (dark), chip 17.37 / 16.33, disclaimer 6.69 / 7.66.
+
+## Not checked
+
+- Real answer quality, whether a real AI says "I couldn't find this in your course files", the D5 and D6 answers, and real cost all need live models, which #146 doesn't allow.
+- The $0.15 fewer-pages branch and the ledger reserve and settle: demo mode doesn't reserve, so these are unit-test evidence only.
+- I didn't find a screen path that makes a quiz chat with course-only on; bug 4 was set up in the database.
+- Pre-existing and not in this diff: the phone "Open menu" button is about 26 px, and a section chat opened from the sidebar names the parent course on the course line.
+
+## Tests added
+
+- `components/orbit-course-only-tester.test.tsx` (new; fails today, bug 1)
+- `app/api/orbit/course-only-route.test.ts`: added the "tester round 1: a scanned course syllabus with course-only on" block (fails today, bug 2). Existing cases unedited; the other 24 pass.
