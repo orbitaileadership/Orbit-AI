@@ -49,9 +49,20 @@ function visibleArea(from: HTMLElement) {
 export const SEARCH_HINT_OFF = "Search first and show sources";
 export const SEARCH_HINT_ON = "On: every question in this chat searches first";
 
+/** #146 PR 7b: what "Only my course material" says in Tools, by the message box and when it turns search off. */
+export const COURSE_ONLY_TEXT = {
+  item: "Only my course material",
+  hintOff: "Answers only from your course files, with sources",
+  hintOn: "On: answers come only from your course files",
+  chip: "My course material only",
+  remove: "Turn off Only my course material",
+  searchOff: "Search the web is off while Only my course material is on.",
+  courseOff: "Only my course material is off while Search the web is on.",
+} as const;
+
 /**
- * Orbit's one Tools button. It holds only what Orbit does: add files, Search the web (#146 PR 6), removing the chosen
- * course, thinking level and Create image (#146 PR 9a). Later #146 PRs add Python and the rest when they work in Orbit.
+ * Orbit's one Tools button. It holds only what Orbit does: add files, Search the web (#146 PR 6), Only my course
+ * material (#146 PR 7b), removing the chosen course, thinking level and Create image (#146 PR 9a). Later #146 PRs add Python and the rest when they work in Orbit.
  */
 export function OrbitTools(p: {
   onAddFiles: () => void;
@@ -63,6 +74,8 @@ export function OrbitTools(p: {
   onThinking: (value: OrbitThinking) => void;
   search?: boolean; // "Search the web": on means every question in this chat searches first, until turned off
   onSearch?: (on: boolean) => void;
+  courseOnly?: boolean; // "Only my course material" (#146 PR 7b): saved with the chat; omitted where it isn't offered
+  onCourseOnly?: (on: boolean) => void;
   image?: boolean; // "Create image" (#146 PR 9a): on means the next message makes an image, then it turns off
   onImage?: (on: boolean) => void;
   canImage?: boolean; // false while files are attached
@@ -156,6 +169,18 @@ export function OrbitTools(p: {
                 <span className="block text-xs text-ink-muted">{p.search ? SEARCH_HINT_ON : SEARCH_HINT_OFF}</span>
               </span>
               {p.search && <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden className="shrink-0 text-brand"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>}
+            </button>
+          )}
+
+          {p.onCourseOnly && (
+            <button type="button" role="menuitemcheckbox" aria-checked={Boolean(p.courseOnly)} data-tools-item className={item}
+              onClick={() => p.onCourseOnly!(!p.courseOnly)}>
+              <span className={icon}><BookIcon /></span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-medium text-ink">{COURSE_ONLY_TEXT.item}</span>
+                <span className="block text-xs text-ink-muted">{p.courseOnly ? COURSE_ONLY_TEXT.hintOn : COURSE_ONLY_TEXT.hintOff}</span>
+              </span>
+              {p.courseOnly && <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden className="shrink-0 text-brand"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>}
             </button>
           )}
 

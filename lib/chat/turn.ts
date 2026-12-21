@@ -535,7 +535,8 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
   const videos = provider === "google" && questionAt >= 0 ? youtubeLinks(turns[questionAt].content) : [];
   if (videos.length) turns[questionAt] = { ...turns[questionAt], videos };
 
-  const system = [systemPrompt({ ...promptBase, summary, retrieved:retrieval.block }), activeStudyInstructions?.prompt, folderText, orbit?.systemNote].filter(Boolean).join("\n\n");
+  // #146 PR 7b (D5): with course-only on, images sent with this question are not "nothing matched" (all chats).
+  const system = [systemPrompt({ ...promptBase, summary, retrieved:retrieval.block, imagesShown: imagesSent > 0 || material.images.length > 0 }), activeStudyInstructions?.prompt, folderText, orbit?.systemNote].filter(Boolean).join("\n\n");
   // Tool definitions count as input too (~1.5k tokens for all of them).
   let inputTokens = ctx.tokens + runTokens + offeredToolAllowanceTokens + estimateTokens(system) + [...images.values()].flat().length * IMAGE_TOKENS + material.visualTokens;
   // Video duration cannot be inferred from a URL. Count the complete request before paid generation;
