@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_THINKING_LEVEL } from "@/config/thinking";
 import { ORBIT_TOOLS } from "@/config/orbit";
 import { OrbitTools, SEARCH_HINT_OFF, SEARCH_HINT_ON } from "./orbit-tools";
-import { acceptSearchSuggestion, CONTINUE_TEXT, LeadChip, toolFinishReason, orbitRequestBody, SEARCH_STATE_TEXT, SEARCH_SUGGESTION_TEXT, SearchPrivacyNote, SearchSuggestion, suggestSearch, searchPrivacyText, spokenAnswer, streamedToolDetails, TOOL_NOTICE_TEXT, TOOL_TEXT, ToolChip, toolErrorText, ToolPartialNote, turnOffSearch } from "./orbit-chat";
+import { acceptSearchSuggestion, CONTINUE_TEXT, SEARCH_ONCE_TEXT, SearchChip, searchForSend, searchOnceAfterSend, startingPhase, LeadChip, toolFinishReason, orbitRequestBody, SEARCH_STATE_TEXT, SEARCH_SUGGESTION_TEXT, SearchPrivacyNote, SearchSuggestion, suggestSearch, searchPrivacyText, spokenAnswer, streamedToolDetails, TOOL_NOTICE_TEXT, TOOL_TEXT, ToolChip, toolErrorText, ToolPartialNote, turnOffSearch } from "./orbit-chat";
 import { OrbitVotePanel } from "./orbit-vote-panel";
 import type { ToolTurnDetails } from "@/lib/orbit/details";
 
@@ -130,15 +130,64 @@ describe("fix round 6: the free rule only suggests search", () => {
     expect(html).toMatch(/focus-visible:ring-brand/);
     expect(html).toMatch(/<svg[^>]*aria-hidden/);
   });
-  it("accepting turns Search the web on and keeps focus on the message box", () => {
-    const setOn = vi.fn(), box = { focus: vi.fn() };
-    acceptSearchSuggestion(setOn, box);
-    expect(setOn).toHaveBeenCalledWith(true);
+  // Review round 4 (tester R7-1): accepting is for this message only. The setter passed is the one-message state
+  // (searchOnce), never the standing Search the web choice; the next tests check what the send carries.
+  it("accepting turns search on for this message only and keeps focus on the message box", () => {
+    const setOnce = vi.fn(), box = { focus: vi.fn() };
+    acceptSearchSuggestion(setOnce, box);
+    expect(setOnce).toHaveBeenCalledWith(true);
     expect(box.focus).toHaveBeenCalledTimes(1);
   });
   it("the Tavily privacy line shows only once Search the web is on", () => {
     const ai = { label: "Grok 4.7", company: "xAI" };
     expect(renderToStaticMarkup(createElement(SearchPrivacyNote, { on: false, ai }))).toBe("");
     expect(renderToStaticMarkup(createElement(SearchPrivacyNote, { on: true, ai }))).toContain("Search words go to Tavily");
+  });
+});
+
+describe("review round 4: an accepted suggestion searches one message; the search status is truthful", () => {
+  const off = { searchOn: false, searchOnce: false, quizStart: false, continueReply: false };
+  it("accept → the send carries web: true → once the server accepts it, the next send carries no web", () => {
+    let once = true; // accepted
+    expect(searchForSend({ ...off, searchOnce: once })).toBe(true);
+    once = searchOnceAfterSend(once, { carriedWeb: true, accepted: true });
+    expect(once).toBe(false);
+    expect(searchForSend({ ...off, searchOnce: once })).toBe(false);
+    expect(orbitRequestBody({ content: "Explain that more simply", thinkingLevel: DEFAULT_THINKING_LEVEL, startQuiz: false, attachmentIds: [], conversationId: "c1", web: searchForSend({ ...off, searchOnce: once }) })).not.toHaveProperty("web");
+  });
+  it("a send that fails before the server accepts it keeps the one-message search, so Send searches again", () => {
+    expect(searchOnceAfterSend(true, { carriedWeb: true, accepted: false })).toBe(true);
+  });
+  it("a send that didn't carry it (Continue, quiz start) doesn't use it up", () => {
+    expect(searchOnceAfterSend(true, { carriedWeb: false, accepted: true })).toBe(true);
+  });
+  it("Tools → Search the web stays on after a send; it isn't the one-message state", () => {
+    expect(searchForSend({ ...off, searchOn: true })).toBe(true);
+    expect(searchOnceAfterSend(false, { carriedWeb: true, accepted: true })).toBe(false);
+    expect(searchForSend({ ...off, searchOn: true })).toBe(true); // still on for the next message
+  });
+  it("Continue and a quiz start never carry web", () => {
+    for (const state of [{ searchOn: true, searchOnce: false }, { searchOn: false, searchOnce: true }, { searchOn: true, searchOnce: true }]) {
+      expect(searchForSend({ ...off, ...state, continueReply: true })).toBe(false);
+      expect(searchForSend({ ...off, ...state, quizStart: true })).toBe(false);
+    }
+  });
+  it("the this-message chip has a 44px × with a clear name and Orbit's tokens", () => {
+    const html = renderToStaticMarkup(createElement(SearchChip, { label: SEARCH_ONCE_TEXT, removeLabel: "Don't search the web for this message", onRemove: noop }));
+    expect(html).toContain("Search the web: this message");
+    expect(html).toMatch(/<button type="button" aria-label="Don&#x27;t search the web for this message" class="[^"]*h-11 w-11[^"]*focus-visible:ring-brand/);
+    expect(html).toMatch(/border-line bg-surface-200[^"]*text-ink/);
+  });
+  it("cancelling the this-message search keeps focus on the message box", () => {
+    const setOnce = vi.fn(), box = { focus: vi.fn() };
+    turnOffSearch(setOnce, box);
+    expect(setOnce).toHaveBeenCalledWith(false);
+    expect(box.focus).toHaveBeenCalledTimes(1);
+  });
+  it("shows \"Searching the web…\" from send until the answer starts only when a live send carries web", () => {
+    expect(startingPhase({ web: true, live: true })).toBe("tool_searching");
+    expect(startingPhase({ web: true, live: false })).toBe("preparing"); // demo: no search runs
+    expect(startingPhase({ web: false, live: true })).toBe("preparing"); // plain, Continue or quiz start
+    expect(startingPhase({ web: true, live: undefined })).toBe("preparing"); // usage not loaded yet
   });
 });
