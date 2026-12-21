@@ -63,3 +63,13 @@ PR 1, run locally on December 19, 2026:
 - Lint, typecheck and build passed. `npm test`: 156 files, 1,558 tests passed, 9 expected failures
 - Tester's fact check: 15 problems found and fixed ([report](../reviews/feature-146-orbit-only-1-tester.md))
 - Reviewer: changes requested in round 1 (8 problems, all fixed), PASS in round 2
+
+## PR 5: new home page
+
+- Branch `feature/146-orbit-only-5`, from main at `8f471f2`. Checklist: [feature-146-orbit-only-5.md](../reviews/feature-146-orbit-only-5.md). Status: built, awaiting tester and reviewer
+- What changed: `components/landing-page.tsx` (headline "Four leading AIs. One $30 plan." from `ECONOMICS`, student-plan/CAD/not-open line, Orbit graphic, Orbit chat preview, three benefits limited to what Orbit does today, provider non-affiliation line), `components/pricing.tsx` (wording only; trial length from config; monthly usage stated), `docs/PUBLIC_LANDING.md` (dated note), new `components/landing-page.test.tsx`
+- Decisions (feature session; Noah or Jake can overrule): the provider logo row under the hero is dropped, because the Orbit graphic already shows the four logos; providers are named in the sub-line and the disclaimer. The hero small print adds "Access is subject to availability" so it doesn't promise instant access
+- Checks, run locally on December 21, 2026, live models off: lint, typecheck, build passed; `npm test` 159 files, 1,590 passed, 9 expected failures from #145
+- Not yet verified: phone and desktop browser checks, both colour modes, reduced motion, JS disabled (student-tester)
+- Database: no migration. Release: not deployed. Rollback: revert the PR
+- Next action: tester and reviewer rounds, then PR with auto-merge (safe: no auth, billing, migration or paid-call files)
