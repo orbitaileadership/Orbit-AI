@@ -40,9 +40,13 @@ const NODES: [ProviderId, number, number][] = [
   ["xai", 82, 80],
 ];
 
-/** The orbit from the brand image: soft blue glow, hairline rings, four provider logos. Decorative. */
-export function OrbitBackdrop({ active, className = "", children }: {
+/**
+ * The orbit from the brand image: soft blue glow, hairline rings, four provider logos. Decorative.
+ * `badges={false}` leaves the logo badges out (auth pages, where they would sit under text); rings and glow stay.
+ */
+export function OrbitBackdrop({ active, badges = true, className = "", children }: {
   active?: ProviderId;
+  badges?: boolean;
   className?: string;
   children?: ReactNode;
 }) {
@@ -58,7 +62,7 @@ export function OrbitBackdrop({ active, className = "", children }: {
         <circle cx="50" cy="50" r="47" fill="none" strokeWidth="0.25" strokeDasharray="0.6 0.9" className="stroke-line-strong" opacity="0.5" />
         <circle cx="50" cy="50" r="27" fill="none" strokeWidth="0.25" className="stroke-glow-ring" opacity="0.55" />
         {/* Each orbit node is the provider's logo on a small badge (logos from config/themes.ts). */}
-        {NODES.map(([p, x, y]) => {
+        {badges && NODES.map(([p, x, y]) => {
           const r = active === p ? 4.6 : 3.8;
           const logo = THEMES[p].logo;
           return (
