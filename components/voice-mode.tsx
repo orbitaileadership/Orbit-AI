@@ -13,6 +13,7 @@ import { fillerAudio, pickFiller, prepareFillers, QUICK_FILLERS, SLOW_AFTER_MS, 
 type Phase = "starting" | "listening" | "transcribing" | "thinking" | "speaking" | "paused";
 type Reply = { id: string; content: string; status: string; error?: string } | null;
 const VOICE_KEY = "orbit.voice.name";
+const MIC_BLOCKED = "Microphone access was blocked. Allow it in your browser's site settings, then try again.";
 
 const LABEL: Record<Phase, string> = {
   starting: "Starting…",
@@ -46,6 +47,10 @@ export function VoiceMode({ open, onClose, appName, modelLabel, reply, onSend, o
   const [service, setService] = useState<SpeechSetup | null>(null); // cloud voices (ElevenLabs/OpenAI), if the server has them
   const browserVoices = useRef<SpeechSynthesisVoice[]>([]);
   const orb = useRef<HTMLButtonElement>(null);
+  const screen = useRef<HTMLDivElement>(null);
+  const micOpen = useRef(false); // the microphone stream is open (asking again after a block needs a new open())
+  // The pending request belongs to one Listener: a remount (React StrictMode in dev) must not reuse the old one's answer.
+  const micOpening = useRef<{ listener: Listener; request: Promise<boolean> } | null>(null);
 
   const listener = useRef<Listener | null>(null);
   const speaker = useRef<Speaker | null>(null);
@@ -144,6 +149,43 @@ export function VoiceMode({ open, onClose, appName, modelLabel, reply, onSend, o
     }
   }, [speakNew, sayFiller]);
 
+  // Ask for the microphone. After a block, Resume or the circle asks again, so allowing it in site settings works
+  // without closing the screen. One request at a time, so there is never a second stream.
+  const openMic = useCallback((): Promise<boolean> => {
+    const l = listener.current;
+    if (!l) return Promise.resolve(false);
+    if (micOpen.current) return Promise.resolve(true);
+    if (micOpening.current?.listener === l) return micOpening.current.request;
+    const request = l.open().then(
+      () => {
+        // The screen closed (or reopened) while the browser was asking: release this stream.
+        if (!alive.current || listener.current !== l) { l.close(); return false; }
+        micOpen.current = true;
+        return true;
+      },
+      () => { l.close(); return false; },
+    ).finally(() => { if (micOpening.current?.request === request) micOpening.current = null; });
+    micOpening.current = { listener: l, request };
+    return request;
+  }, []);
+
+  const afterMic = useCallback((ok: boolean) => {
+    if (!alive.current) return;
+    if (ok) listen();
+    else {
+      setError(MIC_BLOCKED);
+      go("paused");
+    }
+  }, [listen]);
+
+  // Resume or tap after a pause: listen, opening the microphone first if it isn't open yet.
+  const resume = useCallback(() => {
+    if (micOpen.current) return void listen();
+    setError(null);
+    go("starting");
+    void openMic().then(afterMic);
+  }, [listen, openMic, afterMic]);
+
   // Open the mic and voices when the screen opens; close everything when it closes.
   useEffect(() => {
     if (!open) return;
@@ -182,24 +224,20 @@ export function VoiceMode({ open, onClose, appName, modelLabel, reply, onSend, o
 
     const l = new Listener();
     listener.current = l;
+    micOpen.current = false;
     // (The parent mounts this screen fresh each time, so state starts at "starting".)
-    l.open()
-      .then(() => {
-        if (alive.current) listen();
-      })
-      .catch(() => {
-        setError("Microphone access was blocked. Allow it in your browser's site settings, then try again.");
-        go("paused");
-      });
+    void openMic().then(afterMic);
     return () => {
       alive.current = false;
       window.speechSynthesis.removeEventListener("voiceschanged", loadVoices);
       sp.stop();
       l.close();
+      micOpen.current = false;
+      micOpening.current = null;
       listener.current = null;
       speaker.current = null;
     };
-  }, [open, listen]);
+  }, [open, listen, openMic, afterMic]);
 
   // New text in the reply → speak it.
   useEffect(() => {
@@ -231,7 +269,7 @@ export function VoiceMode({ open, onClose, appName, modelLabel, reply, onSend, o
       speaker.current?.stop();
       if (!turn.current.sendDone) props.current.onStop();
       listen();
-    } else if (p === "paused") listen();
+    } else if (p === "paused") resume();
   }
 
   function pause() {
@@ -247,6 +285,39 @@ export function VoiceMode({ open, onClose, appName, modelLabel, reply, onSend, o
     if (!turn.current.sendDone) props.current.onStop();
     onClose();
   }
+
+  // Keyboard: focus starts on the circle, Tab stays inside this screen, and Escape ends the conversation like End.
+  // Window capture runs before other Escape handlers, so the sidebar or another dialog doesn't also close.
+  const endRef = useRef(end);
+  useEffect(() => {
+    endRef.current = end;
+  });
+  useEffect(() => {
+    if (!open) return;
+    orb.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      const box = screen.current;
+      if (!box) return;
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        endRef.current();
+        return;
+      }
+      if (e.key !== "Tab") return;
+      const controls = Array.from(box.querySelectorAll<HTMLElement>("button:not(:disabled),select:not(:disabled),input:not(:disabled),a[href]"));
+      if (!controls.length) return;
+      const first = controls[0];
+      const last = controls[controls.length - 1];
+      const inside = box.contains(document.activeElement);
+      if (!inside || (e.shiftKey && document.activeElement === first) || (!e.shiftKey && document.activeElement === last)) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [open]);
 
   function chooseVoice(id: string) {
     setVoiceName(id);
@@ -267,7 +338,7 @@ export function VoiceMode({ open, onClose, appName, modelLabel, reply, onSend, o
   const busy = phase === "thinking" || phase === "transcribing" || phase === "starting";
 
   return (
-    <div role="dialog" aria-modal="true" aria-label={`Voice conversation with ${appName}`}
+    <div ref={screen} role="dialog" aria-modal="true" aria-label={`Voice conversation with ${appName}`}
       className="fixed inset-0 z-50 flex flex-col items-center bg-surface-000 px-4 pb-6 pt-4 text-ink">
       <div className="flex w-full max-w-3xl items-center gap-3">
         <div className="min-w-0">
@@ -303,9 +374,9 @@ export function VoiceMode({ open, onClose, appName, modelLabel, reply, onSend, o
       </div>
 
       <div className="flex items-center gap-4">
-        <button type="button" onClick={phase === "paused" ? () => listen() : pause} disabled={phase === "starting"}
+        <button type="button" onClick={phase === "starting" ? undefined : phase === "paused" ? resume : pause} aria-disabled={phase === "starting"}
           aria-label={phase === "paused" ? "Resume" : "Pause"} title={phase === "paused" ? "Resume" : "Pause"}
-          className="grid h-14 w-14 place-items-center rounded-full bg-surface-200 text-ink hover:bg-surface-300 disabled:opacity-50">
+          className="grid h-14 w-14 place-items-center rounded-full bg-surface-200 text-ink hover:bg-surface-300 aria-disabled:opacity-50">
           {phase === "paused" ? (
             <svg viewBox="0 0 20 20" width="22" height="22" aria-hidden><rect x="7.25" y="2.75" width="5.5" height="9.5" rx="2.75" fill="none" stroke="currentColor" strokeWidth="1.6" /><path d="M4.5 9.5a5.5 5.5 0 0 0 11 0M10 15v2.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>
           ) : (
