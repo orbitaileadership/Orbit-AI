@@ -70,3 +70,58 @@ Older gaps seen but not counted as bugs (outside this PR):
 ## Test files added
 
 - `components/orbit-image.tester.test.tsx` (fails: bug 1)
+
+---
+
+## Round 2
+
+2026-12-21 · tested at `9867ddb` · Part of #146
+
+**No bugs found.** All five round 1 bugs are fixed, and nothing in the main flow went backwards.
+
+How it was tested: the same setup as round 1. The dev server ran from `/home/user/Orbit-AI-9` on port 3047 (stopped afterwards), with local Supabase, `LIVE_MODELS` off and no paid or live calls. Accounts were the same synthetic `student9a1@example.test` (A) and `student9a2@example.test` (B). Browser: Playwright with Google Chrome at 375×812 (touch, mobile) and 1280×800, each in light and dark. Failures were faked with Playwright route stubs. The 4,000/4,001 checks used the real route. Scripts and screenshots are in `/tmp/claude-0/s/782726663303/scratchpad/pr9a-r2/` (not committed).
+
+### Round 1 bugs, checked again (all four size/theme combinations)
+
+1. **Save wording (round 1 bug 2): fixed.**
+   - Stub 500 `{error: "save_failed"}` (no chat id, so the server never accepted it): the composer alert says "Your description couldn't be saved, so no image was made. Try again." The description stays in the box and Create image stays on.
+   - Stub 500 `{conversationId, error: "image_not_saved"}`: the reply says "The image was made but couldn't be saved to this chat." with one Try again button. Create image is cleared, because the request was accepted.
+   - Neither message mentions reopening the chat.
+2. **Long descriptions (round 1 bug 5): fixed.**
+   - In the UI, 4,001 "é" characters → real 400 `too_long`. The box keeps all 4,001 characters, Create image stays on, and the alert says "Keep the description under 4,000 characters."
+   - Exactly 4,000 characters → 200 with the demo reply.
+   - Through the API as B: 4,001 → 400 `too_long`, with no new message or chat row. 4,000, and 4,000 with spaces around it, → 200.
+3. **Emptying the box (round 1 bug 3): fixed.**
+   - Type "a", Backspace, then type "a cow in a field" and press Enter: the chip stays the whole time, the placeholder stays "Describe an image", Send stays "Create image", and the request goes to `POST /api/images`. Select-all and delete also keeps the mode.
+   - These still clear it: ×, an accepted send, New chat, opening another chat, choosing a course, and a starter. The course-launch clear was read in the code (`components/orbit-chat.tsx:454`), not clicked.
+4. **"Try again" twice (round 1 bug 1): fixed.**
+   - Stub 502 `{conversationId, error: "provider_error"}`: the reply reads "The image couldn't be created." followed by the one Try again button. The alert's text has exactly one "Try again".
+   - Tapping it sent one new `POST /api/images` and showed the demo reply.
+   - Stub 504 `{conversationId, error: "timeout"}`: "This took too long and stopped." with one Try again.
+5. **Add files hint (round 1 bug 4): fixed.** In image mode, Tools shows Add files as disabled with the hint "Turn off Create image to add files". Pressing Escape closes the menu and leaves image mode on.
+
+**Contrast:** the "Turn off Create image to add files" hint measured 8.15:1 in light and 8.59:1 in dark. The other new texts ("The image couldn't be created.", "This took too long and stopped.", "The image was made but couldn't be saved to this chat.", the save_failed and too_long alerts) measured 17.9–19.8:1. All of them are 16px.
+
+**Sideways scroll:** `scrollWidth` equalled the viewport (375 or 1280) after every step.
+
+### Main flow re-run (no regressions)
+
+- **Create in a new chat:** demo reply "GPT Image 2.5 · demo". A double click or double tap sent one request.
+- **One message only:** after an image, "What is photosynthesis?" went to `POST /api/orbit`. With image mode off, "draw me a cat" also went to `/api/orbit`.
+- **Offline (phone, browser offline mode):** the offline message showed, and the text and mode were kept. Once back online, sending again made the image.
+- **Signed out:** `POST /api/images` → 401 `not_signed_in` (also with a 4,001-character description, so the length check doesn't run before sign-in). `GET /api/orbit?conversationId=` → 401. `/chat` redirects to `/login`.
+- **Another student's chat:** B with A's chat id → 404 `not_found`. A 4,001-character description on A's chat gets 400 `too_long` first, which reveals nothing. B's GET of A's chat → 404. A's message count didn't change, and there were no `ledger` rows for A or B.
+- **Unit tests:** `components/orbit-image.test.tsx`, `app/api/images/*` and `app/api/orbit/image-history.test.ts` all pass (5 files, 63 tests).
+
+### Note (not counted as a bug)
+
+The 4,000 limit counts UTF-16 units, so 2,001 emoji (4,002 units) gets "Keep the description under 4,000 characters." That is very unlikely for a real description.
+
+### Not checked in round 2
+
+- A real image, real reserve/settle and the real `image_not_saved` path: these need live models, which #146 doesn't allow. The `image_not_saved` and `save_failed` screens were checked with stubs only.
+- Real screen readers. Lint, typecheck, the full `npm test` and the build were left to the updater.
+
+### Test files added or changed in round 2
+
+None. The round 1 tester test was removed by the updater. The behaviour it checked is now covered in `components/orbit-image.test.tsx` ("says 'Try again' once").
