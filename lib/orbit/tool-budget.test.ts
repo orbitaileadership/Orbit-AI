@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getModel } from "@/config/models";
-import { reservationMicros } from "@/lib/chat/context";
 
 const admin = vi.hoisted(() => ({ result: { data: [] as unknown, error: null as unknown }, filters: [] as [string, unknown][] }));
 vi.mock("@/lib/supabase/admin", () => ({
@@ -9,7 +8,7 @@ vi.mock("@/lib/supabase/admin", () => ({
     return { from: () => q };
   },
 }));
-import { answerFits, checkCall, largestInput, readTurnSpend, SEARCH_MICROS, TOOL_TURN_LIMIT_MICROS, TOOL_TURN_MAX_CALLS, ToolBudgetError, toolHeadroom, turnSpend } from "./tool-budget";
+import { answerFits, checkCall, largestInput, readTurnSpend, TOOL_TURN_LIMIT_MICROS, TOOL_TURN_MAX_CALLS, ToolBudgetError, turnSpend } from "./tool-budget";
 
 const row = (state: string, reserved: number, actual: number | null, operation = "chat") => ({ request_id: crypto.randomUUID(), operation, state, reserved_micros: reserved, actual_micros: actual });
 const sonnet = getModel("anthropic-default")!;
@@ -51,27 +50,13 @@ describe("checkCall and headroom", () => {
     expect(() => checkCall(empty, TOOL_TURN_LIMIT_MICROS + 1)).toThrow(expect.objectContaining({ code: "orbit_turn_budget" }));
     expect(() => checkCall(empty, TOOL_TURN_LIMIT_MICROS - 10, 11)).toThrow(expect.objectContaining({ code: "orbit_turn_budget" }));
   });
-  it("headroom keeps room for the search and one more answer on the same AI", () => {
-    const withSearch = toolHeadroom(sonnet, 1_000, 4_000, { searchCanRun: true, toolTokensUsed: 0 });
-    const without = toolHeadroom(sonnet, 1_000, 4_000, { searchCanRun: false, toolTokensUsed: 0 });
-    expect(withSearch - without).toBe(SEARCH_MICROS);
-    expect(without).toBeGreaterThan(reservationMicros(sonnet, 1_000, 4_000));
-  });
-  it("largestInput is the largest request that still fits, and tools make it smaller", () => {
-    const plain = largestInput(empty, sonnet, 4_000, null, 400_000);
-    const tools = largestInput(empty, sonnet, 4_000, { searchCanRun: true, toolTokensUsed: 0 }, 400_000);
-    expect(plain).toBeGreaterThan(tools);
-    expect(answerFits(empty, sonnet, plain, 4_000, null)).toBe(true);
-    expect(answerFits(empty, sonnet, plain + 1, 4_000, null)).toBe(plain === 400_000);
-  });
-  it("a large Sonnet request withholds tools but can still answer plainly", () => {
-    const tools = largestInput(empty, sonnet, 4_000, { searchCanRun: true, toolTokensUsed: 0 }, 400_000);
-    const big = tools + 1;
-    expect(answerFits(empty, sonnet, big, 4_000, { searchCanRun: true, toolTokensUsed: 0 })).toBe(false);
-    expect(answerFits(empty, sonnet, big, 4_000, null)).toBe(true);
+  it("largestInput is the largest request whose answer still fits", () => {
+    const plain = largestInput(empty, sonnet, 4_000, 400_000);
+    expect(answerFits(empty, sonnet, plain, 4_000)).toBe(true);
+    expect(answerFits(empty, sonnet, plain + 1, 4_000)).toBe(plain === 400_000);
   });
   it("returns 0 when not even a tiny request fits", () => {
     const full = turnSpend([row("reserved", TOOL_TURN_LIMIT_MICROS, null)]);
-    expect(largestInput(full, sonnet, 4_000, null, 10_000)).toBe(0);
+    expect(largestInput(full, sonnet, 4_000, 10_000)).toBe(0);
   });
 });

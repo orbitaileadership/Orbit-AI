@@ -33,8 +33,8 @@ import { loadPersonal, relevantMemories, parseRemember, personalPrompt, saveMemo
 import { toolLog, type Step } from "@/lib/folder/run";
 import type { ThinkingLevel } from "@/config/thinking";
 import { ORBIT_TOOLS } from "@/config/orbit";
-import { readOrbitDetails, isToolDetails, type SearchState, type ToolFinishReason, type ToolNotice, type ToolTurnDetails } from "@/lib/orbit/details";
-import { checkCall, largestInput, readTurnSpend, SEARCH_MICROS, SEARCH_RESULT_TOKENS, summaryBoundMicros, toolHeadroom, ToolBudgetError, type TurnSpend } from "@/lib/orbit/tool-budget";
+import { type SearchState, type ToolFinishReason, type ToolNotice, type ToolTurnDetails } from "@/lib/orbit/details";
+import { checkCall, largestInput, readTurnSpend, SEARCH_MICROS, SEARCH_RESULT_TOKENS, summaryBoundMicros, ToolBudgetError, type TurnSpend } from "@/lib/orbit/tool-budget";
 
 import type { ModelOption, ProviderId } from "@/config/models";
 
@@ -85,14 +85,6 @@ const uuidFrom = (seed: string) => {
 export const roundRequestId = (replyId: string, round: number) => uuidFrom(`orbit-tool-round:${replyId}:${round}`);
 /** The browser must send back exactly the calls the AI asked for: same IDs, names and arguments. */
 export const callHash = (call: Pick<ToolCall, "name" | "args">) => createHash("sha256").update(JSON.stringify([call.name, call.args ?? {}])).digest("hex");
-function waitingMatches(details: ToolTurnDetails, steps: Step[]): boolean {
-  const last = steps.at(-1);
-  if (details.status !== "waiting" || !last || details.rounds !== steps.length) return false;
-  return last.calls.length === details.waiting.length && last.calls.every((c, i) => {
-    const w = details.waiting[i];
-    return w.id === c.id && w.name === c.name && w.argsHash === callHash(c) && last.results[i]?.id === c.id;
-  });
-}
 
 export async function runChatTurn({ user, supabase, request, input, policy }: {
   user: AppUser["user"]; supabase: AppUser["supabase"]; request: Request; input: ChatTurnInput; policy: ChatTurnPolicy;
@@ -111,6 +103,9 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
   user: AppUser["user"]; supabase: AppUser["supabase"]; request: Request; input: ChatTurnInput; orbit: OrbitToolPolicy | null;
 }): Promise<Response> {
   const { body, startedAt, provider, homeProvider, model, retry, edit, folderName, run, content, attachmentIds } = input;
+  // Orbit offers the AI no tools since fix round 6 (the server runs the one search before the answer), so an Orbit turn
+  // never continues a tool run. Refused before any read, write or reservation (app/api/orbit/route.ts refuses it first).
+  if (orbit && run) return json({ error: "bad_request" }, 400);
   // Orbit: one deadline for this whole request (search, summary and answer), leaving time to save and settle.
   const deadline = orbit ? AbortSignal.timeout(Math.max(1, orbit.deadline - Date.now())) : null;
   const orbitNotices: ToolNotice[] = [];
@@ -189,14 +184,6 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
     const lastUser = [...list].reverse().find((m) => m.role === "user");
     // Only the newest reply can be continued.
     if (!reply || reply.id !== run.replyId || reply.role !== "assistant" || !lastUser || (reply.model_id && reply.model_id!==model.id)) return json({ error: "bad_request" }, 400);
-    if (orbit) {
-      // Orbit also checks the reply is still waiting, for exactly the calls the AI asked for: a replayed round, a
-      // finished or stopped reply, or a call the AI never asked for is refused.
-      const { data: waiting, error: waitingError } = await supabase.from("messages").select("status, orbit_details").eq("id", reply.id).maybeSingle();
-      if (waitingError) return dbError(waitingError, "load_failed");
-      const details = readOrbitDetails(waiting?.orbit_details);
-      if (waiting?.status !== "partial" || reply.model_id !== model.id || !details || !isToolDetails(details) || !waitingMatches(details, run.steps)) return json({ error: "bad_request" }, 400);
-    }
     userMessageId = lastUser.id;
     priorText = reply.content ?? "";
     // Optional activity storage (migration 0004): its absence must not break a valid continuation.
@@ -376,9 +363,6 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
     result.output = output;
     result.status = currentSearch && !web?.failed ? "ok" : "error";
   }
-  // Orbit sends the numbered results once, as the web_search tool result; the system prompt keeps only the citation
-  // instructions (review round 1). The four chats still also put them in <web_results>, as on main.
-  const webOnceInTool = Boolean(orbit && run && searchCall && webBlock);
   const allSources = [...material.sources, ...webSources];
 
   // ---- quiz progress (this chat + earlier quizzes in the course). quiz_state comes with migration 0006.
@@ -401,28 +385,23 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
   const promptBase = {
     modelLabel: model.label, personal: personalPrompt(personal.profile, selectedMemories), projectName: project?.name, projectInstructions: project?.instructions,
     mode: conversation.mode as StudyMode, quiz: quizText, quizFormat: activeStudyInstructions?.format, material: material.block, courseOnly: conversation.course_only,
-    hasFiles: material.hasFiles, unreadable: material.unreadable, notes: [...material.notes, ...webNotes], web: webOnceInTool ? "" : webBlock,
-    webInToolResult: webOnceInTool, voice,
+    hasFiles: material.hasFiles, unreadable: material.unreadable, notes: [...material.notes, ...webNotes], web: webBlock, voice,
   };
   const stepsUsed = run?.steps.length ?? 0;
   const codeOn = body.code === true;
   // Installed + connected plugins (Plugins page) and installed skills; the browser runs plugin tools with the student's sign-in.
   const pluginIds = FOLDER_ACCESS[provider] && Array.isArray(body.plugins) ? [...new Set(body.plugins.filter(isPluginId))] : [];
   const skillText = skillsPrompt(body.skills);
-  let automaticSearch = live && Boolean(searchKey()) && !conversation.course_only && !voice && !currentSearch && !searchCall && !orbit; // Orbit: the server searches before the answer, only for "Search the web" (fix round 6)
+  const automaticSearch = live && Boolean(searchKey()) && !conversation.course_only && !voice && !currentSearch && !searchCall && !orbit; // Orbit: the server searches before the answer, only for "Search the web" (fix round 6)
   let orbitInputCap = Infinity;
   if (orbit && live) {
-    // $0.15 across rounds: offer search only if this round, a search and the final answer all fit. Otherwise answer
-    // directly (and say so). The request itself is then capped, so older messages are left out before it is refused.
+    // $0.15: the answer must fit what the turn has left (the search, if any, already counts). The request itself is
+    // capped, so older messages are left out before it is refused.
     let spend: TurnSpend;
     try { spend = await turnSpend(); }
     catch { return json({ error: "reserve_failed", conversationId: conversation.id }, 503); }
     const ceiling = Math.min(model.contextTokens - model.maxOutputTokens, CONTEXT.maximumInputTokens);
-    const priorToolTokens = estimateTokens(JSON.stringify(run?.steps.flatMap((st) => st.results.map((r) => r.output)) ?? []));
-    const withTools = automaticSearch ? largestInput(spend, model, orbitMaxOutput, { searchCanRun: true, toolTokensUsed: priorToolTokens }, ceiling) : 0;
-    const needed = estimateTokens(question) + estimateTokens(systemPrompt(promptBase)) + estimateTokens(JSON.stringify(SEARCH_TOOLS)) + 400 + SUMMARY_TOKENS;
-    if (automaticSearch && withTools < needed) { automaticSearch = false; orbitNotices.push("tools_withheld"); }
-    orbitInputCap = automaticSearch ? withTools : largestInput(spend, model, orbitMaxOutput, null, ceiling);
+    orbitInputCap = largestInput(spend, model, orbitMaxOutput, ceiling);
     if (orbitInputCap <= 0) return json({ error: "orbit_turn_budget", conversationId: conversation.id }, 402);
   }
   const offered = [...(automaticSearch ? SEARCH_TOOLS : []), ...(!orbit && codeOn ? CODE_TOOLS : []), ...(!orbit && folderName ? FOLDER_TOOLS : []), ...(!orbit ? pluginTools(pluginIds) : [])];
@@ -441,10 +420,7 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
   const fixedTokens = estimateTokens([systemPrompt(promptBase), activeStudyInstructions?.prompt, folderText, orbit?.systemNote].filter(Boolean).join("\n\n")) + imageCount * IMAGE_TOKENS + material.visualTokens + offeredToolAllowanceTokens;
   // Tool evidence shares the same allowance as the question, instructions, summary and history.
   // Always protect the newest question; large tool results are excerpted automatically before history selection.
-  // Orbit: the search round's results get no more room than round 1 kept for them (toolHeadroom: SEARCH_RESULT_TOKENS),
-  // so the final answer can't be refused with orbit_turn_budget after a paid search. Longer results are shortened and
-  // the AI and student are told (results_shortened).
-  const toolBudget = Math.max(0, Math.min(CONTEXT.toolInputTokens, ...(orbit ? [SEARCH_RESULT_TOKENS] : []), inputCeiling - fixedTokens - estimateTokens(question) - SUMMARY_TOKENS - CONTEXT.retrievalTokens - CONTEXT.toolSafetyTokens));
+  const toolBudget = Math.max(0, Math.min(CONTEXT.toolInputTokens, inputCeiling - fixedTokens - estimateTokens(question) - SUMMARY_TOKENS - CONTEXT.retrievalTokens - CONTEXT.toolSafetyTokens));
   const toolContext = fitToolContext(run?.steps ?? [], toolBudget);
   if (!toolContext) return json({ error: "context_too_large", conversationId: conversation.id }, 413);
   const toolContextCompacted = toolContextWasCompacted || toolContext.compacted;
@@ -553,11 +529,11 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
   // ---- reservation (live only)
   let maxOutput = orbit ? orbitMaxOutput : voice ? Math.min(model.maxOutputTokens, VOICE_MAX_OUTPUT) : model.maxOutputTokens;
   if (orbit && live) {
-    // The answer round, plus (when tools are offered) a search and the final answer, must fit. Refuse before any charge.
+    // The answer must fit the turn's $0.15 and 8 calls. Refuse before any charge.
     let spend: TurnSpend;
     try { spend = await turnSpend(); }
     catch { return json({ error: "reserve_failed", conversationId: conversation.id }, 503); }
-    try { checkCall(spend, reservationMicros(model, inputTokens, maxOutput), tools ? toolHeadroom(model, inputTokens, maxOutput, { searchCanRun: !currentSearch, toolTokensUsed: runTokens }) : 0); }
+    try { checkCall(spend, reservationMicros(model, inputTokens, maxOutput)); }
     catch (error) { return json({ error: error instanceof ToolBudgetError && error.code === "orbit_call_limit" ? "orbit_call_limit" : "orbit_turn_budget", conversationId: conversation.id }, 402); }
     if (deadline?.aborted) return json({ error: "orbit_turn_timeout", conversationId: conversation.id }, 504);
     requestId = roundRequestId(replyId, spend.answerRounds + 1);

@@ -264,6 +264,24 @@ describe("Orbit search tool turns", () => {
     expect(s.rpc).not.toHaveBeenCalledWith("claim_orbit_turn", expect.anything());
   });
 
+  it("review round 4: the engine refuses an Orbit policy with a run (400) before any read, write or reservation", async () => {
+    const { runChatTurn } = await import("@/lib/chat/turn");
+    const { getModel } = await import("@/config/models");
+    const model = getModel("xai-default")!;
+    const from = vi.spyOn(s.fake!.client, "from");
+    const afterStream = vi.fn(async () => {});
+    const res = await runChatTurn({
+      user: { id: "u1" } as never, supabase: s.fake!.client as never, request: post({}),
+      input: { body: {}, startedAt: Date.now(), provider: "xai", homeProvider: "xai", model, retry: false, edit: false, folderName: null,
+        run: { replyId: crypto.randomUUID(), steps: [] }, content: "Synthetic question", attachmentIds: [] },
+      policy: { kind: "orbit", maxOutputTokens: 4_000, deadline: Date.now() + 60_000, afterStream },
+    });
+    expect(res.status).toBe(400);
+    expect(from).not.toHaveBeenCalled();
+    expect(budget.reserve).not.toHaveBeenCalled(); expect(tavily).not.toHaveBeenCalled(); expect(s.args).toHaveLength(0);
+    expect(afterStream).toHaveBeenCalledOnce(); // the lease is still given back
+  });
+
   it("releases the Orbit lease after the turn, and refuses when another Orbit turn is running", async () => {
     await events(await POST(post({ content: "Latest synthetic news", web: true })));
     expect(s.rpc).toHaveBeenCalledWith("release_orbit_turn", expect.objectContaining({ p_user_id: "u1" }));

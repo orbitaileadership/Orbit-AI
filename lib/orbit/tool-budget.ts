@@ -57,31 +57,22 @@ export function checkCall(spend: TurnSpend, callMicros: number, headroomMicros =
   if (spend.micros + callMicros + headroomMicros > TOOL_TURN_LIMIT_MICROS) throw new ToolBudgetError("orbit_turn_budget");
 }
 
-/**
- * Pure: what must stay free after an answer round that offers tools, so the final answer can still finish: a search
- * the AI may ask for (if it hasn't run yet) and one more answer on the same AI, at this call's size plus the most
- * the tool results can add. A round that offers no tools is the final answer and needs no headroom.
- */
-export function toolHeadroom(model: ModelOption, inputTokens: number, maxOutput: number, o: { searchCanRun: boolean; toolTokensUsed: number }): number {
-  const resultTokens = Math.max(0, Math.min(SEARCH_RESULT_TOKENS, CONTEXT.toolInputTokens - o.toolTokensUsed));
-  return (o.searchCanRun ? SEARCH_MICROS : 0) + reservationMicros(model, inputTokens + resultTokens, maxOutput);
-}
-
-/** Pure: does this answer round fit, with or without tools offered? */
-export function answerFits(spend: TurnSpend, model: ModelOption, inputTokens: number, maxOutput: number, tools: { searchCanRun: boolean; toolTokensUsed: number } | null): boolean {
+/** Pure: does this answer fit what the turn has left? (Since fix round 6 an Orbit answer is offered no tools, so it is
+ * always the final answer and needs no headroom for another round.) */
+export function answerFits(spend: TurnSpend, model: ModelOption, inputTokens: number, maxOutput: number): boolean {
   try {
-    checkCall(spend, reservationMicros(model, inputTokens, maxOutput), tools ? toolHeadroom(model, inputTokens, maxOutput, tools) : 0);
+    checkCall(spend, reservationMicros(model, inputTokens, maxOutput));
     return true;
   } catch { return false; }
 }
 
-/** Pure: the largest request (input tokens) that fits this round, with or without tools. 0 = not even a tiny one. */
-export function largestInput(spend: TurnSpend, model: ModelOption, maxOutput: number, tools: { searchCanRun: boolean; toolTokensUsed: number } | null, ceiling: number): number {
-  if (!answerFits(spend, model, 0, maxOutput, tools)) return 0;
+/** Pure: the largest request (input tokens) whose answer fits. 0 = not even a tiny one. */
+export function largestInput(spend: TurnSpend, model: ModelOption, maxOutput: number, ceiling: number): number {
+  if (!answerFits(spend, model, 0, maxOutput)) return 0;
   let lo = 0, hi = Math.max(0, Math.floor(ceiling));
   while (lo < hi) {
     const mid = Math.ceil((lo + hi) / 2);
-    if (answerFits(spend, model, mid, maxOutput, tools)) lo = mid; else hi = mid - 1;
+    if (answerFits(spend, model, mid, maxOutput)) lo = mid; else hi = mid - 1;
   }
   return lo;
 }
