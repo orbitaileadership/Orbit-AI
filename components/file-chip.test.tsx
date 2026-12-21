@@ -44,3 +44,18 @@ it("associates Preview with a unique status description and retains Remove", () 
   expect(html).toContain(`aria-label="Preview ${name}"`);
   expect(html).toContain(`aria-label="Remove ${name}"`);
 });
+
+// #145 FILES-9: on a phone there is no hover title, so a refusal reason must be shown in full and allowed to wrap.
+it("shows the whole refusal reason on screen and lets it wrap", () => {
+  const reason = "Old Word files (.doc) aren't supported. Save it as .docx or PDF.";
+  const html = render({ name: "Synthetic_essay.doc", state: "failed", detail: reason, onRemove: () => {} });
+  const visible = html.match(/<span aria-hidden="true" class="([^"]+)">([^<]+)<\/span>/);
+  expect(visible?.[2]).toBe(reason);
+  expect(visible?.[1]).not.toContain("truncate");
+  expect(visible?.[1]).toContain("whitespace-normal");
+  expect(html).toContain(`Synthetic_essay.doc: ${reason}</span>`);
+  expect(html).toContain('aria-label="Remove Synthetic_essay.doc"');
+  expect(html).toContain("h-6 w-6");
+  // Ready chips keep their one-line look.
+  expect(render({ state: "ready" })).toMatch(/class="block text-xs truncate text-ink-subtle">Ready</);
+});

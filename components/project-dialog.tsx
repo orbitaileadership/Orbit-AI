@@ -25,6 +25,7 @@ export function ProjectDialog({ open, initial, files, onClose, onSave, onDelete,
   onOpenFile?: (id: string) => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const errorRef = useRef<HTMLParagraphElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const [name, setName] = useState("");
   const [instructions, setInstructions] = useState("");
@@ -45,6 +46,8 @@ export function ProjectDialog({ open, initial, files, onClose, onSave, onDelete,
       d.showModal();
     } else if (!open && d.open) d.close();
   }, [open, initial, defaultCourseId]);
+  // On a phone the dialog scrolls; bring a new error into view even when the student is down at the file list.
+  useEffect(() => { if (error) errorRef.current?.scrollIntoView?.({ block: "nearest" }); }, [error]);
 
   return (
     <dialog
@@ -64,7 +67,7 @@ export function ProjectDialog({ open, initial, files, onClose, onSave, onDelete,
       >
         <h2 className="text-lg font-medium">{initial ? "Folder settings" : "New folder"}</h2>
         <p className="mt-1 text-sm text-ink-muted">Group related chats and files in a folder. A course can contain multiple folders.</p>
-        {error && <p role="alert" className="mt-3 text-sm text-danger">{error}</p>}
+        {error && <p ref={errorRef} role="alert" className="mt-3 text-sm text-danger">{error}</p>}
         <label htmlFor="project-name" className="mt-5 block text-sm font-medium">Name</label>
         <input id="project-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} required placeholder="e.g. Assignment 1"
           className="mt-1.5 w-full rounded-xl border border-line-strong bg-surface-000 px-3.5 py-2.5 outline-none focus:border-brand" />

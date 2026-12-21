@@ -31,6 +31,6 @@ it("sends large files to the hosted storage host", async () => {
 });
 
 // #145 FILES-11
-it.fails("keeps the port of a local Supabase URL for large files", async () => {
+it("keeps the port of a local Supabase URL for large files", async () => {
   expect(await endpointFor("http://127.0.0.1:54321")).toBe("http://127.0.0.1:54321/storage/v1/upload/resumable");
 });
