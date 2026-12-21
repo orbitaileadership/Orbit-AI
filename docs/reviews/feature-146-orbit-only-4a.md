@@ -140,7 +140,8 @@ None expected. This PR must not touch auth or sign-up, billing or budgets, migra
 **Checklist status at 03eebca:**
 - Met (component tests plus tester evidence): 1, 4, 5, 6, 7, 8, 9, 10, 11 (only calendar event code uses `--course-color` and `courseColor(`: `course-calendar.tsx:37`, `course-workspace-revamp.css:10,63`), 12, 15, 16, 17, 18, 19 (409 message shown, no saving code changed), 20, 21, 22 (dots are `aria-hidden` and the count carries the meaning; I found no raw hex or palette colours in the added lines; the disabled-control exception is above), 25, 26.
 - Met in substance: 3. `settings-dialog.tsx:508` "New course in the sidebar" is still true on desktop, and on phone New course shows above the page.
-- Not met: 2 (manual path works; problem 1 breaks the revision path into a create), 14 (met, apart from the arrow-key suggestion), 23 (met), 24 (problems 2 and 3).
+- Also met: 14 (apart from the arrow-key suggestion) and 23 (no sideways scroll on any listed screen).
+- Not met: 2 (the manual path works, but problem 1 turns the revision path into a create) and 24 (problems 2 and 3).
 - Not verifiable here: syllabus review → confirm, Check source on extracted items, revision comparison and real quiz cards, because they need live models, which this feature doesn't allow. 13 waits for the PR description (problem 6).
 
 **Safeguards:** no new secrets, logging, routes, billable calls, model choice changes, payment or `config/` changes. Ownership and RLS were checked by the tester with two synthetic accounts (item 25).
