@@ -9,6 +9,7 @@ vi.mock('@/lib/api', async original => ({
     : { user: { id: 'student' }, supabase: state.db!.client },
 }));
 import { DELETE, GET, PATCH } from './route';
+import { CHAT_TITLE_MAX_CHARS } from '@/config/context';
 
 const chatId = '11111111-1111-4111-8111-111111111111';
 const fileId = '22222222-2222-4222-8222-222222222222';
@@ -71,6 +72,21 @@ it('exposes a prepared quiz start only while its first turn is ready', async () 
   expect((await (await request()).json()).quizStartReady).toBe(true);
   (conversation.study_config as { start_state: string }).start_state = 'started';
   expect((await (await request()).json()).quizStartReady).toBe(false);
+});
+
+// #145 CHAT-11: the rename boxes and the server share one limit, so what the student sees is what is saved.
+const rename = (title: string) => PATCH(new Request(`http://localhost/api/conversations/${chatId}`, { method: 'PATCH', body: JSON.stringify({ title }) }), { params: Promise.resolve({ id: chatId }) });
+
+it('keeps a chat name to the shared 120-character limit', async () => {
+  expect(CHAT_TITLE_MAX_CHARS).toBe(120);
+  expect((await rename(`  ${'n'.repeat(200)}  `)).status).toBe(200);
+  expect(state.db!.db.conversations[0].title).toBe('n'.repeat(CHAT_TITLE_MAX_CHARS));
+});
+
+it('still refuses to rename another student’s chat', async () => {
+  state.db!.db.conversations[0].user_id = 'other';
+  expect((await rename('Synthetic name')).status).toBe(404);
+  expect(state.db!.db.conversations[0].title).toBeUndefined();
 });
 
 // #145 TOOLS-10: moving a chat into another student's folder or course is "not found" and changes nothing.
