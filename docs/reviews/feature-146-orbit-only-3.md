@@ -143,3 +143,72 @@ None planned, so this PR is safe.
 **Safeguards:** met. No secrets reach the client and nothing new is logged. No billable call was added or changed; reserve → call → reconcile in `/api/orbit` is untouched; the tester kept `LIVE_MODELS=off`. Ownership checks and RLS are untouched, and the isolation tests passed. Partial and incomplete states stay truthful (`orbitFailureText` never marks a dropped stream complete). Payments are untouched, and `config/` is unchanged. The new UI uses only tokens from `app/globals.css`.
 
 **Human review:** not required. The diff touches no auth, signup, eligibility, billing, budget or migration file and no live paid call. This stays a safe PR unless a fix adds one.
+
+### Round 2 — 2026-12-21 — reviewed `6fe8d59` (fixes `da21a69` on merge `f49e632` of `origin/main` `8f471f2`) — CHANGES_REQUESTED
+
+**Checks I ran** (through the scratch wrapper that removes `LIVE_MODELS`, `ORBIT_*` flags, provider keys and the remote Supabase variables):
+
+- `npm run lint`: passed (exit 0).
+- `npm run typecheck`: passed (exit 0).
+- `npm test`: 162 files passed; 1,606 tests passed, 9 expected fails (#145's `it.fails`, unchanged). `components/file-chip.orbit-scroll.test.tsx` is now a normal passing test.
+- `npm run build`: passed (exit 0).
+
+**Scope:** `git diff --stat 8f471f2...HEAD` (the merge base) lists 13 files: the 11 from round 1, plus `components/file-chip.tsx` (one class) and `docs/reviews/feature-146-orbit-only-3-pr.md`. The `lib/courses/quiz-launch.*` and `chat-app.tsx` `quizLaunchBlocksSend` lines in `da21a69`'s diff came in with the merge of main (#151), not from this PR. There is no harness, script, screenshot, log or new dependency, and nothing touches `config/`, `lib/orbit/direct-context.ts`, routes, auth, billing or migrations.
+
+**Round 1 problems:**
+
+1. Page jump after an error with a file: fixed. `file-chip.tsx:25` root is `relative`; the test passes. Tester: `scrollTop` stays 0 at 375×600 and 375×812.
+2. Tools menu under the header: fixed for the header (`placeMenu` plus `visibleArea` measure from the header and the scroll box, after render, with unit tests). The remaining part is problem 1 below.
+3. Flag-off wording: fixed (`NOT_ENABLED_TEXT`). Tester confirmed the icons at the top at 375×812 and the left bar at 1280×800.
+4. Double tap: fixed (`isDoubleTap`, 400 ms; keyboard detail 0 still toggles). Tester: `aria-expanded` ends `true` at both sizes.
+5. Plain file messages: fixed. The strings are asserted, and "index" and "single-AI" are absent.
+6. Files kept when choosing a course: fixed (`setFiles([])` removed from `openFolder` only). Tester: the next POST carries `attachmentIds` and the new `projectId`. B with A's attachment gets 404.
+
+The round 1 suggestions were also taken: `role="presentation"` on static rows, `useId()`, `aria-label` on Remove, and `aria-describedby` for the thinking note.
+
+**Problems (blocking), most serious first:**
+
+1. `components/orbit-chat.tsx:436-440` (empty screen) and `components/orbit-tools.tsx:91` (`items()[0]?.focus()`). This is tester R2-1, minor but in scope. At 375×600 with a long course name, the composer's Tools and Send start below the screen (Send bottom y=647). The empty screen is one scroll column (`justify-center-safe`, `*:shrink-0`, 184 px `OrbitHero`, greeting, subtitle, course line, composer), and nothing in it gives way. When Tools opens, focusing Add files scrolls that column after `useLayoutEffect` has measured, so the menu's `max` no longer fits and the Auto/Low/Medium/High row is cut off. **I agree with the session:** the message box must be on screen without scrolling, because that is checklist 5 ("one message box") and 14. Done looks like this:
+   - On the empty screen, the composer (message box, Tools, Send) and the disclosure line are fully on screen without scrolling at 375×600, 375×667 and 375×812, with no course, a short course and the long synthetic name (`Synthetic_Biochemistry_and_Molecular_Pathways_Section_Two_Winter_Term_LongName`). For example: the hero and greeting give way on short heights (a smaller `OrbitHero`, or hidden below a height breakpoint using a Tailwind `[@media(max-height:…)]` variant, with tighter margins), or the composer sits outside the scroll area as it does in the chat view. If the graphic shows, it stays a true circle with all four logos visible. 1280×800 and 375×812 with no course look as they do now.
+   - Opening Tools does not scroll the area after measuring. Focus the first item with `focus({ preventScroll: true })`, or measure again after focus. At 375×600 with the long course name, the whole menu, including Auto/Low/Medium/High, is visible without scrolling inside it, and nothing sits under the header. `elementFromPoint` at the top of Add files and at the bottom of the thinking buttons hits those elements.
+   - Keyboard focus still moves to Add files on open, and Escape still returns it to Tools.
+   - The tester repeats R2-1 at 375×600 and 375×667 (empty screen and in a chat), and spot-checks 375×812 and 1280×800 in light and dark. A unit test isn't required, because this depends on real layout. If the fix adds a pure helper (for example a size choice by height), test it.
+2. `components/orbit-chat.tsx:453` (user message bubble). Pre-existing; found by the PR 4a tester on this screen, so it is included in PR 3 under checklist 13. At 375 px, launching an Orbit chat from a course item whose title is one long word with no spaces (Courses → item → Chats → Start chat → send) makes the page 653 px wide after sending. The title goes into the typed message (`orbit-chat.tsx:265`: `Assignment: ${courseLaunch.item.title}`), and the bubble is `whitespace-pre-wrap` with `max-w-[85%]` but no word breaking. The course line above the composer (line 357) already has `break-words`. Done looks like this:
+   - The user bubble breaks long unbroken words: add `break-words` or `[overflow-wrap:anywhere]`, plus `min-w-0` if needed, so text wraps inside the bubble. If the tester finds the overflow comes from another element on this path (the course line, a `LeadChip`, or the reply's Markdown), fix that element with `min-w-0` plus `break-words` or `truncate` and a `title`. Don't change the shared `Markdown` component's behaviour for the four chats in this PR. If the cause is there, report it.
+   - After sending, `document.documentElement.scrollWidth <= 375` at 375×812 and 375×600, using a synthetic item title of 120 characters with no spaces. The whole title is still readable (wrapped, not cut off) in the bubble. 1280×800 is unchanged.
+   - Add a static-render assertion that the user bubble's class contains the word-breaking class. One line in `components/orbit-chat-screen.test.ts` is enough.
+
+**Suggestions (non-blocking):**
+
+- `docs/handoffs/2026-12-19-orbit-only.md:4`: the status line still says "waiting for the tester's retest and reviewer round 2". Update it with round 2's result, and record problem 2 as a pre-existing #145-type find fixed in PR 3, before opening the PR.
+
+**Checklist status at `6fe8d59`:**
+
+| # | Status | Evidence |
+|---|---|---|
+| 1 | Met | `start-app` test; tester regression with `polar.app.v1=openai` and a clean profile |
+| 2 | Met | Tester: old ChatGPT chats open at 375 and 1280; rail, switcher and `courseLaunch.provider` unchanged |
+| 3 | Met | `NOT_ENABLED_TEXT` test; tester: 503, no model call, text kept, the named places exist at both sizes; route line untouched |
+| 4 | Met | Tester (#151 retest): exactly one POST and one demo reply, fresh and after New chat, at both sizes |
+| 5 | Not met | The composer markup is right, but at 375×600 with a long course the message box's Tools and Send are below the screen (problem 1) |
+| 6 | Met | Tester: Add files rules, thinking choice used, file kept on course change; `orbit-tools` tests |
+| 7 | Met | `orbitRequestBody` tests; tester saw `thinkingLevel`, and none for Auto |
+| 8 | Met | Exact disclosure asserted; "Thinking policy" absent |
+| 9 | Met | Plain file and flag-off strings asserted; files no longer cleared silently |
+| 10 | Met | `orbitFailureText` tests; tester offline restore and "[Incomplete answer]" kept |
+| 11 | Met | Tester: error visible, `scrollTop` 0, header kept at 375×600 and 375×812; `role="alert"` kept |
+| 12 | Met | `ERRORS` codes all mapped; allowance wording kept |
+| 13 | Not met | Tester: ≥16 px, ≥4.5:1 in light and dark, 184×184 circle, guard test passes. But the page is 653 px wide at 375 after a course-item launch with a long unbroken title (problem 2) |
+| 14 | Not met | 375×600, empty screen, long course: the thinking row is cut off inside the menu (problem 1). Every other size and state passes |
+| 15 | Met | Tester: Enter, Space, Escape returns focus, double tap, roles and names in the accessibility tree; static rows `role="presentation"` |
+| 16 | Met | Tester: Tools and the box disabled while busy, Stop works |
+| 17 | Met | Tester: `/chat` goes to `/login`; Orbit API GETs and POST return 401 |
+| 18 | Met | Tester: B gets 404 on A's chat, course and attachment; localStorage holds only the app name and empty extensions |
+| 19 | Met | New tests are pure or static renders; no network or model call; #145 `it.fails` unchanged |
+| 20 | Met | Lint, typecheck, test and build re-run above |
+| 21 | Met | See Scope |
+| 22 | Not yet | Handoff status line needs updating; the PR is not opened yet (the description file exists) |
+
+**Safeguards:** met. No secrets reach the client and nothing new is logged. No billable call was added or changed; reserve → call → reconcile in `/api/orbit` is untouched, and `LIVE_MODELS` stayed off. Ownership checks and RLS are untouched, and the isolation checks passed (including the attachment id). Incomplete states stay truthful. Payments and `config/` are untouched. Only `app/globals.css` tokens are used.
+
+**Human review:** not required. The diff touches no auth, signup, eligibility, billing, budget or migration file and no live paid call. This stays a safe PR unless a fix adds one.
