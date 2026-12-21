@@ -489,3 +489,33 @@ PR 1, run locally on December 19, 2026:
   - PR 7b merged first; this PR merged `main` in fix round 2 and added the course-only voice route tests (done).
   - For `docs/CURRENT_STATE.md` after merge: "Orbit has dictation, voice conversation and read aloud."
 - Authorization still needed: Noah or Jake approval in Slack (paid calls, engine change); second-model review done (PASS).
+
+## PR 8d: managing Orbit chats (rename, move, search, save to course, export, archive, delete, import)
+
+- Date / owner: 2026-12-21, feature session for #146 (updater). Engineering owner Noah; product owner Jake.
+- Status: build round done and committed on the branch, not pushed. Waiting for the student-tester and the reviewer. **Safe** (no paid call, no migration, no human-review file); auto-merge after PASS and required checks.
+- Task and acceptance criteria: `docs/reviews/feature-146-orbit-only-8d.md` items 1–22, and the feature session's decisions on #146 (comment 7929621368).
+- Repository / branch: `feature/146-orbit-only-8d`, from `origin/main` `824c0d8`.
+- What changed:
+  - New `components/orbit-manage.ts`: the requests and words for Orbit chat management (rename, move, archive, delete, save files to a course, whole-chat export, move targets, the import event name). Only `/api/conversations` and `/api/files`.
+  - `components/orbit-chat.tsx`: a row menu (`ChatRowMenu`, 44px) on every Orbit chat in the course tree and in Chats (rename inline, move to a course, section or folder, archive, delete with a confirm naming the chat); a "Search chats" entry (44px, shows ⌘K / Ctrl K) and `SearchChats` with `appName="Orbit"`; ⌘/Ctrl+K and ⌘/Ctrl+Shift+O while Orbit is shown (not while a turn runs or a chat opens); a header Export menu (whole chat as Markdown, text, Word), shown once the open chat has an answer, disabled while busy; header Archive and Delete now 44px; "Save file to <course>" on student messages with files in a course chat (offered only for files not already in the course, read from `GET /api/files?projectId=`); a 401 on any of these says "Please sign in again."; the Orbit list reloads after an import into Orbit (window event `orbit:chats-imported`). A moved open chat's course line follows it at once.
+  - `app/chat/chat-app.tsx`: the four chats' shortcut listener does nothing while Orbit is shown (`chatShortcut(e, !orbitMode)`), and an import into Orbit sends the reload event. Nothing else in the four chats changed.
+  - Shared components, optional props only (defaults render as on `main`): `ChatRowMenu` `touch`, `disabled`, `moveLabel`; `ExportMenu` `touch`, `disabled`; `components/search-chats.tsx` exports the pure `chatShortcut`. `ImportHistory` lists Orbit after the four apps (default target unchanged); `SettingsDialog`'s `onImported` type accepts `"orbit"`.
+  - `app/api/import/route.ts`: `provider: "orbit"` saves rows as `provider: "openai"`, `orbit_mode: true`, `model_id: "openai-default"` (the shape `app/api/orbit/route.ts` uses). De-duplication (`user_id, import_key`) unchanged; analytics still `feature`, `provider`, `count`.
+  - `app/api/conversations/[id]/route.ts` GET: adds `.eq("user_id", …)` on the chat lookup, as PATCH and DELETE already have, so another student's chat is 404 even without RLS. Response unchanged.
+  - `docs/ORBIT_MODE.md`: dated note.
+- Decisions made while building (feature session to record on #146; Noah or Jake can overrule):
+  1. The move menu lists active courses, each course's sections named "Course · Section", then standalone folders (the four chats list folders only).
+  2. After moving the open chat into a section, the composer names the parent course, as reopening the chat would show it.
+  3. Row-menu failures show in the sidebar status line (seen on phones while the drawer is open); header actions and export show under the chat, as before.
+  4. The header Delete confirm now names the chat (same wording as the row menu and the four chats) instead of "Delete this Orbit conversation and its saved history?".
+  5. Export shows an imported answer's author as "AI" (no saved model), a created image as "[Image]", and adds "_[Incomplete answer]_" to a partial, failed or unfinished answer.
+  6. Search chats is disabled, and the shortcuts do nothing, while a turn runs or a chat is opening (like New chat).
+- Checks actually run (local, synthetic, `LIVE_MODELS` off, no live or paid call): `npm run lint` pass, `npm run typecheck` pass, `npm test` 217 files / 2,587 tests pass, `npm run build` pass. New tests: `components/orbit-chat-manage.test.tsx` (26), `app/api/import/route.orbit.test.ts` (6), 6 new cases in `app/api/conversations/[id]/route.test.ts`. No existing test was edited. `git diff 824c0d8 --stat -- app/api/orbit lib/chat lib/orbit lib/billing config supabase lib/auth proxy.ts` is empty.
+- Not checked yet: everything in a browser (the repository has no DOM test setup; unit tests are pure helpers, a recording fetch and static renders). Tester to do: phone and desktop, keyboard and focus, light and dark.
+- Database state: no migration. Import uses the existing `orbit_mode`, `imported_from` and `import_key` columns.
+- Release state: committed locally on the branch; not pushed, no PR, not merged, not deployed.
+- Known risks: focus return after a menu choice uses `requestAnimationFrame` and needs the tester's keyboard pass. The row menu button stays hidden on desktop until hover or keyboard focus (as in the four chats).
+- Rollback: revert the PR. Chats imported into Orbit stay as Orbit chats and can be archived or deleted.
+- Next action and owner: student-tester (browser checks below), then reviewer. After merge, for `docs/CURRENT_STATE.md`: "Orbit chats can be renamed, moved, searched, exported, archived, deleted and imported; files can be saved to a chat's course." The PR 9b follow-up "Ctrl+K in Orbit opens the four chats' hidden dialog" is fixed here.
+- Authorization still needed: none beyond reviewer PASS and required checks (safe change).

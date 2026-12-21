@@ -13,6 +13,7 @@ import { answersLeft, answersText, isLow, timesCheaper, typicalAnswerMicros } fr
 import { signOut } from "../login/actions";
 import { ProviderLogo } from "@/components/provider-logo";
 import { OrbitChat } from "@/components/orbit-chat";
+import { ORBIT_IMPORTED_EVENT } from "@/components/orbit-manage";
 import { ModelMenu } from "@/components/model-menu";
 import { UsageShortcut } from "@/components/usage-meter";
 import { ChatRowMenu } from "@/components/chat-row-menu";
@@ -44,7 +45,7 @@ import { OneDriveDialog } from "@/components/onedrive-dialog";
 import { GitHubDialog } from "@/components/github-dialog";
 import { MailDialog, type MailTarget } from "@/components/mail-dialog";
 import { ArchivedChats } from "@/components/archived-chats";
-import { SearchChats } from "@/components/search-chats";
+import { chatShortcut, SearchChats } from "@/components/search-chats";
 import { PluginsPage } from "@/components/plugins-page";
 import { actionDraft, isPluginAction, isPluginTool, PLUGIN_BY_ID, pluginLinks, PLUGINS, pluginOfTool, type PluginId } from "@/lib/plugins/catalog";
 import { AppLogo } from "@/components/app-logos";
@@ -233,14 +234,17 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
   useEffect(() => {
     setIsMac(/Mac|iPhone|iPad/.test(navigator.platform)); // eslint-disable-line react-hooks/set-state-in-effect
     const onKey = (e: KeyboardEvent) => {
-      const mod = e.metaKey || e.ctrlKey;
-      if (mod && !e.shiftKey && e.key.toLowerCase() === "k") { e.preventDefault(); setSearchOpen((o) => !o); }
-      if (mod && e.shiftKey && e.key.toLowerCase() === "o") { e.preventDefault(); newChatRef.current(); }
+      // #146 PR 8d: nothing while Orbit is shown; Orbit handles both shortcuts itself (its own search, a new Orbit chat).
+      const action = chatShortcut(e, !orbitModeRef.current);
+      if (action === "search") { e.preventDefault(); setSearchOpen((o) => !o); }
+      if (action === "new") { e.preventDefault(); newChatRef.current(); }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
   const newChatRef = useRef<() => void>(() => {});
+  const orbitModeRef = useRef(orbitMode);
+  useEffect(() => { orbitModeRef.current = orbitMode; }, [orbitMode]);
   const [voiceOpen, setVoiceOpen] = useState(false); // voice conversation screen
   const voiceButtonRef = useRef<HTMLButtonElement>(null);
   // Closing the voice screen puts focus back on its button, or on the message box if that button is disabled.
@@ -1590,7 +1594,8 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
       isAdmin={isAdmin}
       signOut={signOut}
       onPlugins={() => { setOrbitMode(false); openPlugins(); }}
-      onImported={(p) => setConvs((prev) => ({ ...prev, [p]: null }))} // null = reload that app's chat list (now with the imported chats)
+      // null = reload that app's chat list (now with the imported chats); Orbit reloads its own list (#146 PR 8d)
+      onImported={(p) => { if (p === "orbit") window.dispatchEvent(new Event(ORBIT_IMPORTED_EVENT)); else setConvs((prev) => ({ ...prev, [p]: null })); }}
       onOpenCourse={(id) => {
         const p = projects[provider].find((x) => x.id === id);
         setSettingsOpen(null);

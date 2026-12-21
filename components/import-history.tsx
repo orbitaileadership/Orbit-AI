@@ -11,10 +11,15 @@ const HOW: Record<"chatgpt" | "claude", string> = {
   claude: "Claude → Settings → Privacy → Export data. You'll get an email with a .zip.",
 };
 
-export function ImportHistory({ onImported }: { onImported: (provider: ProviderId) => void }) {
+/** Where imported chats go: one of the four apps, or Orbit (#146 PR 8d). */
+export type ImportTarget = ProviderId | "orbit";
+export const IMPORT_TARGETS: readonly ImportTarget[] = [...PROVIDERS, "orbit"];
+export const importTargetName = (t: ImportTarget) => (t === "orbit" ? "Orbit" : THEMES[t].appName);
+
+export function ImportHistory({ onImported }: { onImported: (provider: ImportTarget) => void }) {
   const input = useRef<HTMLInputElement>(null);
   const [parsed, setParsed] = useState<ParsedExport | null>(null);
-  const [target, setTarget] = useState<ProviderId>("openai");
+  const [target, setTarget] = useState<ImportTarget>("openai");
   const [status, setStatus] = useState<string | null>(null);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -58,7 +63,7 @@ export function ImportHistory({ onImported }: { onImported: (provider: ProviderI
     setBusy(false);
     setProgress(null);
     setParsed(null);
-    setStatus(`Imported ${imported} chat${imported === 1 ? "" : "s"} into ${THEMES[target].appName}${duplicates ? ` (${duplicates} already imported, skipped)` : ""}. They're in its chat list.`);
+    setStatus(`Imported ${imported} chat${imported === 1 ? "" : "s"} into ${importTargetName(target)}${duplicates ? ` (${duplicates} already imported, skipped)` : ""}. They're in its chat list.`);
     onImported(target);
   }
 
@@ -83,9 +88,9 @@ export function ImportHistory({ onImported }: { onImported: (provider: ProviderI
           </p>
           <label className="mt-3 flex items-center gap-2 text-sm">
             Put them in
-            <select value={target} onChange={(e) => setTarget(e.target.value as ProviderId)} disabled={busy}
+            <select value={target} onChange={(e) => setTarget(e.target.value as ImportTarget)} disabled={busy}
               className="rounded-full border border-line bg-surface-100 px-3 py-1 text-sm outline-none">
-              {PROVIDERS.map((p) => <option key={p} value={p}>{THEMES[p].appName}</option>)}
+              {IMPORT_TARGETS.map((p) => <option key={p} value={p}>{importTargetName(p)}</option>)}
             </select>
           </label>
           <p className="mt-2 text-xs text-ink-subtle">Only text is imported (no images or files). Importing is free and doesn&apos;t use your budget.</p>

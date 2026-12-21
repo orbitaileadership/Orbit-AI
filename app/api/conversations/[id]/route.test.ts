@@ -140,3 +140,62 @@ describe('PATCH /api/conversations/:id folder ownership', () => {
     expect(await res.json()).toEqual({ error: 'not_signed_in' });
   });
 });
+
+// #146 PR 8d: managing Orbit chats goes through the same routes. An Orbit chat is stored as provider "openai" with
+// orbit_mode true. Another student's Orbit chat is "not found" and unchanged; signed out is 401 with nothing written.
+describe('Orbit chats (#146 PR 8d)', () => {
+  const ownCourse = '66666666-6666-4666-8666-666666666666';
+  const otherCourse = '44444444-4444-4444-8444-444444444444';
+  const ctx = { params: Promise.resolve({ id: chatId }) } as never;
+  const patch = (body: object) => PATCH(new Request(`http://localhost/api/conversations/${chatId}`, { method: 'PATCH', body: JSON.stringify(body) }), ctx);
+  const get = () => GET(new Request(`http://localhost/api/conversations/${chatId}`), ctx);
+
+  beforeEach(() => {
+    Object.assign(state.db!.db.conversations[0], { provider: 'openai', orbit_mode: true, title: 'Synthetic Orbit chat', project_id: null, archived: false });
+    state.db!.db.projects.push({ id: ownCourse, user_id: 'student', is_folder: false }, { id: otherCourse, user_id: 'other', is_folder: false });
+    state.db!.db.messages.push(
+      ...Array.from({ length: 130 }, (_, i) => ({ id: `m${i}`, conversation_id: chatId, user_id: 'student', seq: i, role: i % 2 ? 'assistant' : 'user', kind: 'text', content: `Synthetic ${i}`, status: 'complete', attachment_ids: [] })),
+    );
+  });
+
+  it('renames, moves into an own course and archives an Orbit chat', async () => {
+    expect((await patch({ title: 'Osmosis notes' })).status).toBe(200);
+    expect((await patch({ projectId: ownCourse })).status).toBe(200);
+    expect((await patch({ archived: true })).status).toBe(200);
+    expect(state.db!.db.conversations[0]).toMatchObject({ title: 'Osmosis notes', project_id: ownCourse, archived: true, orbit_mode: true });
+  });
+
+  it("answers 404 for another student's course and keeps the chat where it was", async () => {
+    expect((await patch({ projectId: otherCourse })).status).toBe(404);
+    expect(state.db!.db.conversations[0].project_id).toBeNull();
+  });
+
+  it('GET returns every saved message for the whole-chat export, beyond the 100 Orbit shows', async () => {
+    const res = await get();
+    expect(res.status).toBe(200);
+    expect((await res.json()).messages).toHaveLength(130);
+  });
+
+  it("refuses another student's Orbit chat with 404 for rename, move, archive, delete and export, and changes nothing", async () => {
+    state.db!.db.conversations[0].user_id = 'other';
+    for (const body of [{ title: 'Taken' }, { projectId: ownCourse }, { archived: true }]) expect((await patch(body)).status).toBe(404);
+    expect((await remove()).status).toBe(404);
+    expect((await get()).status).toBe(404);
+    expect(state.db!.db.conversations[0]).toMatchObject({ title: 'Synthetic Orbit chat', project_id: null, archived: false });
+  });
+
+  it('answers 404 for a bad chat id', async () => {
+    const bad = { params: Promise.resolve({ id: 'not-a-uuid' }) } as never;
+    expect((await GET(new Request('http://localhost/api/conversations/not-a-uuid'), bad)).status).toBe(404);
+    expect((await PATCH(new Request('http://localhost/api/conversations/not-a-uuid', { method: 'PATCH', body: '{"title":"x"}' }), bad)).status).toBe(404);
+  });
+
+  it('signed out: 401 not_signed_in for GET, PATCH and DELETE, and nothing written', async () => {
+    state.signedOut = true;
+    for (const res of [await get(), await patch({ title: 'Signed out' }), await remove()]) {
+      expect(res.status).toBe(401);
+      expect(await res.json()).toEqual({ error: 'not_signed_in' });
+    }
+    expect(state.db!.db.conversations[0]).toMatchObject({ title: 'Synthetic Orbit chat', archived: false });
+  });
+});

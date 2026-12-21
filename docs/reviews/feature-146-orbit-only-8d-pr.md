@@ -1,0 +1,66 @@
+Part of #146
+
+## Managing Orbit chats (PR 8d)
+
+### What students can now do
+
+In Orbit, on phone and computer:
+
+- **Rename a chat.** The "⋯" button on any Orbit chat in the sidebar (in a course or under Chats) has Rename. Type the new name and press Enter or click away. An empty name or the same name changes nothing.
+- **Move a chat** to a course, a course section or a folder, or take it out of one. The chat shows in its new place at once. If it is the open chat, the course name above the message box changes straight away.
+- **Search chats.** "Search chats" in the sidebar, or Ctrl+K (⌘K on a Mac) while Orbit is open. Type, use the arrows, press Enter to open a chat. Ctrl+Shift+O starts a new Orbit chat.
+- **Save a chat's files to its course.** In a course chat, a message with files shows "Save file to <course>". Afterwards every chat in that course can use the file.
+- **Export the whole chat** as Markdown, text or Word, from the Export button at the top of an open chat. The file has every saved message, not only the ones on screen. A created image appears as "[Image]" (no links), and an answer that didn't finish is marked incomplete.
+- **Archive or delete any chat** from its "⋯" menu, not only the open one. Delete asks first and names the chat.
+- **Import ChatGPT or Claude history into Orbit.** Settings → Import → "Put them in" now lists Orbit. The chats appear in Orbit's list straight away and can be continued there.
+- **Fixed:** Ctrl+K in Orbit used to open the hidden ChatGPT/Claude search, which made the page look frozen until Escape, and Ctrl+Shift+O quietly cleared the hidden app's draft. Both now act in Orbit only.
+
+None of this calls an AI or uses the student's allowance. Signed out, each action asks the student to sign in again.
+
+### What changed
+
+**Orbit screen**
+- `components/orbit-chat.tsx`: row menu on every chat (course tree and Chats), Search chats entry and dialog, the two shortcuts while Orbit is shown, header Export (whole chat), Save file to course, 44px header Archive and Delete, sign-in text on 401, list reload after an import into Orbit.
+- New `components/orbit-manage.ts`: the requests and the words for these actions, and the whole-chat export builder (uses the shared `lib/export` helpers).
+
+**Four chats** (`app/chat/chat-app.tsx`)
+- Their shortcut listener does nothing while Orbit is shown. An import into Orbit tells Orbit to reload. Nothing else changes.
+
+**Shared components** (optional props only; the four chats pass none and look and work as before)
+- `components/chat-row-menu.tsx`: `touch` (44px, focus back on the button), `disabled`, `moveLabel`.
+- `components/export-menu.tsx`: `touch` (44px, focus back on the button), `disabled`.
+- `components/search-chats.tsx`: the shortcut rule as a small pure function, `chatShortcut`.
+- `components/import-history.tsx`, `components/settings-dialog.tsx`: Orbit as an import choice (the default choice is unchanged).
+
+**Server**
+- `app/api/import/route.ts`: `provider: "orbit"` saves Orbit chats the way a new Orbit chat is saved (`provider` "openai", `orbit_mode` true, `openai-default`). Duplicate detection is unchanged.
+- `app/api/conversations/[id]/route.ts`: the GET (used by export) also checks the owner, as PATCH and DELETE already do.
+- Not touched: `app/api/orbit/route.ts`, `lib/chat`, `lib/orbit`, billing, auth, config, migrations.
+
+### How it was tested
+
+- `npm run lint`: pass
+- `npm run typecheck`: pass
+- `npm test`: 217 files, 2,587 tests pass (new: `components/orbit-chat-manage.test.tsx`, `app/api/import/route.orbit.test.ts`, 6 cases in `app/api/conversations/[id]/route.test.ts`; no existing test edited)
+- `npm run build`: pass
+- Covered by tests: rename (save, empty, same, failure, offline, signed out), move targets and placement, archive and delete requests and words, save to course (all, some failed, signed out), export with more than 100 messages, hidden markers removed, image line with no link, incomplete answers marked, load failure and 401, the shortcut rule with Orbit shown and hidden, 44px and disabled states, shared component defaults, Orbit import rows, duplicates, ownership, signed out, no AI or allowance call.
+- Phone (375×812) and desktop (1280×800): _to be filled_
+- Student-tester findings and fixes: _to be filled_
+
+### Reviewer verdict
+
+_to be filled_ (`docs/reviews/feature-146-orbit-only-8d.md`)
+
+### Human review required
+
+None expected: no paid call, no migration, no auth or billing file.
+
+### Not verified yet
+
+Browser checks (tester), staging and a signed-in production check after merge.
+
+### Rollback
+
+Revert the PR. Chats imported into Orbit stay as Orbit chats and can be archived or deleted.
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)

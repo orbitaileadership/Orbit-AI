@@ -35,11 +35,17 @@ import { COMPANY, CONTINUE_MESSAGE, orbitToolRoute } from "@/lib/orbit/tool-rout
 import { VoiceButton } from "@/components/voice-button";
 import { VoiceMode, type VoiceSendResult } from "@/components/voice-mode";
 import { answersLeft, answersText, isLow, typicalAnswerMicros } from "@/lib/billing/estimate";
+import { CHAT_TITLE_MAX_CHARS } from "@/config/context";
+import { ChatRowMenu } from "@/components/chat-row-menu";
+import { chatShortcut, SearchChats } from "@/components/search-chats";
+import { ExportMenu } from "@/components/export-menu";
+import { saveFile } from "@/lib/export/export";
+import * as manage from "@/components/orbit-manage";
 import { claimSend, IMAGE_PRICE_MICROS, IMAGE_TEXT, imageModeAfterEdit, imageOutcome, isImageMessage, orbitImageBody, OrbitImageReply, sendTarget } from "@/components/orbit-image";
 
 type Message = { id: string; displayKey?: string; role: "user" | "assistant"; content: string; status?: string; model_id?: string; orbit_details?: OrbitDetails | null; attachments?: UploadedFile[];
   sources?: Source[] | null; finishReason?: string; notices?: readonly string[]; search?: string; kind?: string; imageUrl?: string | null; error?: string };
-type Chat = { id: string; title: string; projectId: string | null; sectionFolderId?: string | null };
+type Chat = { id: string; title: string; projectId: string | null; sectionFolderId?: string | null; updatedAt?: string };
 const PHASES: Record<string,string> = {tool_answering:"Orbit is answering…",tool_searching:"Searching the web…",preparing:"Preparing this turn…",planning:"Planning this request…",adaptive_summarizing:"Updating the conversation summary…",adaptive_working:"Working on coordinated tasks…",adaptive_verifying:"Checking a selected task…",adaptive_escalating:"Reworking one deficient task…",adaptive_synthesizing:"Integrating the accepted work…",adaptive_answering:"Answering directly…",voting:"Checking availability and collecting votes…",voting_without_google:"Google is unavailable. Three AIs are voting without it…",retrying_google:"Google is temporarily unavailable. Retrying its vote once…",summarizing:"Updating conversation context…",collaborating:"A specialist is contributing…",answering:"The lead is answering…"};
 /** Where the other AIs are: icons at the top right on a phone (AppSwitcher), the bar on the left on a computer (AppRail). */
 export const NOT_ENABLED_TEXT = "Orbit isn’t switched on yet, so your message wasn’t sent. To use ChatGPT, Claude, Gemini or Grok instead, tap its icon at the top of the screen on a phone, or pick it in the bar on the left on a computer.";
@@ -662,9 +668,15 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
   const [voicePreview,setVoicePreview]=useState<{chat:string|null;voice:VoiceAI|null;quiz:boolean}|null>(null);
   const [voiceBaseline,setVoiceBaseline]=useState<string|null>(null); // the newest reply when the voice screen opened
   const talkButton=useRef<HTMLButtonElement>(null);
+  // #146 PR 8d: chat management. The row being renamed, Search chats, a short status line, and which files are already
+  // saved to the open chat's course (from GET /api/files?projectId=, so Save is offered only for the others).
+  const [renaming,setRenaming]=useState<string|null>(null), [searchOpen,setSearchOpen]=useState(false), [note,setNote]=useState("");
+  const [courseFiles,setCourseFiles]=useState<{course:string;ids:Set<string>}|null>(null), [savingFiles,setSavingFiles]=useState(false);
+  const [isMac,setIsMac]=useState(false);
   useEffect(()=>{
     // eslint-disable-next-line react-hooks/set-state-in-effect -- browser capability, known only after mount
     setVoiceSupported(typeof window!=="undefined"&&!!navigator.mediaDevices?.getUserMedia&&typeof MediaRecorder!=="undefined");
+    setIsMac(/Mac|iPhone|iPad/.test(navigator.platform));
   },[]);
   const loadToolState=useCallback(()=>{
     void fetch("/api/orbit?tools=search").then(r=>r.ok?r.json():null).then(d=>setSearchAI(d?.search??null)).catch(()=>{});
@@ -710,6 +722,12 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
   // Loads remote data; state updates happen after the fetch responses.
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(()=>{refresh().catch(()=>setError("Could not load Orbit chats."));return()=>controller.current?.abort();},[refresh]);
+  // #146 PR 8d: chats were imported into Orbit (Settings → Import, ORBIT_IMPORTED_EVENT): show them without a reload.
+  useEffect(()=>{
+    const imported=()=>{void refresh().catch(()=>setError("Could not refresh Orbit chats."));};
+    window.addEventListener(manage.ORBIT_IMPORTED_EVENT,imported);
+    return()=>window.removeEventListener(manage.ORBIT_IMPORTED_EVENT,imported);
+  },[refresh]);
   useEffect(()=>{
     // Live snapshots must not pull an inspected disclosure (or its keyboard focus) out of view.
     const area=transcript.current;
@@ -753,9 +771,19 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
       .then(d=>{if(d&&"voice" in d)setVoicePreview({chat,voice:d.voice??null,quiz:d.quiz===true});}).catch(()=>{});
   },[]);
   useEffect(()=>{if(voiceSupported)loadVoicePreview(active);},[voiceSupported,active,loadVoicePreview]);
+  // #146 PR 8d: which of this chat's files are already in its course, so "Save file to <course>" offers only the others.
+  // Read only (GET /api/files?projectId=); a failed read offers every file, and saving one again is harmless.
+  const savedFilesCourse=active&&chatHasFiles?course?.id??null:null;
+  useEffect(()=>{
+    if(!savedFilesCourse)return;
+    let alive=true;
+    const done=(ids:string[])=>{if(alive)setCourseFiles({course:savedFilesCourse,ids:new Set(ids)});};
+    void fetch(`/api/files?projectId=${savedFilesCourse}`).then(r=>r.ok?r.json():null).then((d:{files?:{id:string}[]}|null)=>done((d?.files??[]).map(f=>f.id))).catch(()=>done([]));
+    return()=>{alive=false;};
+  },[savedFilesCourse]);
   async function openChat(id:string,preserveInput=false) {
     if(!preserveInput)cancelLaunch();
-    const token=++view.current;setFiles([]);setLoading(true);setSidebar(false);setError("");setUsageLink(false);setSearchOn(false);setSearchOnce(null);setImageMode(false);setToolNote("");if(!preserveInput)setInput("");
+    const token=++view.current;setFiles([]);setLoading(true);setSidebar(false);setError("");setNote("");setUsageLink(false);setSearchOn(false);setSearchOnce(null);setImageMode(false);setToolNote("");if(!preserveInput)setInput("");
     try {
       const res=await fetch(`/api/orbit?conversationId=${id}`);if(!res.ok)throw new Error();
       const data=await res.json();if(token!==view.current)return;
@@ -789,24 +817,64 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
     if(courseLaunch.conversationId){void openChatRef.current(courseLaunch.conversationId,true);return;}
     view.current++;setActive(null);setMessages([]);setDecision(null);setDropped(false);setLoading(false);setCourseOnly(false);setQuizChat(false);setToolNote("");
   },[courseLaunch]);
-  function newChat(){cancelLaunch();setCourseOnly(false);setQuizChat(false);setToolNote("");setSearchOn(false);setSearchOnce(null);setImageMode(false);setUsageLink(false);setFiles([]);setCourse(draftFolder??folderFilter);view.current++;setLoading(false);setActive(null);setMessages([]);setDecision(null);setDropped(false);setError("");setSidebar(false);}
-  async function archiveChat() {
-    if(!active||busy||loading)return;
+  function newChat(){cancelLaunch();setCourseOnly(false);setQuizChat(false);setToolNote("");setSearchOn(false);setSearchOnce(null);setImageMode(false);setUsageLink(false);setFiles([]);setCourse(draftFolder??folderFilter);view.current++;setLoading(false);setActive(null);setMessages([]);setDecision(null);setDropped(false);setError("");setNote("");setSidebar(false);}
+  // #146 PR 8d: archive and delete work on any Orbit chat (header: the open one; row menu: any). A failure shows where
+  // it was asked: the header's under the chat, the row menu's in the sidebar. A 401 asks the student to sign in again.
+  const fetcher:manage.Fetcher=(url,init)=>fetch(url,init);
+  async function archiveChat(id:string|null=active,from:"header"|"row"="header") {
+    if(!id||busy||loading)return;
     setLoading(true);
     try{
-      const res=await fetch(`/api/conversations/${active}`,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({archived:true})});
-      if(!res.ok)throw new Error();
-      newChat();await refresh();setArchiveStatus("Chat archived. You can restore it anytime from Archived chats.");
-    }catch{setError("Could not archive this chat. Try again.");}
-    finally{setLoading(false);}
+      const result=await manage.archiveChat(fetcher,id);
+      if(!result.ok){if(from==="header")setError(result.text);else setArchiveStatus(result.text);return;}
+      if(id===active)newChat();else setChats(prev=>prev.filter(c=>c.id!==id));
+      setArchiveStatus(manage.MANAGE_TEXT.archived);await refresh().catch(()=>{});
+    }finally{setLoading(false);}
   }
-  async function deleteChat() {
-    if(!active||!window.confirm("Delete this Orbit conversation and its saved history?"))return;
+  async function deleteChat(id:string|null=active,from:"header"|"row"="header") {
+    if(!id||busy||loading||!window.confirm(manage.deleteConfirmText(chats.find(c=>c.id===id)?.title)))return;
     setLoading(true);
-    try{const res=await fetch(`/api/conversations/${active}`,{method:"DELETE"});if(!res.ok)throw new Error();
-      try{for(const key of Object.keys(localStorage))if(key.startsWith(`orbit.quiz.v1.${userId}:${active}:`)||key.startsWith(`orbit.study.v1.${userId}:${active}:`))localStorage.removeItem(key);}catch{ /* Browser storage may be unavailable. */ }
-      newChat();await refresh();}
-    catch{setError("Could not delete this chat. Try again.");}finally{setLoading(false);}
+    try{
+      const result=await manage.deleteChat(fetcher,id);
+      if(!result.ok){if(from==="header")setError(result.text);else setArchiveStatus(result.text);return;}
+      try{for(const key of Object.keys(localStorage))if(key.startsWith(`orbit.quiz.v1.${userId}:${id}:`)||key.startsWith(`orbit.study.v1.${userId}:${id}:`))localStorage.removeItem(key);}catch{ /* Browser storage may be unavailable. */ }
+      if(id===active)newChat();else setChats(prev=>prev.filter(c=>c.id!==id));
+      setArchiveStatus("");await refresh().catch(()=>{});
+    }finally{setLoading(false);}
+  }
+  /**
+   * After rename (Enter or Escape), focus goes back to the chat's row: its name, or its options button in a course. Not
+   * when the student moved focus elsewhere themselves (a click on another control also ends the rename).
+   */
+  const focusRow=(id:string)=>requestAnimationFrame(()=>{
+    if(document.activeElement&&document.activeElement!==document.body)return;
+    document.querySelector<HTMLElement>(`[data-orbit-chat-row="${id}"],[data-orbit-chat-menu="${id}"] button`)?.focus();
+  });
+  async function renameChat(id:string,typed:string) {
+    setRenaming(null);focusRow(id);
+    const old=chats.find(c=>c.id===id)?.title, title=manage.renameTitle(typed,old);
+    if(!title)return;
+    const setTitle=(from:string|undefined,to:string)=>setChats(prev=>prev.map(c=>c.id===id&&(from===undefined||c.title===from)?{...c,title:to}:c));
+    setTitle(undefined,title);
+    const result=await manage.renameChat(fetcher,id,title);
+    if(result.ok){setArchiveStatus("");return;}
+    if(old!==undefined)setTitle(title,old); // the saved name comes back, unless it was renamed again meanwhile
+    setArchiveStatus(result.text);
+  }
+  async function moveChat(id:string,target:string|null) {
+    if(busy||loading)return;
+    const result=await manage.moveChat(fetcher,id,target);
+    if(!result.ok){setArchiveStatus(result.text);return;}
+    const place=manage.placeAfterMove(target,courseGroups,courseFolders);
+    setChats(prev=>prev.map(c=>c.id===id?{...c,projectId:place.projectId,sectionFolderId:place.sectionFolderId}:c));setArchiveStatus("");
+    // The open chat's course line follows it straight away: the composer never names the old course.
+    if(id===active){setCourse(place.course);setDraftFolder(place.section);setFolderFilter(courseGroups.find(g=>g.id===place.projectId)??null);}
+  }
+  /** Opens a chat from the list or Search chats, with its course and section as the course tree does. */
+  function openListed(chat:Chat){
+    const parent=courseGroups.find(c=>c.id===chat.projectId);
+    if(parent){setFolderFilter(parent);const section=courseFolders.find(f=>f.id===chat.sectionFolderId);setDraftFolder(section?{id:section.id,name:section.name}:null);}
+    void openChat(chat.id);
   }
   // #146 PR 7a: documents, PDFs (scanned too) and images, from the button, a paste or a drop. One AI reads them.
   async function attach(list:FileList|File[]|null){
@@ -964,6 +1032,33 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
   }
   const sendRef=useRef(send);
   useEffect(()=>{sendRef.current=send;});
+  /** #146 PR 8d: a chat's files saved to its course (PATCH /api/files/:id each), as in the four chats. */
+  async function saveToCourse(ids:string[]){
+    if(!course||savingFiles||!ids.length)return;
+    const target=course;setSavingFiles(true);
+    const result=await manage.saveFilesToCourse(fetcher,ids,target);
+    setSavingFiles(false);
+    setCourseFiles(prev=>prev?.course===target.id?{course:target.id,ids:new Set([...prev.ids,...result.saved])}:prev);
+    if(result.ok){setError("");setNote(result.text);}else{setNote("");setError(result.text);}
+  }
+  /** #146 PR 8d: the whole chat (every saved message, from GET /api/conversations/:id), never while a turn runs. */
+  function exportChat(format:manage.ExportFormat){
+    if(!active||busy||loading)return;
+    void manage.exportOrbitChat({fetcher,id:active,title:chats.find(c=>c.id===active)?.title??"",format,save:saveFile,
+      office:(base,title,md)=>import("@/lib/export/office").then(o=>o.downloadOffice("docx",base,title,md))}).then(r=>{if(!r.ok)setError(r.text);});
+  }
+  const exportOptions=(Object.keys(manage.EXPORT_LABELS) as manage.ExportFormat[]).map(format=>({...manage.EXPORT_LABELS[format],run:()=>exportChat(format)}));
+  const canExport=Boolean(active)&&messages.some(m=>m.role==="assistant"&&m.status!=="streaming"&&(m.content.trim()||isImageMessage(m)));
+  // #146 PR 8d: ⌘/Ctrl+K (Search chats) and ⌘/Ctrl+Shift+O (a new Orbit chat), only while Orbit is shown. The four
+  // chats' listener does nothing then (app/chat/chat-app.tsx). Neither runs while a turn is running or a chat is opening.
+  const shortcut=useRef<(action:"search"|"new")=>void>(()=>{});
+  useEffect(()=>{shortcut.current=action=>{if(busy||loading)return;if(action==="search")setSearchOpen(o=>!o);else newChat();};});
+  useEffect(()=>{
+    if(!visible)return;
+    const onKey=(e:KeyboardEvent)=>{const action=chatShortcut(e);if(!action)return;e.preventDefault();shortcut.current(action);};
+    window.addEventListener("keydown",onKey);
+    return()=>window.removeEventListener("keydown",onKey);
+  },[visible]);
   useEffect(()=>{
     if(!quizLaunch?.submitQuiz||quizLaunch.submitQuiz.consumed)return;
     if(courseLaunch!==quizLaunch||!visible||busy||uploading||files.length){consumeQuizSubmit(quizLaunch.submitQuiz);return;}
@@ -1010,6 +1105,11 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
   const answeredAI=newestReply&&newestReply.id!==voiceBaseline&&newestReply.status!=="streaming"?replyAI(newestReply.model_id):null;
   const empty=!messages.length&&!loading;
   const openFolder=(folder:{id:string;name:string;parent_course_id?:string|null})=>{cancelLaunch();setCourseOnly(false);setQuizChat(false);setToolNote("");setSearchOnce(null);setImageMode(false);view.current++;setSidebar(false);setLoading(false);setError("");setFolderFilter({id:folder.parent_course_id??folder.id,name:courseGroups.find(c=>c.id===folder.parent_course_id)?.name??folder.name});setCourse({id:folder.id,name:folder.name});setDraftFolder(folder.parent_course_id?{id:folder.id,name:folder.name}:null);setActive(null);setMessages([]);setInput("");setDecision(null);setDropped(false);};
+  // #146 PR 8d: the row menu on every Orbit chat (course tree and Chats): rename, move, archive, delete. 44px.
+  const targets=manage.moveTargets(courseGroups,courseFolders,archivedCourseIds);
+  const rowMenu=(c:Chat)=><div data-orbit-chat-menu={c.id} className="shrink-0 pr-0.5"><ChatRowMenu touch disabled={busy||loading} title={c.title||"Untitled"} folders={targets}
+    folderId={c.sectionFolderId??c.projectId} moveLabel={manage.MANAGE_TEXT.moveLabel} onRename={()=>setRenaming(c.id)} onMove={id=>void moveChat(c.id,id)}
+    onArchive={()=>void archiveChat(c.id,"row")} onDelete={()=>void deleteChat(c.id,"row")}/></div>;
   const folderIcon=<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden className="shrink-0"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h3l1.5 1.5h4.5A1.5 1.5 0 0 1 14 6v5.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z" fill="none" stroke="currentColor" strokeWidth="1.3" /></svg>;
   // #146 PR 6 (fix round 6): search runs only when Search the web is on, or the suggestion is accepted for one message.
   const searching=(searchOn||searchOnce!==null)&&!imageMode; // Create image (#146 PR 9a) doesn't search
@@ -1036,6 +1136,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
       </p>}
       {lowForImage&&<p role="status" className="mx-auto mb-2 max-w-3xl rounded-xl border border-line bg-surface-200 px-4 py-2.5 text-sm">{IMAGE_TEXT.noRoom}</p>}
       {toolNote&&<p role="status" className="mx-auto mb-2 max-w-3xl break-words px-2 text-xs text-ink-muted">{toolNote}</p>}
+      {note&&<p role="status" className="mx-auto mb-2 max-w-3xl break-words px-2 text-sm text-ink-muted">{note}</p>}
       {course&&<p className="mx-auto mb-2 max-w-3xl break-words px-2 text-xs text-ink-muted"><span className="mr-1.5 inline-block align-[-2px]">{folderIcon}</span><span className="font-medium text-ink">{course.name}</span> · {courseOnlyOn&&preview?courseOnlyPrivacyText(preview.files,preview.pages,preview.scans):COURSE_LINE_TEXT}</p>}
       <div className="orbit-composer chat-column relative mx-auto max-w-3xl rounded-[28px] border border-line bg-surface-100 p-2.5 pl-4 shadow-composer transition focus-within:border-line-strong">
         {suggest&&<div className="mb-1 flex flex-wrap gap-2 pt-1"><SearchSuggestion onAccept={()=>acceptSearchSuggestion(setSearchOnce,input,messageBox.current)}/></div>}
@@ -1090,6 +1191,8 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
   );
 
   return <div className="flex h-dvh bg-surface-000 font-ui text-ink">
+    <SearchChats open={searchOpen&&visible} onClose={()=>setSearchOpen(false)} appName="Orbit" onNew={newChat}
+      chats={chats.map(c=>({id:c.id,title:c.title,updatedAt:c.updatedAt??""}))} onOpen={id=>{const chat=chats.find(c=>c.id===id);if(chat&&!busy&&!loading)openListed(chat);}}/>
     {archivesOpen&&<ArchivedChats provider="orbit" onClose={()=>setArchivesOpen(false)} onRestored={()=>{void refresh().catch(()=>setError("Could not refresh chats. Reload to see your restored chat."));}}/>}
     <AppRail active="orbit" dots={dots} onOrbit={()=>{}} onProvider={onSelectProvider} account={account?.(true)}/>
     {sidebar&&<div className="fixed inset-0 z-20 bg-black/50 md:hidden" onClick={()=>setSidebar(false)}/>}
@@ -1104,6 +1207,11 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
           <span aria-hidden className="orbit-send -ml-0.5 grid h-[22px] w-[22px] place-items-center rounded-full text-white transition-transform group-hover/new:rotate-90"><svg viewBox="0 0 16 16" width="12" height="12"><path d="M8 3v10M3 8h10" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/></svg></span>
           New chat
         </button>
+        <button type="button" disabled={busy||loading} onClick={()=>{setSearchOpen(true);setSidebar(false);}} className="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[16px] transition hover:bg-surface-200 disabled:opacity-50">
+          <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden><circle cx="9" cy="9" r="5.25" fill="none" stroke="currentColor" strokeWidth="1.5"/><path d="M13 13l3.5 3.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/></svg>
+          {manage.MANAGE_TEXT.search}
+          <kbd className="ml-auto hidden font-sans text-xs text-ink-muted md:inline">{isMac?"⌘K":"Ctrl K"}</kbd>
+        </button>
         <button disabled={busy||loading} onClick={()=>{setArchivesOpen(true);setSidebar(false);}} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[16px] hover:bg-surface-200 disabled:opacity-50">Archived chats</button>
         {archiveStatus&&<p role="status" className="px-3 py-2 text-xs text-ink-muted">{archiveStatus}</p>}
         <button onClick={()=>{setSidebar(false);onCourses?.();}} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[16px] transition hover:bg-surface-200 disabled:opacity-50">
@@ -1113,13 +1221,22 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-2">
         <CourseChatTree storageKey="orbit-course-tree" courses={courseGroups} folders={courseFolders} chats={chats.filter(c=>!archivedCourseIds.has(c.projectId??''))} activeId={active} disabled={busy||loading}
-          onCourse={openFolder} onSection={folder=>openFolder(folder)} onChat={chat=>{const parent=courseGroups.find(c=>c.id===chat.projectId);setFolderFilter(parent??null);const section=courseFolders.find(f=>f.id===chat.sectionFolderId);setDraftFolder(section?{id:section.id,name:section.name}:null);void openChat(chat.id);}} />
+          onCourse={openFolder} onSection={folder=>openFolder(folder)} onChat={chat=>{const parent=courseGroups.find(c=>c.id===chat.projectId);setFolderFilter(parent??null);const section=courseFolders.find(f=>f.id===chat.sectionFolderId);setDraftFolder(section?{id:section.id,name:section.name}:null);void openChat(chat.id);}}
+          renamingId={renaming} onRenameCommit={(id,title)=>void renameChat(id,title)} renderChatAction={rowMenu} />
         <FolderBrowser userId={userId} standaloneOnly disabled={busy||loading} onOpen={openFolder}/>
         <SidebarSection storageKey="orbit-recents" title="Chats" actionVisible
           action={folderFilter?<button type="button" className="rounded-lg px-2 py-1 text-xs text-ink-muted transition hover:bg-surface-300 hover:text-ink" onClick={()=>{setFolderFilter(null);setDraftFolder(null);if(!active)setCourse(null);}}>Show all</button>:undefined}>
         <nav className="space-y-0.5" aria-label="Orbit chats">
-          {chats.filter(c=>!courseGroups.some(g=>g.id===c.projectId)&&(!folderFilter||courseGroups.some(g=>g.id===folderFilter.id)||c.projectId===folderFilter.id)).map(c=><button key={c.id} onClick={()=>openChat(c.id)} disabled={busy||loading} aria-current={active===c.id?"page":undefined}
-            className={`block w-full truncate rounded-xl px-3 py-2 text-left text-[16px] transition-colors ${active===c.id?"bg-surface-300 font-medium":"hover:bg-surface-200"}`}>{c.title||"Untitled"}</button>)}
+          {chats.filter(c=>!courseGroups.some(g=>g.id===c.projectId)&&(!folderFilter||courseGroups.some(g=>g.id===folderFilter.id)||c.projectId===folderFilter.id)).map(c=><div key={c.id}
+            className={`group flex min-w-0 items-center rounded-xl transition-colors ${active===c.id?"bg-surface-300 font-medium":"hover:bg-surface-200"}`}>
+            {renaming===c.id
+              ? <input autoFocus defaultValue={c.title} aria-label="Chat name" maxLength={CHAT_TITLE_MAX_CHARS} onBlur={e=>void renameChat(c.id,e.target.value)}
+                  onKeyDown={e=>{if(e.key==="Enter")e.currentTarget.blur();if(e.key==="Escape"){setRenaming(null);focusRow(c.id);}}}
+                  className="min-h-11 min-w-0 flex-1 rounded-xl bg-surface-000 px-3 py-2 text-[16px] outline-none ring-1 ring-brand"/>
+              : <button data-orbit-chat-row={c.id} onClick={()=>openListed(c)} disabled={busy||loading} aria-current={active===c.id?"page":undefined}
+                  className="min-w-0 flex-1 truncate rounded-xl px-3 py-2 text-left text-[16px]">{c.title||"Untitled"}</button>}
+            {rowMenu(c)}
+          </div>)}
           {!chats.length&&<p className="px-3 py-2 text-sm text-ink-subtle">Your Orbit chats appear here.</p>}
         </nav>
         </SidebarSection>
@@ -1134,8 +1251,13 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
         <button onClick={()=>setSidebar(true)} className="rounded-md p-1 text-ink-muted hover:text-ink md:hidden" aria-label="Open menu"><svg viewBox="0 0 16 16" width="18" height="18" aria-hidden><path d="M2.5 4h11M2.5 8h11M2.5 12h11" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round"/></svg></button>
         <span className="hidden items-center gap-2 text-lg sm:flex">Orbit</span>
         <div className="ml-auto flex items-center gap-1">
-          {active&&<button disabled={busy||loading} onClick={archiveChat} aria-label="Archive chat" className="whitespace-nowrap rounded-full px-3 py-2 text-sm text-ink-muted hover:bg-surface-200 disabled:opacity-40">Archive<span className="hidden sm:inline"> chat</span></button>}
-          {active&&<button disabled={busy||loading} onClick={deleteChat} aria-label="Delete chat" title="Delete chat" className="grid h-9 w-9 place-items-center rounded-full text-ink-muted hover:bg-surface-200 hover:text-danger disabled:opacity-40">
+          {/* #146 PR 8d: the whole chat as a file (every saved message). 44px, like Archive and Delete beside it. */}
+          {canExport&&<>
+            <div className="sm:hidden"><ExportMenu compact touch align="right" label={manage.MANAGE_TEXT.export} options={exportOptions} disabled={busy||loading}/></div>
+            <div className="hidden sm:block"><ExportMenu touch align="right" label={manage.MANAGE_TEXT.export} options={exportOptions} disabled={busy||loading}/></div>
+          </>}
+          {active&&<button disabled={busy||loading} onClick={()=>void archiveChat()} aria-label="Archive chat" className="min-h-11 whitespace-nowrap rounded-full px-3 py-2 text-sm text-ink-muted hover:bg-surface-200 disabled:opacity-40">Archive<span className="hidden sm:inline"> chat</span></button>}
+          {active&&<button disabled={busy||loading} onClick={()=>void deleteChat()} aria-label="Delete chat" title="Delete chat" className="grid h-11 w-11 place-items-center rounded-full text-ink-muted hover:bg-surface-200 hover:text-danger disabled:opacity-40">
             <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden><path d="M3 4h10M6.5 4V2.5h3V4M5 4l.6 9h4.8L11 4" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"/></svg></button>}
           <AppSwitcher active="orbit" dots={dots} onOrbit={()=>{}} onProvider={onSelectProvider}/>
         </div>
@@ -1157,7 +1279,11 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
             {loading&&<p role="status" className="orbit-shimmer text-sm">Opening chat…</p>}
             {dropped&&<p className="mb-6 rounded-xl bg-surface-200 px-4 py-2.5 text-center text-xs text-ink-muted">Recent messages and any available summary are used. Older history may be left out or partly summarized. This view shows the latest {ORBIT.contextRows} saved messages.</p>}
             {messages.map((m,idx)=>m.role==="user"
-              ? <div key={m.id} className="group msg-in mb-8 flex flex-col items-end gap-1">{m.content&&<div className={USER_BUBBLE_CLASS}>{m.content}</div>}{m.attachments?.length ? <div className="flex max-w-[85%] flex-wrap justify-end gap-2">{m.attachments.map(f=><FileChip key={f.id} name={f.name} kind={f.kind} state={f.status} detail={fileNote(f)} onOpen={()=>setPreviewFileId(f.id)}/>)}</div> : null}{m.content&&<div className="opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 max-md:opacity-100"><CopyButton text={m.content}/></div>}</div>
+              ? <div key={m.id} className="group msg-in mb-8 flex flex-col items-end gap-1">{m.content&&<div className={USER_BUBBLE_CLASS}>{m.content}</div>}{m.attachments?.length ? <div className="flex max-w-[85%] flex-wrap justify-end gap-2">{m.attachments.map(f=><FileChip key={f.id} name={f.name} kind={f.kind} state={f.status} detail={fileNote(f)} onOpen={()=>setPreviewFileId(f.id)}/>)}</div> : null}{active&&course&&courseFiles?.course===course.id&&(()=>{
+                const unsaved=manage.unsavedFiles(m.attachments,courseFiles.ids);
+                return unsaved.length>0&&<button type="button" disabled={savingFiles||busy} onClick={()=>void saveToCourse(unsaved.map(f=>f.id))}
+                  className="inline-flex min-h-11 items-center px-2 text-sm font-medium text-ink-muted underline-offset-4 hover:text-ink hover:underline disabled:opacity-40">{manage.saveFilesLabel(unsaved.length,course.name)}</button>;
+              })()}{m.content&&<div className="opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 max-md:opacity-100"><CopyButton text={m.content}/></div>}</div>
               : isImageMessage(m) ? <article key={m.displayKey??m.id} className="msg-in mb-8 min-w-0">
                 <OrbitImageReply m={m} last={idx===messages.length-1} disabled={busy||loading} onRetry={()=>void createImage(m.content,m.id)}/>
               </article>
