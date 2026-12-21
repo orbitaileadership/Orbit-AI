@@ -8,7 +8,7 @@ import { attachmentContext, AttachmentError } from "@/lib/orbit/attachments";
 import { conversationScope } from "@/lib/courses/conversation-scope";
 import { courseContext } from "@/lib/courses/context";
 import { ADAPTIVE_ORBIT, ADAPTIVE_PLANNERS, ORBIT, orbitMessageTooLong } from "@/config/orbit";
-import { getModel, PROVIDERS, type ProviderId, type ModelOption } from "@/config/models";
+import { getModel, PDF_INPUT, PROVIDERS, type ProviderId, type ModelOption } from "@/config/models";
 import { requireAppUser, json, isUuid, dbError } from "@/lib/api";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { apiKeyFor, isLive } from "@/lib/providers";
@@ -25,7 +25,7 @@ import type { AdaptiveAvailability } from "@/lib/orbit/adaptive-policy";
 import { isToolDetails, readOrbitDetails } from "@/lib/orbit/details";
 import { ORBIT_TOOLS } from "@/config/orbit";
 import { adaptiveDispatchGate } from "@/lib/billing/budget";
-import { runChatTurn, type ChatTurnInput } from "@/lib/chat/turn";
+import { runChatTurn, VOICE_MAX_OUTPUT, type ChatTurnInput } from "@/lib/chat/turn";
 import { FOLLOW_UP_LOOKBACK, isFollowUp, referencedFiles } from "@/lib/chat/material";
 import { chooseToolModel, COMPANY, CONTINUE_INSTRUCTION, CONTINUE_MESSAGE, needsPageReader, type FileFacts } from "@/lib/orbit/tool-route";
 import { signedImageUrls } from "@/lib/orbit/image-urls";
@@ -45,6 +45,8 @@ export async function GET(request: Request) {
   // #146 PR 7a: which one AI would read these files now (the composer's files and, in a saved chat, its files), with the
   // same choice function as POST, and which AIs have read files in this chat. Owner only. No paid call, no content.
   if (new URL(request.url).searchParams.get("tools") === "files") return filesPreview(request, auth);
+  // #146 PR 9b: which AI a voice-conversation turn would use now, with the same choice function as POST. No paid call.
+  if (new URL(request.url).searchParams.get("tools") === "voice") return voicePreview(request, auth);
   const id = new URL(request.url).searchParams.get("conversationId");
   if (!isUuid(id)) return json({error:"bad_request"},400);
   const {data:conv,error} = await auth.supabase.from("conversations").select("id,project_id,mode,study_config,course_only").eq("id",id).eq("user_id",auth.user.id).eq("orbit_mode",true).maybeSingle();
@@ -79,6 +81,8 @@ export async function POST(request: Request) {
   // no Orbit reply ever waits for a tool round. Any continuation run is refused here, before any read or charge, whatever
   // else the body carries (with or without content or web).
   if (body && typeof body === "object" && body.run !== undefined) return json({ error: "bad_request", tool: true }, 400);
+  // #146 PR 9b: voice is a boolean, and never starts a quiz. Refused here, before any read, write or charge.
+  if (body && typeof body === "object" && body.voice !== undefined && (typeof body.voice !== "boolean" || (body.voice && body.startQuiz === true))) return json({ error: "bad_request", tool: true }, 400);
   // #146 PR 7b: "Only my course material" is a boolean, and never starts a quiz (D2). Refused before any read or charge.
   if (body && typeof body === "object" && body.courseOnly !== undefined && typeof body.courseOnly !== "boolean") return json({ error: "bad_request", tool: true }, 400);
   if (body && typeof body === "object" && body.courseOnly === true && body.startQuiz === true) return json({ error: "course_only_quiz", tool: true }, 400);
@@ -374,9 +378,9 @@ export async function POST(request: Request) {
   }
 }
 
-/** The first available AI for a tool turn (for these files, if any), with adaptive Orbit's strict check (key, not paused, readable switches). */
-async function toolModel(live: boolean, thinkingLevel?: ThinkingLevel, files: readonly FileFacts[] = []) {
-  return chooseToolModel(async model => !live || (Boolean(apiKeyFor(model.provider)) && await adaptiveDispatchGate(model.provider) === "ok"), thinkingLevel, files);
+/** The first available AI for a tool turn (for these files, if any; the voice order for voice), with adaptive Orbit's strict check (key, not paused, readable switches). */
+async function toolModel(live: boolean, thinkingLevel?: ThinkingLevel, files: readonly FileFacts[] = [], voice = false) {
+  return chooseToolModel(async model => !live || (Boolean(apiKeyFor(model.provider)) && await adaptiveDispatchGate(model.provider) === "ok"), thinkingLevel, files, voice);
 }
 
 type AppUser = Exclude<Awaited<ReturnType<typeof requireAppUser>>, { error: Response }>;
@@ -539,8 +543,27 @@ async function filesPreview(request: Request, auth: AppUser): Promise<Response> 
     ...(scans.length ? { scans: { ai: scanModel ? aiName(scanModel) : null } } : {}) });
 }
 
+/**
+ * #146 PR 9b: the AI a voice turn would use now (the voice order, no thinking level; the same toolModel as POST), and,
+ * for a saved chat (owner only), whether it is a quiz chat, where voice is refused. No paid call, no content.
+ */
+async function voicePreview(request: Request, auth: AppUser): Promise<Response> {
+  if (!ORBIT.enabled()) return json({ error: "orbit_not_enabled" }, 503);
+  const conversationId = new URL(request.url).searchParams.get("conversationId");
+  let quiz = false;
+  if (conversationId !== null) {
+    if (!isUuid(conversationId)) return json({ error: "bad_request" }, 400);
+    const owned = await auth.supabase.from("conversations").select("id,mode").eq("id", conversationId).eq("user_id", auth.user.id).eq("orbit_mode", true).maybeSingle();
+    if (owned.error) return dbError(owned.error, "load_failed");
+    if (!owned.data) return json({ error: "not_found" }, 404);
+    quiz = owned.data.mode === "quiz";
+  }
+  const model = await toolModel(isLive(), undefined, [], true);
+  return json({ voice: model ? aiName(model) : null, quiz });
+}
+
 const FILES_ONLY_INSTRUCTION = "The student sent the attached files with no question. Say briefly what they contain, then ask what they would like to do with them.";
-type ToolBody = { content?: unknown; thinkingLevel?: unknown; conversationId?: unknown; projectId?: unknown; attachmentIds?: unknown; web?: unknown; continueReply?: unknown; courseOnly?: unknown };
+type ToolBody = { content?: unknown; thinkingLevel?: unknown; conversationId?: unknown; projectId?: unknown; attachmentIds?: unknown; web?: unknown; continueReply?: unknown; courseOnly?: unknown; voice?: unknown };
 /**
  * #146 PR 6: one AI answers a "Search the web" question (or a Continue on one), through the shared chat engine
  * (lib/chat/turn.ts). The server runs the one search before the answer; the AI is offered no tools.
@@ -550,11 +573,16 @@ async function toolTurn(request: Request, auth: AppUser, body: ToolBody, started
   const { user, supabase } = auth;
   const content = typeof body.content === "string" ? body.content.trim() : "";
   const newIds = Array.isArray(body.attachmentIds) && body.attachmentIds.every(isUuid) ? [...new Set(body.attachmentIds as string[])] : [];
+  // #146 PR 9b: a voice-conversation turn (voice: true, checked to be a boolean in POST) is always a tool turn: one AI
+  // from the voice order. It sends no new files and is never a Continue; both are refused before any read or charge.
+  const voice = body.voice === true;
+  if (voice && (body.continueReply !== undefined || body.attachmentIds !== undefined)) return json({ error: "bad_request", tool: true }, 400);
   // #146 PR 7a: "Search the web", Continue, or files on this message ask for a tool turn. Otherwise only a saved chat
   // that already has files does (its follow-ups keep going to one AI, plan section 10); everything else stays plain.
   // #146 PR 7b: "Only my course material" on this message, or saved on the chat (unless this message turns it off), is a
   // tool turn too: one AI answers from the course files, never the plain path (POST checked courseOnly is a boolean).
-  if (body.web !== true && body.continueReply !== true && !newIds.length && body.courseOnly !== true) {
+  // #146 PR 9b: a voice turn is always a tool turn (one AI from the voice order).
+  if (!voice && body.web !== true && body.continueReply !== true && !newIds.length && body.courseOnly !== true) {
     if (!isUuid(body.conversationId)) return null;
     const [has, chat] = await Promise.all([
       supabase.from("files").select("id").eq("conversation_id", body.conversationId).eq("user_id", user.id).limit(1),
@@ -579,7 +607,8 @@ async function toolTurn(request: Request, auth: AppUser, body: ToolBody, started
       (body.attachmentIds !== undefined && (!Array.isArray(body.attachmentIds) || body.attachmentIds.length > ORBIT.maxAttachments || !body.attachmentIds.every(isUuid)))) return json({ error: "bad_request" }, 400);
   // The same limit the message box has (config/orbit.ts).
   if (orbitMessageTooLong(content)) return json({ error: "context_too_large" }, 413);
-  const thinkingLevel = body.thinkingLevel as ThinkingLevel | undefined;
+  // A voice turn ignores the thinking level (still checked above): it never skips an AI and is never sent (#146 PR 9b).
+  const thinkingLevel = voice ? undefined : body.thinkingLevel as ThinkingLevel | undefined;
   // Ownership before anything else: another student's chat, reply or course is refused with no paid call.
   let savedModelId: string | null = null;
   let saved: FileRow[] = [];
@@ -591,8 +620,9 @@ async function toolTurn(request: Request, auth: AppUser, body: ToolBody, started
     const owned = await supabase.from("conversations").select("id,mode,course_only,project_id,section_folder_id,section_unavailable").eq("id", body.conversationId).eq("user_id", user.id).eq("orbit_mode", true).maybeSingle();
     if (owned.error) return dbError(owned.error, "load_failed");
     if (!owned.data) return json({ error: "not_found" }, 404);
-    // Quiz chats keep the plain path; course-only isn't offered there (D2).
-    if (owned.data.mode === "quiz") return body.courseOnly === true ? json({ error: "course_only_quiz", tool: true }, 400) : null;
+    // Quiz chats keep the plain path. Voice (#146 PR 9b) and course-only (D2) aren't offered there: refused, never sent
+    // to voting.
+    if (owned.data.mode === "quiz") return voice ? json({ error: "voice_quiz_chat", tool: true }, 409) : body.courseOnly === true ? json({ error: "course_only_quiz", tool: true }, 400) : null;
     courseOnly = typeof body.courseOnly === "boolean" ? body.courseOnly : owned.data.course_only === true;
     scope = owned.data;
     if (continuing) {
@@ -637,11 +667,17 @@ async function toolTurn(request: Request, auth: AppUser, body: ToolBody, started
   const live = isLive();
   // One AI, chosen before any paid call, from what the files need. Continue stays on the AI that wrote the cut-off
   // reply; it never swaps.
-  const chosen = await toolModel(live, thinkingLevel, files);
-  const model = continuing ? (chosen && savedModelId === chosen.id ? chosen : savedModelId && (ORBIT_TOOLS.searchModels as readonly string[]).includes(savedModelId) &&
-    (await chooseToolModel(async m => m.id === savedModelId && (!live || (Boolean(apiKeyFor(m.provider)) && await adaptiveDispatchGate(m.provider) === "ok")), thinkingLevel))) || null : chosen;
+  // A voice turn uses the voice order (#146 PR 9b). Continue on a cut-off voice reply (Haiku or Luna) stays on that AI
+  // as a text turn (the feature session's decision 1): the voice order is searched for it, without the thinking level,
+  // which those AIs don't take.
+  const chosen = await toolModel(live, thinkingLevel, files, voice);
+  const savedVoice = savedModelId !== null && (ORBIT_TOOLS.voiceModels as readonly string[]).includes(savedModelId);
+  const model = continuing ? (chosen && savedModelId === chosen.id ? chosen : savedModelId && ((ORBIT_TOOLS.searchModels as readonly string[]).includes(savedModelId) || savedVoice) &&
+    (await chooseToolModel(async m => m.id === savedModelId && (!live || (Boolean(apiKeyFor(m.provider)) && await adaptiveDispatchGate(m.provider) === "ok")), savedVoice ? undefined : thinkingLevel, [], savedVoice))) || null : chosen;
   // No AI that can read everything is available: nothing is saved, sent or charged (no silent substitution).
-  if (!model) return json({ error: !continuing && needsPageReader(files) ? "orbit_files_unavailable" : "orbit_tool_unavailable", tool: true }, 503);
+  if (!model) return json({ error: !continuing && !voice && needsPageReader(files) ? "orbit_files_unavailable" : "orbit_tool_unavailable", tool: true }, 503);
+  // The voice AIs read PDF pages (PDF_INPUT); if one ever can't, the turn is refused before any charge, never swapped.
+  if (voice && needsPageReader(files) && !PDF_INPUT[model.provider]) return json({ error: "orbit_files_unavailable", tool: true }, 503);
   if (await overRateLimit(user.id)) return json({ error: "rate_limited", tool: true }, 429);
   const turnId = crypto.randomUUID(), admin = createAdminClient();
   const { data: claimed, error: claimError } = await admin.rpc("claim_orbit_turn", { p_user_id: user.id, p_request_id: turnId });
@@ -651,15 +687,19 @@ async function toolTurn(request: Request, auth: AppUser, body: ToolBody, started
   const release = async () => { if (released) return; released = true; await admin.rpc("release_orbit_turn", { p_user_id: user.id, p_request_id: turnId }); };
   const attachmentIds = newIds;
   const input: ChatTurnInput = {
-    // Only what Orbit offers: course-only (#146 PR 7b) and search; no study mode, folder, Python, plugins, skills or voice.
-    // courseOnly is saved on the chat by the engine (lib/chat/turn.ts), so turning it off (D8) is saved on this send.
+    // Only what Orbit offers: course-only (#146 PR 7b), search and voice (#146 PR 9b); no study mode, folder, Python,
+    // plugins or skills. courseOnly is saved on the chat by the engine (lib/chat/turn.ts), so turning it off (D8) is saved
+    // on this send. Voice gives the engine's voice rules: VOICE_PROMPT, no tools, no Related line, fast, VOICE_MAX_OUTPUT;
+    // with course-only on, the engine also keeps the strict course-only rules and course material (never a web search).
     body: { content, conversationId: body.conversationId, projectId: body.projectId, attachmentIds, web: body.web === true && !continuing,
-      ...(typeof body.courseOnly === "boolean" || courseOnly ? { courseOnly } : {}) },
+      ...(typeof body.courseOnly === "boolean" || courseOnly ? { courseOnly } : {}), ...(voice ? { voice: true } : {}) },
     startedAt, provider: model.provider, homeProvider: model.provider, model, retry: false, edit: false, folderName: null,
     run: null, content, attachmentIds,
   };
   const response = await runChatTurn({ user, supabase, request, input, policy: {
-    kind: "orbit", ...(thinkingLevel ? { thinkingLevel } : {}), maxOutputTokens: ORBIT.answerOutput,
+    // A Continue on a voice AI is a text turn at 4,000 tokens with no thinking level (those AIs don't take one).
+    kind: "orbit", ...(thinkingLevel && supportsThinkingLevel(model.apiModel) ? { thinkingLevel } : {}),
+    maxOutputTokens: voice ? Math.min(ORBIT.answerOutput, VOICE_MAX_OUTPUT) : ORBIT.answerOutput,
     deadline: startedAt + ADAPTIVE_ORBIT.deadlineMs, afterStream: release,
     // Scanned course files in scope: any whose pages aren't sent is named to the AI and noticed to the student.
     ...(courseOnly && course.some(isCourseScan) ? { courseScans: course.filter(isCourseScan).map(f => ({ id: f.id, name: f.name })) } : {}),

@@ -23,21 +23,40 @@ const LABEL: Record<Phase, string> = {
   speaking: "Speaking",
   paused: "Paused",
 };
+/** #146 PR 9b: what an Orbit send reports back. A refusal or an unfinished answer carries the message to show. */
+export type VoiceSendResult = void | { error?: string | null };
+/**
+ * Pure (#146 PR 9b): the message to show after a send, or null to carry on (speak the reply, then listen again).
+ * Only Orbit returns a result; the four chats return nothing, so they keep today's behaviour.
+ */
+export function sendRefusal(result: VoiceSendResult): string | null {
+  return result && typeof result === "object" && typeof result.error === "string" && result.error.trim() ? result.error : null;
+}
+/** Pure (#146 PR 9b): the screen's sizes. "large" (Orbit) gives a 44px voice picker, a smaller circle on short screens and a screen that scrolls, so End stays reachable. */
+export function voiceModeSizes(size: "default" | "large" = "default") {
+  return size === "large"
+    ? { screen: "overflow-y-auto", picker: "min-h-11", orb: "h-44 w-44 shrink-0 [@media(max-height:44rem)]:h-28 [@media(max-height:44rem)]:w-28", gap: "gap-8 [@media(max-height:44rem)]:gap-4" }
+    : { screen: "", picker: "", orb: "h-44 w-44", gap: "gap-8" };
+}
 const HINT: Partial<Record<Phase, string>> = {
   listening: "Talk normally. Tap the circle when you're done, or just pause.",
   speaking: "Tap the circle to interrupt.",
   paused: "Tap the circle to talk.",
 };
 
-export function VoiceMode({ open, onClose, appName, modelLabel, reply, onSend, onStop, hint }: {
+export function VoiceMode({ open, onClose, appName, modelLabel, reply, onSend, onStop, hint, notes, size = "default" }: {
   open: boolean;
   onClose: () => void;
   appName: string;
   modelLabel?: string;
   reply: Reply; // the newest answer in this chat (updates while it streams)
-  onSend: (text: string) => Promise<void>; // sends a normal chat message (with voice: true) and resolves when the reply is done
+  // Sends a normal chat message (with voice: true) and resolves when the reply is done. Orbit (#146 PR 9b) resolves with
+  // { error } when the send was refused or the answer didn't finish, so the screen shows it instead of listening again.
+  onSend: (text: string) => Promise<VoiceSendResult>;
   onStop: () => void; // stop the reply being written
   hint?: string; // course name: helps transcription with technical words
+  notes?: readonly string[]; // #146 PR 9b (Orbit): extra lines by the footer, such as where the voice and question go
+  size?: "default" | "large"; // #146 PR 9b (Orbit): see voiceModeSizes
 }) {
   const [phase, setPhase] = useState<Phase>("starting");
   const [heard, setHeard] = useState("");
@@ -129,7 +148,7 @@ export function VoiceMode({ open, onClose, appName, modelLabel, reply, onSend, o
       const slow = setTimeout(() => {
         if (!stale() && turn.current.spokenTo === 0 && !turn.current.interrupted && !speaker.current?.speaking) sayFiller(SLOW_FILLERS);
       }, SLOW_AFTER_MS);
-      await props.current.onSend(out.text);
+      const result = await props.current.onSend(out.text);
       clearTimeout(slow);
       // The final reply reaches this screen on the next render: wait for it so the last sentence isn't lost.
       for (let i = 0; i < 40; i++) {
@@ -139,6 +158,13 @@ export function VoiceMode({ open, onClose, appName, modelLabel, reply, onSend, o
       }
       if (stale()) return;
       turn.current.sendDone = true;
+      // A refused send (often with no reply at all) or an unfinished answer: say so and pause, never listen again quietly.
+      const refused = sendRefusal(result);
+      if (refused) {
+        speaker.current?.stop();
+        setError(refused);
+        return go("paused");
+      }
       const r = replyRef.current;
       if (r && r.id !== turn.current.baseline && r.status === "error") {
         setError(r.error ?? "The AI didn't answer. Tap the circle to try again.");
@@ -336,10 +362,11 @@ export function VoiceMode({ open, onClose, appName, modelLabel, reply, onSend, o
   if (!open) return null;
   const answer = reply && reply.id !== baseline ? spokenText(hideRelatedMarkers(reply.content, reply.status !== "streaming")) : "";
   const busy = phase === "thinking" || phase === "transcribing" || phase === "starting";
+  const sizes = voiceModeSizes(size);
 
   return (
     <div ref={screen} role="dialog" aria-modal="true" aria-label={`Voice conversation with ${appName}`}
-      className="fixed inset-0 z-50 flex flex-col items-center bg-surface-000 px-4 pb-6 pt-4 text-ink">
+      className={`fixed inset-0 z-50 flex flex-col items-center bg-surface-000 px-4 pb-6 pt-4 text-ink ${sizes.screen}`}>
       <div className="flex w-full max-w-3xl items-center gap-3">
         <div className="min-w-0">
           <p className="text-sm font-medium">Voice · {appName}</p>
@@ -349,16 +376,16 @@ export function VoiceMode({ open, onClose, appName, modelLabel, reply, onSend, o
           <label className="ml-auto flex min-w-0 items-center gap-2 text-xs text-ink-subtle">
             <span className="hidden sm:inline">Voice</span>
             <select value={voiceName ?? ""} onChange={(e) => chooseVoice(e.target.value)} aria-label="Speaking voice"
-              className="max-w-44 truncate rounded-full border border-line bg-surface-100 px-2.5 py-1 text-xs text-ink outline-none">
+              className={`max-w-44 truncate rounded-full border border-line bg-surface-100 px-2.5 py-1 text-xs text-ink outline-none ${sizes.picker}`}>
               {voices.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
             </select>
           </label>
         )}
       </div>
 
-      <div className="flex w-full max-w-xl flex-1 flex-col items-center justify-center gap-8">
+      <div className={`flex w-full max-w-xl flex-1 flex-col items-center justify-center ${sizes.gap}`}>
         <button ref={orb} type="button" onClick={tapOrb} aria-label={phase === "listening" ? "Done talking" : phase === "speaking" ? "Interrupt" : "Talk"}
-          className={`voice-orb relative grid h-44 w-44 place-items-center rounded-full outline-none focus-visible:ring-4 focus-visible:ring-line-strong ${phase === "speaking" ? "voice-orb-speaking" : ""} ${busy ? "voice-orb-busy" : ""} ${phase === "paused" ? "opacity-60" : ""}`}>
+          className={`voice-orb relative grid ${sizes.orb} place-items-center rounded-full outline-none focus-visible:ring-4 focus-visible:ring-line-strong ${phase === "speaking" ? "voice-orb-speaking" : ""} ${busy ? "voice-orb-busy" : ""} ${phase === "paused" ? "opacity-60" : ""}`}>
           <span className="sr-only">{LABEL[phase]}</span>
         </button>
         <div className="text-center" aria-live="polite">
@@ -388,6 +415,7 @@ export function VoiceMode({ open, onClose, appName, modelLabel, reply, onSend, o
           <svg viewBox="0 0 16 16" width="18" height="18" aria-hidden><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>
         </button>
       </div>
+      {notes?.map((line) => <p key={line} className="mt-2 max-w-xl text-center text-xs text-ink-muted">{line}</p>)}
       <p className="mt-3 text-center text-xs text-ink-subtle">Your conversation is saved in this chat as text. {service ? `Voice by ${service.service === "elevenlabs" ? "ElevenLabs" : "OpenAI"}.` : "Voices are your browser's own."}</p>
     </div>
   );

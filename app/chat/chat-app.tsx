@@ -251,6 +251,9 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
       (button && !button.disabled ? button : document.querySelector<HTMLTextAreaElement>("textarea[data-composer]"))?.focus();
     });
   }, []);
+  // #146 PR 9b fix round 2: opening Orbit (this screen stays mounted, hidden) ends a voice conversation here.
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(() => { if (orbitMode) setVoiceOpen(false); }, [orbitMode]);
   const [oneDriveOpen, setOneDriveOpen] = useState(false);
   const [githubOpen, setGithubOpen] = useState(false);
   const [mailTarget, setMailTarget] = useState<MailTarget>(null);
@@ -1503,6 +1506,7 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
   );
   const voice = imageMode ? null : (
     <VoiceButton
+      active={!orbitMode} // #146 PR 9b fix round 2: opening Orbit cancels a dictation here (mic released, nothing sent)
       disabled={busy}
       hint={activeProject?.name}
       onError={alertLine}

@@ -322,7 +322,9 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
       web = ((mine?.web_results ?? (!wantsWeb ? previousWeb : null)) as SavedSearch | null) ?? null;
     }
   }
-  const orbitMaxOutput = orbit ? Math.min(model.maxOutputTokens, orbit.maxOutputTokens) : 0;
+  // #146 PR 9b: an Orbit voice turn answers in at most VOICE_MAX_OUTPUT tokens, as in the four chats. This one cap sizes
+  // the reservation, the search-fit and summary-fit checks and the adapter's maxOutput.
+  const orbitMaxOutput = orbit ? Math.min(model.maxOutputTokens, orbit.maxOutputTokens, voice ? VOICE_MAX_OUTPUT : orbit.maxOutputTokens) : 0;
   if (orbit && wantsWeb && !web && live && searchKey()) {
     // The search, and a final answer at least as large as the question plus every result, must fit in $0.15.
     try {
@@ -677,7 +679,7 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
       let failure: ProviderError | null = null;
       try {
         const events = live
-          ? ADAPTERS[provider].stream({ model, system, history: turns, maxOutput, apiKey: apiKey!, signal: deadline ?? AbortSignal.timeout(240_000), tools, fast: voice, cacheKey: cacheKeyFor(user.id, conversation.id), ...(orbit?.thinkingLevel ? { thinkingLevel: orbit.thinkingLevel } : {}) })
+          ? ADAPTERS[provider].stream({ model, system, history: turns, maxOutput, apiKey: apiKey!, signal: deadline ?? AbortSignal.timeout(240_000), tools, fast: voice, cacheKey: cacheKeyFor(user.id, conversation.id), ...(orbit?.thinkingLevel && !voice ? { thinkingLevel: orbit.thinkingLevel } : {}) })
           : mockStream(model.label, history, ctx.dropped, allSources, conversation.mode);
         for await (const ev of events) {
           if (ev.delta) {
