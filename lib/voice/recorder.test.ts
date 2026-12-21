@@ -2,6 +2,7 @@
 // network, no paid call. "Transcribed" here means the recorder handed back a recording that wasn't cancelled.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createDictation, type DictationEnd, type RecorderLike } from "./recorder";
+import { cancelIfInactive } from "@/components/voice-button";
 
 const MAX_MS = 5 * 60 * 1000;
 
@@ -124,5 +125,46 @@ describe("dictation recorder: one recording at a time", () => {
     const control = createDictation({ getUserMedia, createRecorder: vi.fn(), maxMs: MAX_MS });
     expect(await control.start(vi.fn(), vi.fn())).toBe("blocked");
     expect(control.isBusy()).toBe(false);
+  });
+});
+
+// Fix round 2 (tester round 2, major): Orbit and the four chats stay mounted while hidden. Switching away while
+// dictating must not leave the microphone recording until the 5-minute limit and then transcribe (a paid call).
+describe("dictation recorder: a hidden screen cancels its dictation (VoiceButton active={false})", () => {
+  it("recording, then hidden: the microphone is released and nothing is transcribed, even after the 5-minute limit", async () => {
+    const t = setup();
+    const first = t.start();
+    t.grant();
+    expect(await first).toBe("started");
+    expect(t.live()).toBe(1);
+    cancelIfInactive(false, t.control);
+    expect(t.live()).toBe(0);
+    expect(t.ends).toEqual([{ cancelled: true }]);
+    await vi.advanceTimersByTimeAsync(MAX_MS + 1000);
+    expect(t.transcribed()).toBe(0);
+    expect(t.control.isBusy()).toBe(false);
+  });
+
+  it("hidden while the browser is still asking for the microphone: the stream is released when it arrives, no recorder", async () => {
+    const t = setup();
+    const first = t.start();
+    cancelIfInactive(false, t.control);
+    t.grant();
+    expect(await first).toBe("aborted");
+    expect(t.live()).toBe(0);
+    expect(t.createRecorder).not.toHaveBeenCalled();
+    expect(t.transcribed()).toBe(0);
+  });
+
+  it("visible (active) leaves a recording alone; no control yet is fine", async () => {
+    const t = setup();
+    const first = t.start();
+    t.grant();
+    await first;
+    cancelIfInactive(true, t.control);
+    expect(t.live()).toBe(1);
+    expect(() => cancelIfInactive(false, null)).not.toThrow();
+    t.control.stop();
+    expect(t.transcribed()).toBe(1);
   });
 });

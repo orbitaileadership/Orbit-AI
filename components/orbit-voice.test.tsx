@@ -2,13 +2,14 @@
 // with a stubbed fetch for the transcription client. No microphone, no network, no paid call.
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ORBIT } from "@/config/orbit";
 import { imageModeAfterEdit } from "./orbit-image";
 import {
   appendDictation, orbitRequestBody, replyAI, searchForSend, searchOnceAfterEdit, searchOnceAfterSend, searchPrivacyText, showListen,
   dictationLands, errorAfterDictation, TOO_LONG_TEXT, TOOL_TEXT, toolErrorText, VOICE_ERROR_TEXT, VOICE_TEXT, voiceAIText, voiceButtonState, voiceErrorText, voiceNotes,
-  voiceReply, voiceSendResult,
+  voiceReply, voiceSendResult, VOICE_COMPOSER_TEXT, voiceComposerText,
 } from "./orbit-chat";
 import { sendRefusal, VoiceMode, voiceModeSizes } from "./voice-mode";
 import { voiceButtonSizes } from "./voice-button";
@@ -212,5 +213,43 @@ describe("C. voice conversation in Orbit", () => {
     expect(four).not.toContain("overflow-y-auto");
     expect(voiceModeSizes("large").picker).toBe("min-h-11");
     expect(voiceModeSizes()).toEqual({ screen: "", picker: "", orb: "h-44 w-44", gap: "gap-8" });
+  });
+});
+
+// Fix round 2 (after merging PR 7b and tester round 2).
+describe("D. voice with Only my course material, hidden screens, and the composer after voice", () => {
+  it("a voice turn carries courseOnly like a typed send (on, or off to turn it off), and never search with it", () => {
+    const common = { content: "Explain osmosis", thinkingLevel: "auto" as const, startQuiz: false, attachmentIds: [], voice: true };
+    expect(orbitRequestBody({ ...common, conversationId: "chat-1", courseOnly: true })).toEqual({ content: "Explain osmosis", voice: true, conversationId: "chat-1", courseOnly: true });
+    expect(orbitRequestBody({ ...common, conversationId: null, projectId: "course-1", courseOnly: false })).toEqual({ content: "Explain osmosis", voice: true, projectId: "course-1", courseOnly: false });
+    expect(orbitRequestBody({ ...common, conversationId: "chat-1" })).toEqual({ content: "Explain osmosis", voice: true, conversationId: "chat-1" });
+    // The screen computes web as !courseOnly && searchForSend(...), so a course-only voice send never has web.
+    expect(searchForSend({ searchOn: true, searchOnce: false, quizStart: false, continueReply: false, related: true })).toBe(true);
+  });
+
+  it("Orbit's dictation and the four chats' dictation are cancelled when their screen is hidden; Orbit's voice screen closes", () => {
+    const orbit = readFileSync(new URL("./orbit-chat.tsx", import.meta.url), "utf8");
+    const app = readFileSync(new URL("../app/chat/chat-app.tsx", import.meta.url), "utf8");
+    expect(orbit).toMatch(/<VoiceButton [^>]*active=\{visible\}/);
+    expect(orbit).toContain("useEffect(()=>{if(!visible)setVoiceOpen(false);},[visible]);");
+    expect(app).toMatch(/<VoiceButton\s+active=\{!orbitMode\}/);
+    expect(app).toContain("if (orbitMode) setVoiceOpen(false);");
+  });
+
+  it("the composer shows the voice wording for a voice refusal: Search only when it was on, never a raw code", () => {
+    expect(voiceComposerText("orbit_turn_budget", { searchOn: false })).toBe(VOICE_ERROR_TEXT.tooBig);
+    expect(voiceComposerText("orbit_turn_budget", { searchOn: true })).toBe(VOICE_ERROR_TEXT.tooBigSearch);
+    expect(voiceComposerText("not_configured", { searchOn: false })).toBe(VOICE_ERROR_TEXT.unavailable);
+    expect(voiceComposerText("timeout", { searchOn: false })).toBe(VOICE_COMPOSER_TEXT.timeout);
+    expect(voiceComposerText("weird_code", { searchOn: false })).toBe(VOICE_COMPOSER_TEXT.failed);
+    expect(voiceComposerText("budget", { searchOn: false })).toBe(VOICE_COMPOSER_TEXT.allowance);
+    expect(voiceComposerText("course_only_no_course", { searchOn: false })).toBe(toolErrorText("course_only_no_course"));
+    for (const code of ["not_configured", "timeout", "weird_code", "orbit_tool_unavailable", "orbit_busy", undefined]) {
+      const text = voiceComposerText(code, { searchOn: false });
+      expect(text).not.toMatch(/\([a-z_]+\)/);
+      expect(text).not.toContain("Search the web");
+      expect(text).not.toContain("Tap the circle");
+      expect(text).not.toContain("Close voice");
+    }
   });
 });

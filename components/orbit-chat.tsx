@@ -330,6 +330,22 @@ export function voiceErrorText(code: unknown, i: { searchOn: boolean }) {
   if (code === "not_signed_in" || (typeof code === "string" && ERRORS[code] && !["orbit_call_failed", "orbit_incomplete_response"].includes(code))) return toolErrorText(code);
   return VOICE_ERROR_TEXT.failed;
 }
+/** Fix round 2: the composer's line for a voice refusal, seen once the voice screen closes. */
+export const VOICE_COMPOSER_TEXT = {
+  allowance: "You've used your AI allowance for now.",
+  timeout: "That voice answer took too long and stopped. Try again.",
+  failed: "Orbit couldn't answer that voice question. Try again.",
+} as const;
+/**
+ * Pure (fix round 2): what the composer shows for a voice turn's refusal or failure. The same words as the voice screen
+ * (voiceErrorText: Search the web only when it was on, never a raw code), without the voice screen's own directions
+ * ("Tap the circle", "Close voice"); the composer's Open Usage link follows the allowance line.
+ */
+export function voiceComposerText(code: unknown, i: { searchOn: boolean }) {
+  const text = voiceErrorText(code, i);
+  return text === VOICE_ERROR_TEXT.allowance ? VOICE_COMPOSER_TEXT.allowance : text === VOICE_ERROR_TEXT.timeout ? VOICE_COMPOSER_TEXT.timeout
+    : text === VOICE_ERROR_TEXT.failed ? VOICE_COMPOSER_TEXT.failed : text;
+}
 type VoiceAI = { label: string; company: string };
 /**
  * Pure: a dictated transcript added to what is typed (a space between), never sent. A transcript that would pass the
@@ -704,6 +720,10 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
     window.addEventListener("dragover",blockFileDrop);window.addEventListener("drop",blockFileDrop);
     return()=>{window.removeEventListener("dragover",blockFileDrop);window.removeEventListener("drop",blockFileDrop);};
   },[visible]);
+  // #146 PR 9b fix round 2: leaving Orbit (it stays mounted, hidden) ends a voice conversation: the voice screen closes,
+  // which stops its microphone and speech. Dictation is cancelled by VoiceButton's active={visible}.
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(()=>{if(!visible)setVoiceOpen(false);},[visible]);
   useEffect(()=>{fetch("/api/profile").then(r=>r.ok?r.json():null).then((j:{profile?:{display_name?:string;memory_enabled?:boolean}}|null)=>{if(j){setFirstName((j.profile?.display_name??"").trim().split(/\s+/)[0]??"");setMemoryOn(j.profile?.memory_enabled===true);}}).catch(()=>{});},[]);
   const fileKey=files.filter(f=>f.status==="ready"||f.status==="needs_ocr").map(f=>f.id).join(",");
   const chatHasFiles=Boolean(active)&&messages.some(m=>m.attachments?.length);
@@ -805,8 +825,10 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
     const voice=Boolean(opts?.voice&&asked!==undefined);
     // What this send showed the student, for the voice screen (voice turns only read it).
     // Fix round 1: a refusal with a code gives the voice screen its own wording (voiceErrorText); the composer keeps its text.
-    let shown:string|null=null,finalStatus:string|null=null,voiceText:string|null=null;
-    const showError=(text:string)=>{if(text)shown=voiceText??text;setError(text);};
+    let shown:string|null=null,finalStatus:string|null=null,voiceText:string|null=null,composerText:string|null=null;
+    // Fix round 2: for a voice refusal the composer shows the voice wording too (voiceComposerText), never the typed-chat
+    // text or a raw code, so it still reads right after the voice screen closes.
+    const showError=(text:string)=>{if(text)shown=voiceText??text;setError(text&&composerText?composerText:text);};
     if(voice&&(busy||loading||sendLock.current))return {error:VOICE_TEXT.wait};
     // A Related question or Continue is sent on its own: the typed draft and attached files stay as they are.
     const content=(asked??input).trim();if((!content&&(asked!==undefined||!files.length))||busy||loading||sendLock.current)return;
@@ -827,7 +849,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
     const related=asked!==undefined; // a Related question (or Continue) is not the typed text a one-message search belongs to
     // #146 PR 7b: never with Only my course material (they are kept apart on the screen; the server refuses both).
     const web=!courseOnly&&searchForSend({searchOn,searchOnce:searchOnce!==null,quizStart:firstQuizTurn,continueReply,related});let toolPath=false;
-    const voiceRefusal=(code:unknown)=>{if(voice)voiceText=voiceErrorText(code,{searchOn:web});};
+    const voiceRefusal=(code:unknown)=>{if(voice){voiceText=voiceErrorText(code,{searchOn:web});composerText=voiceComposerText(code,{searchOn:web});}};
     const offered=courseOnlyOffered({course:Boolean(course),on:courseOnly,quiz:quizChat||firstQuizTurn});setToolNote("");
     setPhase(startingPhase({web,live:usage?.live}));
     // Once the server accepts the turn, an accepted suggestion has been used: the next message is plain again.
@@ -1036,7 +1058,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
             course={course} onClearCourse={active?undefined:()=>{setCourse(null);setCourseOnly(false);setFolderFilter(null);setDraftFolder(null);}}/>
           <span className="flex-1"/>
           {/* #146 PR 9b: dictation and Talk with Orbit sit beside Send, not inside Tools. Both 44px. */}
-          <VoiceButton size="large" label={VOICE_TEXT.dictate} describedBy="orbit-dictation-note" disabled={busy||loading} hint={course?.name}
+          <VoiceButton size="large" label={VOICE_TEXT.dictate} describedBy="orbit-dictation-note" disabled={busy||loading} hint={course?.name} active={visible}
             onError={dictationFailed} onText={heard=>dictated.current(heard)} onState={dictationState}/>
           {talk.show&&<button ref={talkButton} type="button" onClick={openVoice} disabled={talk.disabled} aria-label={VOICE_TEXT.talk} title={talk.reason??VOICE_TEXT.talk}
             aria-describedby={talk.reason?"orbit-voice-reason":undefined}

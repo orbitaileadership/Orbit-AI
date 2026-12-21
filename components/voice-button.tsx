@@ -24,7 +24,16 @@ export function voiceButtonSizes(size: "default" | "large" = "default") {
     : { main: "h-9 w-9", cancel: "h-8 w-8", pulse: "animate-pulse", spin: "animate-spin" };
 }
 
-export function VoiceButton({ onText, onError, hint, disabled, className = "", size = "default", label = "Ask by voice", describedBy, onState }: {
+/**
+ * #146 PR 9b fix round 2: a button whose screen is hidden (Orbit and the four chats stay mounted while the other is
+ * shown) cancels its dictation: the recording stops, the microphone is released, and nothing is transcribed. A start
+ * still waiting for the browser's microphone prompt is aborted too. A transcript already being made still arrives.
+ */
+export function cancelIfInactive(active: boolean, control: { stop(cancel?: boolean): void } | null) {
+  if (!active) control?.stop(true);
+}
+
+export function VoiceButton({ onText, onError, hint, disabled, className = "", size = "default", label = "Ask by voice", describedBy, onState, active = true }: {
   onText: (text: string) => void;
   onError: (message: string) => void;
   hint?: string; // course name etc., helps with technical words
@@ -35,6 +44,7 @@ export function VoiceButton({ onText, onError, hint, disabled, className = "", s
   label?: string; // the button's name, e.g. "Dictate a message"
   describedBy?: string; // id of the line that says where the audio goes
   onState?: (state: "idle" | "recording" | "working") => void;
+  active?: boolean; // false while the button's screen is hidden: any dictation is cancelled (fix round 2)
 }) {
   const [state, setState] = useState<State>({ kind: "idle" });
   const [now, setNow] = useState(0);
@@ -47,6 +57,8 @@ export function VoiceButton({ onText, onError, hint, disabled, className = "", s
     setSupported(typeof window !== "undefined" && !!navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== "undefined");
     return () => control.current?.dispose();
   }, []);
+
+  useEffect(() => cancelIfInactive(active, control.current), [active]);
 
   const onStateRef = useRef(onState);
   useEffect(() => {
