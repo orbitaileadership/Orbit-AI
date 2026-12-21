@@ -84,6 +84,16 @@ Run locally on December 21, 2026 after the Related-question change (`origin/main
 
 Round 1 at `262543c`: CHANGES_REQUESTED (6 blocking problems, 2 suggestions), all addressed in round 1. Round 2 at `03ac2de`: CHANGES_REQUESTED (4 required, 1 suggestion: the rule, the `origin/main` merge with #161's check, the saved finish reason, the Continue bubble, and splitting the Continue checks), all addressed in round 2. Round 3 at `5805579`: CHANGES_REQUESTED (1 required: the conservative study-context rule; 1 suggestion: count a link as explicit web, which the feature session adopted), addressed in round 3. Round 4 at `101481b`: CHANGES_REQUESTED (4 required: one-message acceptance, explicit imperatives with a study word, the dead Orbit round code and "Searching the web…", the `run` check at the top of `POST`; 1 suggestion: a stale test comment), all addressed in fix round 7. Round 5 at `7c41e1f` (fix rounds 7–9, after tester round 10 found no bugs): PASS, HUMAN REVIEW REQUIRED. The Related-question change (item 14, the reviewer's round 5 suggestion) came after that verdict and is covered by the second-model review. Review file: `docs/reviews/feature-146-orbit-only-6.md`.
 
+## Second-model review
+
+PASS at `07ae2bc` (base `origin/main` = `cd25850`), no blocking defect. It read the engine, the Orbit route, the budget, summary and retrieval code, the ledger migrations and the client send path on its own, and found every billable call goes through reserve → call → reconcile, the $0.15 and 8-call limits hold, only Search the web or Continue reaches Tavily, and the four chats show no regression. HUMAN REVIEW REQUIRED still stands. It left eight non-blocking suggestions; the three main ones for Noah:
+
+1. **Empty ledger read counts as no spend.** `lib/orbit/tool-budget.ts` (about lines 44-47) accepts an empty ledger result as "no spend", and the unit tests mock the database. The $0.15 and 8-call limits rely on the `metadata->>parentRequestId` filter matching real ledger rows; if it ever matched nothing, the limits would stop working without an error. Please verify once against a staging ledger before merge.
+2. **Stop during the summary still buys the answer.** There is no "student pressed Stop" check between the search and the answer reservation (`lib/chat/turn.ts`). The answer still settles correctly, and main behaves the same.
+3. **Earlier partial replies go to the AI unlabelled on the search path.** The plain Orbit path marks them as incomplete; the search path sends them as plain text, so for a later question the AI may treat a cut-off reply as finished. Fine for Continue.
+
+The other five (the privacy-line AI lookup ignoring the thinking level, a stray "Continue" row after a refused turn, the search headroom estimate, files attached before the answer finishes, and the summary-not-updated note) are in the review file, section "Second-model review": `docs/reviews/feature-146-orbit-only-6.md`.
+
 ## HUMAN REVIEW REQUIRED
 
 - **Paid calls and cost accounting.** New paid search calls in Orbit, answer rounds across requests, and the $0.15 turn check read from the ledger (`lib/orbit/tool-budget.ts`, `lib/chat/turn.ts`), and the `parentRequestId` reservation metadata on the summary and older-message lookup reservations (`lib/chat/summary.ts`, `lib/chat/retrieval.ts`). Please check that every call goes through reserve → call → reconcile and that a turn can't pass $0.15 or 8 calls.
@@ -91,7 +101,8 @@ Round 1 at `262543c`: CHANGES_REQUESTED (6 blocking problems, 2 suggestions), al
 - **Decision round 6 routing:** please confirm that only `web: true` or a Continue reaches the paid tool path (`app/api/orbit/route.ts`), that a rule match without it is plain with no Tavily call, that any `run` body is refused at the top of `POST` and in `chatTurn`, and that the Orbit policy offers the AI no tools (`lib/chat/turn.ts`). On the screen, an accepted suggestion sends `web: true` for one message only (`components/orbit-chat.tsx`).
 - **Round 1 money changes:** the search round's input cap (round-2 `SEARCH_RESULT_TOKENS` cap) and the tools-offered headroom were Orbit-only and were removed in fix round 7 with the rest of the dead Orbit round code (item 11); the four chats' lines are unchanged. "Continue" (`continueReply` in `app/api/orbit/route.ts`) starts a new paid tool turn on the saved AI. Please check Continue and the removal (`lib/chat/turn.ts`, `lib/orbit/tool-budget.ts`).
 - **Folder ownership after the merge:** #161's 404 for another student's folder now runs in `lib/chat/turn.ts` (the four chats' new-chat path) instead of `app/api/chat/route.ts`, because the engine moved. Its tests pass unedited; please confirm the placement.
-- **Second-model review** required before merge (cost accounting and context transfer). Each engine commit is meant to be read on its own.
+- **Second-model review:** done, PASS at `07ae2bc` (see above). It does not replace this human review. Each engine commit is meant to be read on its own.
+- **Staging ledger check (before merge):** `lib/orbit/tool-budget.ts` (about lines 44-47) accepts an empty ledger result as "no spend", so the $0.15 and 8-call limits rely on the `metadata->>parentRequestId` filter matching real ledger rows. Please verify once against a staging ledger that a turn's search and answer rows come back.
 - **Privacy:** search words go to Tavily. The public privacy page doesn't name Tavily (it didn't for the four chats either). Jake should decide on that wording.
 - The summary check before a tool turn is an estimate of the most a summary can reserve, not the summary's own reservation. Its real cost still counts afterwards.
 
@@ -101,7 +112,7 @@ Round 1 at `262543c`: CHANGES_REQUESTED (6 blocking problems, 2 suggestions), al
 - Staging and production, real phones, a screen reader.
 - "Searching the web…" shows only in a live session, so a demo browser check still sees "Preparing this turn…". "Prepare retry" and a course launch after accepting are covered by unit tests only (not reachable in demo).
 - The Related-question change (item 14) is covered by unit tests only, not re-checked in a browser.
-- Next step: the second-model review, then the PR opens with `needs-human` and Noah or Jake approves in Slack.
+- Next step: Noah reviews the HUMAN REVIEW REQUIRED files and the staging ledger check, then approves in Slack.
 
 ## Rollback
 
