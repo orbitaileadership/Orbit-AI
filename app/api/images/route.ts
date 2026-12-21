@@ -6,6 +6,7 @@ import { isProviderDisabled, overRateLimit, reserve, settle } from "@/lib/billin
 import { ADAPTERS, apiKeyFor, liveFor } from "@/lib/providers";
 import { ProviderError, type GeneratedImage } from "@/lib/providers/types";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { orbitImage } from "@/lib/orbit/image";
 
 // POST /api/images { provider, prompt, conversationId?, projectId? }
 // Same safety steps as chat: auth → ownership → gates → reserve (flat price per image) → generate → store → settle.
@@ -16,7 +17,10 @@ export async function POST(request: Request): Promise<Response> {
   if ("error" in auth) return auth.error;
   const { user, supabase } = auth;
 
-  const body = (await request.json().catch(() => null)) as { provider?: unknown; prompt?: unknown; conversationId?: unknown; projectId?: unknown } | null;
+  const body = (await request.json().catch(() => null)) as { orbit?: unknown; provider?: unknown; prompt?: unknown; conversationId?: unknown; projectId?: unknown } | null;
+  // #146 PR 9a: Orbit's Create image (orbit: true) has its own checks and always uses OpenAI (lib/orbit/image.ts).
+  // Requests without it are the four chats' and go on exactly as before.
+  if (body && typeof body === "object" && body.orbit === true) return orbitImage(auth, body);
   if (!body || !isProvider(body.provider)) return json({ error: "bad_request" }, 400);
   const provider = body.provider;
   const prompt = typeof body.prompt === "string" ? body.prompt.trim().slice(0, 4000) : "";

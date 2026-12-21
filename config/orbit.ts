@@ -76,3 +76,11 @@ export const ORBIT_TOOLS = Object.freeze({
   version: "orbit-tools-v1" as const,
   searchModels: Object.freeze(["xai-default", "anthropic-default", "openai-default"] as const),
 });
+
+/** #146 PR 9a: Create image in Orbit. Only OpenAI makes Orbit's images (docs/ORBIT_TOOLS_PLAN.md section 5; the issue's
+ * "only OpenAI makes images"): the server always uses IMAGE_MODELS[provider] from config/models.ts, whatever the browser
+ * sends, and never tries another provider. Its flat price stays in config/models.ts. An image is its own request, so it
+ * isn't counted in a tool turn's $0.15 / 8 calls; the flat price, the allowance and the rate limit bound it. */
+export const ORBIT_IMAGES = Object.freeze({
+  provider: "openai" as const,
+});

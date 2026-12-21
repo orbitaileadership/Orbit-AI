@@ -27,6 +27,8 @@ import { ORBIT_TOOLS } from "@/config/orbit";
 import { adaptiveDispatchGate } from "@/lib/billing/budget";
 import { runChatTurn, type ChatTurnInput } from "@/lib/chat/turn";
 import { chooseToolModel, COMPANY, CONTINUE_INSTRUCTION, CONTINUE_MESSAGE } from "@/lib/orbit/tool-route";
+import { signedImageUrls } from "@/lib/orbit/image-urls";
+import { withImageMarker } from "@/lib/orbit/image-marker";
 
 export const maxDuration = 300;
 type Row = { id: string; seq: number; role: "user" | "assistant"; content: string; model_id: string | null };
@@ -44,7 +46,7 @@ export async function GET(request: Request) {
   const {data:conv,error} = await auth.supabase.from("conversations").select("id,project_id,mode,study_config").eq("id",id).eq("user_id",auth.user.id).eq("orbit_mode",true).maybeSingle();
   if (error) return dbError(error,"load_failed");
   if (!conv) return json({error:"not_found"},404);
-  const {data:rows,error:loadError} = await auth.supabase.from("messages").select("id,role,content,status,model_id,orbit_details,seq,attachment_ids,sources")
+  const {data:rows,error:loadError} = await auth.supabase.from("messages").select("id,role,kind,image_path,content,status,model_id,orbit_details,seq,attachment_ids,sources")
     .eq("conversation_id",id).order("seq",{ascending:false}).limit(ORBIT.contextRows);
   if (loadError) return dbError(loadError,"load_failed");
   const fileIds=[...new Set((rows??[]).flatMap(row=>(row.attachment_ids??[]) as string[]))];
@@ -54,7 +56,8 @@ export async function GET(request: Request) {
   if(attachedError)return dbError(attachedError,"load_failed");
   const byId=new Map((attached??[]).map(file=>[file.id,file]));
   const course=conv.project_id?(await auth.supabase.from("projects").select("id,name").eq("id",conv.project_id).maybeSingle()).data:null;
-  return json({course,messages:(rows??[]).reverse().map(row=>({...row,orbit_details:readOrbitDetails(row.orbit_details),attachments:((row.attachment_ids??[]) as string[]).map(fileId=>byId.get(fileId)).filter(Boolean)})),olderMessages:(rows?.length??0)>=ORBIT.contextRows,
+  const imageUrls=await signedImageUrls(auth.supabase,auth.user.id,rows??[]); // #146 PR 9a
+  return json({course,messages:(rows??[]).reverse().map(({image_path,...row})=>({...row,...(image_path?{imageUrl:imageUrls.get(image_path)??null}:{}),orbit_details:readOrbitDetails(row.orbit_details),attachments:((row.attachment_ids??[]) as string[]).map(fileId=>byId.get(fileId)).filter(Boolean)})),olderMessages:(rows?.length??0)>=ORBIT.contextRows,
     quizStartReady:conv.mode==="quiz"&&(conv.study_config as {start_state?:string}|null)?.start_state==="ready"});
 }
 
@@ -133,8 +136,8 @@ export async function POST(request: Request) {
     catch { await release(); return json({error:"section_unavailable"},409); }
     const course=scopeId?await courseContext(supabase,user.id,scopeId,content):null;
     const courseBlock=[course?.block??"",attached.block].filter(Boolean).join("\n\n");
-    const {data:previous,error:historyError}=await supabase.from("messages").select("id,seq,role,content,model_id,status")
-      .eq("conversation_id",conversation.id).in("status",["complete","partial"]).eq("kind","text").order("seq",{ascending:false}).limit(ORBIT.contextRows);
+    const {data:previous,error:historyError}=await supabase.from("messages").select("id,seq,role,kind,content,model_id,status")
+      .eq("conversation_id",conversation.id).in("status",["complete","partial"]).in("kind",["text","image"]).order("seq",{ascending:false}).limit(ORBIT.contextRows);
     if(historyError) {await release();return dbError(historyError,"load_failed");}
     let studyInstructions=initialStudyInstructions;
     if(!studyInstructions&&conversation.mode==="quiz"&&!(previous??[]).some(row=>row.role==="assistant"&&row.status==="complete")){
@@ -149,7 +152,8 @@ export async function POST(request: Request) {
     }
     const saved=await supabase.from("messages").insert({conversation_id:conversation.id,user_id:user.id,role:"user",content,...(attached.fileIds.length?{attachment_ids:attached.fileIds}:{})}).select("id,seq").single();
     if(saved.error||!saved.data) {await release();return dbError(saved.error,"save_failed");}
-    const rows:Row[]=[...(previous??[]).reverse().map(row=>row.role==="assistant"&&row.status==="partial"?{
+    // #146 PR 9a: a created image reaches the AIs only as a neutral marker (lib/orbit/image-marker.ts), never as its prompt.
+    const rows:Row[]=[...(previous??[]).reverse().map(withImageMarker).map(row=>row.role==="assistant"&&row.status==="partial"?{
       ...row,content:`[Incomplete earlier assistant response; do not treat this as a finished answer]\n${row.content??""}`
     }:row) as Row[],{id:saved.data.id,seq:saved.data.seq,role:"user",content,model_id:null}];
     const personal=await loadPersonal(supabase);
