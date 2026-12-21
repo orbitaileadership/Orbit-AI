@@ -38,27 +38,51 @@ The four separate AIs (ChatGPT, Claude, Gemini, Grok) are still one tap away: ic
 
 ## How it was tested
 
-_To be finalized after the tester's retest and reviewer round 4._
+Final checks, run locally on December 21, 2026 after merging `origin/main` `7b8b689` (#156) into the reviewed code, with live models off (demo replies, synthetic accounts):
 
-- Round 3 fixes, locally on December 21, 2026 after merging main (#155), live models off: `npm run lint`, `npm run typecheck`, `npm run build` passed; `npm test` 169 files, 1,688 passed, 8 expected failures from #145.
-- Round 1 fixes, locally on December 21, 2026 with live models off: `npm run lint`, `npm run typecheck`, `npm run build` passed; `npm test` 162 files, 1,606 passed, 9 expected failures from #145.
-- Tester round 1 ([report](feature-146-orbit-only-3-tester.md)): phone 375×812 and 375×600, desktop 1280×800; 4 bugs plus 1 pre-existing, all fixed in round 1. Rounds 2 and 3 found the short-phone message box, a long word widening the page, the Tools menu scrolling inside on 375×600/667 with a long course name, and the drawer staying open after Courses; all fixed. Retest of round 3 fixes: _pending_.
+- `npm run lint`: passed
+- `npm run typecheck`: passed
+- `npm test`: 172 files, 1,718 tests passed, 5 expected failures from #145's bug audit (none added by this PR)
+- `npm run build`: passed (prints the existing `Google Sans` font warning)
+- The merge with #156 had one conflict in `components/file-chip.tsx`; both changes were kept (this PR's `relative`, #156's wider error chip).
+
+Student-tester ([report](feature-146-orbit-only-3-tester.md)), phone 375×812, 375×667 and 375×600, desktop 1280×800, light and dark, signed out, a second synthetic account, offline:
+
+- Round 1: 4 bugs (page jumping and header lost after an error on a phone; Tools menu under the header on 375×600; flag-off message pointing to the wrong menu; double tap closing Tools) plus 1 pre-existing (files cleared when choosing a course). All fixed.
+- Round 2: message box, Tools and Send below the screen on 375×600 with a course; a long word widening the page. Fixed (graphic hidden on short phones; long words wrap).
+- Round 3: Tools menu still scrolling inside on short phones with a long course name; phone drawer staying open after Courses (pre-existing). Fixed (Tools no longer repeats the course name; drawer closes).
+- Round 4: both round 3 fixes pass in every size and theme. One pre-existing bug, R4-1 (keyboard Tab goes into the closed drawer on phones), left for #145.
+- Signed out: `/chat` goes to `/login` and Orbit requests return 401. Second account: 404 on the first account's chat, archive, delete and course.
 
 ## Reviewer verdict
 
-_To be finalized._ Rounds 1–3: CHANGES_REQUESTED (6, 2 and 2 items, all fixed); round 4 pending. Review file: `docs/reviews/feature-146-orbit-only-3.md`.
+PASS in round 4 (reviewed `d4eb8ee`), after CHANGES_REQUESTED in rounds 1–3 (6, 2 and 2 items, all fixed). Review file: `docs/reviews/feature-146-orbit-only-3.md`.
+
+## Decisions (feature session; Noah or Jake can overrule)
+
+- Orbit opens first even when the browser last saved one of the four separate AIs. That AI's chat is one tap away; course launches that name a separate AI still open it.
+- Orbit has its own Tools button (`components/orbit-tools.tsx`) instead of changing the four chats' Tools menu, so those stay untouched until PR 10 removes them.
+- On short phones (under 704px tall) the empty screen hides the Orbit graphic so the message box, Tools, Send and the disclosure line stay on screen.
+- Choosing a course in Orbit keeps the attached files (Orbit uploads aren't tied to a course). New chat and opening a saved chat still clear them.
+- Errors show just above the message box on the empty screen and in a chat.
+
+## Left for later
+
+- R4-1: keyboard Tab goes into the closed Orbit drawer on phones (`components/orbit-chat.tsx`, already on main). For #145.
+- The four chats' OneDrive hint says "Western or personal files" (`app/chat/chat-app.tsx`). For PR 8 or PR 10.
 
 ## Human review
 
-None expected: no auth, billing, migration, config or paid-call change. Reviewer round 3 agreed (not required).
+Not required: no auth, sign-up, billing, migration, config or paid-call change. The reviewer agreed. Safe change; auto-merge on.
 
 ## Not verified yet
 
-- Staging, real phones and live model replies. Next step: check Orbit's start screen and Tools on staging after merge.
+- Real iOS and Android phones (checks used browser sizes), a real screen reader and the on-screen keyboard, live model replies, staging and production.
+- Next step: after merge, check Orbit's start screen, Tools and the course line on the Vercel deploy at phone and desktop size with a synthetic account.
 
 ## Rollback
 
-Revert this PR. No data or database changes.
+Revert this PR. No data, settings or database changes.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 

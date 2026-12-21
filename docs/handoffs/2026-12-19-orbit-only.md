@@ -1,9 +1,9 @@
 # Task handoff — Orbit-only app (#146)
 
 - Date / owner: updated December 21, 2026 / Noah (feature session builds it)
-- Status: PR 1 (plan) merged as #149, PR 2 (new look) merged as #150, PR 5 (home page) merged as #154, PR 4a (courses, quizzes, calendar) merged as #155. PR 3 (Orbit by default, simpler chat screen) on `feature/146-orbit-only-3`: reviewer rounds 1–3 asked for 6, 2 and 2 fixes, all made; round 3's two fixes (Tools no longer repeats the course name; the drawer closes on Courses) are made and merged with main (#155, PR 4a); waiting for the tester's retest and reviewer round 4. PRs 4b and 6–11: see #146
+- Status: PR 1 (plan) merged as #149, PR 2 (new look) merged as #150, PR 5 (home page) merged as #154, PR 4a (courses, quizzes, calendar) merged as #155. PR 3 (Orbit by default, simpler chat screen) on `feature/146-orbit-only-3`: reviewer rounds 1–3 asked for 6, 2 and 2 fixes, all made and retested; reviewer PASS in round 4 (`231e675`); merged with `origin/main` `7b8b689` (#156, #145 PR 2); PR opened into main with auto-merge on (safe change, no `needs-human`). PRs 4b and 6–11: see #146
 - Task and acceptance criteria: issue #146. Checklists: [PR 1](../reviews/feature-146-orbit-only-1.md), [PR 2](../reviews/feature-146-orbit-only-2.md), [PR 3](../reviews/feature-146-orbit-only-3.md), [PR 4a](../reviews/feature-146-orbit-only-4a.md)
-- Repository / branch / exact commit or PR: PR 3 is `feature/146-orbit-only-3`, not pushed yet. PR 4a was `feature/146-orbit-only-4a` (reviewed at `a8f3cbe`). PR 2 was `feature/146-orbit-only-2` (reviewed at `d85c629`). Find any with `gh pr list --head <branch> --state all`
+- Repository / branch / exact commit or PR: PR 3 is `feature/146-orbit-only-3` (reviewed at `d4eb8ee`, PASS recorded at `231e675`, then merged with `origin/main` `7b8b689`), pushed and opened as a PR into main. PR 4a was `feature/146-orbit-only-4a` (reviewed at `a8f3cbe`). PR 2 was `feature/146-orbit-only-2` (reviewed at `d85c629`). Find any with `gh pr list --head <branch> --state all`
 - Working tree: clean after this commit
 - What changed and why (brief):
   - PR 1: [docs/ORBIT_TOOLS_PLAN.md](../ORBIT_TOOLS_PLAN.md), the plan for moving every tool into Orbit before the four AIs are removed
@@ -14,14 +14,15 @@
 - Relevant source files / documents / service records: `app/globals.css`, `app/design-tokens.test.ts`, `components/orbit-hero.tsx`, and the files cited in the plan
 - Checks actually run and results; distinguish synthetic/local from live: see "Checks" below. No live model calls
 - Database state: no migration. None needed for PRs 2–10
-- Release state: PR 3 not deployed and not pushed; merging to main deploys it. PR 4a merged into main as #155 (deployed by Vercel from main; not checked on the deploy yet)
+- Release state: PR 3 not deployed; it deploys when auto-merge squash-merges it into main after required checks pass. PR 4a merged into main as #155 (deployed by Vercel from main; not checked on the deploy yet)
 - Known risks or unverified behavior:
-  - PR 3: checked only locally with demo replies (`LIVE_MODELS` off) and synthetic accounts; not on staging or real phones
+  - PR 3: checked only locally with demo replies (`LIVE_MODELS` off) and synthetic accounts in headless Chromium; not on real phones, with a real screen reader or the on-screen keyboard, or on staging/production. The merge with #156 (file messages) touched `components/file-chip.tsx`; the conflict was resolved by keeping both PR 3's `relative` and #156's wider error chip, and the four checks pass on the merged code, but the tester did not re-run the browser checks after that merge
   - PR 2: not tried on real phones, with live-model flashcards or with connected accounts. The dangerous folder action button was checked with a test button, not the real card
   - Plan: costs are estimates. Answer quality with tools, real costs, the Google key and the Wolfram price are untested
 - Rollback/recovery: revert the PR (for PR 4a, revert its squash commit on main). No data or settings are affected
 - Next action and owner:
-  - Feature session: tester retests PR 3's round 3 fixes (whole Tools menu with no inner scroll at 375×600 and 375×667 with the long and accented courses, light and dark, empty screen and in a chat; ☰ → Courses → item → Start chat closes the drawer at 375×812 and 375×600), then reviewer round 4, then open the PR
+  - Feature session: confirm PR 3 merges once required checks pass, tick PR 3 in #146, then check Orbit's start screen, Tools and the course line on the Vercel deploy at 375×812 and 1280×800 (signed in with a synthetic account)
+  - #145 (student audit): R4-1, keyboard Tab goes into the closed Orbit drawer on phones (see "Left for later")
   - #145 (student audit): signed in, `/chat` is a 404, because the app lives at `/` and `/chat` only redirects when signed out. Pre-existing, not PR 3; found by PR 3's tester
   - Feature session: PR 4a merged as #155; tick it in #146 if not done, check Courses and Calendar on the Vercel deploy at phone and desktop size, then continue with PR 4b
   - Owner of the next course PR: the offline-first-load empty state and the rest of COURSE-3 (uploads, quizzes) in "Left for later"
@@ -89,7 +90,9 @@ PR 4a (feature session; Noah or Jake can overrule):
 
 | Item | Where |
 |---|---|
-| Layout clean-up, "Failed to fetch" message, send error off screen on short phones, message box off screen on short phones, long word widening the page, Tools menu scrolling inside on short phones, drawer staying open after Courses | PR 3 (fixed in rounds 1–3; waiting for retest and review round 4) |
+| Layout clean-up, "Failed to fetch" message, send error off screen on short phones, message box off screen on short phones, long word widening the page, Tools menu scrolling inside on short phones, drawer staying open after Courses | Fixed in PR 3 (rounds 1–3; retested in tester round 4; reviewer PASS round 4) |
+| R4-1: on a phone, keyboard Tab goes into the closed Orbit drawer (14 hidden controls before ☰). The drawer is only moved off screen with `-translate-x-full` and has no `inert` (`components/orbit-chat.tsx:391`, same line on main). Fix: `inert` only while closed below `md`, never on the desktop sidebar, with a layout test | #145 |
+| OneDrive hint says "Western or personal files" in the four-chat Tools menu (`app/chat/chat-app.tsx:697`); should not assume one school | PR 8 (connected apps in Orbit) or PR 10 |
 | File chip says "Indexing…" while a file is read (shared by all chats) | PR 10 |
 | Signed-in `/chat` is a 404 (app lives at `/`) | #145 |
 | "Failed to fetch" on uploads and quizzes (#145 COURSE-3, rest of it) | Later course PR |
@@ -104,12 +107,21 @@ PR 4a (feature session; Noah or Jake can overrule):
 
 ## Checks
 
+PR 3 final, after merging `origin/main` `7b8b689` (#156) into the reviewed code, run locally on December 21, 2026, live models off (`safe-env.sh`):
+
+- `npm run lint`, `npm run typecheck`, `npm run build`: passed (build prints the existing `Google Sans` font override warning)
+- `npm test`: 172 files, 1,718 tests passed, 5 expected failures from #145's bug audit (8 → 5 comes from `main`)
+- Merge conflict in `components/file-chip.tsx` resolved by keeping both changes (PR 3's `relative`; #156's `max-w-full sm:max-w-96` for error chips)
+- Tester round 4 ([report](../reviews/feature-146-orbit-only-3-tester.md)): both round 3 fixes pass at 375×600, 375×667, 375×812 and 1280×800, light and dark; 1 pre-existing bug (R4-1) left for #145. Not checked: flag off this round (passed in round 3), on-screen keyboard, real screen reader, real touch timing, live models
+- Reviewer ([review](../reviews/feature-146-orbit-only-3.md)): CHANGES_REQUESTED in rounds 1–3, PASS in round 4 at `d4eb8ee`. No human review required
+- Not verified: real iOS and Android phones, a screen reader, staging and production after deploy, live model replies
+
 PR 3, round 3 fixes, run locally on December 21, 2026 after merging main (#155, PR 4a), live models off (`safe-env.sh`):
 
 - `npm run lint`, `npm run typecheck`, `npm run build`: passed
 - `npm test`: 169 files, 1,688 tests passed, 8 expected failures from #145's bug audit
-- Tester: retest of round 3 fixes pending
-- Reviewer: changes requested in round 3 (2 items, both fixed); round 4 pending
+- Tester: round 3 fixes retested in round 4 (passed)
+- Reviewer: changes requested in round 3 (2 items, both fixed); PASS in round 4
 
 PR 3, round 2 fixes, run locally on December 21, 2026 after merging main (#154), live models off:
 
