@@ -388,18 +388,30 @@ function MenuItem({ title, hint, onClick }: { title: string; hint: string; onCli
   return (
     <button type="button" role="menuitem" onClick={onClick} className="block min-h-11 w-full rounded-xl px-3 py-2 text-left hover:bg-surface-300 focus:bg-surface-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand">
       <span className="block text-sm font-medium">{title}</span>
-      <span className="block text-xs text-ink-subtle">{hint}</span>
+      <span className="block text-xs text-ink-muted">{hint}</span>
     </button>
   );
 }
 
+/** Remembers what had focus when a sheet opens; the returned function puts focus back there if it is still on the
+ *  page (a sheet opened from another sheet returns to that sheet's opener instead). Exported for tests. */
+export function rememberFocus(doc: Pick<Document, "activeElement" | "body">) {
+  const opener = doc.activeElement as HTMLElement | null;
+  return () => { if (opener && opener !== doc.body && opener.isConnected) opener.focus(); };
+}
+
 /** busy = a change is saving: a stray click on the backdrop (the sheet may have just got shorter) or Escape doesn't
- *  close it, so the result can be shown. ✕ still closes it. */
+ *  close it, so the result can be shown. ✕ still closes it. Closing by ✕, Escape or a tap outside returns focus to
+ *  the control that opened the sheet. */
 function Sheet({ onClose, children, label, busy = false }: { onClose: () => void; children: ReactNode; label: string; busy?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const restoreFocus = useRef<(() => void) | null>(null);
   useEffect(() => {
+    // Kept in a ref so React's development double-run doesn't record an element inside the open sheet.
+    const restore = (restoreFocus.current ??= rememberFocus(document));
     const d = ref.current;
     if (d && !d.open) d.showModal();
+    return restore;
   }, []);
   return (
     <dialog ref={ref} aria-label={label} aria-busy={busy || undefined} onClose={onClose} onCancel={(e) => { if (busy) e.preventDefault(); }}

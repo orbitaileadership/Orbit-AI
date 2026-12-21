@@ -12,7 +12,8 @@ import { clearingFirst } from "@/lib/browser-data";
 import { SignOutButton } from "./sign-out-form";
 
 // Settings, laid out like the apps' own: every section in a searchable list on the left, the section on the right.
-// General = appearance on this device; Profile and Memory are used by every AI app; Courses links to course instructions.
+// General = appearance on this device; Profile and Memory are used by every AI app; the "courses" tab lists folders and
+// their instructions (the tab key and props keep their old names).
 export type SettingsTab = "general" | "profile" | "account" | "usage" | "billing" | "privacy" | "memory" | "courses" | "import";
 const LEVELS = ["", "1st year", "2nd year", "3rd year", "4th year", "5th year+", "Graduate (Master's)", "Graduate (PhD)", "Other"];
 const cad = (micros: number) => `CAD $${(micros / 1e6).toFixed(micros % 1e6 ? 2 : 0)}`;
@@ -29,7 +30,7 @@ const SECTIONS: { group: string; items: { key: SettingsTab | "plugins" | "analyt
   ] },
   { group: "Personalization", items: [
     { key: "memory", label: "Memory", keywords: "memories remember forget delete", icon: icon(<><path d="M10 3.5a6.5 6.5 0 1 0 6.5 6.5" /><path d="M10 6.5V10l2.5 1.5" /><path d="M14 3.5h2.5V6" /></>) },
-    { key: "courses", label: "Courses", keywords: "course instructions folders", icon: icon(<><path d="M3 5.5A1.5 1.5 0 0 1 4.5 4h3.5L9.5 5.5h6A1.5 1.5 0 0 1 17 7v7.5a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 14.5z" /></>) },
+    { key: "courses", label: "Folders", keywords: "folder instructions courses course", icon: icon(<><path d="M3 5.5A1.5 1.5 0 0 1 4.5 4h3.5L9.5 5.5h6A1.5 1.5 0 0 1 17 7v7.5a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 14.5z" /></>) },
     { key: "import", label: "Import AI data", keywords: "import context preferences history chatgpt claude export", icon: icon(<><path d="M10 3v9M6.5 8.5 10 12l3.5-3.5" /><path d="M4 13.5V15a1.5 1.5 0 0 0 1.5 1.5h9A1.5 1.5 0 0 0 16 15v-1.5" /></>) },
   ] },
   { group: "Customize", items: [
@@ -64,6 +65,25 @@ function Segmented<T extends string>({ label, value, options, onChange }: { labe
   );
 }
 
+/** Where focus goes when Settings closes: the control that opened it if it's still on the page, otherwise the visible
+ *  account menu button (the account menu's Settings item is gone once its menu closes). Exported for tests. */
+export function settingsFocusTarget(opener: HTMLElement | null, doc: Pick<Document, "body" | "querySelectorAll">): HTMLElement | null {
+  if (opener && opener !== doc.body && opener.isConnected) return opener;
+  for (const el of doc.querySelectorAll<HTMLElement>("[data-account-menu]")) if (el.getClientRects().length) return el;
+  return null;
+}
+
+/** Phone strip: the browser only scrolls a focused item that is fully hidden, so bring a partly hidden one fully into
+ *  view. On desktop the list already shows every item, so "nearest" doesn't move it. Exported for tests. */
+export function revealFocused(target: EventTarget | null, strip: EventTarget | null) {
+  if (target && target !== strip && "scrollIntoView" in (target as object)) (target as HTMLElement).scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+
+/** The disclosure marker for a closed section: points right when closed, down when open (needs `group/<name>` on <details>). */
+const chevron = (open: string) => (
+  <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden className={`shrink-0 transition ${open}`}><path d="M6 3.5l4.5 4.5L6 12.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
+);
+
 const themeIcon = {
   system: icon(<><rect x="2.5" y="3.5" width="15" height="10" rx="1.5" /><path d="M7 16.5h6M10 13.5v3" /></>),
   light: icon(<><circle cx="10" cy="10" r="3.2" /><path d="M10 2v1.8M10 16.2V18M2 10h1.8M16.2 10H18M4.3 4.3l1.3 1.3M14.4 14.4l1.3 1.3M4.3 15.7l1.3-1.3M14.4 5.6l1.3-1.3" /></>),
@@ -86,7 +106,8 @@ export function SettingsDialog({ open, tab: initialTab, onClose, email, appName,
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const strip = useRef<HTMLDivElement>(null);
-  const [tab, setTab] = useState<SettingsTab>("general");
+  const opener = useRef<HTMLElement | null>(null);
+  const [tab, setTab] = useState<SettingsTab>(initialTab ?? "general");
   const [query, setQuery] = useState("");
   const [profile, setProfile] = useState<Profile>(emptyProfile());
   const [saved, setSaved] = useState<Profile>(emptyProfile());
@@ -110,6 +131,7 @@ export function SettingsDialog({ open, tab: initialTab, onClose, email, appName,
       setStatus(null);
       setConfirmClear(false);
       setLook(loadAppearance());
+      opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       d.showModal();
     } else if (!open && d.open) d.close();
   }, [open, initialTab]);
@@ -240,7 +262,7 @@ export function SettingsDialog({ open, tab: initialTab, onClose, email, appName,
   return (
     <dialog
       ref={ref}
-      onClose={onClose}
+      onClose={() => { settingsFocusTarget(opener.current, document)?.focus(); onClose(); }}
       onClick={(e) => e.target === ref.current && onClose()}
       aria-label="Settings"
       className="settings-dialog m-auto h-dvh max-h-dvh w-screen max-w-none bg-surface-100 p-0 text-ink shadow-menu backdrop:bg-black/50 sm:h-[min(92dvh,780px)] sm:w-[min(96vw,1040px)] sm:rounded-3xl sm:border sm:border-line"
@@ -258,7 +280,7 @@ export function SettingsDialog({ open, tab: initialTab, onClose, email, appName,
               <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>
             </button>
           </div>
-          <div ref={strip} className="no-scrollbar flex gap-1 overflow-x-auto px-3 pb-3 sm:block sm:flex-1 sm:overflow-y-auto sm:px-3 sm:pb-4">
+          <div ref={strip} onFocus={(e) => revealFocused(e.target, e.currentTarget)} className="no-scrollbar flex gap-1 overflow-x-auto px-3 pb-3 sm:block sm:flex-1 sm:overflow-y-auto sm:px-3 sm:pb-4">
             {sections.map((g) => (
               <div key={g.group} className="flex gap-1 sm:mb-5 sm:block">
                 <p className="hidden px-3 pb-1.5 text-xs font-medium text-ink-subtle sm:block">{g.group}</p>
@@ -310,7 +332,7 @@ export function SettingsDialog({ open, tab: initialTab, onClose, email, appName,
 
             {tab === "profile" && (
               <form onSubmit={(e) => { e.preventDefault(); save(profile); }}>
-                {heading("Profile", "Every AI app uses this to fit answers to you. Course instructions win if they say something different.")}
+                {heading("Profile", "Every AI app uses this to fit answers to you. Folder and course instructions win if they say something different.")}
                 <div className="grid gap-x-3 sm:grid-cols-2">
                   <div>
                     <label htmlFor="pf-name" className={label}>What should the AI call you?</label>
@@ -377,8 +399,8 @@ export function SettingsDialog({ open, tab: initialTab, onClose, email, appName,
                 {usage === null && <p className="py-5 text-sm text-ink-subtle">Loading…</p>}
                 {usage === "error" && <p role="alert" className="py-5 text-sm text-ink-muted">Couldn&apos;t load your usage. <button type="button" className="min-h-11 px-1 underline" onClick={() => { setUsage(null); setUsageRefresh(v => v + 1); }}>Try again</button></p>}
                 {usage && usage !== "error" && <div className="mt-4"><UsageMeter usage={usage} size="large">
-                  <details className="mt-4 text-xs text-ink-muted">
-                    <summary className="flex min-h-11 cursor-pointer select-none items-center hover:text-ink">How your budget works</summary>
+                  <details className="group/budget mt-4 text-xs text-ink-muted">
+                    <summary className="flex min-h-11 cursor-pointer list-none select-none items-center gap-1.5 hover:text-ink [&::-webkit-details-marker]:hidden">{chevron("group-open/budget:rotate-90")}How your budget works</summary>
                     <ul className="mt-2 list-disc space-y-2 pl-4 leading-relaxed">
                       <li>Each answer uses allowance based on the chat, files, model and answer length. Larger models and longer chats can cost more.</li>
                       <li>An estimate is held before each reply. The final cost is settled from provider usage and unused credit is released.</li>
@@ -409,7 +431,7 @@ export function SettingsDialog({ open, tab: initialTab, onClose, email, appName,
                     </div>
                     <button type="button" disabled className="rounded-full bg-brand px-5 py-2 text-sm font-medium text-on-brand opacity-50" title="Payments aren't turned on yet">Coming soon</button>
                   </div>
-                  <p className="mt-3 text-sm text-ink-muted">Both plans include {cad(ECONOMICS.monthlyAllowanceCadMicros)} converted to USD in usage each month. Free trial: {ECONOMICS.trialDays} days with USD ${ECONOMICS.trialAllowanceUsdMicros / 1e6} total usage.</p>
+                  <p className="mt-3 text-sm text-ink-muted">Every paid plan includes {cad(ECONOMICS.monthlyAllowanceCadMicros)} converted to USD in usage each month. Free trial: {ECONOMICS.trialDays} days with USD ${ECONOMICS.trialAllowanceUsdMicros / 1e6} total usage.</p>
                   <ul className="mt-5 space-y-2.5 text-sm">
                     {[
                       "Monthly AI usage shared across ChatGPT, Claude, Gemini, Grok and Orbit",
@@ -418,9 +440,9 @@ export function SettingsDialog({ open, tab: initialTab, onClose, email, appName,
                       <li key={t} className="flex gap-2.5"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden className="mt-0.5 shrink-0 text-success"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" /></svg>{t}</li>
                     ))}
                   </ul>
-                  <details className="mt-4 text-sm text-ink-muted">
-                    <summary className="flex min-h-11 cursor-pointer select-none items-center hover:text-ink">Yearly and Regular prices</summary>
-                    <p className="mt-1">{cad(ECONOMICS.studentAnnualCadMicros)}/year paid upfront ({cad(ECONOMICS.studentAnnualCadMicros / 12)}/month). Same monthly usage limits.</p>
+                  <details className="group/prices mt-4 text-sm text-ink-muted">
+                    <summary className="flex min-h-11 cursor-pointer list-none select-none items-center gap-1.5 hover:text-ink [&::-webkit-details-marker]:hidden">{chevron("group-open/prices:rotate-90")}Yearly and Regular prices</summary>
+                    <p className="mt-1">Student yearly: {cad(ECONOMICS.studentAnnualCadMicros)}/year paid upfront ({cad(ECONOMICS.studentAnnualCadMicros / 12)}/month), with the same monthly usage.</p>
                     <p className="mt-2">Regular: {cad(ECONOMICS.regularSubscriptionCadMicros)}/month or {cad(ECONOMICS.regularAnnualCadMicros)}/year paid upfront.</p>
                   </details>
                 </div>
@@ -514,9 +536,9 @@ export function SettingsDialog({ open, tab: initialTab, onClose, email, appName,
 
             {tab === "courses" && (
               <div>
-                {heading("Course instructions", `Each course has its own instructions for every chat inside it (in ${appName} only), on top of your profile.`)}
+                {heading("Folder instructions", `Each folder has its own instructions for every chat inside it (in ${appName} only), on top of your profile.`)}
                 <ul className="mt-4 divide-y divide-line rounded-2xl border border-line">
-                  {courses.length === 0 && <li className="p-4 text-sm text-ink-subtle">No courses in {appName} yet. Create one with &quot;New course&quot; in the sidebar.</li>}
+                  {courses.length === 0 && <li className="p-4 text-sm text-ink-subtle">No folders in {appName} yet. To add one, open Folders in the sidebar and choose New folder.</li>}
                   {courses.map((c) => (
                     <li key={c.id} className="flex items-center gap-3 px-4 py-3">
                       <div className="min-w-0 flex-1">

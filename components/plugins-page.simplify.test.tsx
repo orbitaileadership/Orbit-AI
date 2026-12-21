@@ -123,3 +123,35 @@ describe("catalog copy (PLUGINS-11)", () => {
     expect(by("onedrive").description).toMatch(/school, work or personal/);
   });
 });
+
+describe("sheet focus return (round 1, problem 3)", () => {
+  const el = (connected = true) => ({ isConnected: connected, focus: vi.fn() });
+
+  it("puts focus back on the control that opened the sheet", async () => {
+    const { rememberFocus } = await load();
+    const opener = el();
+    const restore = rememberFocus({ activeElement: opener as never, body: {} as never });
+    restore();
+    expect(opener.focus).toHaveBeenCalledTimes(1);
+  });
+
+  it("does nothing when the opener is gone or focus was on the page body", async () => {
+    const { rememberFocus } = await load();
+    const gone = el(false);
+    rememberFocus({ activeElement: gone as never, body: {} as never })();
+    expect(gone.focus).not.toHaveBeenCalled();
+    const body = el();
+    rememberFocus({ activeElement: body as never, body: body as never })();
+    expect(body.focus).not.toHaveBeenCalled();
+  });
+});
+
+describe("Add menu hint contrast (round 1, problem 4)", () => {
+  it("uses ink-muted, not ink-subtle, so it reads on the focused surface-300 background", async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync(new URL("./plugins-page.tsx", import.meta.url), "utf8");
+    const item = src.slice(src.indexOf("function MenuItem("), src.indexOf("function Sheet("));
+    expect(item).toContain("text-ink-muted\">{hint}");
+    expect(item).not.toContain("text-ink-subtle");
+  });
+});
