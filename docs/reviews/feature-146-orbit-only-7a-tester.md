@@ -275,3 +275,59 @@ A `content` ending in a lone UTF-16 surrogate, for example `"Short question 🧬
 ### Tests added in round 3
 
 None. The fix commit's tests cover `ComposerAction`, `acceptSubmit` and `chipsToRestore`, and the click race needs a DOM the repo's test setup doesn't have.
+
+## Round 4 (HEAD 3a3e142, merged with PR 9a Create image)
+
+No bugs found.
+
+Setup: dev server on port 3046 from this worktree, local Supabase, `LIVE_MODELS` off (demo replies only, no paid calls), synthetic student7a1 and student7a2@example.test. Headless Chrome at 375×812 (touch) and 1280×800, light and dark. Harness, images and screenshots are in `/tmp/claude-0/s/782726663303/scratchpad/pr7a-r4/` (not committed).
+
+### Left-out images: passed
+
+- 3 images (`diagram1–3.png`) then 3 more in a follow-up. The first reply has no notice (`notices: []`). The follow-up reply shows "Orbit read part of your files, not all of it." (`notices: ["files_partial"]`). After a reload and reopening the chat from the sidebar, the notice is still there. Checked on desktop light and phone dark.
+- 2 images then 2 more (4 in all): no notice on either reply, before or after reopening. Checked on phone light and desktop dark.
+- The notice is 16px, 9.3:1 in light and 10.6:1 in dark.
+
+### Error after meta: passed
+
+Same stub as round 3: the real meta line, then `{"t":"error","code":"orbit_call_failed"}`. Checked in a new chat (phone dark) and an existing chat (desktop light).
+- "Orbit couldn't finish. Try again." shows, and the answer is marked "This answer didn't finish."
+- No chip comes back: 0 chips. The file stays on the saved question.
+- The resend POST carries no `attachmentIds`. After a reload, `extra.txt` shows once in the chat, not twice.
+
+### Merged composer (Create image): passed
+
+Checked on desktop light and dark, and phone light and dark.
+- Tools → "Create image" (hint "Describe it and OpenAI makes it") shows the "Create image" chip, the "Describe an image" placeholder, the Create image send button and "Your description goes to OpenAI." Typing and then emptying the box keeps image mode.
+- Add files is disabled, with "Turn off Create image to add files". A pasted file and a dropped file are each refused with "Turn off Create image to add files.", with 0 chips and the description "A labelled plant cell, é 🌱" kept.
+- Double-clicking or double-tapping Create image sends exactly one `POST /api/images` and gets the demo reply "GPT Image 2.5 · demo". Afterwards the composer is back to normal ("Reply to Orbit…").
+- In normal mode a file attaches. Create image is then disabled with "Remove the attached files first", and Send posts the file to `/api/orbit`.
+- Files-only send works: Send is enabled with an empty box, posts `content: ""` with `attachmentIds`, and the reply cites "study-notes.txt, part 1".
+- The Search suggestion shows for "What is the latest news on CRISPR today?" in normal mode, but not in image mode.
+- Stop after the answer started (phone dark, new chat with a file): no extra POST. The text says "Stopped locally…", and the stopped answer shows "This answer didn't finish." There are 0 chips, and the follow-up is a single POST with no attachments.
+- Keyboard: Shift+Tab from the box reaches "Don't create an image". The chip, the alert and the privacy line are 16px, at 9.29–18.64:1 in light and 9.98–17.95:1 in dark.
+
+### Quick regression: passed
+
+- **Privacy lines** (phone dark, desktop light):
+  - An image or a text file → "One AI reads this: Grok 4.7 (xAI)."
+  - A scan → "One AI reads this: Claude Sonnet 5.5 (Anthropic)."
+  - The memory note shows, and the always-visible line is unchanged.
+- **Another student's data:** B, using A's free file and A's chat:
+  - Every GET and POST on `/api/orbit` → 404.
+  - `POST /api/images` into A's chat → 404 `not_found`.
+  - B's conversations, messages and files were 0 before and 0 after, and A's file is still unlinked.
+- **Signed out:** every `/api/orbit` variant, `GET /api/conversations?provider=orbit` and `POST /api/images` → 401 `not_signed_in`.
+- **Message limit:** 15,001 characters → 413, and 15,000 → 200.
+- **Layout:** `scrollWidth` equals the viewport width in every run, so there is no sideways scroll.
+- **Unit and route tests:** the Orbit files, image, tools, message-limit and material tests and `app/api/orbit/` → 11 files, 286 tests, all passed.
+
+### Not checked in round 4
+
+- Live models: whether the AI really follows the left-out-images note, and real image creation. Live model tests are not allowed on #146.
+- Real operating-system drag and drop and a real screen reader (events were dispatched headlessly).
+- Stop during a slow real stream. The demo stream finishes almost at once.
+
+### Tests added in round 4
+
+None. The fix commit's tests in `app/api/orbit/files-route.test.ts` and `components/orbit-files.test.tsx` cover the new behaviour.
