@@ -299,3 +299,43 @@ Dev server from `/home/user/Orbit-AI-9b` on port 3047 through the session's safe
 ### Test files added or changed
 
 - Added `components/orbit-voice-r3.test.tsx` (composer wording after voice, in any letter case). It fails on `orbit_busy` because of bug 1. I kept it as it is.
+
+## Round 4
+
+Tester: student-tester subagent, 2026-12-21, HEAD `92b7b11` (fix round 3).
+
+**No bugs found.** Both round 3 wording bugs are fixed, and the regression checks still pass.
+
+### Setup
+
+Dev server from `/home/user/Orbit-AI-9b` on port 3047 through the session's safe-env wrapper (`LIVE_MODELS=off`, provider keys unset), with local Supabase only. I used the synthetic accounts `student9b1@example.test` and `student9b2@example.test` and the round 3 course "CHEM 1301 Synthetic". I used headless Chrome with Playwright and a fake microphone at 1280×800 and 375×812 (touch), in light and dark. `/api/transcribe` was always stubbed. The `orbit_busy` refusal and offline were stubbed. The course-only voice turn, typed turns, image demo and voice answers used the real routes (demo replies). No live or paid call was made. Scratch files are in `/tmp/claude-0/s/782726663303/scratchpad/pr9b-r4/` and are not committed. I stopped only my own server's processes.
+
+### What passed
+
+**1. Busy refusal (409 `orbit_busy`)** (1280×800 and 375×812, light and dark):
+- The voice screen says "Another Orbit turn is running on your account. Wait a moment, then tap the circle." Contrast is 6.90:1 in light and 7.84:1 in dark.
+- After End, the line under the message box says "Another Orbit turn is running on your account. Wait a moment and try again." It doesn't mention a circle or "this chat". Contrast is 18.64:1 in light and 17.95:1 in dark.
+- There was no sideways scroll, and only one `/api/orbit` POST was made.
+
+**2. Course-only voice** ("CHEM 1301 Synthetic" with Only my course material on, at the same four sizes and themes):
+- The voice screen says "Voice gives short, quick answers, only from your course material." It doesn't say "Turn on Search the web" and has no Tavily line, before or after the answer.
+- The request body was `{"content":…,"voice":true,"projectId":…,"courseOnly":true}` with no `web`. Haiku answered, and there were 0 Tavily requests.
+- There was no sideways scroll.
+- In a normal chat, the voice screen still says "Voice gives short, quick answers. Turn on Search the web if you need recent facts."
+
+**3. Quick regression:**
+- **Leaving Orbit while dictating** (1280×800 light, 375×812 dark): while recording, or while still waiting for the microphone, switching to Claude ends the stream at once. No Stop is shown. Past the shortened 8 s cap there were 0 transcriptions, both boxes were empty, and "Dictate a message" was back. There were 0 `/api/orbit` and 0 `/api/chat` POSTs.
+- **Voice and typed turns** (1280×800 dark, 375×812 light):
+  - A dictated draft with a file attached sent as a typed turn and found the passage.
+  - A voice turn in that chat was answered by Haiku.
+  - An offline voice turn showed "Paused" with the offline message. Tapping the circle retried and got an answer.
+  - An offline typed send showed "You’re offline or the connection dropped. Your message wasn’t sent. Try again." and kept the text "Offline question r4 café 🌱". The retry was answered (status 200, also checked at 1280×800 light and 375×812 dark).
+  - The image demo still works.
+- `components/orbit-voice.test.tsx` and `components/orbit-voice-r3.test.tsx`: 37 tests pass.
+
+### Not checked
+
+- No live transcription, voice answer or speech (live tests aren't allowed on #146).
+- I didn't re-check 375×600 this round.
+- The busy refusal was stubbed this round. Round 3 also reached a real `orbit_busy` with two browsers.
+- Round 3's notes and the Ctrl+K problem outside this PR weren't re-tested and are unchanged.
