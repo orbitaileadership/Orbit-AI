@@ -3,7 +3,7 @@
 One handoff for the whole feature, updated with each PR.
 
 - Date / owner: 2026-12-19. Feature session (Claude Code) for Noah (engineering) and Jake (product).
-- Status: PR 1 (audit): the reviewer passed `5333408` in round 2. The PR is set to auto-merge once required checks pass. The fix PRs are not done.
+- Status: PR 1 (audit): the reviewer passed `5333408` in round 2. The PR is set to auto-merge once required checks pass. PR 5a (CHAT-1 hotfix): the reviewer passed it in round 1 (2026-12-21); the PR is open with auto-merge on (see "PR 5a" below). The other fix PRs are not done.
 - Task and acceptance criteria: issue #145. PR 1 records every student journey on phone and desktop in `docs/STUDENT_FEATURE_AUDIT.md` and adds cheap tests. Checklist: `docs/reviews/feature-145-student-audit-1.md`.
 - Repository / branch / exact commit or PR: `orbitaileadership/Orbit-AI`, branch `feature/145-student-audit-1` from `eec22b8`, which is also the app commit audited.
 - Working tree: `.agents/` and `.codex/` are untracked, not part of this work, and were left alone.
@@ -29,8 +29,15 @@ One handoff for the whole feature, updated with each PR.
   - PLUGINS-1 and PLUGINS-2 were confirmed in code, not by switching accounts in a browser.
   - PLUGINS-3 was seen in the browser, but the reported cause doesn't match the code. Reproduce it in a visible browser before fixing.
 - Rollback/recovery: revert the PR. It is docs and tests only.
+- PR 5a, CHAT-1 hotfix (2026-12-21):
+  - Branch: `claude/keen-clarke-2ynlvr`, which stands in for `feature/145-student-audit-5a` (this cloud session may push only that branch). Checklist and review: `docs/reviews/feature-145-student-audit-5a.md`; tester report: `docs/reviews/feature-145-student-audit-5a-tester.md`; PR description: `docs/reviews/feature-145-student-audit-5a-pr.md`.
+  - What changed: the send guard in `app/chat/chat-app.tsx` (line 790) now calls `quizLaunchBlocksSend` in `lib/courses/quiz-launch.ts`, which holds a send only for a course quiz launch that has a chat id. Before, a blank chat (no launch, no open chat) matched the guard and the first message was dropped. Unit tests are in `lib/courses/quiz-launch.test.ts`; the tester's two distinct cases were moved there and the tester file deleted, as the reviewer suggested.
+  - Checks (local, `LIVE_MODELS` off): `npm run lint`, `npm run typecheck` and `npm run build` passed; `npm test`: 158 files, 1582 passed, 9 expected failures. The tester checked phone and desktop against the real `ChatApp` with a stubbed API only (no Supabase in this container); signed-out checks ran on the real server. Signed-in use against a real database and two-account isolation were not checked.
+  - Database: no migration. Release: not deployed; merges to `main` through auto-merge once required checks pass.
+  - Rollback: revert the squash commit. The change is one guard line and one helper.
 - Next action and owner:
   - Feature session: confirm PR 1 merged, ship the CHAT-1 hotfix, then PR 3, then PRs 2, 4 and 5. CHAT-7 and CHAT-9 go in a `needs-human` PR.
+  - PR 5 (chat bugs) should fix the focus loss found while testing the CHAT-1 hotfix: after the first message in a blank chat, focus leaves the message box (`document.activeElement` is `BODY`), because `{composer}` is rendered twice in `app/chat/chat-app.tsx` (about line 1620 for the empty greeting and about line 1802 below the messages), so the textarea is remounted without focus. It also happens on `main` after New chat. Fix by keeping one mounted composer or refocusing after the empty-to-chat switch.
   - PR 3 should also clear the Orbit Helper pairing (`orbit.folder.v1`, `lib/folder/helper-client.ts`), which the reviewer found is kept in browser storage without a user.
   - Noah: decide the severity of FILES-5 (removed attachments stay stored with no way to see or delete them).
   - Jake: decide whether students need to edit memories (TOOLS-4) or whether delete and add again is enough.
