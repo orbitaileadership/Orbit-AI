@@ -332,3 +332,112 @@ Every browser check is at **375×812 and 1280×800**, in light and dark, with no
 | Round | Date | Commit | Verdict | Problems | Checks run |
 |---|---|---|---|---|---|
 | 0 | 2026-12-21 | (this commit) | Checklist written; no code yet | — | None (documentation only) |
+| 1 | 2026-12-21 | 16e5a95 | CHANGES_REQUESTED (HUMAN REVIEW REQUIRED regardless) | 1 blocking defect, 3 missing proofs, tester report outstanding | lint, typecheck, test (217 files / 2,660 tests), build: all pass |
+
+## Round 1 — 2026-12-21, commit 16e5a95
+
+**Verdict: CHANGES_REQUESTED.** HUMAN REVIEW REQUIRED applies regardless (see the end of this round).
+
+Reviewed `git diff 824c0d8...HEAD` (2 commits: this checklist `1d5e845` and `16e5a95`) against this checklist, `docs/code_review.md`, the AGENTS.md safeguards and `docs/ORBIT_MODE.md`.
+
+### Checks run by the reviewer (this worktree, `LIVE_MODELS` off, safe-env wrapper, no live or paid call)
+
+| Check | Result |
+|---|---|
+| `npm run lint` | pass (exit 0) |
+| `npm run typecheck` | pass (exit 0) |
+| `npm test` | pass: 217 files, 2,660 tests |
+| `npm run build` | pass (exit 0) |
+| `git diff 824c0d8...HEAD -- '*.test.ts' '*.test.tsx'` removed lines | none (additions only) |
+| `git diff --stat 824c0d8...HEAD -- app/chat/chat-app.tsx supabase/ lib/auth proxy.ts lib/billing config/ lib/browser-data.ts lib/folder lib/plugins` | empty |
+| Added `console.*`, `trackEvent` or `eslint-disable` lines | none |
+| Closing keywords in commits, PR description, handoff | none (`Part of #146`) |
+| Raw colours in changed `.tsx` | none (tokens only) |
+
+### Problems, most serious first
+
+**Blocking defects**
+
+1. `app/api/orbit/route.ts:795-797` (with `lib/folder/run.ts:15`, `lib/chat/tool-context.ts:29-31`, `lib/chat/turn.ts:803`) — the latest round's assistant `text` is never checked. `toolRound` checks the latest step's call IDs, names and argument hashes, and the earlier steps by `stepsHash`, but `steps.at(-1).text` is whatever the browser sends. `fitToolContext` puts it in the provider request as an **assistant** turn, and the next waiting save seals it into `stepsHash`. So a crafted round can send up to 50,000 characters (`MAX_TEXT`) of invented assistant text, which is over three times Orbit's 15,000-character message limit (`ORBIT.messageChars`, `config/orbit.ts:18`), and the AI is told it said that text. It stays in the same chat and is reserved and charged, so this is not a budget bypass. It does bypass the length limit and the "genuine round" rule (item 1), and it lets the browser change what history says. **Done looks like:** when a reply is saved `waiting`, also save a hash of the round's text exactly as it was streamed in `tool_calls` (`text.slice(priorText.length).trim()`), for example an optional `textHash` in `ToolTurnDetails`. Older records stay readable without it. `toolRound` then refuses any round whose `latest.text` doesn't match, before any lease or charge. Alternatively, the server ignores the browser's latest text and uses its own. Add refusal cases to `app/api/orbit/python-folder-route.test.ts` for "changed assistant text" and "text over the message limit", each with no reserve, no provider call and no write.
+
+**Missing proofs the checklist requires (blocking: each item names its proof)**
+
+2. `app/api/orbit/python-folder-route.test.ts` — **item 6** has no test. The harness has `deadlineMs` and `beforeYield`, but no case uses them for a round. **Done looks like:** a slow mocked provider in round 2. The round is settled at real cost or as uncertain, saved `partial`, the lease is released, and each round gets its own 240 s deadline.
+3. `app/api/orbit/python-folder-route.test.ts` — **item 8** has no "GET after round 1" route test. **Done looks like:** after a round ends in `tool_calls`, `GET /api/orbit?conversationId=…` returns the reply as `partial` with `waiting` details. Add a component case showing that a reloaded waiting reply renders "This answer didn't finish." with no Continue. (The existing `ToolPartialNote` code does this; it isn't asserted for a waiting reply.)
+4. `app/api/orbit/python-folder-route.test.ts` — **item 57** (and the scanned-PDF row of item 11) has no route test. **Done looks like:** a data file attached with `code: true` takes 7a's file turn on `toolOrder`'s AI and offers `run_python`. A scanned PDF with `code: true` routes to `pageModels` (Sonnet 5.5).
+
+**Not a code defect, but blocks PASS**
+
+5. The student-tester report for 8a was not given to this review. `docs/code_review.md` requires phone (375×812) and desktop (1280×800) evidence, including error states. Items 13–15, 24, 29 (student A/B), 38–43 and the keyboard-only approval card are tester-verified.
+
+**Suggestions (not blocking)**
+
+- `lib/chat/turn.ts:165-166` — `stepsHash` leaves out call `meta` (`thoughtSignature`, `providerId`), so the browser can change it in earlier steps. It is low risk today, because Gemini isn't in any Orbit tool order. Consider including it.
+- `lib/chat/turn.ts:631` — the final reservation check before a round that offers tools has no headroom. Tools were decided against `orbitInputCap` (with headroom), but the real `inputTokens` (summary, retrieval and run tokens) is not checked again with headroom. If it comes out larger, the next round can be refused `orbit_turn_budget` instead of finishing. The $0.15 still holds, so this can't overspend, but item 5 says "the answer still finishes". Consider `checkCall(spend, reservationMicros(model, inputTokens, maxOutput), tools ? reservationMicros(model, inputTokens + toolHeadroom, maxOutput) : 0)`, falling back to `withholdTools()`.
+- `app/api/orbit/route.ts:805` — an unsupported `thinkingLevel` on a round returns `503 orbit_tool_unavailable`. That is a malformed request, so 400 `bad_request` would be more accurate. The thinking level is also not tied to the turn's: the browser may change it between rounds. Its cost is reserved, so this is minor.
+- `app/api/orbit/route.ts:514-517` — the comment says `tools=1`, but the parameter is `tools_on=1`.
+- `components/orbit-chat.tsx` — Python and folder activity (code, output, charts, Run again) lives in page state only. After a reload, the saved `tool_log` isn't shown under an Orbit reply. Item 13 doesn't require reload persistence, so record it as a known limit in the handoff.
+- Item 9: add a case that resends a failed round. Today a failed round is refused because its details say `failed`, but no test resends one.
+
+### Checklist status
+
+| Item | Status | Evidence |
+|---|---|---|
+| 1 Genuine round | **Not met** (problem 1) | Ownership, newest-reply, `partial`/`waiting`, model, IDs, names, argument hashes, steps hash and body-field refusals are in `toolRound` (`route.ts:776-800`). 17 refusal cases assert no reserve, no provider call, no claim and no write. The latest step's text is unchecked. `turn.ts:122` keeps refusing a run without `roundChecked` |
+| 2 Ledger round ID | Met | `requestId = roundRequestId(replyId, spend.answerRounds + 1)` (`turn.ts:634`). Tests assert IDs for rounds 1–3. A replayed round → 400 with no reserve |
+| 3 Lease per round | Met | `claim_orbit_turn` per round and release in `afterStream`. Tests: claims equal releases after a `tool_calls` round and after a failure; `orbit_busy` 409 with no charge |
+| 4 $0.15 and 8 calls | Met | `readTurnSpend` before every paid call. `spend.calls >= 8` → `orbit_call_limit` (`turn.ts:447`). Budget tests: pending and settled both count. Route test: ninth call refused with no provider call. No Wolfram path |
+| 5 Headroom, tools withheld | Met (see suggestion) | `answerFits`/`largestInput` take `toolHeadroom` and keep one call for the answer. Comment updated. `tools_withheld` notice and note; route test (Sonnet, no tools, completes); second Grok round gets tools. Summary check includes headroom |
+| 6 Deadline per round | **Not verified** (problem 2) | Code: `deadline: startedAt + ADAPTIVE_ORBIT.deadlineMs` per round. No test |
+| 7 Search server-only | Met | `orbitChosen` never includes `SEARCH_TOOLS`. A run with `web_search` is refused in the route and in `turn.ts:320`. Test: Python with Search the web searches once and offers no search tool; browser web result refused |
+| 8 Never shown complete early | Partly met (problem 3) | `waiting`/`partial` saved, `parseToolDetails` widened, `ToolPartialNote` shows "didn't finish" with no Continue unless `length`. No GET-after-round test |
+| 9 Continue / Try again | Met | Continue with tools → 400; Continue on a Python reply is a new reply with no tools (test). A failed round is refused by `status !== "waiting"` |
+| 10 Shared browser loop | Met | `runToolStep`, `loadDataFiles`, `downloadDataFile` in `lib/chat/tool-loop.ts`, with 9 new tests. The old "couldn't finish on tool_calls" handling is replaced by the loop. `app/chat/chat-app.tsx` untouched. No new `eslint-disable` |
+| 11 AI chosen once, kept | Met (scanned-PDF row untested, problem 4) | `toolModel(..., chosenTools)` through `chooseToolModel` plus `FOLDER_ACCESS`. A round uses `details.modelId`, rechecked by `strictlyAvailable`; gone → 503 `orbit_tool_unavailable` with no other AI called (test). Preview uses the same function |
+| 12 Python is a choice | Met | `code: true` only from Run Python or an accepted suggestion. `asksForPython` is suggest-only (tests). A matching message without the flag goes to the plain path (test) |
+| 13 Python results | Partly verified | The result reaches the AI (test). `FolderActivity` reused with `onRun`. Rerun, charts and both sizes need the tester |
+| 14 Folder is a choice | Met in code; tester needed | `folderChoice` accepts a name only (no `/` or `\`, at most 200 characters, a single key). Folder tools only with the name. A permission prompt runs before sending. No folder → no `FOLDER_TOOLS` (test) |
+| 15 Approvals | Met in tests; tester needed | `runToolStep`: dry run, then approval; "Don't ask for edits" never covers a delete; decline and Stop return `declined`. The `finally` and unmount decline anything waiting. Reuses `loadApprovalMode`/`saveApprovalMode` |
+| 24 Who reads it | Met in tests; tester needed | `tools_on=1` preview, 7a's line, test for the one AI and readers |
+| 25 One company, sticky | Met | `usedFolder` reads saved details; plain-looking question in a folder chat takes the tool path; a failed check → 500, not voting; "files or apps" readers line (tests) |
+| 26 Memory rule | Met | `!(orbit && (folderName \|\| orbit.folderChat))` at `turn.ts:785`. Tests: folder chat saves nothing; Python-only chat keeps today's rule. Line shown |
+| 29 Folder per student | Met in tests; tester needed | `loadOrbitFolder` awaits `claimBrowserData(userId)` before any read (order test). Student A/B and sign-out need the tester |
+| 30 No private logs | Met | No new `console.*` or `trackEvent` lines. Test spies on `console.*` in a failing round |
+| 31 Ownership | Met | Another student's round → 400; signed out → 401; nothing charged (test) |
+| 32 Untrusted data | Met | Existing tool-result wrapper and excerpts; `results_shortened` saved (test) |
+| 38–43 UI and access | Partly verified | Menu order and states (tests). 16px `text-sm`, `menuitemcheckbox`, `aria-live` status lines, 44px suggestion, error texts (tests). Keyboard, focus, contrast, 375px and signed-out need the tester |
+| 44 Four chats unchanged | Met | `chat-app.tsx` untouched; existing tests unedited; `turn.ts` changes for the four chats are behaviour-preserving (same offered list, same folder text) |
+| 45 Plain Orbit unchanged | Met | Plain-path tests for rule-matching messages; existing Orbit tests pass unedited |
+| 46 Tests for every part | Partly met (problems 2–4) | |
+| 47 Checks | Met | See the table above |
+| 48 No migration | Met | `supabase/` diff empty; uses `orbit_details` and `tool_log` |
+| 49 Docs | Met | Dated `ORBIT_MODE.md` note, "Where PR 8 differs", stale #153 lines corrected, handoff section, PR description. No `CURRENT_STATE`/`DECISIONS` edits |
+| 50 Scope | Met | 20 files, all the change, its tests, or review, handoff and PR files. No harness, screenshot, dependency, plugin, Wolfram or YouTube code |
+| 51 Costs | Met | Table in the PR description, including the Sonnet and GPT-6.1 Sol rows |
+| 52 Old records | Met | Parser widened with optional `steps`; old records parse (tests, existing unedited) |
+| 53 Voice | Met | Option (a): `voice_tools` 409 with tools or in a folder chat; Talk disabled with a reason (tests) |
+| 54 Course-only | Met | `course_only_tools` 400 for both; the screen keeps them apart (tests) |
+| 55 Create image | Met | Image-only chat isn't a folder chat (test) |
+| 56 Quiz chats | Met | `tools_quiz_chat` 400 in quiz chats and quiz starts; controls not offered (tests) |
+| 57 Files and Python | **Not verified** (problem 4) | Browser downloads through owner-checked `/api/files/:id`; no route test |
+
+### Safeguards
+
+| Safeguard | Status |
+|---|---|
+| Secrets server-side | Met: no key reaches the browser; only the folder's name reaches the server |
+| No student content in logs | Met |
+| Ownership and RLS | Met (rounds filter by `user_id` and own Orbit chat; tests) |
+| Reserve → call → reconcile | Met: each round reserves under its ledger ID and settles, releases or marks uncertain; ninth call refused |
+| No silent model substitution | Met: saved AI rechecked, 503 if gone, never swapped |
+| Truthful history and incomplete states | **Not met** (problem 1: browser-supplied assistant text); otherwise met |
+| Consent steps | Met in code and tests; tester to confirm |
+| Payments disabled | Met (untouched) |
+| Config in `config/` | Met (no `config/` change) |
+| Design tokens | Met in diff; contrast needs the tester |
+
+### HUMAN REVIEW REQUIRED
+
+- **HUMAN REVIEW REQUIRED:** AI-requested paid tool rounds and cost accounting in `app/api/orbit/route.ts`, `lib/chat/turn.ts`, `lib/orbit/tool-budget.ts`, `lib/orbit/tool-route.ts` and `lib/orbit/details.ts`. These make paid live provider calls under `docs/code_review.md`.
+- **HUMAN REVIEW REQUIRED:** folder privacy (the memory rule and the sticky one-AI path) in `app/api/orbit/route.ts`, `lib/chat/turn.ts` and `components/orbit-chat.tsx`. `lib/browser-data.ts` and `lib/folder/*` are unchanged.
+- A second-model review is required before merge (`docs/DECISIONS.md`, October 19). This PR ends with `needs-human` and Slack approval, never auto-merge. A PASS from this reviewer would not replace either.
