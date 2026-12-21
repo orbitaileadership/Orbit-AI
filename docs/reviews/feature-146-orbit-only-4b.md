@@ -106,3 +106,67 @@ Browser checks use synthetic accounts on local Supabase, `LIVE_MODELS=off` (run 
 ## Rounds
 
 <!-- One entry per round: date, commit SHA, verdict, problems, checks run. -->
+
+### Round 1 — 2026-12-21 — `b5565a3` — CHANGES_REQUESTED
+
+Compared against the merge base `13efd4d` (origin/main has since moved to `99deaa8` with PR 4a; the updater merges it next round).
+
+**Checks re-run by the reviewer** (`safe-env.sh`, `LIVE_MODELS=off`, at `b5565a3`):
+- `npm run lint`: exit 0.
+- `npm run typecheck`: exit 0.
+- `npm test`: 162 files passed; 1,630 passed, 8 expected failures (unchanged; `grep -rn "it\.fails"` finds 8).
+- `npm run build`: exit 0.
+
+**Scope:** `git diff --stat 13efd4d...HEAD` lists 16 files, all under "In scope": the plugin, settings and dialog components, `lib/plugins/catalog.ts` (only `tagline`, `description` and `examples` lines; `description` is the details-sheet text, not sent to the model), the new test `components/plugins-page.simplify.test.tsx`, the audit, the handoff, and the review, tester and PR description files. No harness, screenshot, script, log, config, dependency, PR 3, PR 4a or #145 file. Met.
+
+**Needs a human: not touched.** Moving the yearly and Regular prices into a closed `<details>` in Settings > Billing (`components/settings-dialog.tsx:421-425`) is display-only. The values are still read from `ECONOMICS` with no new hard-coded amount, "Coming soon" stays disabled with "Payments aren't turned on yet", and the Payments row still says students won't be charged. `config/economics.ts`, `lib/billing`, `lib/auth`, `proxy.ts`, `app/login`, `app/signup` and `supabase/migrations` are not in the diff, and nothing makes a paid model call. No HUMAN REVIEW REQUIRED for this PR as it stands; it stays a safe change (auto-merge after PASS).
+
+**Checklist**
+1. Met. Handlers tested in `plugins-page.simplify.test.tsx`; tester passes at both sizes, keyboard and touch.
+2. Met. Test counts "public repositories" once both ways; tester confirms.
+3. Met. 73×44, 16px, name tested; tester measures. Soon's `text-ink-muted` passes in light and dark.
+4. Met. Catalog diff is copy only; test checks no "western"/"uwo".
+5. Met. Audit marks 5, 9, 10, 11 fixed; PLUGINS-7 still open; 8 expected failures.
+6. Met (tester screenshots, reviewer read).
+7. Met. Tester ran every action; existing audit tests pass.
+8. Met. Busy and alert code unchanged in the diff; tester ran the failed save offline.
+9. Met for fit; the strip's keyboard scrolling is item 3 below.
+10. Met as a pattern, but the closed sections lost their marker (problem 5) and the Billing text around them is no longer true (problem 2).
+11. Met by reading (copy unchanged; meter not visible in demo mode, so not verifiable live here).
+12. Met (see "Needs a human" above), apart from the wording in problem 2.
+13. Met. `clearingFirst(signOut)` unchanged; tester signed out.
+14. **Not met.** Problem 1.
+15. Met (tester changed each setting; tests pass).
+16. **Not met** for plugin sheets and Settings. Problem 3.
+17. Met. Connector and folder dialog hunks are classes only.
+18. Met for text this PR adds (16px); `design-tokens.test.ts` passes.
+19. **Not met** for the Add menu hint (problem 4). Older `ink-subtle` failures in the openai theme: see decisions.
+20. Met for the Add menu. The phone strip's focus scrolling is problem 6.
+21. Met for changed controls (tester).
+22. **Not met** for the Courses empty state (problem 1); other states met.
+23. Met. Tester: signed-out APIs 401, `/chat` 307 to `/login`; no `app/api/` change.
+24. Met. Two-account check repeated; B saw none of A's data.
+25. Met (above).
+26. Met (above).
+27. Met. Small markup and class changes; `menuDismissHandlers` is a small local helper, not a duplicate menu.
+
+**Safeguards:** secrets, logging, ownership and RLS, reserve → call → reconcile, model substitution, citations, config values: none touched by the diff (met). Payments stay disabled (met). Design tokens: no raw colours added (met).
+
+**Problems (most serious first; all real defects unless marked)**
+1. `components/settings-dialog.tsx:517-519` — the Courses tab lists folders (`projects[provider]`, and Edit opens "Folder settings"), but its heading says "Course instructions" and the empty state says to use "New course" in the sidebar, which isn't there; a course made with "New course" never appears here. — Done: the heading, description, empty-state sentence and the strip label for this section say what it shows (folders and their instructions) and point to the control that adds one (sidebar > Folders > New folder). Keep the `courses` tab key and props; no change to `app/chat/chat-app.tsx` or its data flow. Settings search still finds it.
+2. `components/settings-dialog.tsx:412` — "Both plans include…" now sits above a closed section that holds the second plan, so with it closed only one plan is visible. — Done: with the section closed, every visible sentence is true on its own (for example "Every plan includes…", or move that clause inside the section and keep the trial sentence visible). Same `ECONOMICS` values, nothing hard-coded, Coming soon still disabled.
+3. `components/plugins-page.tsx:398-410` (`Sheet`) and `components/settings-dialog.tsx:108-114` — after ✕ or an outside tap (plugin sheets) and after Escape, ✕ or an outside click (Settings), focus lands on `BODY`. — Done: in all three ways of closing, focus returns to the control that opened the sheet or dialog; for Settings, opened from an account-menu item that has gone, focus goes to the account menu button (`components/account-menu.tsx` is in scope). Busy lock behaviour unchanged. No change to `chat-app.tsx` or `tools-menu.tsx`. Tester re-measures the focused element after each close at both sizes.
+4. `components/plugins-page.tsx:324-326` (`MenuItem`) — the hint uses `text-ink-subtle`, and the new `focus:bg-surface-300` puts it at 2.74:1 (light) and 3.52:1 (dark) in the openai theme. — Done: the hint is at least 4.5:1 on both the resting and focused background in every theme, light and dark. `text-ink-muted` on `surface-300` measures 5.27:1 or higher in every theme (reviewer computed from `app/globals.css`). Existing tokens only.
+5. `components/settings-dialog.tsx:381` and `:422` — `flex` on `<summary>` removes the disclosure triangle, so "How your budget works" and "Yearly and Regular prices" don't look like they open. — Done: both show a visible marker (for example an `aria-hidden` chevron that turns when open) in light and dark, with Enter, Space and tap still working and the 44 px height kept. Existing tokens only.
+6. `components/settings-dialog.tsx:265-270` — on the phone strip, Tab focuses tabs that are mostly off-screen and the strip doesn't scroll (Chrome only scrolls fully hidden elements). — Done: focusing any strip item (including the Plugins and Analytics entries) scrolls it fully into view at 375 px (`block: "nearest", inline: "nearest"`); desktop unaffected.
+
+Suggestion (not blocking): `docs/handoffs/2026-12-19-orbit-only.md` PR 4b entry still says "awaiting tester and reviewer. Not pushed"; update it with this round when the fixes land.
+
+**Feature session decisions (reviewer agrees with all)**
+- Fix tester bugs 1, 2, 3, 4 (plugin sheets and Settings only), 5a and 6 in 4b: agreed; they are problems 1-6 above. Item 14 is amended accordingly: the Courses tab text must match what it shows rather than point to 4a's "New course" button.
+- Leave out bug 5's older `ink-subtle` failures in the openai theme (sheet "Try asking", permissions line, Archived chats, GitHub, Zotero, YouTube): agreed. They predate 4b, PR 10 removes the per-AI themes, and they are already in "Left for later". Item 19 is therefore checked for text this PR adds or changes; the PR description must list the older ones as known.
+- Leave out bug 4 for Tools > Add from apps dialogs: agreed. Their open and close state lives in `chat-app.tsx` and `tools-menu.tsx` (PR 3 and #145 PLUGINS-8), and item 17 keeps those dialogs style-only.
+- Leave out bug 7 (`app/chat/chat-app.tsx:697`, "Western or personal files"): agreed; PR 3's file. Record it for PR 3 or later.
+- Record for #145: unchanged controls under 44 px, accented plugin search, duplicate SKILL.md upload, and `DELETE /api/memories/<other student's id>` returning 200. Agreed. The last one is **not** an isolation problem: `app/api/memories/[id]/route.ts` deletes through the signed-in student's RLS-scoped client, so another student's row matches nothing, and the tester confirmed A's memory was still there. Returning 200 for both "missing" and "not yours" also reveals nothing about other students' ids. It is a wording and idempotency choice only.
+
+**Human review:** none required for this round's diff.
