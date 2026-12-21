@@ -89,3 +89,50 @@ Part of #146. Baseline: `origin/main` at `8f471f2` (after PR 2, #150). Wording s
 ## Rounds
 
 (Reviewer appends one entry per round: date, commit SHA, verdict, problems, checks run.)
+
+### Round 1 — 2026-12-21 — commit 72f2c19 — CHANGES_REQUESTED
+
+Scope: local `main` is stale (at `0ed761e`), so `git diff main...HEAD` wrongly pulls in #145's hotfix files. Against `origin/main` (`8f471f2`) the diff is 7 files: `components/landing-page.tsx`, `components/pricing.tsx`, `components/landing-page.test.tsx`, `docs/PUBLIC_LANDING.md`, the handoff, this review and the tester report. All in scope; no harness, screenshot, script, log or dependency. `config/economics.ts`, `app/page.tsx`, `lib/auth`, `proxy.ts`, `app/login`, `app/signup`, `supabase/migrations` and `components/auth-ui.tsx` are not in the diff.
+
+Checks run by the reviewer (via `safe-env.sh`, live models off): `npm run lint` passed; `npm run typecheck` passed; `npm test` 159 files passed, 1,590 tests passed, 9 expected failures (#145); `npm run build` passed.
+
+Checklist:
+1. Met: one `h1` "Four leading AIs. One $30 plan.", price from `ECONOMICS.subscriptionCadMicros` (test compares with config). Diff grep: no hard-coded 30/40/20/324/432.
+2. Met: sub-line says student plan, Canadian dollars, "Paid plans are not open yet" (test; tester).
+3. Met: trial, Student, Regular, monthly/yearly and 10% from `ECONOMICS` (test; tester toggled).
+4. Met: "Includes CAD $20 of AI usage a month" from `monthlyAllowanceCadMicros` (test).
+5. Met: removed phrases absent (test, case-insensitive for "unlimited" and vote forms).
+6. Met: named features (one Orbit chat, courses/syllabus deadlines, quizzes and flashcards, `ORBIT.maxAttachments` text documents) exist on main per tester's code check; preview shows "Ask Orbit…", no AI rail or model picker (test).
+7. Met: provider non-affiliation line and school line (test); logos only through `OrbitHero`.
+8. Met in part: hero small print uses `ECONOMICS.trialDays`, "Pick your school" matches `/signup`, "Access is subject to availability" avoids an instant-access promise. But the school strip's "Any other email works too" is false with `SCHOOL_EMAILS_ONLY=on` (problem 3).
+9. Not met: pricing copy is not plain (problems 4–6).
+10. Met: tester measured 176×176, all logos inside viewport and clipping ancestors, both sizes and modes.
+11. Met for the system setting (tester; CSS). Settings Motion "Reduced" still fades the hero in (problem 2).
+12. Met: tester sweep, 0 text nodes under 16px; `app/design-tokens.test.ts` passes; no new `text-[<16px]` or inline `fontSize`.
+13. Met: tester contrast sweep, gradient weakest 6.05:1 light / 7.54:1 dark.
+14. Met: diff grep finds no raw hex, `rgb()` or palette colours; `orbit-send` is an existing token class.
+15. Met: tester, no sideways scroll at 375 and 1280, all modes.
+16. Met: `app/page.tsx` untouched, `app/page.test.tsx` passes, tester checked signed-in and waitlist routing.
+17. Met: hrefs asserted in test; tester clicked each.
+18. Met: no payment link (test), `paymentsEnabled` false, `config/economics.ts` not in diff.
+19. Met: tester, JS disabled and slow network; no `/api` or Supabase request signed out.
+20. Not met: footer links and home logo under 44px tall on phone (problem 1).
+21. Met (see scope note above).
+22. Met: all four checks pass (above).
+
+Safeguards: server-side secrets met (no env read in the page; `Pricing` is the only client part and reads only `ECONOMICS`); no logging added; no data route, model call or billing change; payments off; config values from `config/`. Truthful-copy safeguard not met for the email line (problem 3).
+
+Problems (most serious first). Recorded feature-session decisions are items 1–3 and 4–6 (wording); 7–8 are the reviewer's.
+
+1. `components/landing-page.tsx:119` and `:64` — footer Privacy/Terms/Contact links are 24px tall and the home logo link is 37px on a 375px phone (tester bug 1; checklist 20) — each is at least 44px tall on phone (for example `inline-flex min-h-11 items-center` as in `components/quiz-widget.tsx`), with a test asserting the class on those links.
+2. `app/globals.css:574-576` — the `:root[data-motion="reduced"]` rule shortens animations but keeps `animation-delay`, so `landing-rise`/`landing-preview` (fill `both`) start at opacity 0 and the hero pops in when Settings → Motion is "Reduced" (tester bug 2; checklist 11) — add `animation-delay: 0s !important` (or equivalent) to that one rule so nothing starts hidden; a test that reads `app/globals.css` (as `app/design-tokens.test.ts` does) asserts it. Decision recorded: this is a shared rule outside the landing-only CSS, accepted as a one-rule fix that matches what the system setting already does.
+3. `components/landing-page.tsx:87` and `:96` — "Sign up with your school email at … Any other email works too" is false when `SCHOOL_EMAILS_ONLY=on` (`lib/auth/eligibility.ts`: then only school addresses are accepted), and with the hero's "Pick your school" it leaves students unsure whether a school email is needed — the copy is true in both modes: read `schoolEmailsOnly()` from `lib/auth/eligibility.ts` in this server component (import only; `lib/auth` must not appear in the diff) and say, in default mode, that a listed school needs that school's email and "Other school" takes any email; in school-only mode, that "Other school" needs a school email from any university or college. Tests render both modes (env stubbed).
+4. `components/pricing.tsx:30` — the Student card reads "Student · For students" (doubled) — drop the "For students" badge or replace it with something that isn't a repeat; no new claim about who qualifies.
+5. `components/pricing.tsx:16` and `:25` — intro says "All prices are in Canadian dollars" and the trial card then says "USD $3 total usage" with no explanation — the intro says prices are in Canadian dollars and AI usage is measured in US dollars (or equivalent), and the trial line reads as usage, not a price (for example "US$3 of AI usage in total"), still from `ECONOMICS.trialAllowanceUsdMicros`. Update the test.
+6. `components/pricing.tsx:37` — "The USD allowance depends on the configured CAD/USD exchange rate" is jargon, and "Access is subject to availability" also appears in the hero (`landing-page.tsx:81`) — plain wording such as "Your monthly usage is CAD $20 converted to US dollars at the current exchange rate" (amount from config), and "Access is subject to availability" appears once on the page; a test counts it.
+7. `docs/handoffs/2026-12-19-orbit-only.md` PR 5 section — status still says "awaiting tester and reviewer" and the decisions above are missing — update the status, record decisions 2–6, note that `components/auth-ui.tsx` and the waitlist page still carry the old pitch (left for PR 11, risky: login/sign-up), and put "who qualifies for the Student plan vs Regular" under Next action as a product question for Jake (the page must not invent an answer).
+8. Suggestion, not blocking: the PR description file `docs/reviews/feature-146-orbit-only-5-pr.md` doesn't exist yet; it's written at step 6.
+
+Not blocking, noted for Noah and Jake: the faded provider logos in `OrbitBackdrop` behind the hero predate this PR; Orbit answering in the app couldn't be shown locally because `safe-env.sh` unsets `ORBIT_MODE_ENABLED`, so the "Ask Orbit" claims were checked against code only.
+
+Human review: none required by this round's diff (no auth, sign-up, billing, migration or paid-call file). If the fix for problem 3 edits `lib/auth` rather than importing from it, that is HUMAN REVIEW REQUIRED.
