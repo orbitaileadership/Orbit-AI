@@ -4,15 +4,21 @@ name: Feature channels
 # its PRs ("Part of #N"), and is archived when the issue closes. New features are announced in #orbit-codex.
 # Risky (needs-human) feature PRs get an approval request there, pinned to the head commit and re-posted after new
 # commits; scripts/slack-approve.mjs merges on an "approve" reply from Noah or Jake.
+# A trusted comment on a feature issue whose first line is <!-- orbit-owner-question --> is posted to the feature
+# channel with Noah and Jake mentioned (AGENTS.md "Features" step 7).
 # See scripts/feature-channels.mjs.
 #
 # PR events use `pull_request`: GitHub blocks `pull_request_target` on public repositories by default (since
 # 2026-12-02). The script is always checked out from main and nothing from the PR is executed, but this workflow
 # file itself comes from the PR's branch, so anyone who can push a branch to this repo could change what it does
 # with the Slack token (approved by Noah 2026-12-02). Fork PRs get no secrets and are skipped.
+# `issue_comment` always runs this workflow file from the default branch, so it adds no PR-branch exposure. The
+# comment body is read only from GITHUB_EVENT_PATH, never through an expression inside a `run:` step.
 on:
   issues:
     types: [opened, labeled, closed]
+  issue_comment:
+    types: [created]
   pull_request:
     types: [opened, reopened, ready_for_review, labeled, synchronize, closed]
     branches: [main]
@@ -24,12 +30,21 @@ permissions:
 
 concurrency:
   # One run at a time per issue or PR, so "opened" and "labeled" for a new issue can't both create a channel.
-  group: feature-channels-${{ github.event.issue.number || github.event.pull_request.number }}
+  # Each question comment gets its own group, so a burst of issue events can't cancel it while it is pending.
+  group: feature-channels-${{ github.event_name == 'issue_comment' && format('comment-{0}', github.event.comment.id) || github.event.issue.number || github.event.pull_request.number }}
   cancel-in-progress: false
 
 jobs:
   post:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    # Only owner-question comments start a job; the script re-checks everything from the issue as it is now.
+    if: >-
+      (github.event_name == 'issues') ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
+      (github.event_name == 'issue_comment' && !github.event.issue.pull_request &&
+        contains(github.event.comment.body, '<!-- orbit-owner-question -->') &&
+        contains(github.event.issue.labels.*.name, 'feature') &&
+        github.event.comment.user.type == 'User' &&
+        contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
