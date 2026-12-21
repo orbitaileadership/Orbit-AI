@@ -155,3 +155,106 @@ Before merge, Noah checks one real file question per kind in production (plan se
 | Date | Commit | Verdict | Problems | Checks run |
 |---|---|---|---|---|
 | 2026-12-21 | (round 0) | Checklist written | None yet. #143 open, so `[S#]` on the plain path / `lib/orbit/direct-context.ts` is out. Split into 7a/7b recommended | None (no code yet) |
+| 2026-12-21 | `2e32b4a` | CHANGES_REQUESTED | 5 defects (2 major, 3 minor) and 4 suggestions; see "Round 1" below | lint pass, typecheck pass, test 2 failed / 2,299 passed (198 files), build pass |
+
+## Round 1 (December 21, 2026, commit `2e32b4a`)
+
+**Verdict: CHANGES_REQUESTED.** HUMAN REVIEW REQUIRED stands regardless (list at the end).
+
+Diff reviewed against `origin/main` `5364505` (`git diff origin/main...HEAD`; the local `main` ref is stale at `d2607f7`, so `main...HEAD` would show already-merged PRs). Commits: `7d66fa7`, `fc154ba`, `e16fdc0`, `4865365`, `8e8c19c` (merge of `5364505`), `1ce87da`, `2e32b4a` (tester).
+
+### Checks I ran (worktree `Orbit-AI-7`, through the safe wrapper: LIVE_MODELS off, no provider keys, no live calls)
+
+- `npm run lint`: passed (exit 0).
+- `npm run typecheck`: passed (exit 0).
+- `npm test`: **failed**, 198 files, 2 failed / 2,299 passed. The two failures are the tester's round-1 tests: `lib/chat/material-scan-partial.test.ts` and `app/api/orbit/files-route.test.ts` "tester round 1: the GET preview in a quiz chat". The updater's 2,299 passing matches; the two new tests are the bugs below.
+- `npm run build`: passed (exit 0).
+
+### Scope (`git diff --stat origin/main...HEAD`, 21 files)
+
+Every file is the change, a test for it, or the review, tester report, handoff or PR description: `app/api/orbit/route.ts`, `lib/chat/turn.ts`, `lib/chat/material.ts`, `lib/orbit/tool-route.ts`, `lib/orbit/details.ts`, `config/orbit.ts`, `components/orbit-chat.tsx`, `components/file-chip.tsx`, `docs/ORBIT_MODE.md`, the handoff, three review files, and tests (`app/api/orbit/files-route.test.ts`, `lib/orbit/tool-route-files.test.ts`, `lib/chat/material-pages.test.ts`, `lib/chat/material-scan-partial.test.ts`, `components/orbit-files.test.tsx`, edits to `app/api/orbit/route.test.ts`, `app/api/orbit/adaptive-route.test.ts`, `components/orbit-chat-screen.test.ts`). No harness, screenshot, script, log, temp config or dependency. Empty: `supabase/`, `app/api/chat/`, `lib/billing/`, `config/economics.ts`, `lib/auth/`, `proxy.ts`, `lib/orbit/direct-context.ts`, `lib/orbit/direct.ts`, `lib/orbit/voting.ts`, `lib/orbit/call.ts`, `lib/orbit/attachments.ts`. No removed lines in `lib/chat/*.test.ts`.
+
+### Updater decisions judged
+
+- **Any scanned or picture PDF in the chat sends the turn to the page readers (Claude, then Sol)**, decided from saved file rows, not from the pages this question would pick. Accepted. It is a small, deliberate deviation from item 2 ("pages the question will read"): it costs more on some follow-ups but never sends pages to Grok, which can't read them, and the privacy line uses the same function. Keep the reason in the handoff (it is in `lib/orbit/tool-route.ts`).
+- **Follow-ups with no new file re-read the chat's latest files** (cost about as much as the first question). Accepted: plan section 10 and item 4; the cost is stated in the PR description.
+- **File turns take the tool path whenever the chat already has files.** Accepted (item 4). See defect 5 for the error case.
+- **Quiz chats refuse images and scans (400 `orbit_quiz_files`) and keep `lib/orbit/attachments.ts`.** Accepted: item 12 left this to the session; `attachments.ts` is unchanged and reached only from quiz chats and quiz starts. The privacy line in quiz chats is wrong (defect 2).
+- **Moved tests.** Justified. The 6 tests in `app/api/orbit/route.test.ts` and 1 in `adaptive-route.test.ts` only gain a `conversationId` for a quiz chat (setup), and every assertion is unchanged; files on the plain path only happen in quiz chats now, so this keeps that path tested. `components/orbit-chat-screen.test.ts` swaps a check of the removed sentence for a check that it is gone, which is item 28. Suggestion S1 fixes a wrong file name in the new comment.
+- **Bug 1's AI note (pre-existing on `main`).** Decision: 7a fixes **both** the student-facing `partial` and the AI note, but only for the case where step 4 added no text at all for that file. "Only the opening passages were included" is false when zero passages were included, in Orbit and in the four chats alike, and a note that makes the AI hedge about a scan it read in full misrepresents what it saw. The four chats are affected only for files with no text chunks (scans), where their other notes (skipped pages, "can't read PDF pages") still describe what happened. Every existing `lib/chat/*.test.ts` must still pass unedited; if one breaks, stop and report instead of editing it.
+
+### Changes requested (most serious first)
+
+**Defects**
+
+1. `lib/chat/material.ts:173-180` — step 4 sets `partial = true` and pushes "only the opening passages were included… Do not claim to have reviewed the entire file" for every just-attached file without hits, including a scan with no text chunks whose pages are all sent as images. Orbit then shows "Orbit read part of your files, not all of it." on every scanned-PDF answer and follow-up, and the AI is told it saw less than it did (items 19, 18; truthful partial states). — Done looks like: when step 4 takes no chunk for a file (no text chunks), it adds no note and does not set `partial`; when it takes some chunks, behaviour is unchanged. Partial reading of a scan's pages stays reported through `visualPages.skipped` / `pagesRead`. `lib/chat/material-scan-partial.test.ts` passes, and a route test in `files-route.test.ts` asserts a fully read 2-page scan saves no `files_partial` notice and no `pagesRead`. Existing `lib/chat/*.test.ts` pass unedited.
+2. `app/api/orbit/route.ts:395-420` (`filesPreview`) and `components/orbit-chat.tsx:466-474` — the preview never reads the chat's `mode`, and the screen sends `conversationId` only when the chat already has files. In a quiz chat the line says "One AI reads this: Grok 4.7 (xAI)." while the file goes to the four voters and the lead (and, for an image, the send is then refused). A wrong privacy statement (items 12, 20). — Done looks like: the screen sends `conversationId` whenever a saved chat is open; `filesPreview` selects `mode` and, for a quiz chat, returns no single AI (e.g. `files: null` plus a `quiz: true` flag) and the screen shows a quiz-specific line that matches the server, e.g. "Your file goes to the AIs that answer." for text files, and for an image or scan the quiz refusal text before sending instead of naming an AI. The tester's quiz-chat GET test passes, plus a component test for the quiz line and a GET test for an image in a quiz chat.
+3. `components/orbit-chat.tsx:606-608` — after Stop (or a dropped connection) before any server event in a new chat, the catch restores the chips and text with `active` still null, but the server already created the chat and linked the files, so resending fails with "An attached file is no longer available. Remove it and attach it again." while the file is on screen (items 11, 27: never stuck). — Done looks like: when a new-chat send with files ends with no `meta` event (abort or network failure), the screen refreshes the chat list and either opens the saved chat (if the refreshed list shows a new chat whose question matches) or drops the chips and says plainly that the question may have been saved and to open it from the chat list, keeping the typed text. A component test with a fetch that rejects on abort after the request is sent covers it; the existing failed-send-restores-chips tests still pass for refusals (`!res.ok`), which are unchanged.
+4. `components/orbit-chat.tsx:637-641` — drag handlers are only on the composer `<form>`, so a file dropped on the messages, greeting or sidebar is not `preventDefault`ed and the browser opens the file, leaving Orbit and losing the draft (item 24: "Dragging files onto the chat shows a drop area"). — Done looks like: `dragover`/`drop` with files are handled on the whole Orbit chat area (the main column at least), showing the same drop area and attaching the files; a file drop anywhere else on the Orbit screen is at least `preventDefault`ed so the page never navigates; text and link drags into the box still behave as before. Component test that a drop on the message list attaches and calls `preventDefault`.
+5. `app/api/orbit/route.ts:446-447` — when the "does this chat have files?" query fails, `toolTurn` returns null and a follow-up in a chat with files silently goes to the plain voting path, which does not see the files and says nothing (dropped context, item 4). — Done looks like: a query error returns the same `load_failed` refusal (500, `tool: true`) as the other file queries, nothing saved or charged; a route test with the files query failing asserts 500 and no reservation.
+
+**Suggestions (not blocking)**
+
+- S1. `app/api/orbit/route.test.ts:22` — the comment points to `tools-files-route.test.ts`; the file is `files-route.test.ts`.
+- S2. `components/orbit-chat.tsx` user bubble — the Copy button still shows under a files-only message and copies empty text; hide it when `m.content` is empty.
+- S3. `app/api/orbit/route.ts` `toolTurn` still checks `content.length > 24_000`; the 5,000-token check in the engine catches longer text (tester saw 413 at 15,001), but using `ORBIT.messageChars` here would make the two limits read the same.
+- S4. With files attached, `orbit_tool_unavailable` reads "That tool isn't available right now." although the student picked no tool; `NO_FILE_AI_TEXT` would be clearer when `withFiles` is true.
+
+### Checklist status (sections A, C–G; section B is 7b)
+
+| Item | Status | Evidence |
+|---|---|---|
+| 1 One AI per file turn | Met | `files-route.test.ts` adaptive on/off; tester saw `orbit-tools-v1`, one AI named |
+| 2 Right AI | Met (with the accepted chat-wide rule above) | `needsPageReader`/`toolOrder` in `lib/orbit/tool-route.ts`, `config/orbit.ts` `pageModels` existing IDs; `tool-route-files.test.ts` |
+| 3 No silent substitution | Met | 503 `orbit_files_unavailable`/`orbit_tool_unavailable` before claim/reserve; Continue stays on the saved AI |
+| 4 Follow-ups stay with the files | Not met | Works (tests, tester), but defect 5 |
+| 5 Send with no text | Met | route tests; title from first file; tester |
+| 6 Files actually read | Met in mocks; not verifiable here live | mocked provider receives images/documents; real reading needs live models (not allowed on #146) |
+| 7 Fewer pages | Met in unit tests; not verifiable in browser | `turn.ts:435-452` drops pages before any reservation, 402 when none fit and no text; demo skips the live branch |
+| 8 Ownership | Met | `ownFiles`/`chatFiles` with `user_id` before any write or lease; late recheck in `turn.ts`; tester's second-account checks, zero rows/ledger |
+| 9 3 files, 15,000 chars | Met | `ORBIT.messageChars`, `maxLength`, paste check; 4 IDs → 400 |
+| 10 Reserve → call → reconcile | Met | one reserve + settle with `parentRequestId`, image/page tokens in the estimate (tests); no new provider call outside `runChatTurn` (grep) |
+| 11 Stop/failure states | Not met | defect 3 |
+| 12 Quiz and four chats unchanged | Not met | four chats unchanged (no `app/api/chat` diff, no removed `lib/chat` test lines; tester ran ChatGPT and Grok); quiz privacy line wrong (defect 2) |
+| 13 Plain Orbit unchanged | Met | `direct-context.ts`, `direct.ts`, `voting.ts`, `call.ts` not in diff; plain text turns only gain one owner-scoped files query |
+| 18 Truthful `[S#]` | Met | tests for kept/stripped `[S#]`, owner-only GET; tester saw source cards and a scanned page cited by page |
+| 19 Honest partial reading | Not met | defect 1 (says partial when not) |
+| 20 One AI named | Not met | defect 2 |
+| 21 More than one company | Met | GET test; tester saw the line after photo then scan |
+| 22 Consent | Met | memory note when memory on; memory-off test |
+| 23 No content in logs | Met | no added `console.*` or `trackEvent` lines in the diff; logs-test in `files-route.test.ts` |
+| 24 Attach, paste, drag | Not met | defect 4 |
+| 25 Fit, 44px, 16px, tokens, contrast | Met | tester measurements; classes use tokens (`border-brand`, `bg-surface-100`, `text-ink-muted`) |
+| 26 Keyboard and screen readers | Met | tester; focus moves after remove; `aria-live` lines |
+| 27 Clear errors | Not met | defect 3 (otherwise each mapping seen by the tester) |
+| 28 Old text gone | Met | `FILE_NOT_TEXT_TEXT` removed; screen test |
+| 29 Tests | Met for what exists; add the tests named in defects 1–5 | |
+| 30 Scope | Met | see Scope |
+| 31 No migration | Met | `supabase/` empty in diff |
+| 32 Config additive | Met | `messageChars`, `pageModels` only |
+| 33 Checks | Not met | `npm test` 2 failing |
+| 34 Tester, no open bugs | Not met | 4 open bugs |
+| 35 Second-model review | Not met yet | required before the PR is marked ready |
+| 36 Docs | Met for this round | `ORBIT_MODE.md` note, handoff PR 7a section, PR description with HUMAN REVIEW REQUIRED list; update the handoff and PR description with these fixes and the bug-1 note decision |
+
+### Safeguards
+
+- Server-side secrets: met (no key or provider call on the client; images and pages built server-side).
+- No student content in logs: met.
+- Ownership and RLS: met (defect 5 is about dropped context, not access).
+- Reserve → call → reconcile, $0.15 and 8 calls, `parentRequestId`, fewer pages before any reservation: met in mocked tests; live branch not verifiable here.
+- No silent substitution or dropped history: not met (defect 5).
+- Truthful partial states and citations: not met (defect 1).
+- Privacy lines match the server's choice: not met (defect 2).
+- Payments disabled; config additive in `config/`: met.
+
+### HUMAN REVIEW REQUIRED
+
+This PR changes which paid AI reads files and how much a question can cost, so it is `needs-human` whatever the verdict. Files:
+
+- `app/api/orbit/route.ts` — HUMAN REVIEW REQUIRED (paid-call routing for file turns, file ownership, GET preview)
+- `lib/chat/turn.ts` — HUMAN REVIEW REQUIRED (shared billable engine: late file refusal, page fit before reservation, follow-up files)
+- `lib/orbit/tool-route.ts`, `config/orbit.ts` — HUMAN REVIEW REQUIRED (which paid AI reads files)
+- `lib/chat/material.ts` — HUMAN REVIEW REQUIRED (page counts that feed the reservation)
+
+A second-model review of the paid-call routing and accounting (item 35) is still needed before merge, and a PASS here would not replace Noah's or Jake's approval.
