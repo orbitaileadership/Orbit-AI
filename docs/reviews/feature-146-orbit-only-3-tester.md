@@ -84,3 +84,64 @@ Unit tests: `app/chat/start-app.test.ts`, `components/orbit-chat-screen.test.ts`
 ## Test files added
 
 - `components/file-chip.orbit-scroll.test.tsx` (bug 1, `it.fails`).
+
+## Round 2
+
+**1 bug found** (minor, partly left over from round 1 bug 2). Tested at commit `da21a69` (includes the merge of `origin/main` `8f471f2`), December 21, 2026.
+
+Setup: `next dev -p 3003`, then `-p 3013` with `ORBIT_MODE_ENABLED=off`, both started through the scratch `safe-env.sh` wrapper. I checked the server process: `LIVE_MODELS=off`, `WAITLIST_MODE=off`, no provider keys or remote Supabase variables in its environment, Supabase `http://127.0.0.1:54321` from `.env.local`. No `EARLY_ACCESS_DOMAINS` workaround was needed. Accounts: `orbitonly-a@example.test` (two synthetic courses) and `orbitonly-b@example.test`. Playwright Chromium (headless), with touch on for phone sizes. Demo replies only, no live model calls. Both servers were stopped afterwards. Scripts and screenshots: `/tmp/claude-0/s/782726663303/scratchpad/pr3/r2/` and `/tmp/claude-0/s/782726663303/scratchpad/pr3/shots/r2/` (not committed).
+
+### Bug
+
+#### R2-1. At 375×600 with a course, Tools and Send start below the bottom of the screen, and with a long course name the thinking row is still hidden inside the menu (minor, in PR 3 scope)
+
+- **Where:** empty Orbit screen, 375×600, with a course chosen. The header overlap from round 1 is fixed. What's left: `components/orbit-chat.tsx`, the course line that now wraps (`break-words`, about line 360) plus the 184 px graphic make the empty screen's scroll area (`div.overflow-y-auto`, line ~200) taller than the screen. `components/orbit-tools.tsx` `useLayoutEffect`/`visibleArea`: the menu is measured, then opening it focuses Add files, which scrolls that area again, so the measured space no longer matches where the button ends up.
+- **Steps:**
+  1. At 375×600, sign in, open ☰ and pick a course with a long name (my synthetic one: `Synthetic_Biochemistry_and_Molecular_Pathways_Section_Two_Winter_Term_LongName`).
+  2. Look at the empty screen without scrolling.
+  3. Scroll down and tap Tools.
+- **Expected:** the message box, Tools and Send are on screen, and the whole menu, including Auto/Low/Medium/High, is visible.
+- **Actual:**
+  - Step 2: Tools and Send are below the screen (button top y=611, Send bottom y=647 on a 600 px screen; the area scrolls by up to 224 px). With the accented course name, the button sits at y=587-623, so Send is still partly off screen. At 375×667 the long name also pushes Send to y=647 (on screen, just), and without a course everything fits (button at y=483).
+  - Step 3: the menu opens upward, below the header (top y=114, header bottom y=56; `elementFromPoint` at the top of Add files hits Add files). But it is 313 px tall for 396 px of content, so the Auto/Low/Medium/High buttons (y=457-501) sit below the menu's visible bottom (y=429). `elementFromPoint` at their bottom edge hits the disclosure line under the composer. You have to scroll inside the menu to reach them. If you close it, scroll the area to the top and reopen, you get the same result (menu top y=64, 313 of 396 px shown).
+  - With the accented course name at 375×600 the whole menu fits (it is 420 px tall and opens from y=134 to y=556). It also fits in every other case I tried (see below).
+- **Impact:** low. Every item can still be reached by scrolling, and the case needs a short phone plus a long course name. But the "whole row visible" check from the reviewer's item 2 is not met at 375×600 with this name.
+- **Test:** none added. This depends on real layout and scroll positions, which the existing `renderToStaticMarkup` tests can't reproduce. `placeMenu` itself behaves as its unit tests say.
+- Screenshots: `/tmp/claude-0/s/782726663303/scratchpad/pr3/shots/r2/s2-empty-light-375x600.png`, `/tmp/claude-0/s/782726663303/scratchpad/pr3/shots/r2/s2d-600-Synt.png`.
+
+### Updater's list
+
+| # | Check | Result |
+| --- | --- | --- |
+| 1 | File message, then offline error, at 375×600 and 375×812 | **Pass.** After two demo replies and a message with `notes.txt`: `documentElement.scrollTop` stays 0, `scrollHeight` equals the screen (600 / 812), and the header stays at y=0-60, after the offline error and after the retry. The offline line shows, and the retry sends and clears the box. |
+| 2 | Tools placement with a course | **Pass except R2-1.** Nothing under the header in any case (`elementFromPoint` at the top of Add files hits Add files everywhere). In a chat at 375×600 the menu opens from y=127 to 477 with the whole Auto/Low/Medium/High row visible and tappable. 375×667, 375×812 and 1280×800, empty screen and in a chat, light and dark: whole menu visible, no scrolling inside it, no sideways scroll. |
+| 3 | Flag off | **Pass.** 503, no model call, the typed text (with an accent and emoji) stays. The message reads "Orbit isn’t switched on yet, so your message wasn’t sent. To use ChatGPT, Claude, Gemini or Grok instead, tap its icon at the top of the screen on a phone, or pick it in the bar on the left on a computer." At 375×812 the only visible AI switcher is the row of icons at the top (y=12) and at 1280×800 the bar on the left (x=0, 76 px wide). Each of the four AIs opens from there and Orbit opens again. At 768×1024 (a tablet, not required) the left bar shows, which the "computer" half of the sentence covers. |
+| 4 | Double click / double tap | **Pass** at both sizes. A double click and a touch double tap (two taps 120 ms apart) both end `aria-expanded="true"`. A triple click also ends open. A single tap opens, and a later single tap closes. Enter opens with focus on Add files, Escape closes and returns focus to Tools, Space opens and a second Space closes. |
+| 5 | Plain file messages | **Pass.** A PNG gives "Orbit can read text files like PDF or Word. For images or scanned pages, use ChatGPT, Claude, Gemini or Grok." and no chip. With the upload response rewritten to `processing`, sending gives "A file is still being read. Send once it shows Ready.", no `POST /api/orbit` is made, and the typed text and chip stay. |
+| 6 | File kept when choosing a course | **Pass** at 375×812 and 1280×800. The chip stays after picking a course in Orbit's sidebar, and the next `POST /api/orbit` carries both `attachmentIds` and the new course's `projectId` (200, demo reply). New chat and opening a saved chat still clear the file. Extra check: B posting with A's attachment id gets 404 `attachment_unavailable`. |
+| 7 | First message in a blank chat (#151) | **Pass.** For B, after a fresh load and after New chat, at 375×812 (Send double-tapped) and 1280×800 (Enter pressed twice): exactly one `POST /api/orbit` and one demo reply each time. Switching to ChatGPT and sending its first message (fresh and after New chat) makes exactly one `POST /api/chat`, and the demo reply shows. |
+| 8 | Menu labels | **Pass** at both sizes. By role: `menu "Tools"` has `menuitem "Add files …"`, the course name as plain text, `menuitem "Remove course Économie et société 🌍 — Introduction aux méthodes quantitatives débutants"`, and `group "Thinking level: Medium"` (described by "Higher thinking can take longer and use more of your allowance.") with four `menuitemradio`s, Medium checked. After choosing High the group's name reads "Thinking level: High". |
+
+### Regression pass of round 1's passes
+
+| Check | Result |
+| --- | --- |
+| Opening defaults | With `polar.app.v1=openai` a reload opens Orbit (saved value rewritten to `orbit`). Old ChatGPT chats are listed and open with their message at 375 and 1280. Signing in with no saved choice opens Orbit. |
+| Offline restore | Offline before sending (empty screen and in a chat) shows the plain offline line. The text with accents and an emoji and the file chip come back, and the retry sends once with the file. |
+| Incomplete answer | A stream ending without `done`: "The connection ended before Orbit finished. Refresh to check the saved answer before continuing." plus "[Incomplete answer]". A network error mid-stream: "The connection dropped before Orbit finished. Part of the answer may be saved…" plus the marker. Stop: "Stopped locally…" plus the marker. Tools and the box are disabled while busy, and Stop shows. |
+| 16px and contrast | No visible Orbit text under 16 px and every measured text at 4.5:1 or more, light and dark, 375×812 and 1280×800, on the empty screen, with Tools open, with course and Tools, and with an error. As before, the gradient greeting can't be measured by my script. The Orbit graphic is 184×184. |
+| No sideways scroll | `scrollWidth` 375 at every phone size and 1280 on desktop in all the Tools placement runs. |
+| Signed out | `/chat` goes to `/login`. `POST /api/orbit`, `GET /api/orbit?conversationId=…` and `GET /api/conversations?provider=orbit` return 401 `not_signed_in`. |
+| B against A | After A signed out and B signed in on the same browser, localStorage held only `polar.app.v1` and empty `orbit.extensions`, and B saw none of A's chats or courses. With A's ids: GET and POST to A's chat, archive and delete return 404 `not_found`, and naming A's course returns 404 `course_unavailable`. A's chat was unchanged. |
+
+Unit tests: `components/orbit-tools.test.tsx`, `components/orbit-chat-screen.test.ts`, `components/file-chip.orbit-scroll.test.tsx` (now a normal passing test), `app/chat/start-app.test.ts`, `components/sidebar-section.chat-audit.test.tsx` and `app/design-tokens.test.ts`: 38 passed, 1 expected fail (#145's sidebar `it.fails`, unchanged).
+
+### Not checked in round 2
+
+- **The on-screen keyboard** and **a real screen reader**: headless Chromium has neither. Roles and names were checked through the accessibility tree.
+- **Live model behaviour:** not allowed by the issue. All replies were demo replies.
+- **Real phone touch timing:** the double tap used Playwright's touchscreen, not a real device.
+
+### Test files added or changed in round 2
+
+None.
