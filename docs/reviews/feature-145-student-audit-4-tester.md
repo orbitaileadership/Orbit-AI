@@ -99,3 +99,31 @@
 
 - Added (uncommitted): `docs/reviews/feature-145-student-audit-4-tester.md`.
 - No test files were added or changed.
+
+## Round 2 (commit `d6a239b`, 2026-12-21)
+
+**No bugs found.** BUG-1 is fixed.
+
+- The harness was rebuilt against `d6a239b`. It is the same harness, same browser and same limits as round 1.
+- New scripts: `round2.mjs`, `round2b.mjs` and `r2reg401.mjs`, in `/tmp/claude-0/s/050387677479/scratchpad/tester-pr4/`, plus reruns of `misc.mjs` and `menu.mjs`.
+- "Alert history" below means every alert text recorded by a MutationObserver from the action onward.
+
+| # | Check | 375×812 | 1280×800 | Result |
+|---|---|---|---|---|
+| 1a | Section upload offline, folder not created yet | Alert history has one entry, and it stays: "notes-a.txt, notes-b.txt: You’re offline, so nothing was saved. Reconnect, then try again." | same | PASS |
+| 1b | Section upload offline, folder exists | Alert history has one entry, and it stays: "notes-c.txt: Upload failed. Check your connection and try again." The file isn't in the file list. | same | PASS |
+| 1c | File removal offline (confirm accepted) | Alert history has one entry, and it stays: "You’re offline, so nothing was deleted. Reconnect, then try again." The file stays listed. 1 DELETE was attempted. | same | PASS |
+| 1d | Quiz → Start in selected AI offline | Alert history has one entry, and it stays: "You’re offline, so nothing was saved. Reconnect, then try again." 0 quiz POSTs while offline; after reconnecting, 1 POST and 1 launch. | same | PASS |
+| 2 | "Reload workspace" after a failed upload | Online: the alert clears and the fresh list shows (1 GET). Still offline: it shows the fresh load result "You’re offline. Reconnect, then try again.", not the old upload message. | same | PASS |
+| 3 | First list load fails with 500 or offline, in light and dark | Exactly one `role="alert"` on the page: the "Courses couldn’t load" panel. The top alert is gone. Contrast: light title 18.64, body 8.75, Reload 18.64; dark 17.95, 9.44, 17.95. After Reload: 0 alerts and the courses show. | same values | PASS |
+| 4a | One signed-out 401 (list) | `replace /, refresh` once, no alert | same | PASS |
+| 4b | Phone menu after Start chat, saved chat, quiz start and saved quiz, for Orbit and ChatGPT | aside off screen, no backdrop, focus not in the menu. Quiz start: 1 quiz POST and 1 model request. | sidebar static, unchanged | PASS |
+| 4c | Delete with "-" | Delete enables for "-", "—" and "−"; disabled for "--", lower case and blank. Escape returns focus to Course options. 1 DELETE. | same | PASS |
+| 4d | Syllabus upload offline (rerun) | plain "Upload failed…" in the dialog; retry works | same | PASS |
+| 5 | `npx vitest run lib/courses components/course app/api/courses` | 29 files, 247 tests passed | | PASS |
+
+Notes:
+- With the top alert hidden while the list couldn’t load, the specific reason (for example "Orbit couldn’t be reached…") is no longer shown. The panel says only "Your saved courses are still there. Reload when your connection is ready." That reads fine, and the round 1 note about the two messages repeating each other is resolved.
+- The round 1 notes on focus (it lands on `<body>` after a launch, and stays on Close menu after closing) are unchanged.
+
+The awaiting-staging list is unchanged from round 1. No test files were added or changed in round 2.

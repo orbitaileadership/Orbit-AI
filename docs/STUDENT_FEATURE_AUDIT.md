@@ -555,6 +555,8 @@ Screen readers and contrast were not checked. The small targets without a bug id
 
 These come from reading code and are not in the totals.
 
+- Course materials upload has no control on screen: `CourseHub` takes `onUpload` (`components/course-hub.tsx`), and `CourseWorkspace` wires it to `uploadMaterials`, but no button or drop target calls it, since course files moved into sections (October 24). Found in #145 PR 4. Noah decides whether to remove the prop or add a control.
+
 - The Notion window says "Notion connected." before the sign-in is verified (`app/auth/notion/page.tsx:15`).
 - If a student closes the Notion window, the button may stay on "Waiting for sign-in…" for up to 5 minutes (`lib/connectors/notion-client.ts:37-58`).
 - Plugin Disconnect and Uninstall don't handle a failed Microsoft sign-out (`components/plugins-page.tsx:407,431,528`).

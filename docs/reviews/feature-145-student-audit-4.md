@@ -129,3 +129,62 @@ Proof comes from:
 ## Rounds
 
 <!-- Append one entry per round: date, commit SHA, verdict, problems, checks run. -->
+
+### Round 1 — 2026-12-21 — `d6a239b` (updater rounds 1 `53bc11a` and 2 `d6a239b`) — PASS (conditional)
+
+**Verdict: PASS, on condition that the student-tester's re-check of `d6a239b` (BUG-1 and the hidden top alert) reports no open bugs.** If that re-check finds a bug, this becomes CHANGES_REQUESTED for it. No HUMAN REVIEW REQUIRED: nothing under `lib/auth`, `proxy.ts`, `app/login`, `app/signup`, `lib/billing`, `config/`, `supabase/migrations` changed, and no live model call was made.
+
+Checks run by the reviewer on `d6a239b`, each with the environment prefix above (keys and Supabase variables unset, `LIVE_MODELS=off`):
+- `npm run lint`: exit 0.
+- `npm run typecheck`: exit 0.
+- `npm test`: 169 files passed; 1717 passed, 3 expected fail (1720), 0 failed, exit 0.
+- `npm run build`: exit 0.
+- `git diff origin/main...HEAD | grep '^+.*console\.'`: nothing. `git diff --stat origin/main...HEAD -- lib/auth proxy.ts app/login app/signup lib/billing config supabase`: empty.
+
+Scope: 20 files. App changes in `app/api/courses/route.ts`, `app/chat/chat-app.tsx`, `components/{assignment-workspace,course-hub,course-quiz,course-workspace,orbit-chat}.tsx`, `lib/courses/network.ts`, `lib/files/upload-client.ts`; tests (`*.test.ts(x)`); docs (audit, handoff, one dated `docs/COURSE_WORKSPACE.md` entry, this review, the tester report). No harness, screenshots, scripts, logs, configs or dependencies committed. `UPLOAD_FAILED` is an export of existing text, not a new wording helper.
+
+Checklist:
+1. Met. `quizApi` uses `courseFetch` + `unsavedResult`; `components/course-requests.test.ts` (POST "nothing was saved", GET plain); tester 1a-1d phone and desktop.
+2. Met. Server messages kept (same test); tester 1e: 0 quiz POSTs offline, 1 after reconnect, one `submitQuiz`.
+3. Met after round 2. File names in the folder-create failure (`assignment-workspace.tsx` upload catch), `UPLOAD_FAILED` per file; BUG-1 (message overwritten by the follow-up reload) fixed with `reloadError` in the load effect. Tester 2a-2c on `53bc11a`; re-check of `d6a239b` pending (condition above).
+4. Met for the syllabus (tester 2d). Course materials upload: not verifiable, `CourseHub` renders no control for it (tester 2i); code path uses `UPLOAD_FAILED`.
+5. Met. `sectionApi` load and `DELETE /api/files/:id` via `courseFetch` (tester 2e, 2f).
+6. Met. 409 `course_changed`, empty file, `SAVE_STEP_FAILED` (tester 2g, 2h; existing tests pass).
+7. Met. `components/course-hub.test.tsx` (home, week, library); tester 3a, 3f.
+8. Met. `reloadList` bumps `listTry`, loading state hides the button; tester 3b: 1 GET per press.
+9. Met. Three `renderToStaticMarkup` tests; tester 3c-3e.
+10. Met. `listFailed` is its own state, set only when `listLoaded.current` is false (`course-workspace.tsx:85`).
+11. Met. Flipped `it` plus em-dash case.
+12. Met. "--", blank, missing word, number, case cases; quotes kept.
+13. Met. Tester 4 (Escape, focus to Course options, one DELETE).
+14. Met. Flipped `it` in `course-audit-create.test.ts`, other fields kept.
+15. Met. `keepOwnedFolders(auth.supabase, auth.user.id, null, draft)`; with `courseId` null it reads nothing (`lib/courses/assignment-folders.ts:12`); route test asserts 0 reads.
+16. Met. New PATCH test: own folder kept, student B's dropped in one edit.
+17. Met. `user_id: auth.user.id`; test with `user_id: 'student-b'` in body and draft inserts `student-a`.
+18. Met. 401 `not_signed_in` and 403 with no insert.
+19. Met. Existing two tests pass.
+20-23. Met. `setSidebarOpen(false)` / `setSidebar(false)` on the Courses button and on launch apply; launch logic otherwise untouched; tester 5a-5c, one quiz POST and one model request. Real phone browsers awaiting staging.
+24. Met. `isSignedOut` unit test; tester 6a (24 cases per size, `replace /` + `refresh`, no alert).
+25. Met. The only 401/403 sources in the course, calendar and file routes are `requireAppUser` (`lib/api.ts:10-11`); no course route sends a redirect.
+26. Met. 400/404/409/429/500/503 and offline pass through (`network.test.ts`); tester 6c (409 keeps the form).
+27. Met. `leaving` ref; tester 6b: one navigation.
+28. Met. Empty diff on protected paths.
+29. Met in substance. Couldn't-load state: `<h3>` heading, real `<button>`, keyboard Reload with a visible ring (tester 7b), panel is `role="alert"`. After a phone launch focus is on `<body>`, not inside the hidden menu, which is the requirement; the parenthetical "moves to the chat composer or the main area" is not literally met. Accepted, not blocking: `<body>` is where focus lands on `main` for desktop launches too, and forcing focus into the composer on a phone would open the keyboard unasked. Focus after Close menu staying on the off-screen button is pre-existing on `main` and out of scope.
+30. Met. 8.75-18.64 light, 9.44-17.95 dark; `hub-*` classes only.
+31. Met. Tester 3f, no sideways scroll at 375.
+32. Met. Audit entries, "Course mode" table and "Tests added" table (no `it.fails` left in the two files).
+33. Met. See checks above.
+
+Specific asks:
+- `docs/COURSE_WORKSPACE.md` rules: no change to import, confirm, source passages, review, or version checks. 409 `course_changed` / `confirm_failed` still pass through `courseFetch` to the existing `errors` map and `sectionApi` message; a failed save never clears the draft (tester 6c).
+- POST ownership: `requireAppUser` first; `user_id` from the session only; folder links all dropped on create.
+- Redirect: fires only on 401, 403 or `redirected`; offline rejects before the check. Guarded once per mount by `leaving`; signed-out `/` is the landing page and a waitlisted `/` goes to `/waitlist`, so it can't loop back into Courses. Same rule as chat's `handleAuth`.
+
+Safeguards: secrets, logs, reserve → call → reconcile (no billable path changed), model substitution, citations, payments, config: all unchanged or met as above. Ownership: item 14-18.
+
+Suggestions (not blocking; fix in the handoff/PR step if convenient):
+- `docs/handoffs/2026-12-19-student-audit.md:107` — "The global alert stays above the couldn't-load state" is no longer true after round 2 — reword to say the top alert is hidden and the panel is the alert.
+- `components/course-workspace.tsx:147` — the `listFailed?reloadList():…` branch in the top alert's Reload can't run now that the alert is hidden while `listFailed` — drop the branch.
+- Course materials upload has no UI control (tester 2i); worth a note in the audit if it is unintended.
+
+Awaiting staging (must be stated in the PR): real expired session, real resumable upload over 6 MB offline, POST with a second real account against RLS, phone menu on real iOS Safari and Android Chrome.
