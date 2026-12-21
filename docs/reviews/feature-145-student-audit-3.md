@@ -1,6 +1,6 @@
 # Feature #145 PR 3 review: plugin and connector privacy and fixes
 
-Verdict: pending (Round 0 checklist only).
+Verdict: CHANGES_REQUESTED (round 1, 2026-12-21, `c2c860e`).
 
 ## Goal
 
@@ -83,3 +83,55 @@ Environment note: this cloud container has no `.env.local` and no Supabase, so a
 ## Rounds
 
 Round 0 — 2026-12-21: checklist written on `feature/145-student-audit-3` (base `0ed761e`) before any code. Implementation, tester run and checks pending.
+
+Round 1 — 2026-12-21, commit `c2c860e` (base `0ed761e`; origin/main is at `8f471f2` with CHAT-1 #151, merges cleanly per the feature session): **CHANGES_REQUESTED**.
+
+Checks the reviewer ran on `c2c860e`. These are the authoritative results, rerun with provider keys and Supabase variables unset and `LIVE_MODELS=off`:
+- `npm run lint`: pass. `npm run typecheck`: pass. `npm run build`: pass.
+- `npx vitest run`: 46 failed | 1562 passed | 8 expected fail (1616). All 46 failures are in `app/api/orbit/route.test.ts`. The feature session reran that file the same way: 46 failed / 22 passed.
+
+Disclosure: the reviewer's first runs, listed below, were made before it was warned that this container exports `LIVE_MODELS=on`, real provider keys and production Supabase variables. They include the full vitest suite on this branch and on `0ed761e`. The vitest config doesn't force `LIVE_MODELS` off. Most route tests mock providers, but the reviewer can't prove that no test made a live call during those runs. No dev server was started. Results of those first runs:
+- `npm run lint`: pass (exit 0).
+- `npm run typecheck`: pass (exit 0).
+- `npx vitest run`: 46 failed | 1555 passed | 8 expected fail (1609). All 46 failures are in `app/api/orbit/route.test.ts` (`orbit_invalid_plan` instead of `done`). The reviewer ran the same suite on `0ed761e` in a temporary worktree: 46 failed | 1529 passed | 9 expected fail, the same 46 in that file. Pre-existing, not caused by this PR; it must be fixed or explained separately before any PR can claim `npm test` passes.
+- `npm run build`: pass (exit 0).
+- Protected paths (`app/login lib/auth proxy.ts app/signup app/auth supabase lib/billing config/economics.ts package.json package-lock.json`, and AGENTS.md): no diff.
+- Diff grep for `console.`, `eyJ`, `sk-`, `ghp_`, `secret_`, `service_role`, real-looking emails: nothing in code or tests.
+
+Problems (most serious first). Defects:
+1. `components/plugins-page.tsx:474-495` — saving became async, but "Create skill"/"Save" stays enabled while the PUT is in flight, so a double click on a slow save creates two personal skills with different ids on the account (tester BUG 1; main made one). New in this branch, and it writes duplicate data to the student's account. Done: while a save is pending the submit button is disabled (and the form ignores a second submit), and a test or the tester shows one PUT and one skill after a double click.
+2. `components/plugins-page.tsx:399, 433-435, 497, 512, 518` — Install, Uninstall, Delete and skill Install/Uninstall in the sheets can be sent twice the same way (second disconnect and second toast on plugin Uninstall). Done: each is disabled while its save is pending (one shared `busy` state per sheet is enough).
+3. `components/plugins-page.tsx:69` and `:78` — the row "+" for Zotero (and the GitHub/pop-up path when sign-in fails) opens the sheet without awaiting the install save, so a failed save is rolled back silently with no message (tester BUG 2; checklist item 10). Done: the sheet (or a toast) shows `SAVE_FAILED` when that install didn't save.
+4. `components/plugins-page.tsx:377` — `onConnected` toasts "X connected" even when the install save failed. The connection is real, so this is minor, but the student isn't told the plugin wasn't installed except by the inline alert. Done: toast only "connected" when the install saved (or wasn't needed); otherwise the inline alert alone, as the other sheet buttons do.
+5. `components/plugins-page.tsx:399, 435, 512, 518` — a failed Install/Uninstall in a sheet removes the focused button optimistically and restores it, leaving focus on `<body>` (tester BUG 3; checklist item 17). Done: after a failed save, focus lands on the restored button or on the `SaveFailed` alert (for example `tabIndex={-1}` and focus it), checked by keyboard in the tester run.
+6. `docs/reviews/feature-145-student-audit-3-tester.md` — not in the branch. Checklist scope lists it; the tester's report (including the PLUGINS-3 non-reproduction and every *later* item) must be committed with the next round. Handoff and PR description are due at loop step 6.
+
+Suggestions (not blocking):
+- Sign-out buttons show no pending state during the up-to-1.5 s clear (`components/account-menu.tsx:67`, `components/settings-dialog.tsx:361`, `components/sign-out-form.tsx`); `useFormStatus` to disable the button would avoid a confused second click.
+- A second open tab of the signed-out student keeps its in-memory Google tokens until reload. Not required by the checklist; mention under known limits in the PR description.
+
+Checklist status at `c2c860e`:
+1 Scope: met for code (14 files, all in scope; no harnesses, screenshots or new deps; protected paths untouched); tester report missing (problem 6).
+2 Plugins/skills cleared: met (`lib/browser-data.test.ts` "removes plugins, skills, every connector sign-in…").
+3 Every connector/folder key cleared, unrelated kept: met (same test; MSAL `msal.*` keys and cookie, IndexedDB delete recorded).
+4 In-memory sign-ins gone: met ("leaves nothing usable in memory", "drops a Microsoft client already loaded").
+5 Clearing never blocks sign-out: met in unit test ("never throws or hangs"); tester confirmed in mocked browser (~1.6 s). Real `/login` redirect: awaiting validation.
+6 Every sign-out control: met by reading — the three `chat-app.tsx` AccountMenu call sites go through `components/account-menu.tsx:67` `clearingFirst(signOut)`, Settings `components/settings-dialog.tsx:361`, waitlist `components/sign-out-form.tsx`; `app/login/actions.ts` unchanged; order test "clearingFirst clears, then always runs". The waitlist change only wraps the button and doesn't change who sees the page or the redirect, so no human review is needed for it. Real click-through: awaiting validation.
+7 Foreign/untagged data dropped, not copied: met (`lib/plugins/state.test.ts` openExtensions cases with no PUT; `claimBrowserData` cases). `chat-app.tsx` claims before `loadApprovalMode`/`loadFolder`; storage is cleared synchronously so render-time connector reads in `lib/plugins/connect.ts` see the cleared state.
+8 Same student keeps data: met ("keeps data saved for the same student").
+9 Server-saved data untouched: met (no DELETE/PUT on mismatch; "B's own account list is loaded and shown").
+10 Failed saves reported: partly met — `commitChange` rollback and tests for network and 500 are good, tester confirmed most UI paths; not met for the Zotero/pop-up row paths (problem 3).
+11 PLUGINS-3: not reproduced by the tester (5 close methods × 4 sheets × both sizes); no guessed fix. Accepted per item 11, provided the tester report, handoff and PR description say it stays open.
+12 `/api/plugins/read` bad name: met (400 `bad_name`, `it.fails` flipped, signed-out 401 test; expected fails 9 → 8).
+13 Empty states: met in unit tests and tester mocked run.
+14 Two-account switch: unit and mocked-browser evidence met; real two-account run awaiting validation.
+15 Signed-out access: met (401 test).
+16 Phone/desktop: tester mocked run with real Tailwind at 375×812 and 1280×800; copy short; uses `text-danger` token and existing toast.
+17 Accessibility: `role="alert"` on the inline message, ~6:1 contrast per tester; not met for focus after a failed save (problem 5).
+18 No secrets/content in logs: met.
+19 Checks: lint, typecheck, build pass; `npm test` has 46 failures, all pre-existing on main in `app/api/orbit/route.test.ts`; no new `it.skip`/`it.fails`.
+20 Records: pending (loop step 6).
+
+Safeguards: server-side secrets met (only removes the student's own browser tokens); no content in logs met; ownership/RLS unchanged on the server and strengthened in the browser; eligibility/waitlist unchanged; reserve → call → reconcile, model substitution, citations, payments, config: not touched; no live model calls.
+
+Human review: the diff touches none of `lib/auth`, `proxy.ts`, `app/login`, `app/signup`, `app/auth`, `lib/billing`, `config/economics.ts`, `supabase/migrations`, and makes no paid calls. No HUMAN REVIEW REQUIRED for this round; classification stays **safe**.

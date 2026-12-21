@@ -9,6 +9,7 @@ import { ECONOMICS } from "@/config/economics";
 import { moneyFor, UsageMeter, type UsageData } from "./usage-meter";
 import { DEFAULT_APPEARANCE, loadAppearance, saveAppearance, type Appearance } from "@/lib/appearance";
 import { clearingFirst } from "@/lib/browser-data";
+import { SignOutButton } from "./sign-out-form";
 
 // Settings, laid out like the apps' own: every section in a searchable list on the left, the section on the right.
 // General = appearance on this device; Profile and Memory are used by every AI app; Courses links to course instructions.
@@ -358,7 +359,7 @@ export function SettingsDialog({ open, tab: initialTab, onClose, email, appName,
                 </Row>
                 {signOut && (
                   <Row title="Sign out" description="Sign out of Orbit on this device. Apps you connected here are disconnected too.">
-                    <form action={clearingFirst(signOut)}><button className={secondary}>Sign out</button></form>
+                    <form action={clearingFirst(signOut)}><SignOutButton className={secondary} /></form>
                   </Row>
                 )}
               </section>
