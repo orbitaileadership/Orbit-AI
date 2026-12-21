@@ -52,7 +52,11 @@ describe('quiz launch send guard', () => {
     expect(quizLaunchBlocksSend('conv-x', 'conv-y', false, false)).toBe(false);
   });
 
-  it('does not treat a launch without a chat id as the blank chat', () => {
-    expect(quizLaunchBlocksSend(undefined, undefined, false, false)).toBe(false);
+  it('lets a blank chat send when New chat was pressed while a quiz launch was still loading', () => {
+    expect(quizLaunchBlocksSend('conv-x', undefined, false, false)).toBe(false);
+  });
+
+  it('treats an empty launch chat id like no id', () => {
+    expect(quizLaunchBlocksSend('', undefined, false, false)).toBe(false);
   });
 });
