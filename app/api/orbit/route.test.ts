@@ -57,7 +57,7 @@ describe("question attribution route",()=>{
   expect(s.fake!.db.messages.find(row=>row.role==="assistant")?.status).toBe("partial");
  });
 });
-beforeEach(()=>{vi.clearAllMocks();ORBIT.voteRetryDelayMs=0;s.attach.mockResolvedValue({block:"",fileIds:[],names:[]});vi.stubEnv("ORBIT_MODE_ENABLED","on");s.fake=fakeSupabase();s.authError=null;s.live=true;s.disabled=false;s.key=true;s.claimed=true;
+beforeEach(()=>{vi.clearAllMocks();ORBIT.voteRetryDelayMs=0;s.attach.mockResolvedValue({block:"",fileIds:[],names:[]});vi.stubEnv("ORBIT_MODE_ENABLED","on");vi.stubEnv("ORBIT_ADAPTIVE_ENABLED","off");s.fake=fakeSupabase();s.authError=null;s.live=true;s.disabled=false;s.key=true;s.claimed=true;
  s.rpc.mockImplementation(async(name:string)=>({data:name==="claim_orbit_turn"?s.claimed:null,error:null}));
  s.call.mockImplementation(async o=>{
    if(o.operation==="orbit_vote"){const i=PROVIDERS.indexOf(o.model.provider);return {text:JSON.stringify({nominee:PROVIDERS[(i+1)%4],collaborate:false,specialist:null}),finish:"stop"};}
