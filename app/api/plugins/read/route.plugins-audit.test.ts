@@ -32,11 +32,20 @@ describe("/api/plugins/read (plugins audit)", () => {
     expect(j.text).toContain("café 😀");
   });
 
-  // #145 PLUGINS-6: a malformed (not percent-encoded) x-file-name makes decodeURIComponent throw, so the route
-  // crashes with an empty 500 instead of answering with a JSON 4xx (app/api/plugins/read/route.ts line 13).
-  it.fails("answers a malformed file-name header with a JSON 4xx, not a crash", async () => {
+  // #145 PLUGINS-6 (fixed in PR 3): a malformed (not percent-encoded) x-file-name used to make decodeURIComponent
+  // throw, so the route crashed with an empty 500.
+  it("answers a malformed file-name header with a JSON 4xx, not a crash", async () => {
     const res = await POST(req("hello", "%E0%A4%A"));
-    expect(res.status).toBeGreaterThanOrEqual(400);
-    expect(res.status).toBeLessThan(500);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "bad_name" });
+  });
+
+  it("refuses a signed-out request before reading a malformed name", async () => {
+    signedIn = false;
+    try {
+      expect((await POST(req("hello", "%E0%A4%A"))).status).toBe(401);
+    } finally {
+      signedIn = true;
+    }
   });
 });
