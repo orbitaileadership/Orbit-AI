@@ -23,6 +23,12 @@ describe("orbitToolRoute (#146 PR 6)", () => {
     "What is the current exchange rate?",
     "Who won the election in 2024?",
     "What changed in the tax rules on March 3, 2026?",
+    // Review round 2: own material still searches when the message also says the web, online or internet.
+    "Can you search my notes and the web for entropy?",
+    "Could you look up my textbook's topic online?",
+    "Find sources for my essay on climate change",
+    "What are the latest synthetic transit updates?",
+    "Who is the synthetic prime minister right now?",
   ])("searches for %j", content => expect(orbitToolRoute({ content })).toEqual({ kind: "search", forced: false }));
 
   it.each([
@@ -41,6 +47,16 @@ describe("orbitToolRoute (#146 PR 6)", () => {
     "Help me with breaking this essay into sections",
     "Write a 2024 word essay outline", // a year-like number with no factual question
     "Plan my 2026 study schedule",
+    // Review round 2 (tester R2-1): the student's own material, and "right now" / "latest" / "news" in an everyday sense.
+    "Can you search my notes for the Krebs cycle?",
+    "Could you search my uploaded slides for the definition of entropy?",
+    "look up the definition of entropy in my notes",
+    "I'm so stressed right now, help me study for my midterm",
+    "Explain the latest lecture slides",
+    "Write a news article for my journalism assignment",
+    "Explain the news value criteria in journalism",
+    "Look it up in my notes",
+    "Review the latest quiz results",
   ])("answers %j without searching", content => expect(orbitToolRoute({ content })).toEqual({ kind: "plain" }));
 
   it("Search the web forces a search; only a literal true counts", () => {

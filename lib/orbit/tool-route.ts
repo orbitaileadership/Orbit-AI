@@ -8,28 +8,50 @@ import { supportsThinkingLevel, type ThinkingLevel } from "@/config/thinking";
 
 export type ToolRoute = { kind: "plain" } | { kind: "search"; forced: boolean };
 
-// Clear intent only (review round 1, from tester bug 1): a link; an explicit ask to search, look something up, check
-// online or find sources; news, "latest", "today's" or "right now" about the world; or a recent year or date with a
-// factual question. A bare "search" ("Explain binary search"), "current" ("What is electric current?") or "this week"
-// ("help me plan this week") is not a request to search.
+// Clear intent only (review rounds 1 and 2, from tester bugs 1 and R2-1): a link; an explicit ask to search, look
+// something up, check online or find sources; news, "latest", "today's" or "right now" about the world; or a recent
+// year or date with a factual question. A bare "search" ("Explain binary search"), "current" ("What is electric
+// current?") or "this week" ("help me plan this week") is not a request to search. Neither is asking Orbit to search the
+// student's own material ("Can you search my notes for…") unless the message also says the web, online or internet.
 const LINK = /\bhttps?:\/\/\S+|\bwww\.\S+\.\S+/i;
-const ASK = new RegExp([
+// Asks to search or look something up. These stay plain when aimed at the student's own material (OWN_MATERIAL).
+const SEARCH_ASK = new RegExp([
   String.raw`\blook (?:it|this|that|them) up\b`,
   String.raw`^\W*(?:please\s+)?(?:look up|search for)\s`,
-  String.raw`\b(?:can|could|would|will) you (?:please )?(?:look up|search|google|check online|find (?:me )?(?:some )?sources)\b`,
+  String.raw`\b(?:can|could|would|will) you (?:please )?(?:look up|search|google)\b`,
+  String.raw`\bgoogle (?:it|this|that)\b`,
+].join("|"), "i");
+// Asks that are about the web whatever they mention: finding sources is a web ask ("Find sources for my essay…").
+const WEB_ASK = new RegExp([
+  String.raw`\b(?:can|could|would|will) you (?:please )?(?:check online|find (?:me )?(?:some )?sources)\b`,
   String.raw`\bsearch (?:the web|online|the internet|google)\b`,
   String.raw`\b(?:check|search|look) (?:it |this |that )?(?:online|on the web|on the internet)\b`,
-  String.raw`\bgoogle (?:it|this|that)\b`,
   String.raw`\bfind (?:me )?(?:some )?(?:sources|articles|references|citations)\b`,
   String.raw`\b(?:cite|online) sources\b`,
 ].join("|"), "i");
+const SAYS_WEB = /\b(?:the )?(?:web|online|internet)\b|\bgoogle\b/i;
+const OWN_THING = String.raw`(?:notes?|slides?|lectures?|readings?|files?|documents?|docs|course (?:material|materials|content)|materials?|syllabus|textbooks?|assignments?|quiz(?:zes)?|class(?:es)?|chapters?|transcripts?|uploads?)`;
+const OWN_MATERIAL = new RegExp([
+  String.raw`\b(?:my|our)\s+(?:[\w-]+\s+){0,2}?${OWN_THING}\b`,
+  String.raw`\b(?:the|these|those|this) (?:uploaded|attached) (?:[\w-]+\s+){0,1}?${OWN_THING}\b`,
+  String.raw`\b(?:uploaded|attached) ${OWN_THING}\b`,
+].join("|"), "i");
+// Not world news: "news article", "news value", "news story for my assignment".
+const NOT_WORLD_NEWS = String.raw`(?!\s+(?:values?|articles?|stor(?:y|ies)|reports?|writing|pieces?|criteria|releases?|anchors?|outlets?|media|cycle|genre|style|format|lede|leads?|headlines?|literacy|sources?|writers?))`;
 const WORLD = new RegExp([
-  String.raw`\b(?:news|headlines)\b`,
-  String.raw`(?<!\b(?:my|our|your|his|her|their) )\blatest\b`,
+  // news and headlines only with a world subject
+  String.raw`\b(?:in )?the (?:news|headlines)\b${NOT_WORLD_NEWS}`,
+  String.raw`\b(?:news|headlines) (?:about|on|from|today|tonight|this (?:week|morning|month|year)|lately|right now)\b`,
+  String.raw`\b(?:today['’]?s|latest|recent|breaking|world|local|current) (?:news|headlines)\b`,
+  // "latest" only about the world, never about the student's own material ("Explain the latest lecture slides")
+  String.raw`(?<!\b(?:my|our|your|his|her|their) )\blatest (?:(?!${OWN_THING}\b)[\w-]+\s+){0,3}?(?:news|updates?|research|version|release|results?|developments?|findings|studies|data|figures|numbers|scores?|polls?|headlines|on|in|about|from)\b`,
+  String.raw`\bthe latest\s*[?.!]*$`,
   String.raw`\btoday['’]?s (?:news|headlines|weather|prices?|exchange rates?|scores?|games?|matches|events|date)\b`,
   String.raw`\b(?:current|currently) (?:news|events|headlines|weather|prices?|exchange rates?|scores?|standings|president|prime minister|ceo|leader)\b`,
   String.raw`\bwhat['’]?s (?:happening|going on) (?:today|right now|in the world)\b`,
-  String.raw`\bright now\b`,
+  // "right now" only inside a world question, never on its own ("I'm so stressed right now")
+  String.raw`\bwho(?:['’]s| is| are)\b[^?.!]*\bright now\b`,
+  String.raw`\b(?:prices?|weather|temperature|scores?|standings|exchange rates?|traffic|stocks?|markets?|open|closed|happening|going on|trending)\b[^.!?]{0,40}\bright now\b`,
 ].join("|"), "i");
 const RECENT_DATE = /\b20[2-3]\d\b|\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?) \d{1,2}(?:st|nd|rd|th)?,? 20[2-3]\d\b/i;
 const FACTUAL_QUESTION = /^\W*(?:who|what|when|where|which|how (?:many|much)|did|does|do|is|are|was|were|has|have)\b[^?]*\?/i;
@@ -38,7 +60,8 @@ const FACTUAL_QUESTION = /^\W*(?:who|what|when|where|which|how (?:many|much)|did
 export function orbitToolRoute(i: { content: string; web?: boolean }): ToolRoute {
   if (i.web === true) return { kind: "search", forced: true };
   const text = i.content.replace(/`[^`]*`/g, " ").trim(); // code the student pasted isn't a request to search
-  const clear = LINK.test(text) || ASK.test(text) || WORLD.test(text) || (RECENT_DATE.test(text) && FACTUAL_QUESTION.test(text));
+  const searchAsk = SEARCH_ASK.test(text) && (!OWN_MATERIAL.test(text) || SAYS_WEB.test(text));
+  const clear = LINK.test(text) || WEB_ASK.test(text) || searchAsk || WORLD.test(text) || (RECENT_DATE.test(text) && FACTUAL_QUESTION.test(text));
   return clear ? { kind: "search", forced: false } : { kind: "plain" };
 }
 
