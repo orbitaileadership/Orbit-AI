@@ -108,6 +108,7 @@ None expected. This PR must not touch auth or sign-up, billing or budgets, migra
 | Date | Commit | Verdict | Problems | Checks run |
 |---|---|---|---|---|
 | 2026-12-21 | 03eebca | CHANGES_REQUESTED | 5 tester bugs plus 2 of the reviewer's (see Round 1) | lint, typecheck, test (161 files, 1,605 passed, 9 expected fail), build: all pass |
+| 2026-12-21 | 72114f6 | CHANGES_REQUESTED | 1: tester bug R2-1, offline save message replaced by the reload's (see Round 2) | lint, typecheck, test (162 files, 1,622 passed, 9 expected fail), build: all pass |
 
 ### Round 1 — 2026-12-21, commit 03eebca (build 038561a, tester report 03eebca)
 
@@ -147,3 +148,42 @@ None expected. This PR must not touch auth or sign-up, billing or budgets, migra
 **Safeguards:** no new secrets, logging, routes, billable calls, model choice changes, payment or `config/` changes. Ownership and RLS were checked by the tester with two synthetic accounts (item 25).
 
 **Human review:** none. The diff touches no auth, sign-up, billing, budgets or migrations and makes no live paid calls. This is a safe change that ends with auto-merge once it passes.
+
+### Round 2 — 2026-12-21, commit 72114f6 (fixes e960b36, merge of origin/main 8f471f2 at db46b4f, tester Round 2 72114f6)
+
+**Verdict: CHANGES_REQUESTED**
+
+**Checks I ran** at 72114f6, all through `safe-env.sh` (`LIVE_MODELS=off`, no provider keys, no remote Supabase):
+- `npm run lint`: exit 0.
+- `npm run typecheck`: exit 0.
+- `npm test`: 162 files passed; 1,622 tests passed, 9 expected fail (the #145 `it.fails`, unchanged). The updater reported 1,615 before the merge of `origin/main`; the extra 7 come with the merge.
+- `npm run build`: exit 0.
+
+**Scope:** `git diff --stat 8f471f2...HEAD` lists 20 files. Each is the change (course hub, workspace, calendar, quiz, ui, the two CSS files, `lib/courses/draft-check.ts`, `lib/courses/network.ts`), its tests (`*.test.ts(x)` next to them), the dated note in `docs/COURSE_WORKSPACE.md`, the audit doc, the handoff, this review, the tester report and the PR description. No harnesses, screenshots, logs, configs or dependencies. No file under `app/api/`, `config/`, `lib/auth`, `proxy.ts`, `app/login`, `app/signup`, `lib/billing` or `supabase/`, and no `package.json` change.
+
+**Round 1 problems:**
+1. Revised-syllabus dialog: met. `manualEntry(revision)` in `components/course-workspace.tsx` gives "Edit course details instead" and opens Edit course for that course; component test in `components/course-workspace.test.tsx`; tester saw one PATCH, no POST, course count unchanged and `syllabus_id` kept.
+2. "Failed to fetch": met in substance, with a regression (problem 1 below). `lib/courses/network.ts` holds the one wording; `api()`, `localApi()`, archive and delete all use it; `lib/courses/network.test.ts` covers offline, unreachable, delete and pass-through. COURSE-3 in `docs/STUDENT_FEATURE_AUDIT.md` says which paths are fixed and which remain.
+3. Gap under New course: met. `align-content: start` on the closed-drawer hub layout; tester measured 24px (was about 116px), drawer-open and desktop unchanged.
+4. Calendar targets: met. Rule scoped to `.calendar-toolbar` at 700px or less; tester measured 44×44 and up at 375, desktop and file icons unchanged.
+5. "Assignment Assignment": met. `TaskRow` drops the kind when the badge says it; component test in `components/course-hub.test.tsx`; tester read each row once.
+6. Action inventory: met. `docs/reviews/feature-146-orbit-only-4a-pr.md` has the before/after table with the removed create controls, the "Connect or export" section, the saved-quiz Open style, the Details tab, the revision dialog, the task rows and the toolbar sizes. I compared it with the diff and found no moved or removed action missing. Its "How it was tested" and "Review" sections are still drafts, which is fine until PASS.
+7. Decisions recorded: met. The handoff "PR 4a" decisions and the #146 issue comment of 2026-12-21 01:53 cover COURSE-3 in 4a and the disabled Connect contrast.
+
+**Problems, most serious first** (line numbers at 72114f6):
+
+1. `components/course-workspace.tsx:82` — the course-list reload effect depends on `busy`, so after a failed save it runs `GET /api/courses`; offline, that GET fails too and its catch calls `setError(e.message)`, replacing "You’re offline, so nothing was saved. Reconnect, then try again." with "You’re offline. Reconnect, then try again." on New course (manual) and Edit course (tester bug R2-1, caused by 4a's own fix). The student no longer reads that nothing was saved. I agree with the feature session's view that it is fixed here. **Done looks like:** a failed background reload never replaces an error that is already showing (or the reload is skipped while `navigator.onLine` is false), decided by a small exported pure helper (for example `reloadError(current, next)`) with a unit test showing that a set save error is kept and an empty error takes the load message. Other loads that fail on their own (first load, no save error) still show the load message. The tester re-runs New course and Edit course offline at 375 and 1280 and sees "…so nothing was saved…", then one save after reconnecting.
+
+**Suggestions (not blocking):**
+- When the fix lands, update the handoff "Checks" line to the post-merge count (1,622 at 72114f6, plus any new tests).
+- The tester's out-of-scope finding (long unbroken course item title in the chat course chip, `components/orbit-chat.tsx:324`, sideways scroll at 375) should go in the handoff "Left for later" for PR 3. It predates 4a.
+- The "…" menu arrow-key suggestion from round 1 is already recorded for 4b or later.
+
+**Checklist status at 72114f6:**
+- Met: 1, 2 (manual and revision paths; the syllabus path still can't be run without live models), 3, 4, 5, 6, 7, 8, 9, 10, 11 (only calendar event code uses `--course-color` and `courseColor(`: `course-calendar.tsx:38`, `course-workspace-revamp.css:10,65`), 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 25, 26.
+- Not met: 24 (failed save with the network off must say nothing was saved; problem 1).
+- Not verifiable here: syllabus review → confirm, Check source on extracted items, revision comparison and real quiz cards (they need live models, which this feature doesn't allow); real iOS Safari and Android (Chromium emulation only; the gap fix uses `:has()`, Safari 15.4+).
+
+**Safeguards:** unchanged from round 1. No secrets, logging, routes, billable calls, model choice, payment or `config/` changes. Ownership and RLS rechecked by the tester with two synthetic accounts (item 25), and signed-out APIs return 401.
+
+**Human review:** none. The diff touches no auth, sign-up, eligibility, billing, budgets or migrations and makes no live paid calls. Safe change; ends with auto-merge once it passes.
