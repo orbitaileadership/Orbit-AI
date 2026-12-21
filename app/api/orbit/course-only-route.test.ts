@@ -517,3 +517,38 @@ describe("tester round 2: a follow-up about a scanned course file that doesn't r
     expect(pagesSent || !toldFewerPages, JSON.stringify({ provider: s.args[0].provider, details })).toBe(true);
   });
 });
+
+describe("tester round 2 fix: a follow-up goes where its file's pages go", () => {
+  const noticesOf = (m: Record<string, unknown>) => (m.orbit_details as { notices?: string[] } | null)?.notices ?? [];
+
+  it("\"and page 2?\" after naming the scan → Claude reads page 2 as [S1]; no unread notice and no fewer-pages advice", async () => {
+    const c = course(); await scannedCourseFile(c.id, { visual_pages: [1, 2], page_count: 2 });
+    const first = await events(await POST(post({ content: "What does page 1 of synthetic-syllabus-scan.pdf say?", projectId: c.id, courseOnly: true })));
+    s.args = [];
+    const ev = await events(await POST(post({ content: "and page 2?", conversationId: first[0].conversationId, courseOnly: true })));
+    expect(ev[0]).toMatchObject({ orbit: true, modelId: "anthropic-default" });
+    expect(s.args.map(a => a.provider)).toEqual(["anthropic"]);
+    expect(s.args[0].system).toContain("[S1] synthetic-syllabus-scan.pdf, p. 2");
+    expect(noticesOf(reply())).toEqual([]);
+    expect((reply().orbit_details as { pagesRead?: unknown }).pagesRead).toBeUndefined();
+  });
+
+  it("the follow-up with no page reader available → 503, nothing saved or charged", async () => {
+    const c = course(); await scannedCourseFile(c.id, { visual_pages: [1, 2], page_count: 2 });
+    const first = await events(await POST(post({ content: "What does page 1 of synthetic-syllabus-scan.pdf say?", projectId: c.id, courseOnly: true })));
+    s.keys.anthropic = false; s.keys.openai = false; s.args = []; vi.mocked(budget.reserve).mockClear(); s.rpc.mockClear();
+    const before = counts();
+    const res = await POST(post({ content: "and page 2?", conversationId: first[0].conversationId, courseOnly: true }));
+    expect(res.status).toBe(503); expect(await res.json()).toEqual({ error: "orbit_files_unavailable", tool: true });
+    expectNothingDone(before);
+  });
+
+  it("a follow-up to a question that named no scan stays with Grok, told the scan wasn't read", async () => {
+    const c = course(); await scannedCourseFile(c.id); courseFile(c.id);
+    const first = await events(await POST(post({ content: "Explain osmosis", projectId: c.id, courseOnly: true })));
+    s.args = [];
+    await events(await POST(post({ content: "and why?", conversationId: first[0].conversationId, courseOnly: true })));
+    expect(s.args.map(a => a.provider)).toEqual(["xai"]);
+    expect(noticesOf(reply())).toContain("course_scan_unread");
+  });
+});

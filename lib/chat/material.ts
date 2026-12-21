@@ -121,9 +121,9 @@ export async function gatherMaterial(
 
   // Rank evidence for THIS question before filling space with older attachments.
   const directNamed = namedFiles(opts.question, ready);
-  const followUp = /^(?:and\b|what about\b|why\b|how so\b|go deeper\b|tell me more\b|explain more\b|explain (?:that|this)\b|(?:the )?(?:first|second|third) (?:one|part)\b)/i.test(opts.question.trim());
+  const followUp = isFollowUp(opts.question);
   const referenceQuestion = directNamed.length ? opts.question : followUp && opts.previousQuestion ? opts.previousQuestion : opts.question;
-  const named = directNamed.length ? directNamed : followUp ? namedFiles(referenceQuestion,ready) : [];
+  const named = referencedFiles(opts.question, opts.previousQuestion, ready);
   const explicitPages = mentionedPages(opts.question);
   const pages = explicitPages.length ? explicitPages : followUp ? mentionedPages(referenceQuestion) : [];
   const small = ready.filter(f=>f.conversation_id===opts.conversationId && (f.char_count??0)<=SMALL_FILE_CHARS);
@@ -271,6 +271,20 @@ export function namedFiles<T extends { name: string }>(question: string, files: 
     return named && (nums.length===0 || questionTokens.some((w,i)=>words.includes(w) && !isNum(w)
       && nums.some(n=>questionTokens[i+1]===n || questionTokens[i-1]===n)));
   });
+}
+
+const FOLLOW_UP = /^(?:and\b|what about\b|why\b|how so\b|go deeper\b|tell me more\b|explain more\b|explain (?:that|this)\b|(?:the )?(?:first|second|third) (?:one|part)\b)/i;
+/** A short follow-up ("and page 2?", "what about…") that keeps the previous question's files and pages. */
+export const isFollowUp = (question: string) => FOLLOW_UP.test(question.trim());
+
+/**
+ * The files a question refers to: those it names, or, for a follow-up that names none, those its previous question named.
+ * gatherMaterial reads pages from exactly these; Orbit's course-only route (#146 PR 7b) picks its AI from them too.
+ */
+export function referencedFiles<T extends { name: string }>(question: string, previousQuestion: string | undefined, files: T[]): T[] {
+  const direct = namedFiles(question, files);
+  if (direct.length || !isFollowUp(question) || !previousQuestion) return direct;
+  return namedFiles(previousQuestion, files);
 }
 
 /** Pages or slides the question points to: "page 12", "p. 4", "slide 7", "pages 3-5". */

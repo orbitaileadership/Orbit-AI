@@ -26,7 +26,7 @@ import { isToolDetails, readOrbitDetails } from "@/lib/orbit/details";
 import { ORBIT_TOOLS } from "@/config/orbit";
 import { adaptiveDispatchGate } from "@/lib/billing/budget";
 import { runChatTurn, type ChatTurnInput } from "@/lib/chat/turn";
-import { namedFiles } from "@/lib/chat/material";
+import { isFollowUp, referencedFiles } from "@/lib/chat/material";
 import { chooseToolModel, COMPANY, CONTINUE_INSTRUCTION, CONTINUE_MESSAGE, needsPageReader, type FileFacts } from "@/lib/orbit/tool-route";
 import { signedImageUrls } from "@/lib/orbit/image-urls";
 import { withImageMarker } from "@/lib/orbit/image-marker";
@@ -448,14 +448,24 @@ async function courseOnlyFiles(supabase: AppUser["supabase"], userId: string, sc
 const isCourseScan = (f: FileRow) => f.kind === "document" && f.status === "needs_ocr";
 /**
  * #146 PR 7b, D4 (review round 1, problem 1): the files that decide which AI answers a course-only turn. A scanned
- * course file counts only when the question names it (namedFiles, the matcher gatherMaterial uses to decide which
- * file's pages to send): otherwise its pages aren't sent, so it must not pick a page reader the student would pay for
- * while nothing is read (the AI and the student are told it wasn't read instead, policy.courseScans). Chat files and
- * ready course PDFs with picture pages keep 7a's rule. The preview (question null) and the POST both use this.
+ * course file counts only when the question refers to it the way gatherMaterial decides which file's pages to send
+ * (referencedFiles: named in this question, or, for a follow-up like "and page 1?" that names no file, in the previous
+ * question; tester round 2, bug 5): otherwise its pages aren't sent, so it must not pick a page reader the student would
+ * pay for while nothing is read (the AI and the student are told it wasn't read instead, policy.courseScans). Names are
+ * matched against the same readable documents gatherMaterial matches (this chat's files and the course's), so both agree.
+ * Chat files and ready course PDFs with picture pages keep 7a's rule. The preview (question null) and the POST both use this.
  */
-function choiceFiles(course: FileRow[], question: string | null): FileRow[] {
-  const named = new Set(question ? namedFiles(question, course.filter(isCourseScan)).map(f => f.id) : []);
+function choiceFiles(course: FileRow[], question: string | null, previousQuestion?: string, chat: FileRow[] = []): FileRow[] {
+  const readable = [...chat, ...course].filter(f => f.kind === "document" && (f.status === "ready" || f.status === "needs_ocr"));
+  const named = new Set(question ? referencedFiles(question, previousQuestion, readable).filter(isCourseScan).map(f => f.id) : []);
   return course.filter(f => !isCourseScan(f) || named.has(f.id));
+}
+
+/** The student's newest question in this chat (before the one being sent), for a follow-up's file. Owner-checked. */
+async function lastQuestion(supabase: AppUser["supabase"], conversationId: string): Promise<string | undefined | "load_failed"> {
+  const found = await supabase.from("messages").select("content").eq("conversation_id", conversationId).eq("role", "user").order("seq", { ascending: false }).limit(1).maybeSingle();
+  if (found.error) return "load_failed";
+  return typeof found.data?.content === "string" ? found.data.content : undefined;
 }
 
 /** "Grok 4.7 (xAI)" for the privacy line. */
@@ -606,8 +616,15 @@ async function toolTurn(request: Request, auth: AppUser, body: ToolBody, started
   if (fresh === "load_failed") return json({ error: "load_failed", tool: true }, 500);
   if (fresh === null) return json({ error: "attachment_unavailable", tool: true }, 404);
   // D4: the AI is chosen from the chat's files and, for a course-only question, the course files it can read: a
-  // scanned course file only when this question names it (choiceFiles), so it goes to a page reader that reads it.
-  const files = [...saved, ...fresh, ...choiceFiles(course, content)];
+  // scanned course file only when this question (or, for a follow-up, the previous one) names it (choiceFiles), so it
+  // goes to a page reader that reads it. The previous question is loaded only when it can matter.
+  let previous: string | undefined;
+  if (course.some(isCourseScan) && isUuid(body.conversationId) && isFollowUp(content)) {
+    const found = await lastQuestion(supabase, body.conversationId);
+    if (found === "load_failed") return json({ error: "load_failed", tool: true }, 500);
+    previous = found;
+  }
+  const files = [...saved, ...fresh, ...choiceFiles(course, content, previous, [...saved, ...fresh])];
   const live = isLive();
   // One AI, chosen before any paid call, from what the files need. Continue stays on the AI that wrote the cut-off
   // reply; it never swaps.

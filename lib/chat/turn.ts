@@ -621,7 +621,9 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
   // #146 PR 7a: which attached files were only partly read, saved with the reply so a reload shows the same note.
   // #146 PR 7b (review round 1, problem 3): in Orbit, a course-only turn reads files too, so it says the same.
   const fileTurn = rows.some((r) => r.attachment_ids?.length) || Boolean(orbit && conversation.course_only);
-  const pagesRead: PagesRead[] = fileTurn ? material.visualPages.filter((v) => v.skipped.length).map((v) => ({ file: v.fileName.slice(0, 200), read: v.pages, skipped: v.skipped })) : [];
+  // #146 PR 7b (tester round 2, bug 5): an AI that can't read pages read none of them, so "ask about fewer pages" would
+  // be wrong advice. A course scan is noticed as course_scan_unread (above); anything else as files_partial (below).
+  const pagesRead: PagesRead[] = fileTurn && PDF_INPUT[provider] ? material.visualPages.filter((v) => v.skipped.length).map((v) => ({ file: v.fileName.slice(0, 200), read: v.pages, skipped: v.skipped })) : [];
   // An image left out (above) is said too: the pages note covers PDF pages only.
   if (orbit && fileTurn && ((material.partial && !pagesRead.length) || imagesLeftOut.length)) orbitNotices.push("files_partial");
   const orbitDetails = (status: ToolTurnDetails["status"], waiting: ToolCall[] = [], finishReason?: ToolFinishReason): ToolTurnDetails => ({
