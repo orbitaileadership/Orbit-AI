@@ -12,7 +12,8 @@ import { clearingFirst } from "@/lib/browser-data";
 import { SignOutButton } from "./sign-out-form";
 
 // Settings, laid out like the apps' own: every section in a searchable list on the left, the section on the right.
-// General = appearance on this device; Profile and Memory are used by every AI app; Courses links to course instructions.
+// General = appearance on this device; Profile and Memory are used by every AI app; the "courses" tab lists folders and
+// their instructions (the tab key and props keep their old names).
 export type SettingsTab = "general" | "profile" | "account" | "usage" | "billing" | "privacy" | "memory" | "courses" | "import";
 const LEVELS = ["", "1st year", "2nd year", "3rd year", "4th year", "5th year+", "Graduate (Master's)", "Graduate (PhD)", "Other"];
 const cad = (micros: number) => `CAD $${(micros / 1e6).toFixed(micros % 1e6 ? 2 : 0)}`;
@@ -29,7 +30,7 @@ const SECTIONS: { group: string; items: { key: SettingsTab | "plugins" | "analyt
   ] },
   { group: "Personalization", items: [
     { key: "memory", label: "Memory", keywords: "memories remember forget delete", icon: icon(<><path d="M10 3.5a6.5 6.5 0 1 0 6.5 6.5" /><path d="M10 6.5V10l2.5 1.5" /><path d="M14 3.5h2.5V6" /></>) },
-    { key: "courses", label: "Courses", keywords: "course instructions folders", icon: icon(<><path d="M3 5.5A1.5 1.5 0 0 1 4.5 4h3.5L9.5 5.5h6A1.5 1.5 0 0 1 17 7v7.5a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 14.5z" /></>) },
+    { key: "courses", label: "Folders", keywords: "folder instructions courses course", icon: icon(<><path d="M3 5.5A1.5 1.5 0 0 1 4.5 4h3.5L9.5 5.5h6A1.5 1.5 0 0 1 17 7v7.5a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 14.5z" /></>) },
     { key: "import", label: "Import AI data", keywords: "import context preferences history chatgpt claude export", icon: icon(<><path d="M10 3v9M6.5 8.5 10 12l3.5-3.5" /><path d="M4 13.5V15a1.5 1.5 0 0 0 1.5 1.5h9A1.5 1.5 0 0 0 16 15v-1.5" /></>) },
   ] },
   { group: "Customize", items: [
@@ -46,7 +47,7 @@ function Row({ title, description, children }: { title: string; description?: Re
         <p className="text-[16px]">{title}</p>
         {description && <p className="mt-1 text-sm leading-5 text-ink-muted">{description}</p>}
       </div>
-      <div className="shrink-0">{children}</div>
+      <div className="min-w-0 max-w-full shrink-0">{children}</div>
     </div>
   );
 }
@@ -56,13 +57,42 @@ function Segmented<T extends string>({ label, value, options, onChange }: { labe
     <div role="radiogroup" aria-label={label} className="inline-flex rounded-xl bg-surface-200 p-1">
       {options.map((o) => (
         <button key={o.value} type="button" role="radio" aria-checked={value === o.value} title={o.title} onClick={() => onChange(o.value)}
-          className={`grid min-w-10 place-items-center rounded-lg px-3.5 py-1.5 text-sm transition ${value === o.value ? "bg-surface-100 font-medium text-ink shadow-composer" : "text-ink-muted hover:text-ink"}`}>
+          className={`grid min-h-11 min-w-11 place-items-center rounded-lg px-3.5 py-1.5 text-sm transition sm:min-h-9 sm:min-w-10 ${value === o.value ? "bg-surface-100 font-medium text-ink shadow-composer" : "text-ink-muted hover:text-ink"}`}>
           {o.label}
         </button>
       ))}
     </div>
   );
 }
+
+/** True when the element has a box that is at least partly inside the viewport (a slid-away phone sidebar at x = -276
+ *  or a `hidden` button is not). */
+function onScreen(el: HTMLElement, view: { innerWidth: number; innerHeight: number }) {
+  const r = el.getBoundingClientRect();
+  return r.width > 0 && r.height > 0 && r.right > 0 && r.bottom > 0 && r.left < view.innerWidth && r.top < view.innerHeight;
+}
+
+/** Where focus goes when Settings closes: the control that opened it if it's still on the page and on screen; otherwise
+ *  the visible "Open menu" button (phone, sidebar slid away), then the visible account menu button (the account menu's
+ *  Settings item is gone once its menu closes). Exported for tests. */
+export function settingsFocusTarget(opener: HTMLElement | null, doc: Pick<Document, "body" | "querySelectorAll">,
+  view: { innerWidth: number; innerHeight: number } = window): HTMLElement | null {
+  if (opener && opener !== doc.body && opener.isConnected && onScreen(opener, view)) return opener;
+  for (const sel of ['button[aria-label="Open menu"]', "[data-account-menu]"])
+    for (const el of doc.querySelectorAll<HTMLElement>(sel)) if (onScreen(el, view)) return el;
+  return null;
+}
+
+/** Phone strip: the browser only scrolls a focused item that is fully hidden, so bring a partly hidden one fully into
+ *  view. On desktop the list already shows every item, so "nearest" doesn't move it. Exported for tests. */
+export function revealFocused(target: EventTarget | null, strip: EventTarget | null) {
+  if (target && target !== strip && "scrollIntoView" in (target as object)) (target as HTMLElement).scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+
+/** The disclosure marker for a closed section: points right when closed, down when open (needs `group/<name>` on <details>). */
+const chevron = (open: string) => (
+  <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden className={`shrink-0 transition ${open}`}><path d="M6 3.5l4.5 4.5L6 12.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
+);
 
 const themeIcon = {
   system: icon(<><rect x="2.5" y="3.5" width="15" height="10" rx="1.5" /><path d="M7 16.5h6M10 13.5v3" /></>),
@@ -85,7 +115,9 @@ export function SettingsDialog({ open, tab: initialTab, onClose, email, appName,
   onPlugins?: () => void; // open the Plugins page (closes Settings)
 }) {
   const ref = useRef<HTMLDialogElement>(null);
-  const [tab, setTab] = useState<SettingsTab>("general");
+  const strip = useRef<HTMLDivElement>(null);
+  const opener = useRef<HTMLElement | null>(null);
+  const [tab, setTab] = useState<SettingsTab>(initialTab ?? "general");
   const [query, setQuery] = useState("");
   const [profile, setProfile] = useState<Profile>(emptyProfile());
   const [saved, setSaved] = useState<Profile>(emptyProfile());
@@ -111,9 +143,15 @@ export function SettingsDialog({ open, tab: initialTab, onClose, email, appName,
       setStatus(null);
       setConfirmClear(false);
       setLook(loadAppearance());
+      opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       d.showModal();
     } else if (!open && d.open) d.close();
   }, [open, initialTab]);
+
+  // On phones the sections are one row that scrolls sideways: keep the current one in view.
+  useEffect(() => {
+    if (open) strip.current?.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [open, tab]);
 
   useEffect(() => {
     if (!open) return;
@@ -236,8 +274,8 @@ export function SettingsDialog({ open, tab: initialTab, onClose, email, appName,
   };
   const input = "mt-1.5 w-full rounded-xl border border-line-strong bg-surface-000 px-3.5 py-2.5 text-sm outline-none focus:border-brand";
   const label = "mt-4 block text-sm font-medium";
-  const primary = "rounded-full bg-brand px-5 py-2 text-sm font-medium text-on-brand disabled:opacity-60";
-  const secondary = "rounded-full border border-line-strong px-4 py-2 text-sm font-medium hover:bg-surface-300 disabled:opacity-60";
+  const primary = "min-h-11 rounded-full bg-brand px-5 py-2 text-sm font-medium text-on-brand disabled:opacity-60";
+  const secondary = "inline-flex min-h-11 items-center justify-center rounded-full border border-line-strong px-4 py-2 text-sm font-medium hover:bg-surface-300 disabled:opacity-60";
   const heading = (title: string, description?: string) => (
     <div className="mb-2">
       <h2 className="text-xl font-medium">{title}</h2>
@@ -248,7 +286,7 @@ export function SettingsDialog({ open, tab: initialTab, onClose, email, appName,
   return (
     <dialog
       ref={ref}
-      onClose={onClose}
+      onClose={() => { settingsFocusTarget(opener.current, document)?.focus(); onClose(); }}
       onClick={(e) => e.target === ref.current && onClose()}
       aria-label="Settings"
       className="settings-dialog m-auto h-dvh max-h-dvh w-screen max-w-none bg-surface-100 p-0 text-ink shadow-menu backdrop:bg-black/50 sm:h-[min(92dvh,780px)] sm:w-[min(96vw,1040px)] sm:rounded-3xl sm:border sm:border-line"
@@ -260,18 +298,18 @@ export function SettingsDialog({ open, tab: initialTab, onClose, email, appName,
               <span className="sr-only">Search settings</span>
               <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-subtle"><circle cx="9" cy="9" r="5.5" fill="none" stroke="currentColor" strokeWidth="1.5" /><path d="M13 13l4 4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>
               <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search"
-                className="w-full rounded-xl border border-line bg-surface-000 py-2 pl-9 pr-3 text-sm outline-none focus:border-brand focus:ring-1 focus:ring-brand" />
+                className="min-h-11 w-full rounded-xl border border-line bg-surface-000 py-2 pl-9 pr-3 text-sm outline-none focus:border-brand focus:ring-1 focus:ring-brand" />
             </label>
-            <button type="button" onClick={onClose} aria-label="Close settings" className="grid h-9 w-9 place-items-center rounded-xl text-ink-muted hover:bg-surface-200 sm:hidden">
+            <button type="button" onClick={onClose} aria-label="Close settings" className="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-ink-muted hover:bg-surface-200 sm:hidden">
               <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>
             </button>
           </div>
-          <div className="no-scrollbar flex gap-1 overflow-x-auto px-3 pb-3 sm:block sm:flex-1 sm:overflow-y-auto sm:px-3 sm:pb-4">
+          <div ref={strip} onFocus={(e) => revealFocused(e.target, e.currentTarget)} className="no-scrollbar flex gap-1 overflow-x-auto px-3 pb-3 sm:block sm:flex-1 sm:overflow-y-auto sm:px-3 sm:pb-4">
             {sections.map((g) => (
               <div key={g.group} className="flex gap-1 sm:mb-5 sm:block">
                 <p className="hidden px-3 pb-1.5 text-xs font-medium text-ink-subtle sm:block">{g.group}</p>
                 {g.items.map((i) => {
-                  const cls = `flex shrink-0 items-center gap-3 whitespace-nowrap rounded-xl px-3 py-2 text-left text-[16px] transition sm:w-full ${tab === i.key ? "bg-surface-300 font-medium text-ink" : "text-ink-muted hover:bg-surface-200 hover:text-ink"}`;
+                  const cls = `flex min-h-11 shrink-0 items-center gap-3 whitespace-nowrap rounded-xl px-3 py-2 text-left sm:min-h-0 text-[16px] transition sm:w-full ${tab === i.key ? "bg-surface-300 font-medium text-ink" : "text-ink-muted hover:bg-surface-200 hover:text-ink"}`;
                   if (i.key === "analytics") return <a key={i.key} href="/admin/analytics" className={cls}>{i.icon}{i.label}</a>;
                   if (i.key === "plugins") return <button key={i.key} type="button" onClick={() => { onClose(); onPlugins?.(); }} className={cls}>{i.icon}{i.label}<span aria-hidden className="ml-auto hidden text-ink-subtle sm:inline">↗</span></button>;
                   const key = i.key;
@@ -318,7 +356,7 @@ export function SettingsDialog({ open, tab: initialTab, onClose, email, appName,
 
             {tab === "profile" && (
               <form onSubmit={(e) => { e.preventDefault(); save(profile); }}>
-                {heading("Profile", "Every AI app uses this to fit answers to you. Course instructions win if they say something different.")}
+                {heading("Profile", "Every AI app uses this to fit answers to you. Folder and course instructions win if they say something different.")}
                 <div className="grid gap-x-3 sm:grid-cols-2">
                   <div>
                     <label htmlFor="pf-name" className={label}>What should the AI call you?</label>
@@ -369,7 +407,7 @@ export function SettingsDialog({ open, tab: initialTab, onClose, email, appName,
               <section>
                 {heading("Account")}
                 <Row title="Email" description="You sign in with this address.">
-                  <span className="text-sm text-ink-muted">{email}</span>
+                  <span className="break-all text-sm text-ink-muted">{email}</span>
                 </Row>
                 {signOut && (
                   <Row title="Sign out" description="Sign out of Orbit on this device. Apps you connected here are disconnected too.">
@@ -383,10 +421,10 @@ export function SettingsDialog({ open, tab: initialTab, onClose, email, appName,
               <section>
                 {heading("Usage", "Every answer uses part of your allowance. Cheaper models stretch it further.")}
                 {usage === null && <p className="py-5 text-sm text-ink-subtle">Loading…</p>}
-                {usage === "error" && <p role="alert" className="py-5 text-sm text-ink-muted">Couldn&apos;t load your usage. <button className="underline" onClick={() => { setUsage(null); setUsageRefresh(v => v + 1); }}>Try again</button></p>}
+                {usage === "error" && <p role="alert" className="py-5 text-sm text-ink-muted">Couldn&apos;t load your usage. <button type="button" className="min-h-11 px-1 underline" onClick={() => { setUsage(null); setUsageRefresh(v => v + 1); }}>Try again</button></p>}
                 {usage && usage !== "error" && <div className="mt-4"><UsageMeter usage={usage} size="large">
-                  <details className="mt-4 text-xs text-ink-muted">
-                    <summary className="cursor-pointer select-none hover:text-ink">How your budget works</summary>
+                  <details className="group/budget mt-4 text-xs text-ink-muted">
+                    <summary className="flex min-h-11 cursor-pointer list-none select-none items-center gap-1.5 hover:text-ink [&::-webkit-details-marker]:hidden">{chevron("group-open/budget:rotate-90")}How your budget works</summary>
                     <ul className="mt-2 list-disc space-y-2 pl-4 leading-relaxed">
                       <li>Each answer uses allowance based on the chat, files, model and answer length. Larger models and longer chats can cost more.</li>
                       <li>An estimate is held before each reply. The final cost is settled from provider usage and unused credit is released.</li>
@@ -417,9 +455,7 @@ export function SettingsDialog({ open, tab: initialTab, onClose, email, appName,
                     </div>
                     <button type="button" disabled className="rounded-full bg-brand px-5 py-2 text-sm font-medium text-on-brand opacity-50" title="Payments aren't turned on yet">Coming soon</button>
                   </div>
-                  <p className="mt-3 text-sm text-ink-muted">{cad(ECONOMICS.studentAnnualCadMicros)}/year paid upfront ({cad(ECONOMICS.studentAnnualCadMicros / 12)}/month). Same monthly usage limits.</p>
-                  <p className="mt-2 text-sm text-ink-muted">Regular: {cad(ECONOMICS.regularSubscriptionCadMicros)}/month or {cad(ECONOMICS.regularAnnualCadMicros)}/year paid upfront.</p>
-                  <p className="mt-2 text-sm text-ink-muted">Both plans include {cad(ECONOMICS.monthlyAllowanceCadMicros)} converted to USD in usage each month. Free trial: {ECONOMICS.trialDays} days with USD ${ECONOMICS.trialAllowanceUsdMicros / 1e6} total usage.</p>
+                  <p className="mt-3 text-sm text-ink-muted">Every paid plan includes {cad(ECONOMICS.monthlyAllowanceCadMicros)} converted to USD in usage each month. Free trial: {ECONOMICS.trialDays} days with USD ${ECONOMICS.trialAllowanceUsdMicros / 1e6} total usage.</p>
                   <ul className="mt-5 space-y-2.5 text-sm">
                     {[
                       "Monthly AI usage shared across ChatGPT, Claude, Gemini, Grok and Orbit",
@@ -428,6 +464,11 @@ export function SettingsDialog({ open, tab: initialTab, onClose, email, appName,
                       <li key={t} className="flex gap-2.5"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden className="mt-0.5 shrink-0 text-success"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" /></svg>{t}</li>
                     ))}
                   </ul>
+                  <details className="group/prices mt-4 text-sm text-ink-muted">
+                    <summary className="flex min-h-11 cursor-pointer list-none select-none items-center gap-1.5 hover:text-ink [&::-webkit-details-marker]:hidden">{chevron("group-open/prices:rotate-90")}Yearly and Regular prices</summary>
+                    <p className="mt-1">Student yearly: {cad(ECONOMICS.studentAnnualCadMicros)}/year paid upfront ({cad(ECONOMICS.studentAnnualCadMicros / 12)}/month), with the same monthly usage.</p>
+                    <p className="mt-2">Regular: {cad(ECONOMICS.regularSubscriptionCadMicros)}/month or {cad(ECONOMICS.regularAnnualCadMicros)}/year paid upfront.</p>
+                  </details>
                 </div>
                 <Row title="Current plan" description={usage && usage !== "error" && usage.expiresAt ? `Free trial until ${new Date(usage.expiresAt).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}.` : "Your account's allowance is shown on the Usage page."}>
                   <button type="button" onClick={() => setTab("usage")} className={secondary}>View usage</button>
@@ -459,7 +500,7 @@ export function SettingsDialog({ open, tab: initialTab, onClose, email, appName,
                 <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-2xl border border-line p-3.5">
                   <input type="checkbox" checked={profile.memory_enabled} disabled={loading || !ready}
                     onChange={(e) => save({ ...saved, memory_enabled: e.target.checked }, e.target.checked ? "Memory is on." : "Memory is off.", "memory_enabled")}
-                    className="mt-0.5 h-4 w-4 accent-[var(--brand)]" />
+                    className="mt-1 h-5 w-5 shrink-0 accent-[var(--brand)]" />
                   <span>
                     <span className="block text-sm font-medium">Use memory</span>
                     <span className="block text-xs text-ink-subtle">
@@ -472,7 +513,7 @@ export function SettingsDialog({ open, tab: initialTab, onClose, email, appName,
 
                 <form className="mt-4 flex gap-2" onSubmit={(e) => { e.preventDefault(); addMemory(); }}>
                   <input value={newMemory} onChange={(e) => setNewMemory(e.target.value)} maxLength={LIMITS.memory} placeholder="Add a memory, e.g. I'm in Engineering 1st year" aria-label="New memory"
-                    className="min-w-0 flex-1 rounded-xl border border-line-strong bg-surface-000 px-3.5 py-2 text-sm outline-none focus:border-brand" />
+                    className="min-h-11 min-w-0 flex-1 rounded-xl border border-line-strong bg-surface-000 px-3.5 py-2 text-sm outline-none focus:border-brand" />
                   <button type="submit" disabled={!newMemory.trim() || !ready || adding} aria-busy={adding} className={secondary}>{adding ? "Adding…" : "Add"}</button>
                 </form>
                 {status && <p role="status" className="mt-2 text-sm text-ink-muted">{status}</p>}
@@ -488,20 +529,20 @@ export function SettingsDialog({ open, tab: initialTab, onClose, email, appName,
                         </p>
                       </div>
                       <button type="button" onClick={() => forget(m.id)} aria-label={`Delete memory: ${m.content}`}
-                        className="shrink-0 rounded-full px-2.5 py-1 text-xs font-medium text-ink-muted hover:bg-surface-300 hover:text-danger">Delete</button>
+                        className="min-h-11 shrink-0 rounded-full px-3 text-sm font-medium text-ink-muted hover:bg-surface-300 hover:text-danger">Delete</button>
                     </li>
                   ))}
                 </ul>
                 {memories.length > 0 && (
-                  <div className="mt-3 flex justify-end gap-2">
+                  <div className="mt-3 flex flex-wrap justify-end gap-2">
                     {confirmClear ? (
                       <>
                         <span className="self-center text-sm text-ink-muted">Delete all {memories.length}?</span>
                         <button type="button" onClick={() => setConfirmClear(false)} className={secondary}>Cancel</button>
-                        <button type="button" onClick={forgetAll} className="rounded-full bg-danger px-4 py-2 text-sm font-medium text-surface-000">Delete all</button>
+                        <button type="button" onClick={forgetAll} className="min-h-11 rounded-full bg-danger px-4 py-2 text-sm font-medium text-surface-000">Delete all</button>
                       </>
                     ) : (
-                      <button type="button" onClick={() => setConfirmClear(true)} className="text-sm text-ink-muted underline underline-offset-[3px] hover:text-danger">Delete all memories</button>
+                      <button type="button" onClick={() => setConfirmClear(true)} className="min-h-11 text-sm text-ink-muted underline underline-offset-[3px] hover:text-danger">Delete all memories</button>
                     )}
                   </div>
                 )}
@@ -519,16 +560,16 @@ export function SettingsDialog({ open, tab: initialTab, onClose, email, appName,
 
             {tab === "courses" && (
               <div>
-                {heading("Course instructions", `Each course has its own instructions for every chat inside it (in ${appName} only), on top of your profile.`)}
+                {heading("Folder instructions", `Each folder has its own instructions for every chat inside it (in ${appName} only), on top of your profile.`)}
                 <ul className="mt-4 divide-y divide-line rounded-2xl border border-line">
-                  {courses.length === 0 && <li className="p-4 text-sm text-ink-subtle">No courses in {appName} yet. Create one with &quot;New course&quot; in the sidebar.</li>}
+                  {courses.length === 0 && <li className="p-4 text-sm text-ink-subtle">No folders in {appName} yet. To add one, open Folders in the sidebar and choose New folder.</li>}
                   {courses.map((c) => (
                     <li key={c.id} className="flex items-center gap-3 px-4 py-3">
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-medium">{c.name}</p>
                         <p className="truncate text-xs text-ink-subtle">{c.instructions.trim() || "No instructions"}</p>
                       </div>
-                      <button type="button" onClick={() => onOpenCourse(c.id)} className="shrink-0 rounded-full border border-line-strong px-3 py-1 text-xs font-medium hover:bg-surface-300">Edit</button>
+                      <button type="button" onClick={() => onOpenCourse(c.id)} aria-label={`Edit ${c.name}`} className="min-h-11 shrink-0 rounded-full border border-line-strong px-4 text-sm font-medium hover:bg-surface-300">Edit</button>
                     </li>
                   ))}
                 </ul>
