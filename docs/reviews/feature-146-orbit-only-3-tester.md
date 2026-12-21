@@ -145,3 +145,78 @@ Unit tests: `components/orbit-tools.test.tsx`, `components/orbit-chat-screen.tes
 ### Test files added or changed in round 2
 
 None.
+
+## Round 3
+
+**2 bugs found** (both minor: one in PR 3 scope, left over from R2-1; one pre-existing outside PR 3's diff). Tested at commit `025c26d` (includes the merge of `origin/main` `13efd4d` with PR 5), December 21, 2026.
+
+Setup: `next dev -p 3003`, then `-p 3013` with `ORBIT_MODE_ENABLED=off` for the flag-off check, both started through the scratch `safe-env.sh` wrapper (checked in the server process: `LIVE_MODELS=off`, `WAITLIST_MODE=off`, no provider keys, Supabase `http://127.0.0.1:54321`). Accounts `orbitonly-a@example.test` and `orbitonly-b@example.test`. I added two synthetic courses for A: `Bio 101` (the short course) and `Long Word Course` with one assignment whose title is 120 characters with no spaces (`SyntheticPneumonoultramicroscopicsilicovolcanoconiosis…`). Playwright Chromium (headless), touch on at phone sizes. Demo replies only, no live model calls. Both servers were stopped afterwards. Scripts and screenshots: `/tmp/claude-0/s/782726663303/scratchpad/pr3/r3/` and `/tmp/claude-0/s/782726663303/scratchpad/pr3/shots/r3/` (not committed).
+
+### Bugs
+
+#### R3-1. On a short phone with a course chosen, the empty screen's Tools menu still hides the thinking row (minor, in PR 3 scope; R2-1 continued)
+
+- **Where:** empty Orbit screen, 375×600 and 375×667, with a course chosen. `components/orbit-chat.tsx` (empty screen, about line 438) and `components/orbit-tools.tsx` (`placeMenu`/`visibleArea`). Hiding the graphic moved the composer up, so there is now less room above Tools. On the empty screen the menu also has the course row with Remove, which makes it taller than in a chat (396-420 px against 348 px). Room above Tools is about 340-370 px and room below is about 150-180 px, so the menu opens upward and scrolls inside.
+- **Steps:**
+  1. At 375×667 (or 375×600), sign in, tap ☰ and pick `Synthetic_Biochemistry_and_Molecular_Pathways_Section_Two_Winter_Term_LongName` (or `Économie et société 🌍 — Introduction aux méthodes quantitatives débutants`).
+  2. Tap Tools.
+- **Expected:** the whole menu, including Auto/Low/Medium/High, is visible without scrolling inside it.
+- **Actual:** the menu opens from y=64 (header bottom y=56, so nothing is under the header) but scrolls inside:
+
+  | Size | Course | Menu content / shown | Thinking buttons bottom / menu bottom | `elementFromPoint` at the buttons' bottom edge |
+  | --- | --- | --- | --- | --- |
+  | 375×600 | long name | 396 / 331 px | 451 / 397 | composer (`DIV.orbit-composer`) |
+  | 375×600 | Économie | 420 / 319 px | 475 / 385 | disclosure line |
+  | 375×667 | long name | 396 / 365 px | 451 / 431 | High hidden, others cut |
+  | 375×667 | Économie | 420 / 353 px | 475 / 419 | composer |
+  | 375×600 | Bio 101 | 300 / 295 px | 355 / 361 | all four hit (5 px of padding scroll, fine) |
+
+  In round 2 the Économie course fitted at 375×600, because the graphic pushed Tools lower and left more room above. Now it doesn't. Screenshot: `/tmp/claude-0/s/782726663303/scratchpad/pr3/shots/r3/em-375x667-light-Synt.png` (the thinking row is cut at the menu's bottom edge).
+- **Impact:** low. You can scroll inside the menu to reach the buttons. It needs a short phone, a course and the empty screen.
+- **Test:** none added. It depends on real layout, which the static-markup tests can't reproduce. `placeMenu` does what its unit tests say given these measurements.
+
+#### R3-2. On a phone, the Orbit drawer is still open after starting a chat from Courses (minor, pre-existing, not in PR 3's diff)
+
+- **Where:** 375×812 and 375×600. `components/orbit-chat.tsx:404`: the drawer's Courses button is `onClick={onCourses}` and doesn't call `setSidebar(false)` (it is the same on `origin/main`; blame shows commit `0ed761e4`). PR 3 makes Orbit the default, so this is now the usual way into Courses on a phone.
+- **Steps:**
+  1. At 375×812, sign in (Orbit opens) and tap ☰ then Courses.
+  2. Tap `Long Word Course`, then its assignment, then the Chats tab, then Start chat.
+- **Expected:** you land on the Orbit chat with the prompt filled in and the drawer closed.
+- **Actual:** the Orbit drawer is open over the chat (`Close menu` is visible) and covers the prompt you were sent to. Pressing Enter still sends, because the box behind the overlay has focus. Screenshot: `/tmp/claude-0/s/782726663303/scratchpad/pr3/shots/r3/lw-launched-375x812.png`.
+- **Test:** none added.
+
+### Updater's list
+
+| # | Check | Result |
+| --- | --- | --- |
+| 1 | Empty screen at 375×600 and 375×667: no course, `Bio 101`, `Économie…`, the long course | **Pass for the screen.** No large graphic in any case. The box, Tools, Send and the disclosure line are all on screen with nothing to scroll (`scrollMax` 0). For example, 375×600 with the long course: box at y=334-394, Tools and Send at 405-441, disclosure at 460-508. 375×667 with the long course: Tools at 439-475, disclosure at 494-542. `scrollWidth` 375. The small logos in the header still show. |
+| 1b | Tools on that screen | **Fail with Économie and the long course (R3-1).** Pass with no course (238 px menu, no inner scroll, every thinking button hit) and with `Bio 101` at 375×667 (fits fully) and 375×600 (5 px padding scroll, all buttons hit). In every case: nothing under the header (`elementFromPoint` at the top of Add files hits Add files), focus goes to Add files, the page doesn't scroll when the menu opens (`scrollTop` stays 0), and Escape closes it and returns focus to Tools. |
+| 2 | Tools in a chat at 375×600 and 375×667 (no course, `Bio 101`, `Économie…`, long course) | **Pass.** No inner scroll, the whole Auto/Low/Medium/High row hit, nothing under the header (for example, 375×600 with the long course: menu at y=127-477, header bottom 60). Escape returns focus to Tools. |
+| 3 | 375×812 and 1280×800, light and dark | **Pass.** The full 184×184 graphic shows with all four logos (screenshot `e-375x812-dark-none.png`), the screen is unchanged, and the whole menu shows without inner scroll. 375×812 with the long course: graphic at y=64 (just under the header), Tools at 611-647, menu 396 px from y=205, all thinking buttons hit. 1280×800 with the long course: menu from y=157 to 555, no inner scroll. |
+| 4 | Long word: Courses → item → Chats → Start chat → send | **Pass** at 375×812, 375×600 and 1280×800. The course, item and chat pages stay at `scrollWidth` 375 / 1280. After sending, `documentElement.scrollWidth` is 375 (1280 on desktop), no element goes past the right edge, and the bubble is 292 px wide (626 px on desktop) with `scrollWidth` equal to `clientWidth`. The whole title wraps and can be read (`lw-sent-375x600.png`, `lw-sent-1280x800.png`). The course line above the box wraps too. It shows the folder name cut to 80 characters, which is the saved name, not a layout problem. See R3-2 for the drawer. |
+
+### Quick regression
+
+| Check | Result |
+| --- | --- |
+| Orbit opens by default | Pass. A saved `openai` choice reloads to Orbit (and is saved back as `orbit`). Old ChatGPT chats are listed and open at 375 and 1280. |
+| First message sends once | Pass. Exactly one `POST /api/orbit` after a fresh load and after New chat, at 375×812 and 1280×800. The first ChatGPT message is exactly one `POST /api/chat`. |
+| Offline restore | Pass. The offline line shows. The text (with an accent and emoji) and the file chip are kept, and the retry sends once with `attachmentIds`. Busy: Tools and the box are disabled and Stop shows; after Stop you see the "Stopped locally…" line and the incomplete marker. |
+| File error doesn't scroll page | Pass at 375×600 and 375×812. `documentElement.scrollTop` stays 0 and the header stays at y=0-60 after the file message, after the offline error and after the retry. |
+| Double tap Tools | Pass at 375×812 and 1280×800. Double click and double tap end open, and a later tap closes. Enter opens with focus on Add files, Escape closes and returns focus to Tools, Space toggles. |
+| Flag off | Pass (3013, `ORBIT_MODE_ENABLED=off`). 503 with the same sentence as round 2, and the text stays. At 375×812 the visible switcher is the row of icons at the top, and at 1280×800 it is the bar on the left. All four AIs open. |
+| 16 px and contrast | Pass. No visible Orbit text is under 16 px and nothing measured is under 4.5:1, light and dark, at 375×812 and 1280×800 (empty, Tools open, course with Tools, error). The gradient greeting still can't be measured by the script (it reports 1.00, as before). Graphic 184×184. |
+| Signed out | Pass. `/chat` goes to `/login`. `POST /api/orbit`, `GET /api/orbit?conversationId=…` and `GET /api/conversations?provider=orbit` return 401 `not_signed_in`. |
+| B against A | Pass. With A's ids, B gets 404 `not_found` for GET and POST of A's chat, archive and delete, and 404 `course_unavailable` for A's course. A's chat is unchanged. After A signed out, localStorage held only `polar.app.v1=orbit`. |
+
+Unit tests: `components/orbit-tools.test.tsx`, `components/orbit-chat-screen.test.ts`, `components/file-chip.orbit-scroll.test.tsx`, `app/chat/start-app.test.ts`, `components/sidebar-section.chat-audit.test.tsx` and `app/design-tokens.test.ts`: 39 passed, 1 expected fail (#145's sidebar `it.fails`, unchanged).
+
+### Not checked in round 3
+
+- **The on-screen keyboard, a real screen reader and real touch timing:** headless Chromium has none of them.
+- **Live model behaviour:** not allowed by the issue. All replies were demo replies.
+- **Tablet size (768×1024):** dropped from the flag-off run this round.
+
+### Test files added or changed in round 3
+
+None.
