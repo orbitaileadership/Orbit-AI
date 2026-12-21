@@ -497,3 +497,23 @@ describe("review round 1", () => {
     expect(await (await get(`tools=files&courseOnly=1&conversationId=${id}`)).json()).toMatchObject({ files: null, quiz: true });
   });
 });
+
+describe("tester round 2: a follow-up about a scanned course file that doesn't repeat its name", () => {
+  // Seen in the browser on local Supabase: after "What does page 2 of scanned-notes.pdf say?" (Claude, [S1]), the
+  // follow-up "and page 1?" went to Grok. gatherMaterial resolves the follow-up to the same scanned file through the
+  // previous question and picks page 1, but choiceFiles (route.ts) only looks at this question, so the AI chosen can't
+  // read pages and page 1 is dropped. The reply then shows both "A scanned course file wasn't read… Ask about it by name"
+  // and "Orbit couldn't read page 1 of scanned-notes.pdf this time. Ask about fewer pages in another message.", which is
+  // wrong advice: the student asked about one page.
+  it("the page is sent to an AI that reads it, or the reply doesn't say to ask about fewer pages", async () => {
+    const c = course(); await scannedCourseFile(c.id, { visual_pages: [1, 2], page_count: 2 });
+    const first = await events(await POST(post({ content: "What does page 1 of synthetic-syllabus-scan.pdf say?", projectId: c.id, courseOnly: true })));
+    expect(s.args.map(a => a.provider)).toEqual(["anthropic"]);
+    s.args = [];
+    await events(await POST(post({ content: "and page 2?", conversationId: first[0].conversationId, courseOnly: true })));
+    const pagesSent = (s.args[0].history as { documents?: unknown[] }[]).some(t => (t.documents ?? []).length > 0);
+    const details = reply().orbit_details as { pagesRead?: { skipped: number[] }[] } | null;
+    const toldFewerPages = (details?.pagesRead ?? []).some(p => p.skipped.length > 0);
+    expect(pagesSent || !toldFewerPages, JSON.stringify({ provider: s.args[0].provider, details })).toBe(true);
+  });
+});

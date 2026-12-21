@@ -91,3 +91,79 @@ At both sizes unless noted.
 
 - `components/orbit-course-only-tester.test.tsx` (new; fails today, bug 1)
 - `app/api/orbit/course-only-route.test.ts`: added the "tester round 1: a scanned course syllabus with course-only on" block (fails today, bug 2). Existing cases unedited; the other 24 pass.
+
+## Round 2
+
+Tested commit `21b3596` (review round 1 fixes), December 21, 2026. Same setup as round 1: dev server on port 3046 through the safe wrapper (LIVE_MODELS off, demo replies, no provider keys), local Supabase, the same synthetic accounts `student7b1@example.test` (A) and `student7b2@example.test` (B) and courses. Headless Chrome via Playwright at 375×812 (touch, mobile) and 1280×800, light and dark. No redirect to port 3000. No live or paid calls; no ledger rows were added. Harness scripts and screenshots are in the scratchpad folder `pr7b-r2/`, outside the repo and not committed. I stopped only my own server, by PID.
+
+**1 bug found** (minor). The five round 1 fixes all pass.
+
+### Bug 5. Minor: "and page 1?" after naming a scanned course file says "Ask about fewer pages"
+
+- **Where:** a course-only chat in a course with a scanned file, at both sizes. `app/api/orbit/route.ts` `choiceFiles(course, content)` picks the AI from this question only. `lib/chat/material.ts` `gatherMaterial` treats "and …" as a follow-up and uses the previous question (`previousQuestion`, lines 124–128), so it still picks page 1 of the scanned file. The AI chosen (Grok) can't read pages, so page 1 is skipped and saved as `pagesRead: [{ file: "scanned-notes.pdf", read: [], skipped: [1] }]`.
+- **Steps:**
+  1. As A, open "SCAN 1010 scanned syllabus", then Tools → Only my course material.
+  2. Ask "What does page 2 of scanned-notes.pdf say?". It goes to Claude Sonnet 5.5 and cites `[1] scanned-notes.pdf, p. 2` (correct).
+  3. Ask "and page 1?".
+- **Expected:** page 1 goes to the AI that reads scanned files, because the material layer already knows which file is meant. At minimum, the student gets one clear note telling them to name the file (the known limit).
+- **Actual:** the answer comes from Grok 4.7, and two notes show under it (also after reopening the chat):
+  - "A scanned course file wasn't read for this question. Ask about it by name to read it."
+  - "Orbit couldn't read page 1 of scanned-notes.pdf this time. Ask about fewer pages in another message."
+
+  The second note is wrong advice, since the student asked about one page. The two notes also contradict each other. The notice the coordinator expected is there; the extra note is the bug.
+- **Test:** the "tester round 2: a follow-up about a scanned course file that doesn't repeat its name" block at the end of `app/api/orbit/course-only-route.test.ts` fails today (provider `xai`, `pagesRead` skipped `[2]`). The rest of the suite passes (2445 of 2446).
+
+### Round 1 fixes re-checked
+
+- **Scanned course file (bug 2):** the course line reads "SCAN 1010 scanned syllabus · One AI reads your course material: Grok 4.7 (xAI). A scanned file you ask about by name goes to Claude Sonnet 5.5 (Anthropic)." Results:
+  - "How long does Brightwake last?" goes to Grok, with "A scanned course file wasn't read for this question. Ask about it by name to read it." The saved notices are `["course_scan_unread"]`.
+  - "What does page 2 of scanned-notes.pdf say?" goes to Claude Sonnet 5.5, with the source `[1] scanned-notes.pdf, p. 2` and no notice.
+  - "and page 1?" goes to Grok with the notice (see bug 5).
+
+  Reopening the chat after a reload shows the notices and sources again. This was checked on desktop (light) and on the phone (dark), and the phone line wraps cleanly.
+  - Not checked in the browser: the "No AI can read scanned course files right now." variant, because demo mode always has Claude. It is unit-tested only.
+- **Chat moved out of its course (bug 1):** checked on desktop (light) and on the phone (dark):
+  - The first send is refused with "Only my course material needs a course. Turn it off in Tools, or open a chat in a course.", and the typed text is kept.
+  - Pressing × sends `courseOnly: false` and gets a plain Orbit answer, with no error.
+  - The database shows `course_only = false`. After a reload the chip is gone and Tools doesn't list the item.
+- **Partial reading on course-only turns (fix 3):** I set the ASTR syllabus's `size_bytes` to 25 MB in the local database and asked "When is problem set 2 due?". The reply cites the syllabus and shows "Orbit read part of your files, not all of it." It is still there after a reload and reopening the chat. A later plain turn in the same chat (course-only off) doesn't add it. Turns on the normal-size syllabus show no partial note. Checked on desktop (light) and phone (dark), and the file size was restored afterwards.
+- **Switching chats (bug 3):** I delayed the files preview by 2.5 s. Switching from the ASTR course-only chat to the SCAN course-only chat, and back, shows "Text from this course goes to the AIs that answer." until the preview answers. Then it shows the correct AI or AIs. A new draft in the SCAN course stays generic. At no point did the line name the previous chat's AI. Checked on desktop and phone.
+- **Quiz chat with `course_only = true` (bug 4):** there is no chip, and the line is the generic "ASTR 1777 · Text from this course goes to the AIs that answer." Tools has no item. "Next question please" sends no `courseOnly` and takes the quiz path, with no error. Checked on desktop (light) and phone (dark).
+
+### Regression pass
+
+All of these passed, at both sizes unless noted:
+
+- **Offered only in course chats:** in course and section drafts and chats, but not in the quiz chat. The phone menu item is 306×88, and the menu fits on screen (320×480 at x 33).
+- **Search exclusivity:** both directions, with the notes "Search the web is off while Only my course material is on." The suggestion is hidden while it's on and comes back when it's off. Turning it off and sending sent `courseOnly: false` and took the plain path. A new chat in the course starts off.
+- **`[S#]` sources:**
+  - Course: `syllabus-astr1777.pdf, p. 1`.
+  - Section: `lecture3-frost-moons.pdf, p. 1`, plus the parent syllabus for "When is the midterm?".
+  - "How wide is Velmora?" in the course chat finds nothing, so the scope is right.
+  - The empty course shows no sources.
+- **Errors (stubbed), desktop and phone:** 402, 503 `orbit_tool_unavailable` and `orbit_files_unavailable`, 400 `course_only_web` and `course_only_no_course`, 409 `section_unavailable`, and 401 all show plain messages. The text and the chip are kept.
+- **Other failure states:**
+  - The timeout shows "This took too long and stopped. Try again." with "[Incomplete answer]".
+  - Offline shows "You're offline or the connection dropped. Your message wasn't sent. Try again.", and Send after reconnecting worked on the phone.
+  - Stop shows the "Stopped locally…" text, with the question and chip kept.
+  - The image (D5) went to one AI, Grok. Create image works with the chip on, and the chip stays.
+  - A 600-character message with emoji and accents, plus a file, keeps the message box on screen on the phone (486–686 of 812).
+- **Signed out:** GET chat, GET preview and both POSTs return 401 `not_signed_in`.
+- **Another student:** B with A's IDs gets 404 for:
+  - A's chat, its preview, and POSTs to it with `courseOnly` true, false or missing (`not_found`).
+  - A's course, section and scanned course, both preview and POST, including a question naming A's scan (`course_unavailable`).
+  - Attaching A's syllabus or A's scan (`attachment_unavailable`).
+
+  A's rows (15/92/0) and A's `course_only` were unchanged, and B had no new rows.
+- **Contrast and layout:** the new notice and the longer course line measure 9.29 (light) and 9.98 (dark) on desktop and phone. There is no sideways scroll at 375 or 1280. The chip × is 44×44, and Enter on it returns focus to "Message Orbit".
+
+### Not checked (round 2)
+
+- Real answers, the AI's wording when it's told a scan wasn't read, and real cost all need live models, which #146 doesn't allow.
+- The "No AI can read scanned course files right now." line: in demo mode Claude is always available.
+- The page-cap and cut-passages branches of "Orbit read part of your files" weren't run in the browser (I used only the >20 MB case). They are unit-test evidence only.
+- The timeout stub shows "undefined" above "[Incomplete answer]" on the reply. My stubbed stream left out a label field, so I don't count this as a bug.
+
+### Tests added (round 2)
+
+- `app/api/orbit/course-only-route.test.ts`: added the "tester round 2: a follow-up about a scanned course file that doesn't repeat its name" block. It fails today (bug 5). The round 1 tester tests and `components/orbit-course-only-tester.test.tsx` now pass.
