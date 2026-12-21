@@ -151,6 +151,7 @@ The three separate commits that `docs/ORBIT_TOOLS_PLAN.md` section 3 asks for, t
 |---|---|---|---|---|
 | 2026-12-21 | Round 0 (baseline `d2607f7`) | Checklist written | None yet | None (no code) |
 | 2026-12-21 | Round 1 (`262543c`) | CHANGES_REQUESTED (and HUMAN REVIEW REQUIRED at the end) | 6 blocking, 2 suggestions (below) | lint pass, typecheck pass, test 1 file / 5 tests failing (tester's), build pass; commit 1 `app/api/chat` tests pass at `524e43c` |
+| 2026-12-21 | Round 2 (`03ac2de`) | CHANGES_REQUESTED (and HUMAN REVIEW REQUIRED at the end) | 4 required, 1 suggestion (below) | lint pass, typecheck pass, test 1 file / 7 tests failing (tester's round 2 block), build pass |
 
 ### Round 1 — 2026-12-21, HEAD `262543c`
 
@@ -231,3 +232,78 @@ Suggestions (not blocking):
 - Server-side secrets: met. No student content in logs: met on reading (problem 6 fixes the test). Ownership/RLS: met (conversation, reply and course ownership before any paid call; RLS reads in the engine). Eligibility/early access: met on reading (`requireAppUser`). Reserve → call → reconcile: met on reading at every call site; problem 2 is a budget-headroom gap, not a bypass. No silent substitution: met (one AI per reply, refusal when it's gone). Truthful citations: met, with problem 4 for the "search didn't run" note. Payments disabled: met (`config/economics.ts` untouched). Config in `config/`: met.
 
 **HUMAN REVIEW REQUIRED:** `lib/chat/turn.ts` (new paid Tavily and AI tool rounds for Orbit; reserve-before-delete for the four live chats), `lib/orbit/tool-budget.ts` (ledger reads and the $0.15/8-call checks), `app/api/orbit/route.ts` (tool-turn routing, model choice and lease), `lib/chat/summary.ts` and `lib/chat/retrieval.ts` (reservation metadata). A later PASS doesn't replace that review or the second-model review.
+
+### Round 2 — 2026-12-21, HEAD `03ac2de`
+
+**Verdict: CHANGES_REQUESTED.** As in round 1, this PR is **HUMAN REVIEW REQUIRED** whatever the next verdict (new paid Tavily and AI tool rounds in Orbit; cost accounting; reserve-before-delete for the four live chats). It also needs the second-model review, then `needs-human` and Slack approval, never auto-merge.
+
+New commits since round 1: `c8ae2a2` (merge `origin/main` `b14eb5a`), `48214f4` (rule), `896835b` (server), `c567a65` (screen), `3bd5f0b` (route tests), `8bc3e19` (docs), `03ac2de` (tester round 2). I read `git diff c8ae2a2 03ac2de` for every non-doc file (the rest of `bacfb63..03ac2de` is #145 PR 4's course files from the merge).
+
+#### Checks I ran (safe-env wrapper: live models, provider keys, Tavily key and remote Supabase removed)
+
+- `npm run lint`: passed (exit 0).
+- `npm run typecheck`: passed (exit 0).
+- `npm test`: **failed**, 1 of 180 files: 1,874 passed, 3 expected failures, 7 failing, all in the round 2 block of `lib/orbit/tool-route-student.test.ts` (tester R2-1). Every other file passed, including the 17 new route tests in `app/api/orbit/tools-route.test.ts`.
+- `npm run build`: passed (exit 0).
+
+#### Scope
+
+Still only the change, its tests and the review, tester, handoff and PR description files. No harnesses, screenshots, logs, temporary configs or dependency changes. `lib/auth`, `proxy.ts`, `app/login`, `app/signup`, `lib/billing/*`, `config/economics.ts`, `supabase/migrations`, `lib/orbit/direct-context.ts`, plugin and folder code untouched. `config/` unchanged since round 1.
+
+#### Round 1 problems
+
+1. Free rule: **partly fixed.** Bare "search", "current", "this week" and years no longer trigger it; round 1's student test passes. New over-matches found by the tester (problem 1 below).
+2. Results sent once: **fixed.** `webOnceInTool` (`lib/chat/turn.ts:379`) keeps the numbered results only in the `web_search` tool result on Orbit continuations; `systemPrompt` keeps the citation and Related instructions (`lib/chat/context.ts:148-158`). Headroom: on Orbit the tool-result room is capped at `SEARCH_RESULT_TOKENS` (`turn.ts:445`), the same figure `toolHeadroom` keeps in round 1, so round 2's request is at most round 1's input plus that, plus round 1's own short text and the tool call, which are covered by the unused part of round 1's output reservation (a tool-call round settles far below its 4,000-token reservation). Tests: "exactly once" and "round 2 … never bigger than round 1 kept room for". The four chats still pass `web` and no cap (only `orbit` paths change).
+3. Streamed tool details: **fixed.** `meta`, `done`, `error` and `tool_calls` carry the same details that are saved (`turn.ts:629`, `687-717`); the screen reads them through the strict parser (`streamedToolDetails`). Test added.
+4. Truthful "no search" notes: **fixed.** Rule-routed demo and no-key turns get `unavailable` and a note; the AI not searching gets `not_used` ("Orbit answered without searching the web."). No cards or chips. Tests for all three.
+5. 44px targets and focus: **fixed** (`h-11 w-11`, `min-h-11`; `turnOffSearch` focuses the message box; Continue `min-h-11 min-w-11`). Tester confirmed.
+6. Missing tests: **fixed.** Stop with and without usage, deadline, AI refusal before start and mid-stream (no second AI), `[W9]`, waitlisted 403 before any reservation, and the logging test now sends `web: true` and reaches the failed search.
+7. (Suggestion) Continue: **done** as the feature session decided: `continueReply: true` keeps the tool path and the same AI.
+8. (Suggestion) PR description sections: filled in.
+
+#### Cost and access checks on the new code
+
+- **Continue** (`app/api/orbit/route.ts:365-418`): accepted only with a boolean `continueReply`, an owned Orbit chat (`conversations … user_id = user.id`, checked first), no `run` and no attachments; only when the chat's newest message is a `partial` reply with valid `orbit-tools-v1` details whose `modelId` matches the row. The model is the saved AI only if it is still in `ORBIT_TOOLS.searchModels`, enabled, keyed and not paused; otherwise 503 with nothing sent. `web` is forced off and `offerSearch` is false, so no new search can be bought (a saved search from the last questions is reused for free, as for any follow-up). It is a new question with a new reply ID, so it goes through the same reserve → call → reconcile, allowance, rate limit, lease, $0.15 and 8-call checks as any tool turn; it can't add rounds to the cut-off reply or reuse its ledger IDs. It never goes to voting. Tests: Continue on the same AI with no Tavily call; refused when the AI is gone and when the last reply finished. **Met.**
+- **No double charges:** search ID still from the question; round IDs from reply ID and round count; unchanged since round 1. **Met.**
+- **Four chats:** every new branch in `lib/chat/turn.ts` and `lib/chat/context.ts` is behind `orbit` (results-once, tool-result cap, unavailable/not_used notes, streamed details); `app/chat/chat-app.tsx` changes in this range come only from the `main` merge. **Met.**
+- **What goes to Tavily:** still the student's question (or the AI's query), never memories, profile or file passages. But with problem 1, questions about the student's own notes or slides ("Can you search my notes for…") would be sent to Tavily as the query; that is why problem 1 is major.
+
+#### Problems (most serious first)
+
+Required:
+
+1. `lib/orbit/tool-route.ts:19-33` — the rule still sends questions about the student's own material and everyday wording to the paid search path, and their words to Tavily (tester R2-1, 7 failing cases): `ASK` matches "can/could you search …" and a leading "look up …" even when the target is "my notes", "my uploaded slides" or "in my notes"; `WORLD` matches any "news" ("news article for my journalism assignment", "news value criteria"), "latest" not preceded by a possessive ("Explain the latest lecture slides") and a bare "right now" ("I'm so stressed right now…"). **Agree with the feature session: this must be fixed.** Done looks like: (a) a search/look-up ask whose target is the student's own material (my/our/the uploaded notes, slides, lecture, readings, files, documents, course material, syllabus, textbook, assignment, class) stays plain unless the same message also says the web, online or the internet; "find sources for my essay…" still searches, because finding sources is a web ask; (b) "news" and "headlines" only with a world subject ("the news", "in the news", "news about/on …", "today's/latest news", "news today"), never "news article", "news value" or "news story for my assignment"; (c) "latest" only about the world ("latest news/updates/research/version/results on …"), never followed by the student's own material (lecture, slides, notes, assignment, quiz, class, chapter); (d) "right now" only inside a world question ("what's happening right now", "who is … right now", prices/weather/scores right now), never on its own. `lib/orbit/tool-route-student.test.ts` passes **unedited** (both round 2 tables, including the seven "still searches" cases); `lib/orbit/tool-route.test.ts` gains each of the seven plain cases. No other file needs to change for this.
+2. Merge `origin/main` (now `f34e9dc`: #160 and #161) before the next round. #161 adds a project ownership check to `app/api/chat/route.ts:106-112` (new chat with another student's or a missing `projectId` → 404 before anything is written or reserved), but on this branch the conversation is created in `lib/chat/turn.ts:131-135`, so a plain merge keeps the check in the route only if the route still runs before `runChatTurn` — or drops it if the conflict is resolved toward the moved code. Done looks like: after the merge, the four chats' new-chat path refuses another student's `projectId` with 404 before any insert or reservation (keep the check in `app/api/chat/route.ts` before `runChatTurn`, or move it into `lib/chat/turn.ts` for the `chat` policy only; Orbit already checks the course in `app/api/orbit/route.ts`); #161's `app/api/chat/route.ownership.test.ts` and #160's changed tests pass unedited; `app/chat/chat-app.tsx` keeps both #160/#161's changes and this PR's `lib/chat/tool-loop.ts` move. Re-run all four checks after the merge.
+3. `lib/orbit/details.ts:14-27`, `app/api/orbit/route.ts:48-55`, `components/orbit-chat.tsx:611` — a cut-off tool answer loses "This answer reached its length limit." and Continue after a reload, because the finish reason is only streamed (tester R2-2; checklist items 25 and 34 ask for the same screen live and after a reload). **Fix it here; it is small.** Done looks like: the saved `orbit-tools-v1` details carry an optional finish marker (for example `finishReason: "length"`, accepted by `parseToolDetails` only from a fixed list, with older records still parsing), `turn.ts` saves it with the partial reply, GET returns it inside `orbit_details` (no new column, no migration), and the screen uses `m.finishReason ?? m.orbit_details.finishReason`. Tests: `lib/orbit/tool-details.test.ts` (new field parsed, unknown value rejected, old record still valid), a GET route test after a mocked `length` finish, and a component test that the reloaded reply shows the length note and Continue.
+4. `components/orbit-chat.tsx:151` and `:611` — Continue shows the instruction "Continue your previous reply from where it stopped, without repeating the completed parts." as the student's own bubble, and saves it as the student's message (not counted by the tester; quality: text a student sees is clear and short). **Decision: show a short "Continue" bubble, and add the instruction on the server.** Done looks like: the screen sends `content: "Continue"` with `continueReply: true` and shows "Continue" as the student's bubble; the server saves "Continue" as the user message and, only when `continueReply` passed its checks, gives the AI the full instruction (for example as a system note through the existing `notes`, not in the saved row); reload shows "Continue" too. Tests: `orbitRequestBody` sends "Continue"; a route test that the saved user row is "Continue" and the mocked model request contains the instruction. (I chose a visible short bubble over none so the transcript stays truthful about what the student pressed and the chat still has a user turn between the two replies.)
+
+Suggestion (not blocking):
+
+5. `app/api/orbit/route.ts:366` — the request-check line is now very long; splitting the Continue checks into their own `if` would make the next review easier. Style only.
+
+#### Checklist status (changes since round 1)
+
+- Item 6 (free rule): **not met** (problem 1).
+- Items 9, 31 (AI fails, no second AI): **met** (new route tests).
+- Item 14 (final answer fits): **met** (round 2 capped to round 1's headroom; test).
+- Item 15 (results once): **met** (test).
+- Item 16 (deadline): **met** (test: search uncertain, no answer reserved, lease released).
+- Item 23 (partial between rounds, Continue): **met** on the server; Continue's bubble is problem 4.
+- Item 24 (`[W9]`): **met** (test).
+- Item 25 (reload the same): **partly met** (sources, chips, Related and the chip line match; the length note and Continue don't: problem 3).
+- Items 28–30 (no-search notes): **met** (tests for forced and rule-routed demo/no-key, and `not_used`).
+- Item 33 (Stop): **met** (tests with and without usage).
+- Item 34 (cut-off with Continue): **met live**, not after reload (problem 3).
+- Item 36 (waitlisted tool turn): **met** (test).
+- Item 38 (disclosure): **met**, but problem 1 means the line also appears for own-notes questions it shouldn't.
+- Item 39 (what goes to Tavily): **met on reading** for what is sent; problem 1 decides which questions are sent.
+- Item 40 (logs): **met** (test now reaches the failed search; no `console.*` added).
+- Items 44, 45 (targets, focus): **met**.
+- Item 46 (scope): **met**. Item 47 (checks): **not met** (`npm test` fails on problem 1). Item 48 (tester): **not met** (R2-1, R2-2 open).
+- All other items: unchanged from round 1 (**met**).
+
+#### Safeguards
+
+- Server-side secrets: met. No student content in logs: met (test). Ownership/RLS: met on this branch (Continue checks chat ownership and the newest reply first); problem 2 is needed to keep #161's ownership fix after the merge. Eligibility/early access: met (test). Reserve → call → reconcile: met at every call site, including Continue and the capped round 2. No silent substitution: met (Continue and continuations stay on the saved AI or are refused). Truthful citations and incomplete states: met live; problem 3 for after reload. Payments disabled: met. Config in `config/`: met. Privacy of what goes to Tavily: problem 1.
+
+**HUMAN REVIEW REQUIRED:** `lib/chat/turn.ts` (paid Tavily and AI tool rounds for Orbit, round-2 tool-result cap, reserve-before-delete for the four live chats), `lib/orbit/tool-budget.ts` (ledger reads, $0.15/8-call checks, headroom), `app/api/orbit/route.ts` (tool-turn routing, Continue, model choice and lease), `lib/chat/summary.ts` and `lib/chat/retrieval.ts` (reservation metadata). A later PASS doesn't replace that review or the second-model review.
