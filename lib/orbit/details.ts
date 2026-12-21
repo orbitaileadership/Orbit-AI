@@ -1,16 +1,49 @@
-import { isProvider } from "@/config/models";
-import { ADAPTIVE_ORBIT } from "@/config/orbit";
+import { isProvider, type ProviderId } from "@/config/models";
+import { ADAPTIVE_ORBIT, ORBIT_TOOLS } from "@/config/orbit";
 import { isThinkingLevel } from "@/config/thinking";
 import { parseAdaptiveRun, type AdaptiveRun } from "./adaptive-contracts";
 import type { Decision } from "./voting";
 
-export type OrbitDetails = Decision | AdaptiveRun;
+/** #146 PR 6: a tool turn: one AI, the tools it was offered, and any calls the reply is waiting for. No content. */
+export type ToolTurnStatus = "running" | "waiting" | "complete" | "partial" | "failed";
+export const TOOL_NOTICES = ["tools_withheld", "history_trimmed", "summary_skipped", "results_shortened"] as const;
+export type ToolNotice = (typeof TOOL_NOTICES)[number];
+export const SEARCH_STATES = ["ok", "empty", "failed", "unavailable", "skipped"] as const;
+export type SearchState = (typeof SEARCH_STATES)[number];
+export type ToolTurnDetails = Readonly<{
+  version: typeof ORBIT_TOOLS.version; modelId: string; provider: ProviderId; demo: boolean;
+  tools: readonly "web_search"[]; status: ToolTurnStatus; rounds: number;
+  waiting: readonly Readonly<{ id: string; name: "web_search"; argsHash: string }>[];
+  notices: readonly ToolNotice[]; search?: SearchState;
+}>;
+export type OrbitDetails = Decision | AdaptiveRun | ToolTurnDetails;
 export const isAdaptiveDetails = (details: OrbitDetails): details is AdaptiveRun => details.version === ADAPTIVE_ORBIT.version;
+export const isToolDetails = (details: OrbitDetails): details is ToolTurnDetails => details.version === ORBIT_TOOLS.version;
+const STATUSES: readonly string[] = ["running", "waiting", "complete", "partial", "failed"];
+const shortId = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= 200;
+
+/** Strict: a malformed tool record is null, never a partial guess. */
+export function parseToolDetails(value: unknown): ToolTurnDetails | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const r = value as Record<string, unknown>;
+  if (r.version !== ORBIT_TOOLS.version || !shortId(r.modelId) || !isProvider(r.provider) || typeof r.demo !== "boolean" ||
+    !STATUSES.includes(r.status as string) || !Number.isSafeInteger(r.rounds) || (r.rounds as number) < 0 || (r.rounds as number) > ADAPTIVE_ORBIT.maxCalls ||
+    !Array.isArray(r.tools) || r.tools.length > 1 || !r.tools.every(t => t === "web_search") ||
+    !Array.isArray(r.waiting) || r.waiting.length > 8 || !r.waiting.every(w => w && typeof w === "object" && shortId(w.id) && w.name === "web_search" && typeof w.argsHash === "string" && /^[a-f0-9]{64}$/.test(w.argsHash)) ||
+    !Array.isArray(r.notices) || r.notices.length > TOOL_NOTICES.length || !r.notices.every(n => (TOOL_NOTICES as readonly unknown[]).includes(n)) ||
+    (r.search !== undefined && !(SEARCH_STATES as readonly unknown[]).includes(r.search))) return null;
+  return Object.freeze({ version: ORBIT_TOOLS.version, modelId: r.modelId, provider: r.provider, demo: r.demo, tools: Object.freeze([...r.tools]) as readonly "web_search"[],
+    status: r.status as ToolTurnStatus, rounds: r.rounds as number,
+    waiting: Object.freeze(r.waiting.map(w => Object.freeze({ id: w.id as string, name: "web_search" as const, argsHash: w.argsHash as string }))),
+    notices: Object.freeze([...r.notices]) as readonly ToolNotice[], ...(r.search !== undefined ? { search: r.search as SearchState } : {}) });
+}
+
 /** Client-safe version boundary: unknown/malformed records never become ballot assumptions. */
 export function readOrbitDetails(value: unknown): OrbitDetails | null {
   if (!value || typeof value !== "object") return null;
   const record = value as Record<string, unknown>;
   if (record.version === ADAPTIVE_ORBIT.version) { try { return parseAdaptiveRun(value); } catch { return null; } }
+  if (record.version === ORBIT_TOOLS.version) return parseToolDetails(value);
   if (!["orbit-v1", "orbit-v2"].includes(record.version as string) || !isProvider(record.lead) ||
     !(record.specialist === null || isProvider(record.specialist)) || typeof record.leadModelId !== "string" ||
     !(record.specialistModelId === null || typeof record.specialistModelId === "string") || typeof record.demo !== "boolean" || typeof record.tied !== "boolean" ||

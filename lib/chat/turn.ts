@@ -31,6 +31,10 @@ import { isPluginId, pluginPrompt, pluginTools, type PluginId } from "@/lib/plug
 import { skillsPrompt } from "@/lib/plugins/skills";
 import { loadPersonal, relevantMemories, parseRemember, personalPrompt, saveMemories, type Memory } from "@/lib/profile/personal";
 import { toolLog, type Step } from "@/lib/folder/run";
+import type { ThinkingLevel } from "@/config/thinking";
+import { ORBIT_TOOLS } from "@/config/orbit";
+import { readOrbitDetails, isToolDetails, type SearchState, type ToolNotice, type ToolTurnDetails } from "@/lib/orbit/details";
+import { checkCall, largestInput, readTurnSpend, SEARCH_MICROS, SEARCH_RESULT_TOKENS, summaryBoundMicros, toolHeadroom, ToolBudgetError, type TurnSpend } from "@/lib/orbit/tool-budget";
 
 import type { ModelOption, ProviderId } from "@/config/models";
 
@@ -55,14 +59,62 @@ export type ChatTurnInput = {
   body: ChatTurnBody; startedAt: number; provider: ProviderId; homeProvider: ProviderId; model: ModelOption; retry: boolean; edit: boolean;
   folderName: string | null; run: { replyId: string; steps: Step[] } | null; content: string; attachmentIds: string[];
 };
-/** How a caller runs the engine. The four chats pass CHAT_POLICY, which changes nothing. */
-export type ChatTurnPolicy = { readonly kind: "chat" };
+/**
+ * How a caller runs the engine. The four chats pass CHAT_POLICY, which changes nothing.
+ * Orbit's tool turns (#146 PR 6, app/api/orbit/route.ts) pass an OrbitToolPolicy: the student's thinking level,
+ * Orbit's 4,000-token answer cap, the turn's $0.15 and 8-call check (lib/orbit/tool-budget.ts), one deadline for the
+ * whole request, Orbit's memory rule, and how to save the Orbit reply (orbit-tools-v1 details). The one AI the server
+ * chose arrives as input.model.
+ */
+export type OrbitToolPolicy = Readonly<{
+  kind: "orbit";
+  thinkingLevel?: ThinkingLevel;
+  maxOutputTokens: number;
+  deadline: number; // ms since epoch; shared by search, summary and answer
+  offerSearch: boolean; // the free rule (lib/orbit/tool-route.ts) matched: the AI may ask for one search
+  afterStream: () => Promise<void>; // gives back the student's Orbit lease once the reply is saved and settled
+}>;
+export type ChatTurnPolicy = { readonly kind: "chat" } | OrbitToolPolicy;
 export const CHAT_POLICY: ChatTurnPolicy = Object.freeze({ kind: "chat" });
 
-export async function runChatTurn({ user, supabase, request, input }: {
+const uuidFrom = (seed: string) => {
+  const hex = createHash("sha256").update(seed).digest("hex").slice(0, 32);
+  return `${hex.slice(0,8)}-${hex.slice(8,12)}-${hex.slice(12,16)}-${hex.slice(16,20)}-${hex.slice(20)}`;
+};
+/** A round's ledger ID comes from the reply ID and round number, so the ledger refuses a replayed round. */
+export const roundRequestId = (replyId: string, round: number) => uuidFrom(`orbit-tool-round:${replyId}:${round}`);
+/** The browser must send back exactly the calls the AI asked for: same IDs, names and arguments. */
+export const callHash = (call: Pick<ToolCall, "name" | "args">) => createHash("sha256").update(JSON.stringify([call.name, call.args ?? {}])).digest("hex");
+function waitingMatches(details: ToolTurnDetails, steps: Step[]): boolean {
+  const last = steps.at(-1);
+  if (details.status !== "waiting" || !last || details.rounds !== steps.length) return false;
+  return last.calls.length === details.waiting.length && last.calls.every((c, i) => {
+    const w = details.waiting[i];
+    return w.id === c.id && w.name === c.name && w.argsHash === callHash(c) && last.results[i]?.id === c.id;
+  });
+}
+
+export async function runChatTurn({ user, supabase, request, input, policy }: {
   user: AppUser["user"]; supabase: AppUser["supabase"]; request: Request; input: ChatTurnInput; policy: ChatTurnPolicy;
 }): Promise<Response> {
+  const orbit = policy.kind === "orbit" ? policy : null;
+  if (!orbit) return chatTurn({ user, supabase, request, input, orbit });
+  let response: Response;
+  try { response = await chatTurn({ user, supabase, request, input, orbit }); }
+  catch (error) { await orbit.afterStream(); throw error; }
+  // A streamed reply gives the lease back itself, once it is saved and settled. Any other answer ends here.
+  if (!(response.headers.get("Content-Type") ?? "").includes("ndjson")) await orbit.afterStream();
+  return response;
+}
+
+async function chatTurn({ user, supabase, request, input, orbit }: {
+  user: AppUser["user"]; supabase: AppUser["supabase"]; request: Request; input: ChatTurnInput; orbit: OrbitToolPolicy | null;
+}): Promise<Response> {
   const { body, startedAt, provider, homeProvider, model, retry, edit, folderName, run, content, attachmentIds } = input;
+  // Orbit: one deadline for this whole request (search, summary and answer), leaving time to save and settle.
+  const deadline = orbit ? AbortSignal.timeout(Math.max(1, orbit.deadline - Date.now())) : null;
+  const orbitNotices: ToolNotice[] = [];
+  let searchState: SearchState | undefined;
   // ---- conversation (RLS: only the user's own rows are visible or writable)
   let conversation: { id: string; title: string; provider: string; project_id: string | null; section_folder_id: string | null; section_unavailable: boolean; mode: string; study_config: unknown | null; course_only: boolean; summary: string | null; summary_upto: number | null };
   const convCols = "id, title, provider, project_id, section_folder_id, section_unavailable, mode, study_config, course_only, summary, summary_upto, orbit_mode";
@@ -70,14 +122,15 @@ export async function runChatTurn({ user, supabase, request, input }: {
     const { data, error } = await supabase.from("conversations").select(convCols).eq("id", body.conversationId).maybeSingle();
     if (error) return dbError(error, "load_failed");
     if (!data) return json({ error: "not_found" }, 404);
-    if (data.orbit_mode) return json({ error: "bad_request" }, 400); // Orbit chats always use the voting endpoint.
+    if (!orbit && data.orbit_mode) return json({ error: "bad_request" }, 400); // Orbit chats always use the voting endpoint.
+    if (orbit && !data.orbit_mode) return json({ error: "not_found" }, 404); // Orbit's tool turns only continue Orbit chats.
     // Conversation owner/app is stable for the sidebar; generation provider may change explicitly.
     conversation = data;
   } else {
     if (retry) return json({ error: "bad_request" }, 400);
     const { data, error } = await supabase
       .from("conversations")
-      .insert({ user_id: user.id, provider:homeProvider, model_id: model.id, title: (content || "Files").slice(0, 60), project_id: isUuid(body.projectId) ? body.projectId : null })
+      .insert({ user_id: user.id, provider:orbit ? "openai" : homeProvider, model_id: model.id, title: (content || "Files").slice(0, 60), project_id: isUuid(body.projectId) ? body.projectId : null, ...(orbit ? { orbit_mode: true } : {}) })
       .select(convCols)
       .single();
     if (error || !data) return dbError(error, "save_failed");
@@ -128,6 +181,14 @@ export async function runChatTurn({ user, supabase, request, input }: {
     const lastUser = [...list].reverse().find((m) => m.role === "user");
     // Only the newest reply can be continued.
     if (!reply || reply.id !== run.replyId || reply.role !== "assistant" || !lastUser || (reply.model_id && reply.model_id!==model.id)) return json({ error: "bad_request" }, 400);
+    if (orbit) {
+      // Orbit also checks the reply is still waiting, for exactly the calls the AI asked for: a replayed round, a
+      // finished or stopped reply, or a call the AI never asked for is refused.
+      const { data: waiting, error: waitingError } = await supabase.from("messages").select("status, orbit_details").eq("id", reply.id).maybeSingle();
+      if (waitingError) return dbError(waitingError, "load_failed");
+      const details = readOrbitDetails(waiting?.orbit_details);
+      if (waiting?.status !== "partial" || reply.model_id !== model.id || !details || !isToolDetails(details) || !waitingMatches(details, run.steps)) return json({ error: "bad_request" }, 400);
+    }
     userMessageId = lastUser.id;
     priorText = reply.content ?? "";
     // Optional activity storage (migration 0004): its absence must not break a valid continuation.
@@ -153,6 +214,7 @@ export async function runChatTurn({ user, supabase, request, input }: {
   // The reply's ID exists before the first paid call, so every reservation in this turn names it (parentRequestId).
   // The reply row itself is still inserted only after the answer is reserved, so a refused turn leaves no empty reply.
   const replyId = run ? run.replyId : randomUUID();
+  const turnSpend = (): Promise<TurnSpend> => readTurnSpend(user.id, conversation.id, replyId);
 
   // Profile + memories load in parallel with the rest (they don't depend on it).
   const personalP = loadPersonal(supabase);
@@ -206,7 +268,7 @@ export async function runChatTurn({ user, supabase, request, input }: {
   });
 
   const live = liveFor(provider);
-  const requestId = randomUUID();
+  let requestId: string = randomUUID(); // Orbit: replaced by the round's ledger ID just before the answer is reserved
   let apiKey: string | null = null;
   if (live) {
     apiKey = apiKeyFor(provider);
@@ -224,7 +286,7 @@ export async function runChatTurn({ user, supabase, request, input }: {
   try { searchCall = run ? requestedSearch(run.steps) : null; }
   catch { return json({error:"bad_request",conversationId:conversation.id},400); }
   if (searchCall && (conversation.course_only || voice)) return json({error:"bad_request",conversationId:conversation.id},400);
-  const wantsWeb = (body.web === true || Boolean(searchCall)) && !conversation.course_only;
+  let wantsWeb = (body.web === true || Boolean(searchCall)) && !conversation.course_only;
   let currentSearch = false;
   let previousWeb: SavedSearch | null = null;
   {
@@ -241,6 +303,17 @@ export async function runChatTurn({ user, supabase, request, input }: {
       web = ((mine?.web_results ?? (!wantsWeb ? previousWeb : null)) as SavedSearch | null) ?? null;
     }
   }
+  const orbitMaxOutput = orbit ? Math.min(model.maxOutputTokens, orbit.maxOutputTokens) : 0;
+  if (orbit && wantsWeb && !web && live && searchKey()) {
+    // The search, and a final answer at least as large as the question plus every result, must fit in $0.15.
+    try {
+      checkCall(await turnSpend(), SEARCH_MICROS, reservationMicros(model, estimateTokens(question) + SEARCH_RESULT_TOKENS + 2_000, orbitMaxOutput));
+    } catch (error) {
+      if (!(error instanceof ToolBudgetError) || error.code === "orbit_budget_unreadable") return json({ error: "reserve_failed", conversationId: conversation.id }, 503);
+      wantsWeb = false; searchState = "skipped"; orbitNotices.push("tools_withheld");
+      webNotes.push("The student asked to search the web, but there wasn't room for a search within this question's limit, so none ran. Say so in one sentence and answer from what you know, clearly marked as not from a search.");
+    }
+  }
   if (wantsWeb && !web) {
     const key = searchKey();
     if (!live) webNotes.push("The student asked to search the web, but Orbit AI is in demo mode, so no search ran. Say so in one sentence.");
@@ -253,10 +326,11 @@ export async function runChatTurn({ user, supabase, request, input }: {
       const searchHex = createHash("sha256").update(`web-search:${user.id}:${userMessageId}`).digest("hex").slice(0,32);
       const searchId = `${searchHex.slice(0,8)}-${searchHex.slice(8,12)}-${searchHex.slice(12,16)}-${searchHex.slice(16,20)}-${searchHex.slice(20)}`;
       const cost = Math.ceil(WEB_SEARCH.pricePerSearch * 1_000_000);
+      if (deadline?.aborted) return json({error:"orbit_turn_timeout",conversationId:conversation.id},504);
       const r = await reserve(user.id, searchId, "web-search", "text", cost, {conversationId:conversation.id,userMessageId,parentRequestId:replyId,provider:"tavily",operation:"search",unitCostUsdMicros:cost,apiModel:"basic",unitType:"request",units:1,costBasis:"estimated"});
       if (!r.ok) return json({ error: r.reason === "budget" ? "budget" : r.reason === "global_stop" ? "paused" : r.reason === "duplicate" ? "search_in_progress" : "reserve_failed", conversationId: conversation.id }, r.reason === "budget" ? 402 : r.reason === "duplicate" ? 409 : 503);
       try {
-        const results = await webSearch(query, key, AbortSignal.any([request.signal,AbortSignal.timeout(20_000)]));
+        const results = await webSearch(query, key, AbortSignal.any([request.signal,AbortSignal.timeout(20_000),...(deadline ? [deadline] : [])]));
         await settle(searchId, "settled", cost);
         const earlier = searchCall && previousWeb && !previousWeb.failed ? previousWeb : null;
         web = { query, results:[...(earlier?.results ?? []),...results], at: new Date().toISOString(),
@@ -277,6 +351,7 @@ export async function runChatTurn({ user, supabase, request, input }: {
   }
   if (request.signal.aborted) return json({error:"cancelled",conversationId:conversation.id},499);
   if (web?.failed) webNotes.push("The web search failed this time. Say so in one sentence, and answer from what you know, clearly marked as not from a search.");
+  if (orbit && (wantsWeb || web) && !searchState) searchState = web?.failed ? "failed" : web ? (web.results.length ? "ok" : "empty") : "unavailable";
   const webSources: Source[] = (web?.results ?? []).map((w, i) => ({
     n: i + 1, kind: "web", url: w.url, fileId: "", fileName: domainOf(w.url), page: null,
     label: `${domainOf(w.url)} — ${w.title}`, excerpt: w.content.slice(0, 600),
@@ -321,8 +396,23 @@ export async function runChatTurn({ user, supabase, request, input }: {
   // Installed + connected plugins (Plugins page) and installed skills; the browser runs plugin tools with the student's sign-in.
   const pluginIds = FOLDER_ACCESS[provider] && Array.isArray(body.plugins) ? [...new Set(body.plugins.filter(isPluginId))] : [];
   const skillText = skillsPrompt(body.skills);
-  const automaticSearch = live && Boolean(searchKey()) && !conversation.course_only && !voice && !currentSearch && !searchCall;
-  const offered = [...(automaticSearch ? SEARCH_TOOLS : []), ...(codeOn ? CODE_TOOLS : []), ...(folderName ? FOLDER_TOOLS : []), ...pluginTools(pluginIds)];
+  let automaticSearch = live && Boolean(searchKey()) && !conversation.course_only && !voice && !currentSearch && !searchCall && (!orbit || orbit.offerSearch);
+  let orbitInputCap = Infinity;
+  if (orbit && live) {
+    // $0.15 across rounds: offer search only if this round, a search and the final answer all fit. Otherwise answer
+    // directly (and say so). The request itself is then capped, so older messages are left out before it is refused.
+    let spend: TurnSpend;
+    try { spend = await turnSpend(); }
+    catch { return json({ error: "reserve_failed", conversationId: conversation.id }, 503); }
+    const ceiling = Math.min(model.contextTokens - model.maxOutputTokens, CONTEXT.maximumInputTokens);
+    const priorToolTokens = estimateTokens(JSON.stringify(run?.steps.flatMap((st) => st.results.map((r) => r.output)) ?? []));
+    const withTools = automaticSearch ? largestInput(spend, model, orbitMaxOutput, { searchCanRun: true, toolTokensUsed: priorToolTokens }, ceiling) : 0;
+    const needed = estimateTokens(question) + estimateTokens(systemPrompt(promptBase)) + estimateTokens(JSON.stringify(SEARCH_TOOLS)) + 400 + SUMMARY_TOKENS;
+    if (automaticSearch && withTools < needed) { automaticSearch = false; orbitNotices.push("tools_withheld"); }
+    orbitInputCap = automaticSearch ? withTools : largestInput(spend, model, orbitMaxOutput, null, ceiling);
+    if (orbitInputCap <= 0) return json({ error: "orbit_turn_budget", conversationId: conversation.id }, 402);
+  }
+  const offered = [...(automaticSearch ? SEARCH_TOOLS : []), ...(!orbit && codeOn ? CODE_TOOLS : []), ...(!orbit && folderName ? FOLDER_TOOLS : []), ...(!orbit ? pluginTools(pluginIds) : [])];
   const tools = offered.length && stepsUsed < MAX_TOOL_STEPS && !voice ? offered : undefined;
   const offeredToolSchemaTokens = tools ? estimateTokens(JSON.stringify(tools)) : 0;
   const toolSafetyAllowanceTokens = tools ? 400 : 0;
@@ -345,9 +435,14 @@ export async function runChatTurn({ user, supabase, request, input }: {
   const runTurns = toolContext.turns;
   const runTokens = toolContext.tokens;
   const baseTokens = fixedTokens + runTokens;
-  const contextTarget = economicInputBudget(history, baseTokens + SUMMARY_TOKENS + CONTEXT.retrievalTokens,
+  const economicTarget = economicInputBudget(history, baseTokens + SUMMARY_TOKENS + CONTEXT.retrievalTokens,
     model.contextTokens - model.maxOutputTokens, Boolean(tools || largeMaterialTask && material.hasFiles || material.visualTokens));
+  const contextTarget = Math.min(economicTarget, orbitInputCap);
   const ctx = buildEconomicContext(history, Math.max(0, contextTarget - baseTokens - SUMMARY_TOKENS - CONTEXT.retrievalTokens));
+  if (orbit && contextTarget < economicTarget && ctx.dropped && !buildEconomicContext(history, Math.max(0, economicTarget - baseTokens - SUMMARY_TOKENS - CONTEXT.retrievalTokens)).dropped) {
+    orbitNotices.push("history_trimmed");
+    promptBase.notes.push("Some older messages in this chat were left out of this request to stay within the question's limit. Don't claim to remember them.");
+  }
 
   // ---- long chat: fold messages that no longer fit into a running summary (live only; charged like any call).
   // The summary is only sent when older messages are actually left out (a bigger model may see them all).
@@ -355,7 +450,17 @@ export async function runChatTurn({ user, supabase, request, input }: {
   if (ctx.dropped) {
     summary = conversation.summary;
     const droppedRows = rows.slice(0, rows.length - ctx.turns.length);
-    if (live && apiKey) {
+    let summaryFits = true;
+    if (orbit && live && apiKey) {
+      // A summary that is due is skipped if it and the answer can't both fit in $0.15. Both are told.
+      try { checkCall(await turnSpend(), summaryBoundMicros(provider), reservationMicros(model, Math.min(contextTarget, orbitInputCap), orbitMaxOutput)); }
+      catch (error) {
+        if (!(error instanceof ToolBudgetError) || error.code === "orbit_budget_unreadable") return json({ error: "reserve_failed", conversationId: conversation.id }, 503);
+        summaryFits = false; orbitNotices.push("summary_skipped");
+        promptBase.notes.push("Older messages in this chat were left out of this request and the summary was not brought up to date, so it may not cover them. Don't claim to remember them.");
+      }
+    }
+    if (live && apiKey && summaryFits && !deadline?.aborted) {
       const ids = [...new Set(droppedRows.flatMap((r) => r.attachment_ids ?? []))];
       const names = new Map<string, string>();
       if (ids.length) {
@@ -371,7 +476,7 @@ export async function runChatTurn({ user, supabase, request, input }: {
   }
 
   const keptIds = new Set(rows.slice(rows.length-ctx.turns.length).map(r=>r.id));
-  const retrieval = live && (ctx.dropped || personal.memories.length>12) ? await retrieveRelevant({supabase,userId:user.id,conversationId:conversation.id,userMessageId,parentRequestId:replyId,
+  const retrieval = !orbit && live && (ctx.dropped || personal.memories.length>12) ? await retrieveRelevant({supabase,userId:user.id,conversationId:conversation.id,userMessageId,parentRequestId:replyId,
     enabled:Boolean(personal.profile?.memory_enabled),query:question,excluded:new Set([...keptIds,...selectedMemories.map(m=>m.id)]),memories:personal.memories,
     sources:[...(summary ? [{id:conversation.id,kind:"summary" as const,content:summary}] : []),
       ...rows.filter(r=>!keptIds.has(r.id)).reverse().map(r=>({id:r.id,kind:"message" as const,content:r.content}))]}) : {block:"",count:0};
@@ -430,7 +535,17 @@ export async function runChatTurn({ user, supabase, request, input }: {
       hasFiles:material.hasFiles,hasTools:Boolean(tools?.length||run?.steps.length),retry:Boolean(retry),continuation:Boolean(run)})};
 
   // ---- reservation (live only)
-  let maxOutput = voice ? Math.min(model.maxOutputTokens, VOICE_MAX_OUTPUT) : model.maxOutputTokens;
+  let maxOutput = orbit ? orbitMaxOutput : voice ? Math.min(model.maxOutputTokens, VOICE_MAX_OUTPUT) : model.maxOutputTokens;
+  if (orbit && live) {
+    // The answer round, plus (when tools are offered) a search and the final answer, must fit. Refuse before any charge.
+    let spend: TurnSpend;
+    try { spend = await turnSpend(); }
+    catch { return json({ error: "reserve_failed", conversationId: conversation.id }, 503); }
+    try { checkCall(spend, reservationMicros(model, inputTokens, maxOutput), tools ? toolHeadroom(model, inputTokens, maxOutput, { searchCanRun: !currentSearch, toolTokensUsed: runTokens }) : 0); }
+    catch (error) { return json({ error: error instanceof ToolBudgetError && error.code === "orbit_call_limit" ? "orbit_call_limit" : "orbit_turn_budget", conversationId: conversation.id }, 402); }
+    if (deadline?.aborted) return json({ error: "orbit_turn_timeout", conversationId: conversation.id }, 504);
+    requestId = roundRequestId(replyId, spend.answerRounds + 1);
+  }
   if (live) {
     let r = await reserve(user.id, requestId, model.id, "text", reservationMicros(model, inputTokens, maxOutput),callMetadata);
     if (!r.ok && r.reason === "budget" && r.remaining) {
@@ -459,12 +574,18 @@ export async function runChatTurn({ user, supabase, request, input }: {
   if (retryAfterSeq !== null) await supabase.from("messages").delete().eq("conversation_id", conversation.id).eq("role", "assistant").gt("seq", retryAfterSeq);
 
   // ---- placeholder reply row (a tool run keeps adding to the same one), then stream
+  const round = (run?.steps.length ?? 0) + 1;
+  const orbitDetails = (status: ToolTurnDetails["status"], waiting: ToolCall[] = []): ToolTurnDetails => ({
+    version: ORBIT_TOOLS.version, modelId: model.id, provider: model.provider, demo: !live, tools: tools || searchCall || wantsWeb || web ? ["web_search"] : [],
+    status, rounds: waiting.length ? round : round - 1, waiting: waiting.map((c) => ({ id: c.id, name: "web_search" as const, argsHash: callHash(c) })),
+    notices: [...new Set<ToolNotice>([...orbitNotices, ...(toolContextCompacted ? ["results_shortened" as const] : [])])], ...(searchState ? { search: searchState } : {}),
+  });
   if (run) {
-    await supabase.from("messages").update({ model_id: model.id, status: "partial" }).eq("id", replyId);
+    await supabase.from("messages").update({ model_id: model.id, status: "partial", ...(orbit ? { orbit_details: orbitDetails("running") } : {}) }).eq("id", replyId);
   } else {
     await supabase
       .from("messages")
-      .insert({ id: replyId, conversation_id: conversation.id, user_id: user.id, role: "assistant", content: "", model_id: model.id, status: "partial" })
+      .insert({ id: replyId, conversation_id: conversation.id, user_id: user.id, role: "assistant", content: "", model_id: model.id, status: "partial", ...(orbit ? { orbit_details: orbitDetails("running") } : {}) })
       .select("id")
       .single();
   }
@@ -472,6 +593,11 @@ export async function runChatTurn({ user, supabase, request, input }: {
   const encoder = new TextEncoder();
   const stream = new ReadableStream({
     async start(controller) {
+      try { await streamTurn(controller); }
+      finally { if (orbit) await orbit.afterStream(); }
+    },
+  });
+  async function streamTurn(controller: ReadableStreamDefaultController) {
       let clientGone = false;
       const send = (ev: object) => {
         if (clientGone) return;
@@ -486,7 +612,7 @@ export async function runChatTurn({ user, supabase, request, input }: {
       send({
         t: "meta", conversationId: conversation.id, title: conversation.title, userMessageId, replyId, modelId: model.id,
         dropped: ctx.dropped, toolContextCompacted, summaryIncomplete, summarized: Boolean(ctx.dropped && summary), mode: conversation.mode, courseOnly: conversation.course_only,
-        attachmentIds: linked,
+        attachmentIds: linked, ...(orbit ? { orbit: true, notices: orbitDetails("running").notices, demo: !live } : {}),
       });
 
       let text = priorText;
@@ -497,7 +623,7 @@ export async function runChatTurn({ user, supabase, request, input }: {
       let failure: ProviderError | null = null;
       try {
         const events = live
-          ? ADAPTERS[provider].stream({ model, system, history: turns, maxOutput, apiKey: apiKey!, signal: AbortSignal.timeout(240_000), tools, fast: voice, cacheKey: cacheKeyFor(user.id, conversation.id) })
+          ? ADAPTERS[provider].stream({ model, system, history: turns, maxOutput, apiKey: apiKey!, signal: deadline ?? AbortSignal.timeout(240_000), tools, fast: voice, cacheKey: cacheKeyFor(user.id, conversation.id), ...(orbit?.thinkingLevel ? { thinkingLevel: orbit.thinkingLevel } : {}) })
           : mockStream(model.label, history, ctx.dropped, allSources, conversation.mode);
         for await (const ev of events) {
           if (ev.delta) {
@@ -542,14 +668,16 @@ export async function runChatTurn({ user, supabase, request, input }: {
       if (status === "complete" && webBlock && !voice && related.questions.length) savedText = `${savedText}\n\n${relatedMarker(related.questions)}`;
       const sources = citedSources(savedText, allSources);
       const ground = grounding(allSources, sources);
-      await supabase.from("messages").update({ content: savedText, status, ...(study?.cards.length && status==="complete" ? {study_cards:study.cards}:{}), sources: ground === "none" ? null : sources }).eq("id", replyId);
+      await supabase.from("messages").update({ content: savedText, status, ...(study?.cards.length && status==="complete" ? {study_cards:study.cards}:{}), sources: ground === "none" ? null : sources,
+        ...(orbit ? { orbit_details: orbitDetails(failure ? "failed" : wantsTools ? "waiting" : status === "complete" ? "complete" : "partial", wantsTools ? calls : []) } : {}) }).eq("id", replyId);
+      if (orbit && status === "complete") await supabase.from("conversations").update({ model_id: model.id }).eq("id", conversation.id);
       await supabase.from("conversations").update({ updated_at: new Date().toISOString() }).eq("id", conversation.id);
       if (quiz?.results.length && status==="complete" && finish!=="blocked") {
         quizState = applyResults(quizState, quiz.results);
         await supabase.from("conversations").update({ quiz_state: quizState }).eq("id", conversation.id);
       }
       let remembered: Memory[] = [];
-      if (personal.profile?.memory_enabled && remember.saved.length && status==="complete" && finish!=="blocked") {
+      if (personal.profile?.memory_enabled && (!orbit || live) && remember.saved.length && status==="complete" && finish!=="blocked") {
         remembered = await saveMemories(supabase, user.id, conversation.id, personal.memories, remember.saved);
       }
       // File activity shown under the reply (needs migration 0004; skipped quietly if it hasn't been run).
@@ -567,12 +695,11 @@ export async function runChatTurn({ user, supabase, request, input }: {
       }
       if (failure) send({ t: "error", code: failure.code });
       else if (wantsTools) send({ t: "tool_calls", replyId, text: text.slice(priorText.length).trim(), calls });
-      else send({ t: "done", status, finishReason:finish, sources, grounding: ground, content: savedText, ...(status==="error"?{error:STUDY_WIDGET_ERROR_TEXT}:{}), ...(conversation.mode === "quiz" ? { quiz: quizState } : {}), ...(remembered.length ? { remembered } : {}) });
+      else send({ t: "done", status, finishReason:finish, sources, grounding: ground, content: savedText, ...(orbit ? { notices: orbitDetails("complete").notices, ...(searchState ? { search: searchState } : {}) } : {}), ...(status==="error"?{error:STUDY_WIDGET_ERROR_TEXT}:{}), ...(conversation.mode === "quiz" ? { quiz: quizState } : {}), ...(remembered.length ? { remembered } : {}) });
       try {
         controller.close();
       } catch {}
-    },
-  });
+  }
 
   return new Response(stream, {
     headers: { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store" },

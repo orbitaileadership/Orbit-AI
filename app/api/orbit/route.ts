@@ -1,4 +1,4 @@
-import { isThinkingLevel, supportsThinkingLevel } from '@/config/thinking';
+import { isThinkingLevel, supportsThinkingLevel, type ThinkingLevel } from '@/config/thinking';
 import { claimStudyStart,checkStudyContinuation,loadStudyInstructions } from "@/lib/courses/study-start";
 import { parseStudyCards } from "@/lib/courses/quiz";
 import { normalizeQuizOutput,hasInteractiveStudySet,STUDY_WIDGET_ERROR_TEXT } from "@/lib/courses/quiz-output";
@@ -23,6 +23,11 @@ import { adaptiveAvailability, AdaptiveDirectSession } from "@/lib/orbit/direct"
 import { directContext } from "@/lib/orbit/direct-context";
 import type { AdaptiveAvailability } from "@/lib/orbit/adaptive-policy";
 import { readOrbitDetails } from "@/lib/orbit/details";
+import { ORBIT_TOOLS } from "@/config/orbit";
+import { adaptiveDispatchGate } from "@/lib/billing/budget";
+import { parseSteps } from "@/lib/folder/run";
+import { runChatTurn, type ChatTurnInput } from "@/lib/chat/turn";
+import { chooseToolModel, COMPANY, orbitToolRoute } from "@/lib/orbit/tool-route";
 
 export const maxDuration = 300;
 type Row = { id: string; seq: number; role: "user" | "assistant"; content: string; model_id: string | null };
@@ -30,12 +35,17 @@ type Row = { id: string; seq: number; role: "user" | "assistant"; content: strin
 export async function GET(request: Request) {
   const auth = await requireAppUser();
   if ("error" in auth) return auth.error;
+  // #146 PR 6: which AI a search tool turn would use now, so the privacy line can name it before sending. No paid call.
+  if (new URL(request.url).searchParams.get("tools") === "search") {
+    const model = await toolModel(isLive());
+    return json({ search: model ? { modelId: model.id, label: model.label, company: COMPANY[model.provider] } : null });
+  }
   const id = new URL(request.url).searchParams.get("conversationId");
   if (!isUuid(id)) return json({error:"bad_request"},400);
   const {data:conv,error} = await auth.supabase.from("conversations").select("id,project_id,mode,study_config").eq("id",id).eq("user_id",auth.user.id).eq("orbit_mode",true).maybeSingle();
   if (error) return dbError(error,"load_failed");
   if (!conv) return json({error:"not_found"},404);
-  const {data:rows,error:loadError} = await auth.supabase.from("messages").select("id,role,content,status,model_id,orbit_details,seq,attachment_ids")
+  const {data:rows,error:loadError} = await auth.supabase.from("messages").select("id,role,content,status,model_id,orbit_details,seq,attachment_ids,sources")
     .eq("conversation_id",id).order("seq",{ascending:false}).limit(ORBIT.contextRows);
   if (loadError) return dbError(loadError,"load_failed");
   const fileIds=[...new Set((rows??[]).flatMap(row=>(row.attachment_ids??[]) as string[]))];
@@ -56,6 +66,13 @@ export async function POST(request: Request) {
   if (!ORBIT.enabled()) return json({error:"orbit_not_enabled"},503);
   const adaptive = ADAPTIVE_ORBIT.enabled(); // one server snapshot, before the legacy all-four gate
   const body = await request.json().catch(()=>null);
+  // #146 PR 6: a search tool turn is decided here, before the adaptive and all-four checks, so it works with adaptive
+  // Orbit on or off. Quiz chats and quiz starts stay on the plain path.
+  if (body && typeof body === "object" && body.startQuiz !== true && (body.run !== undefined || body.web === true ||
+      (typeof body.content === "string" && orbitToolRoute({ content: body.content }).kind === "search"))) {
+    const tool = await toolTurn(request, auth, body, startedAt);
+    if (tool) return tool;
+  }
   if (!body || typeof body.content !== "string" || !body.content.trim() || body.content.length>24_000 ||
       (body.thinkingLevel !== undefined && !isThinkingLevel(body.thinkingLevel)) ||
       (body.conversationId !== undefined && !isUuid(body.conversationId)) || (body.projectId !== undefined && !isUuid(body.projectId)) ||
@@ -323,4 +340,75 @@ export async function POST(request: Request) {
     console.error("[orbit] turn setup failed", { requestId:turnId, code:error instanceof OrbitError?error.code:"unknown", name:error instanceof Error?error.name:"unknown" });
     await release();return json({error:"orbit_failed"},500);
   }
+}
+
+/** The first available AI for a search tool turn, with adaptive Orbit's strict check (key, not paused, readable switches). */
+async function toolModel(live: boolean, thinkingLevel?: ThinkingLevel) {
+  return chooseToolModel(async model => !live || (Boolean(apiKeyFor(model.provider)) && await adaptiveDispatchGate(model.provider) === "ok"), thinkingLevel);
+}
+
+type ToolBody = { content?: unknown; thinkingLevel?: unknown; conversationId?: unknown; projectId?: unknown; attachmentIds?: unknown; web?: unknown; run?: unknown };
+/**
+ * #146 PR 6: one AI answers with search offered or forced, through the shared chat engine (lib/chat/turn.ts).
+ * Returns null when the question should stay on the plain path (an existing quiz chat).
+ */
+async function toolTurn(request: Request, auth: Exclude<Awaited<ReturnType<typeof requireAppUser>>, { error: Response }>, body: ToolBody, startedAt: number): Promise<Response | null> {
+  const { user, supabase } = auth;
+  const run = body.run === undefined ? null : (() => {
+    const r = body.run as { replyId?: unknown; steps?: unknown } | null;
+    const steps = parseSteps(r?.steps);
+    return r && isUuid(r.replyId) && steps ? { replyId: r.replyId, steps } : undefined;
+  })();
+  const content = typeof body.content === "string" ? body.content.trim() : "";
+  if (run === undefined || (run && !isUuid(body.conversationId)) || (!run && (!content || content.length > 24_000)) ||
+      (body.thinkingLevel !== undefined && !isThinkingLevel(body.thinkingLevel)) || (body.web !== undefined && typeof body.web !== "boolean") ||
+      (body.conversationId !== undefined && !isUuid(body.conversationId)) || (body.projectId !== undefined && !isUuid(body.projectId)) ||
+      (body.attachmentIds !== undefined && (run || !Array.isArray(body.attachmentIds) || body.attachmentIds.length > ORBIT.maxAttachments || !body.attachmentIds.every(isUuid)))) return json({ error: "bad_request" }, 400);
+  if (estimateTokens(content) > 5_000) return json({ error: "context_too_large" }, 413);
+  const thinkingLevel = body.thinkingLevel as ThinkingLevel | undefined;
+  // Ownership before anything else: another student's chat, reply or course is refused with no paid call.
+  let savedModelId: string | null = null;
+  if (isUuid(body.conversationId)) {
+    const owned = await supabase.from("conversations").select("id,mode").eq("id", body.conversationId).eq("user_id", user.id).eq("orbit_mode", true).maybeSingle();
+    if (owned.error) return dbError(owned.error, "load_failed");
+    if (!owned.data) return json({ error: "not_found" }, 404);
+    if (owned.data.mode === "quiz") return run ? json({ error: "bad_request" }, 400) : null;
+    if (run) {
+      const reply = await supabase.from("messages").select("id,model_id").eq("id", run.replyId).eq("conversation_id", body.conversationId).eq("role", "assistant").maybeSingle();
+      if (reply.error) return dbError(reply.error, "load_failed");
+      if (!reply.data) return json({ error: "not_found" }, 404);
+      savedModelId = reply.data.model_id;
+    }
+  } else if (body.projectId) {
+    const course = await supabase.from("projects").select("id").eq("id", body.projectId).eq("user_id", user.id).maybeSingle();
+    if (course.error || !course.data) return json({ error: "course_unavailable" }, 404);
+  }
+  const live = isLive();
+  // One AI, chosen before any paid call. A later round stays on the AI that started the reply; it never swaps.
+  const chosen = await toolModel(live, thinkingLevel);
+  const model = run ? (chosen && savedModelId === chosen.id ? chosen : savedModelId && (ORBIT_TOOLS.searchModels as readonly string[]).includes(savedModelId) &&
+    (await chooseToolModel(async m => m.id === savedModelId && (!live || (Boolean(apiKeyFor(m.provider)) && await adaptiveDispatchGate(m.provider) === "ok")), thinkingLevel))) || null : chosen;
+  if (!model) return json({ error: "orbit_tool_unavailable", tool: true }, 503);
+  if (await overRateLimit(user.id)) return json({ error: "rate_limited", tool: true }, 429);
+  const turnId = crypto.randomUUID(), admin = createAdminClient();
+  const { data: claimed, error: claimError } = await admin.rpc("claim_orbit_turn", { p_user_id: user.id, p_request_id: turnId });
+  if (claimError) return dbError(claimError, "reserve_failed");
+  if (!claimed) return json({ error: "orbit_busy", tool: true }, 409);
+  let released = false;
+  const release = async () => { if (released) return; released = true; await admin.rpc("release_orbit_turn", { p_user_id: user.id, p_request_id: turnId }); };
+  const attachmentIds = Array.isArray(body.attachmentIds) ? body.attachmentIds as string[] : [];
+  const input: ChatTurnInput = {
+    // Only what Orbit offers: no study mode, course-only, folder, Python, plugins, skills or voice on this path.
+    body: { content, conversationId: body.conversationId, projectId: body.projectId, attachmentIds, web: body.web === true, run: body.run },
+    startedAt, provider: model.provider, homeProvider: model.provider, model, retry: false, edit: false, folderName: null,
+    run: run ?? null, content, attachmentIds,
+  };
+  const response = await runChatTurn({ user, supabase, request, input, policy: {
+    kind: "orbit", ...(thinkingLevel ? { thinkingLevel } : {}), maxOutputTokens: ORBIT.answerOutput,
+    deadline: startedAt + ADAPTIVE_ORBIT.deadlineMs, offerSearch: true, afterStream: release,
+  } });
+  if (response.ok) return response;
+  // Refusals keep their status; the screen is told this was a tool turn so it can explain it in tool words.
+  const refused = await response.json().catch(() => ({ error: "orbit_failed" }));
+  return json({ ...refused, tool: true }, response.status);
 }

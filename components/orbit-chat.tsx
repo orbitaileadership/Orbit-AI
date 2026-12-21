@@ -23,12 +23,20 @@ import { SpeakButton } from "@/components/speak-button";
 import { UsageShortcut } from "@/components/usage-meter";
 import { hideRememberMarkers } from "@/lib/profile/personal";
 import { STUDY_WIDGET_ERROR_TEXT } from "@/lib/courses/quiz-output";
-import { isAdaptiveDetails, readOrbitDetails, type OrbitDetails } from "@/lib/orbit/details";
+import { isAdaptiveDetails, isToolDetails, readOrbitDetails, type OrbitDetails, type ToolTurnDetails } from "@/lib/orbit/details";
 import { AdaptiveActivityPanel } from "@/components/orbit-activity";
+import type { Source } from "@/components/answer-text";
+import { WebSourcesRow } from "@/components/web-sources";
+import { RelatedQuestions, relatedFor } from "@/components/related-questions";
+import { hideRelatedMarkers } from "@/lib/chat/related";
+import { runToolLoop, searchStepResult, type TurnEvent } from "@/lib/chat/tool-loop";
+import { orbitToolRoute } from "@/lib/orbit/tool-route";
+import { answersLeft, answersText, isLow, typicalAnswerMicros } from "@/lib/billing/estimate";
 
-type Message = { id: string; displayKey?: string; role: "user" | "assistant"; content: string; status?: string; model_id?: string; orbit_details?: OrbitDetails | null; attachments?: UploadedFile[] };
+type Message = { id: string; displayKey?: string; role: "user" | "assistant"; content: string; status?: string; model_id?: string; orbit_details?: OrbitDetails | null; attachments?: UploadedFile[];
+  sources?: Source[] | null; finishReason?: string; notices?: readonly string[]; search?: string };
 type Chat = { id: string; title: string; projectId: string | null; sectionFolderId?: string | null };
-const PHASES: Record<string,string> = {preparing:"Preparing this turn…",planning:"Planning this request…",adaptive_summarizing:"Updating the conversation summary…",adaptive_working:"Working on coordinated tasks…",adaptive_verifying:"Checking a selected task…",adaptive_escalating:"Reworking one deficient task…",adaptive_synthesizing:"Integrating the accepted work…",adaptive_answering:"Answering directly…",voting:"Checking availability and collecting votes…",voting_without_google:"Google is unavailable. Three AIs are voting without it…",retrying_google:"Google is temporarily unavailable. Retrying its vote once…",summarizing:"Updating conversation context…",collaborating:"A specialist is contributing…",answering:"The lead is answering…"};
+const PHASES: Record<string,string> = {tool_answering:"Orbit is answering…",tool_searching:"Searching the web…",preparing:"Preparing this turn…",planning:"Planning this request…",adaptive_summarizing:"Updating the conversation summary…",adaptive_working:"Working on coordinated tasks…",adaptive_verifying:"Checking a selected task…",adaptive_escalating:"Reworking one deficient task…",adaptive_synthesizing:"Integrating the accepted work…",adaptive_answering:"Answering directly…",voting:"Checking availability and collecting votes…",voting_without_google:"Google is unavailable. Three AIs are voting without it…",retrying_google:"Google is temporarily unavailable. Retrying its vote once…",summarizing:"Updating conversation context…",collaborating:"A specialist is contributing…",answering:"The lead is answering…"};
 /** Where the other AIs are: icons at the top right on a phone (AppSwitcher), the bar on the left on a computer (AppRail). */
 export const NOT_ENABLED_TEXT = "Orbit isn’t switched on yet, so your message wasn’t sent. To use ChatGPT, Claude, Gemini or Grok instead, tap its icon at the top of the screen on a phone, or pick it in the bar on the left on a computer.";
 export const FILE_NOT_TEXT_TEXT = "Orbit can read text files like PDF or Word. For images or scanned pages, use ChatGPT, Claude, Gemini or Grok.";
@@ -74,6 +82,48 @@ const ERRORS: Record<string,string> = {
   not_signed_in:"Your sign-in expired. Sign in again, then reopen your saved chat.",
 };
 
+// #146 PR 6: what students read about tool turns (docs/ORBIT_TOOLS_PLAN.md section 10).
+export const TOOL_TEXT = {
+  unavailable: "That tool isn't available right now.",
+  failed: "That tool didn't work. Orbit answered without it.",
+  couldntFinish: "Orbit couldn't finish. Try again.",
+  timeout: "This took too long and stopped. Try again.",
+  notSetUp: "This tool isn't available yet.",
+  noRoom: "There wasn't room to use tools on this question.",
+  allowance: "You've used your AI allowance for now.",
+  signIn: "Please sign in again.",
+  notFinished: "This answer didn't finish.",
+} as const;
+export const TOOL_NOTICE_TEXT: Record<string, string> = {
+  tools_withheld: TOOL_TEXT.noRoom,
+  history_trimmed: "Orbit sent fewer older messages to stay within this question's limit.",
+  summary_skipped: "Older messages weren't summarized for this answer, so it may not remember them.",
+  results_shortened: "Orbit read part of this, not all of it.",
+};
+export const SEARCH_STATE_TEXT: Record<string, string> = {
+  failed: TOOL_TEXT.failed,
+  empty: "The search found nothing, so this answer isn't from a search.",
+  unavailable: TOOL_TEXT.notSetUp,
+};
+/** Pure: the privacy line shown when search is on or the free rule may offer it. Names the AI the server would use. */
+export function searchPrivacyText(ai: { label: string; company: string } | null) {
+  return `Search words go to Tavily. The results and your question go to ${ai ? `${ai.label} (${ai.company})` : "the one AI that answers"}.`;
+}
+/** Pure: a tool turn's refusal or failure, in plain words. */
+export function toolErrorText(code: unknown) {
+  if (code === "budget" || code === "orbit_turn_budget" || code === "orbit_call_limit") return code === "budget" ? TOOL_TEXT.allowance : `${TOOL_TEXT.noRoom} Try a shorter question, or turn off Search the web.`;
+  if (code === "not_signed_in") return TOOL_TEXT.signIn;
+  if (code === "orbit_tool_unavailable" || code === "not_configured" || code === "provider_disabled") return TOOL_TEXT.unavailable;
+  if (code === "timeout" || code === "orbit_turn_timeout") return TOOL_TEXT.timeout;
+  if (typeof code === "string" && ERRORS[code] && !["orbit_call_failed", "orbit_incomplete_response", "budget"].includes(code)) return ERRORS[code];
+  return TOOL_TEXT.couldntFinish;
+}
+/** Pure: Related questions show only on answers built from web results. */
+export const hasWebResults = (m: { search?: string | null; sources?: readonly { kind?: string }[] | null; orbit_details?: unknown }) =>
+  m.search === "ok" || Boolean(m.sources?.some(s => s.kind === "web")) || (() => { const d = readOrbitDetails(m.orbit_details); return Boolean(d && isToolDetails(d) && d.search === "ok"); })();
+/** Pure: the text to copy or read aloud: no hidden markers, no [W#] numbers. */
+export const spokenAnswer = (content: string) => hideRelatedMarkers(hideRememberMarkers(content), true).replace(/\s?\[[SW]\d+\]/g, "").trim();
+
 function orbitErrorText(code: unknown, phase: "start" | "finish") {
   if (phase === "finish" && code === "reserve_failed") return "Orbit could not reserve the next call. Your turn may already be saved, and completed calls may use allowance. Reopen the chat before retrying manually.";
   if (typeof code === "string" && ERRORS[code]) return ERRORS[code];
@@ -82,8 +132,23 @@ function orbitErrorText(code: unknown, phase: "start" | "finish") {
 }
 
 /** The POST /api/orbit body. Auto thinking sends no thinkingLevel, so the server keeps its own default. */
-export function orbitRequestBody(i: { content: string; thinkingLevel: OrbitThinking; startQuiz: boolean; attachmentIds: string[]; conversationId: string | null; projectId?: string }) {
-  return { content: i.content, ...(i.thinkingLevel === "auto" ? {} : { thinkingLevel: i.thinkingLevel }), startQuiz: i.startQuiz, ...(i.attachmentIds.length ? { attachmentIds: i.attachmentIds } : {}), ...(i.conversationId ? { conversationId: i.conversationId } : { projectId: i.projectId }) };
+export function orbitRequestBody(i: { content: string; thinkingLevel: OrbitThinking; startQuiz: boolean; attachmentIds: string[]; conversationId: string | null; projectId?: string; web?: boolean }) {
+  return { content: i.content, ...(i.thinkingLevel === "auto" ? {} : { thinkingLevel: i.thinkingLevel }), startQuiz: i.startQuiz, ...(i.attachmentIds.length ? { attachmentIds: i.attachmentIds } : {}), ...(i.conversationId ? { conversationId: i.conversationId } : { projectId: i.projectId }), ...(i.web ? { web: true } : {}) };
+}
+/** The next request of a tool turn: the browser only passes the search request on; the server runs it. */
+export function orbitContinuationBody(i: { conversationId: string; replyId: string; steps: unknown[]; thinkingLevel: OrbitThinking; web: boolean }) {
+  return { conversationId: i.conversationId, run: { replyId: i.replyId, steps: i.steps }, ...(i.thinkingLevel === "auto" ? {} : { thinkingLevel: i.thinkingLevel }), ...(i.web ? { web: true } : {}) };
+}
+
+/** A tool turn's answer: which AI wrote it and whether it searched. No votes; one AI answered. */
+export function ToolChip({ details, status }: { details: ToolTurnDetails; status?: string }) {
+  const label = getModel(details.modelId)?.label ?? "One AI";
+  const searched = details.search === "ok" || details.search === "empty";
+  const who = details.demo ? `Demo reply from ${label}` : status === "complete" ? `Answered by ${label}` : `Answering: ${label}`;
+  return <p className="mb-3 inline-flex max-w-full items-center gap-2 rounded-full border border-line bg-surface-100 py-1 pl-1 pr-3 text-sm text-ink-muted">
+    <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-surface-200"><ProviderLogo provider={details.provider} size={13} /></span>
+    <span className="min-w-0 truncate"><span className="font-medium text-ink">{who}</span>{searched ? " · searched the web" : ""}</span>
+  </p>;
 }
 
 /** A failure Orbit already explains in plain words. Anything else is mapped by orbitFailureText. */
@@ -107,6 +172,7 @@ export function LeadChip({ decision: raw, status, content }: { decision: OrbitDe
   const [open, setOpen] = useState(false);
   const decision = readOrbitDetails(raw);
   if (!decision) return null;
+  if (isToolDetails(decision)) return <ToolChip details={decision} status={status} />;
   if (isAdaptiveDetails(decision)) {
     const answered = !decision.demo && decision.status === "complete" && status === "complete" && Boolean(hideRememberMarkers(content).trim());
     return <AdaptiveActivityPanel run={decision} answered={answered} messageStatus={status}/>;
@@ -180,6 +246,17 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
   const [firstName,setFirstName]=useState("");
   const [files,setFiles]=useState<UploadedFile[]>([]), [uploading,setUploading]=useState(false), picker=useRef<HTMLInputElement>(null);
   const [previewFileId,setPreviewFileId]=useState<string|null>(null);
+  // #146 PR 6: "Search the web" stays on for this chat until the student turns it off. The server decides, not this screen.
+  const [searchOn,setSearchOn]=useState(false);
+  const [searchAI,setSearchAI]=useState<{modelId:string;label:string;company:string}|null>(null);
+  const [usage,setUsage]=useState<{live:boolean;allowance:number;spent:number;reserved:number;available?:number;typical?:Record<string,number>}|null>(null);
+  const [usageLink,setUsageLink]=useState(false);
+  const loadToolState=useCallback(()=>{
+    void fetch("/api/orbit?tools=search").then(r=>r.ok?r.json():null).then(d=>setSearchAI(d?.search??null)).catch(()=>{});
+    void fetch("/api/usage").then(r=>r.ok?r.json():null).then(d=>{if(d&&typeof d.live==="boolean")setUsage(d);}).catch(()=>{});
+  },[]);
+  // Remote data only; state changes after the responses arrive.
+  useEffect(()=>{loadToolState();},[loadToolState]);
   useEffect(()=>{
     if(!files.some(f=>f.status==="queued"||f.status==="processing"))return;
     let alive=true;
@@ -235,7 +312,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
   useEffect(()=>{fetch("/api/profile").then(r=>r.ok?r.json():null).then((j:{profile?:{display_name?:string}}|null)=>{if(j)setFirstName((j.profile?.display_name??"").trim().split(/\s+/)[0]??"");}).catch(()=>{});},[]);
   async function openChat(id:string,preserveInput=false) {
     if(!preserveInput)cancelLaunch();
-    const token=++view.current;setFiles([]);setLoading(true);setSidebar(false);setError("");if(!preserveInput)setInput("");
+    const token=++view.current;setFiles([]);setLoading(true);setSidebar(false);setError("");setUsageLink(false);setSearchOn(false);if(!preserveInput)setInput("");
     try {
       const res=await fetch(`/api/orbit?conversationId=${id}`);if(!res.ok)throw new Error();
       const data=await res.json();if(token!==view.current)return;
@@ -269,7 +346,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
     if(courseLaunch.conversationId){void openChatRef.current(courseLaunch.conversationId,true);return;}
     view.current++;setActive(null);setMessages([]);setDecision(null);setDropped(false);setLoading(false);
   },[courseLaunch]);
-  function newChat(){cancelLaunch();setFiles([]);setCourse(draftFolder??folderFilter);view.current++;setLoading(false);setActive(null);setMessages([]);setDecision(null);setDropped(false);setError("");setSidebar(false);}
+  function newChat(){cancelLaunch();setSearchOn(false);setUsageLink(false);setFiles([]);setCourse(draftFolder??folderFilter);view.current++;setLoading(false);setActive(null);setMessages([]);setDecision(null);setDropped(false);setError("");setSidebar(false);}
   async function archiveChat() {
     if(!active||busy||loading)return;
     setLoading(true);
@@ -299,36 +376,67 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
       setFiles(prev=>[...prev,up]);
     }}finally{setUploading(false);if(picker.current)picker.current.value="";}
   }
-  async function send() {
-    const content=input.trim();if(!content||busy||loading||sendLock.current)return;
+  async function send(asked?: string) {
+    // A Related question or Continue is sent on its own: the typed draft and attached files stay as they are.
+    const content=(asked??input).trim();if(!content||busy||loading||sendLock.current)return;
+    if(asked!==undefined&&files.length){setError("Send or remove the attached files first.");return;}
     if(files.some(f=>f.status==="queued"||f.status==="processing")){setError(FILE_STILL_READING_TEXT);return;}
     consumeQuizSubmit(quizLaunch?.submitQuiz);sendLock.current=true;
     const attachmentIds=files.map(f=>f.id),sentFiles=files;
-    setBusy(true);setError("");setInput("");setFiles([]);setDecision(null);setPhase("preparing");
+    setBusy(true);setError("");setUsageLink(false);if(asked===undefined)setInput("");setFiles([]);setDecision(null);setPhase("preparing");
     const userId=crypto.randomUUID(),localReply=crypto.randomUUID();let terminal=false,completed=false,accepted=false,responded=false,serverReply:string|undefined;
     setMessages(prev=>[...prev,{id:userId,role:"user",content,attachments:sentFiles},{id:localReply,displayKey:localReply,role:"assistant",content:"",status:"streaming"}]);
     const abort=new AbortController();controller.current=abort;
     const patch=(change:Partial<Message>)=>setMessages(prev=>prev.map(m=>m.id===localReply||m.id===serverReply?{...m,...change}:m));
     const firstQuizTurn=Boolean(active&&quizReadyIds.has(active));
+    const web=searchOn&&!firstQuizTurn;let conversationId=active,toolPath=false;
     try {
-      const res=await fetch("/api/orbit",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(orbitRequestBody({content,thinkingLevel,startQuiz:firstQuizTurn,attachmentIds,conversationId:active,projectId:course?.id})),signal:abort.signal});
-      responded=true;
-      if(!res.ok){const d=await res.json().catch(()=>({}));throw new OrbitSendError(orbitErrorText(d.error,"start"));}
-      if(!res.body)throw new OrbitSendError("The response connection could not be opened.");
-      const reader=res.body.getReader(),decoder=new TextDecoder();let buffer="",text="";
-      const event=(line:string)=>{
-        const ev=JSON.parse(line);
-        if(ev.t==="meta"){accepted=true;setActive(ev.conversationId);setDropped(ev.dropped);if(ev.path==="adaptive")setPhase("planning");}
+      let text="";
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- each server event is checked field by field
+      const event=(ev:any)=>{
+        if(ev.t==="meta"&&ev.orbit){
+          // A tool turn (#146 PR 6): one AI, through the shared chat engine.
+          accepted=true;toolPath=true;conversationId=ev.conversationId;setActive(ev.conversationId);setDropped(Boolean(ev.dropped));setPhase("tool_answering");
+          serverReply=ev.replyId;patch({id:ev.replyId,model_id:ev.modelId,notices:Array.isArray(ev.notices)?ev.notices:undefined});
+        }
+        else if(ev.t==="meta"){accepted=true;conversationId=ev.conversationId;setActive(ev.conversationId);setDropped(ev.dropped);if(ev.path==="adaptive")setPhase("planning");}
         else if(ev.t==="stage")setPhase(ev.stage);
         else if(ev.t==="decision"){const details=readOrbitDetails(ev.decision);setDecision(details);patch({orbit_details:details});}
         else if(ev.t==="adaptive_run"){const details=readOrbitDetails(ev.run);if(details&&isAdaptiveDetails(details)){setDecision(details);patch({orbit_details:details});}}
         else if(ev.t==="reply"){serverReply=ev.replyId;patch({id:ev.replyId,model_id:ev.modelId});}
         else if(ev.t==="delta"){text+=ev.v;patch({content:text});}
+        else if(ev.t==="done"&&toolPath){
+          terminal=true;completed=ev.status==="complete";
+          patch({content:ev.content,status:ev.status==="complete"?"complete":ev.status==="error"?"error":"partial",finishReason:ev.finishReason,sources:ev.grounding==="none"?undefined:ev.sources,
+            notices:Array.isArray(ev.notices)?ev.notices:undefined,search:typeof ev.search==="string"?ev.search:undefined});
+        }
         else if(ev.t==="done"){terminal=true;completed=true;patch({content:ev.content,status:"complete"});if(ev.warning)setError(orbitErrorText(ev.warning,"finish"));}
+        else if(ev.t==="error"&&toolPath){terminal=true;patch({status:"partial"});setFiles(sentFiles);setError(toolErrorText(ev.code));}
         else if(ev.t==="error"){terminal=true;patch({status:ev.code==="study_widget_invalid"?"error":"partial",...(ev.code==="study_widget_invalid"?{content:STUDY_WIDGET_ERROR_TEXT}:{})});if(ev.code==="study_widget_invalid")setInput("Regenerate the interactive study set.");setFiles(sentFiles);setError(orbitErrorText(ev.code,"finish"));}
       };
-      while(true){const {value,done}=await reader.read();if(done){buffer+=decoder.decode();break;}buffer+=decoder.decode(value,{stream:true});const lines=buffer.split("\n");buffer=lines.pop()??"";for(const line of lines)if(line.trim())event(line);}
-      if(buffer.trim())event(buffer);
+      // One request per round (lib/chat/tool-loop.ts). If the AI asks for a search, it goes back to the server, which runs it.
+      await runToolLoop({
+        first:orbitRequestBody({content,thinkingLevel,startQuiz:firstQuizTurn,attachmentIds,conversationId:active,projectId:course?.id,web}),
+        post:async next=>{
+          const res=await fetch("/api/orbit",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(next),signal:abort.signal});
+          responded=true;
+          if(!res.ok){
+            const d=await res.json().catch(()=>({}));
+            if(d.error==="budget"&&d.tool)setUsageLink(true);
+            throw new OrbitSendError(d.tool||res.status===401?toolErrorText(d.error):orbitErrorText(d.error,accepted?"finish":"start"));
+          }
+          if(!res.body)throw new OrbitSendError("The response connection could not be opened.");
+          return res;
+        },
+        onEvent:(ev:TurnEvent)=>event(ev),
+        runCalls:async turn=>{
+          // Orbit offers only search here. Anything else ends the round, saved as unfinished.
+          if(!turn.calls.length||turn.calls.some(c=>c.name!=="web_search")){terminal=true;patch({status:"partial"});setError(TOOL_TEXT.couldntFinish);return null;}
+          setPhase("tool_searching");
+          return turn.calls.map(searchStepResult);
+        },
+        continuation:(turn,steps)=>orbitContinuationBody({conversationId:conversationId!,replyId:turn.replyId,steps,thinkingLevel,web}),
+      });
       if(!terminal)throw new OrbitSendError("The connection ended before Orbit finished. Refresh to check the saved answer before continuing.");
     } catch(e) {
       if(!accepted){setMessages(prev=>prev.filter(m=>m.id!==userId&&m.id!==localReply));setInput(content);setFiles(sentFiles);}
@@ -337,7 +445,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
     }
     finally{
       if(firstQuizTurn&&active){const checked=await fetch(`/api/orbit?conversationId=${active}`).catch(()=>null);if(checked?.ok){const status=await checked.json().catch(()=>null);setQuizReadyIds(previous=>{const next=new Set(previous);if(status?.quizStartReady)next.add(active);else next.delete(active);return next;});}}
-      controller.current=null;sendLock.current=false;setBusy(false);setPhase("");await refresh().catch(()=>{});
+      controller.current=null;sendLock.current=false;setBusy(false);setPhase("");loadToolState();await refresh().catch(()=>{});
     }
   }
   const sendRef=useRef(send);
@@ -353,11 +461,28 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
   const empty=!messages.length&&!loading;
   const openFolder=(folder:{id:string;name:string;parent_course_id?:string|null})=>{cancelLaunch();view.current++;setSidebar(false);setLoading(false);setError("");setFolderFilter({id:folder.parent_course_id??folder.id,name:courseGroups.find(c=>c.id===folder.parent_course_id)?.name??folder.name});setCourse({id:folder.id,name:folder.name});setDraftFolder(folder.parent_course_id?{id:folder.id,name:folder.name}:null);setActive(null);setMessages([]);setInput("");setDecision(null);setDropped(false);};
   const folderIcon=<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden className="shrink-0"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h3l1.5 1.5h4.5A1.5 1.5 0 0 1 14 6v5.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z" fill="none" stroke="currentColor" strokeWidth="1.3" /></svg>;
+  // #146 PR 6: search may run when it's on, or when the server's free rule would offer it for what's typed.
+  const searchLikely=searchOn||(Boolean(input.trim())&&orbitToolRoute({content:input}).kind==="search");
+  const searchModel=searchAI?getModel(searchAI.modelId):undefined;
+  const remainingNow=usage?.live?(usage.available??usage.allowance-usage.spent-usage.reserved):Infinity;
+  const perSearchAnswer=searchModel?typicalAnswerMicros(searchModel,usage?.typical):0;
+  const lowForSearch=Boolean(searchLikely&&usage?.live&&searchModel&&isLow(remainingNow,usage.allowance,perSearchAnswer));
   const composer=(
     <form onSubmit={e=>{e.preventDefault();void send();}} className="w-full">
-      {error&&<p ref={errorLine} role="alert" className="mx-auto mb-2 max-w-3xl rounded-xl border border-line-strong bg-surface-100 px-4 py-3 text-sm">{error}</p>}
+      {error&&<p ref={errorLine} role="alert" className="mx-auto mb-2 max-w-3xl rounded-xl border border-line-strong bg-surface-100 px-4 py-3 text-sm">{error}{usageLink&&onUsage&&<>{" "}<button type="button" onClick={onUsage} className="font-medium text-brand underline underline-offset-4">Open Usage</button></>}</p>}
+      {lowForSearch&&searchModel&&<p role="status" className="mx-auto mb-2 max-w-3xl rounded-xl border border-line bg-surface-200 px-4 py-2.5 text-sm">
+        {remainingNow<perSearchAnswer?`Not enough allowance left for an answer with ${searchModel.label}.`:`Running low: ${answersText(answersLeft(remainingNow,searchModel,usage?.typical))} with ${searchModel.label}. A search answer can use more.`}
+      </p>}
       {course&&<p className="mx-auto mb-2 max-w-3xl break-words px-2 text-xs text-ink-muted"><span className="mr-1.5 inline-block align-[-2px]">{folderIcon}</span><span className="font-medium text-ink">{course.name}</span> · Text from this course goes to the AIs that answer.</p>}
       <div className="orbit-composer chat-column relative mx-auto max-w-3xl rounded-[28px] border border-line bg-surface-100 p-2.5 pl-4 shadow-composer transition focus-within:border-line-strong">
+        {searchOn&&<div className="mb-1 flex flex-wrap gap-2 pt-1">
+          <span className="inline-flex min-h-11 items-center gap-1 rounded-full border border-line bg-surface-200 pl-3 pr-1 text-sm font-medium text-ink">
+            Search the web
+            <button type="button" onClick={()=>setSearchOn(false)} disabled={busy} aria-label="Turn off Search the web" className="grid h-9 w-9 place-items-center rounded-full text-ink-muted transition hover:bg-surface-300 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-40">
+              <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"/></svg>
+            </button>
+          </span>
+        </div>}
         {(files.length>0||uploading)&&<div className="mb-2 flex flex-wrap gap-2 pt-1">
           {files.map(f=><FileChip key={f.id} name={f.name} kind={f.kind} state={f.status} detail={[fileNote(f),"parts of it go to the AIs that answer"].filter(Boolean).join(" · ")} onOpen={()=>setPreviewFileId(f.id)} onRemove={busy?undefined:()=>setFiles(prev=>prev.filter(x=>x.id!==f.id))}/>)}
           {uploading&&<FileChip name="Uploading" state="uploading"/>}
@@ -368,7 +493,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
           className="max-h-52 w-full resize-none bg-transparent py-1.5 text-base text-ink outline-none placeholder:text-ink-subtle disabled:opacity-60"/>
         <div className="mt-1 flex items-center gap-1.5">
           <input ref={picker} type="file" multiple hidden onChange={e=>void attach(e.target.files)}/>
-          <OrbitTools disabled={busy||loading} thinking={thinkingLevel} onThinking={setThinkingLevel}
+          <OrbitTools disabled={busy||loading} thinking={thinkingLevel} onThinking={setThinkingLevel} search={searchOn} onSearch={setSearchOn}
             canAddFiles={!uploading&&files.length<ORBIT.maxAttachments} onAddFiles={()=>picker.current?.click()}
             addFilesHint={files.length>=ORBIT.maxAttachments?`${ORBIT.maxAttachments} files added, the most for one message`:`Up to ${ORBIT.maxAttachments} text documents, like PDF or Word`}
             course={course} onClearCourse={active?undefined:()=>{setCourse(null);setFolderFilter(null);setDraftFolder(null);}}/>
@@ -380,6 +505,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
               </button>}
         </div>
       </div>
+      {searchLikely&&<p className="mx-auto mt-2 max-w-3xl text-center text-xs text-ink-muted">{searchPrivacyText(searchAI)}</p>}
       <p className="mx-auto mt-2 max-w-3xl text-center text-xs text-ink-subtle">{DISCLOSURE}</p>
     </form>
   );
@@ -457,11 +583,18 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
                 {m.orbit_details&&<LeadChip decision={m.orbit_details} status={m.status} content={m.content}/>}
                 {m.status==="error"&&m.content===STUDY_WIDGET_ERROR_TEXT
                   ? <div className="rounded-xl border border-warning/30 bg-surface-100 p-4 text-sm text-ink" role="alert">{STUDY_WIDGET_ERROR_TEXT} <button type="button" onClick={()=>setInput("Regenerate the interactive study set.")} className="font-semibold text-brand underline underline-offset-4">Prepare retry</button></div>
+                  : m.status==="streaming"&&!m.content&&phase.startsWith("tool_")
+                  ? <p role="status" aria-live="polite" className="orbit-shimmer py-2 text-[16px] font-medium">{PHASES[phase]}</p>
                   : m.status==="streaming"&&!m.content
                   ? <OrbitVotePanel phase={phase} decision={decision} message={PHASES[phase]??"Working…"}/>
-                  : <div className={`text-[16px] leading-7 ${m.status==="streaming"?"md-streaming":""}`}><Markdown text={hideRememberMarkers(m.content)} final={m.status!=="streaming"} interaction={{storageScope:`${userId}:${active??"draft"}:${m.id}`}}/></div>}
-                {m.status==="partial"&&<p className="mt-2 text-xs text-ink-subtle">[Incomplete answer]</p>}
-                {m.status!=="streaming"&&m.content.trim()&&<div className="mt-1.5 -ml-1.5 flex items-center gap-0.5"><CopyButton text={hideRememberMarkers(m.content)}/><SpeakButton compact id={m.id} text={hideRememberMarkers(m.content)}/>{idx===messages.length-1&&m.model_id&&<span className="ml-1 text-xs text-ink-subtle">{getModel(m.model_id)?.label}</span>}</div>}
+                  : <>{m.sources&&<WebSourcesRow sources={m.sources} text={m.content}/>}<div className={`text-[16px] leading-7 ${m.status==="streaming"?"md-streaming":""}`}><Markdown text={hideRememberMarkers(m.content)} sources={m.sources??undefined} final={m.status!=="streaming"} interaction={{storageScope:`${userId}:${active??"draft"}:${m.id}`}}/></div></>}
+                {m.status==="partial"&&(m.orbit_details&&isToolDetails(m.orbit_details)
+                  ? <p className="mt-2 text-sm text-ink-muted">{m.finishReason==="length"?"This answer reached its length limit.":TOOL_TEXT.notFinished}{idx===messages.length-1&&m.finishReason==="length"&&<>{" "}<button type="button" disabled={busy||loading} onClick={()=>void send("Continue your previous reply from where it stopped, without repeating the completed parts.")} className="font-medium text-brand underline underline-offset-4 disabled:opacity-40">Continue</button></>}</p>
+                  : <p className="mt-2 text-xs text-ink-subtle">[Incomplete answer]</p>)}
+                {m.status!=="streaming"&&(()=>{const lines=[...(m.notices??(m.orbit_details&&isToolDetails(m.orbit_details)?m.orbit_details.notices:[])).map(n=>TOOL_NOTICE_TEXT[n]),SEARCH_STATE_TEXT[m.search??(m.orbit_details&&isToolDetails(m.orbit_details)?m.orbit_details.search??"":"")]].filter(Boolean);
+                  return lines.length?<ul role="status" className="mt-2 space-y-1 text-sm text-ink-muted">{[...new Set(lines)].map(line=><li key={line}>{line}</li>)}</ul>:null;})()}
+                {m.status!=="streaming"&&m.content.trim()&&<div className="mt-1.5 -ml-1.5 flex items-center gap-0.5"><CopyButton text={spokenAnswer(m.content)}/><SpeakButton compact id={m.id} text={spokenAnswer(m.content)}/>{idx===messages.length-1&&m.model_id&&<span className="ml-1 text-xs text-ink-subtle">{getModel(m.model_id)?.label}</span>}</div>}
+                <RelatedQuestions questions={hasWebResults(m)?relatedFor({kind:"text",status:m.status??"",content:m.content}):[]} disabled={busy||loading} onAsk={q=>void send(q)}/>
               </article>)}
             <div ref={bottom}/>
           </div>
