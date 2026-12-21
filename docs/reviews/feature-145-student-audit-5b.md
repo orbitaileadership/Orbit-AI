@@ -124,3 +124,84 @@ Env prefix for every command: `env -u XAI_API_KEY -u GEMINI_API_KEY -u OPENAI_AP
 | Date | Commit | Verdict | Problems | Checks run |
 |---|---|---|---|---|
 | 2026-12-21 | `d2607f7` (round 0, base) | n/a (checklist written) | n/a | `npm test` with the env prefix: 172 files, 1718 passed, 5 expected fail, 0 failed |
+| 2026-12-21 | `da18703` (round 1) | CHANGES_REQUESTED | 6 required (R1–R6), 2 suggestions; see "Round 1" below | lint 0, typecheck 0, `npm test` 174 files / 1738 passed / 4 expected fail / 0 failed, build 0 (`Google Sans` font warning only), all with the env prefix. `git merge-tree HEAD origin/main`: conflicts |
+
+### Round 1 (2026-12-21, `da18703`)
+
+**Verdict: CHANGES_REQUESTED.**
+
+**Checks (reviewer, env prefix, at `da18703`):**
+- `npm run lint`: exit 0.
+- `npm run typecheck`: exit 0.
+- `npm test`: 174 files, 1738 passed, 4 expected fail, 0 failed. The CHAT-3 `it.fails` is now a passing `it`; its assertion is the same one that failed on `d2607f7`.
+- `npm run build`: exit 0, with the `Google Sans` font warning only.
+
+**Scope:** `git diff --stat d2607f7...HEAD` lists 16 files:
+- the change: `app/chat/chat-app.tsx`, `components/chat-row-menu.tsx`, `components/sidebar-section.tsx`, `components/course-chat-tree.tsx`, `app/api/chat/route.ts`, `app/api/conversations/[id]/route.ts`, `config/context.ts`, `lib/chat/resend.ts`;
+- tests: `lib/chat/resend.test.ts`, `components/chat-row-menu.test.ts`, the CHAT-3 audit test, the two route tests;
+- docs: the audit doc, the handoff and this review.
+
+There is no harness, screenshot, script, log, `.env*` or dependency, and `package.json` and the lockfile are unchanged. The tester report (`-tester.md`) is untracked and must be committed. Scope is accepted.
+
+**Safeguards:**
+- **Reserve → call → reconcile: met.** The `app/api/chat/route.ts` diff is three lines: a `webSkipped` flag, set where the existing demo or missing-key notes are added, and one field on `meta`. Nothing changed in `reserve`, `settle`, the retry/edit branch or budget handling. The route test checks that no `web-search` reservation is made and no search fetch happens. Every resend goes through `/api/chat`. The tester saw one POST per double-click (1a, 1b, 1c).
+- **No silent model substitution: met.** CHAT-8 blocks send and the menu while the model save is pending (`savingModelRef`), and a failed save keeps the old model. Tester item 7 passed.
+- **Ownership: met.** The PATCH 404 test for another student's chat was added. Every query keeps `user_id`.
+- **Secrets and logs: met.** No new logging, and the notice doesn't say which key is missing.
+- **Truthful states: not met.** See R2 and R3.
+- **Payments: untouched.**
+- **Config: met.** `CHAT_TITLE_MAX_CHARS = 120` in `config/context.ts`, used by both rename boxes and the server. No `120` literal remains in the route.
+
+**Checklist status:**
+
+| # | Status | Evidence |
+|---|---|---|
+| 1 | Not met (partly) | Resend logic is right (tester 1a, 1b). The wording fails for a code-less non-OK response before `meta` (tester bug 2, R2). |
+| 2 | Met | Tester 1c; `retryPlan` tests |
+| 3 | Met | Tester 1d; `retryPlan` "regenerate" |
+| 4 | Not met (partly) | One POST per press (tester). The "unknown" path sends students to a list that doesn't show the chat, which invites a second copy (tester bug 3, R3). |
+| 5 | Met | `route.test.ts:231,241` pass |
+| 6 | Met | Tester 2 at both sizes (1, 2, 8, 20 chats, course tree, sub-list, `elementFromPoint`) |
+| 7 | Met | Tester 2 (collapse animation); `SidebarSection` clips only while closed or opening |
+| 8 | Met | `components/sidebar-section.chat-audit.test.tsx` is a plain `it` with the assertion that failed on `d2607f7`, plus `components/chat-row-menu.test.ts` |
+| 9 | Met | Tester 11; `orbit-chat-screen.test.ts` |
+| 10 | Met | Tester 3 (Cancel sends 0 DELETEs, OK deletes, in both lists) |
+| 11 | Met | Tester 3 (offline, 500, 404) |
+| 12 | Met | Tester 4 |
+| 13 | Met | Tester 5. No "migration" text and no unhandled rejection |
+| 14 | Met | Tester 7 (slow save then Enter, failed save) |
+| 15 | **Not met** | Tester bug 1: in a new chat, "More models" opens to top −182px at 375 and off screen at 1280, so models can't be picked (R1) |
+| 16 | Met | `app/api/conversations/[id]/route.test.ts`; tester 4 (a 200-character paste holds 120) |
+| 17 | Met | Route test (flag set and not set); tester 9 (contrast 6.26–10.9, 16px, both themes) |
+| 18 | Met | Diff read line by line (see Safeguards) |
+| 19 | Not met (partly) | Enter keeps focus; clicking or tapping Send doesn't (tester bug 4, R4) |
+| 20 | Met | Tester 6 (401 on delete, rename, move and chat goes to sign-in); `handleAuth` added on the new paths |
+| 21 | Met | New PATCH 404 test; route tests pass |
+| 22 | Met | Tester 2 keyboard run; `alertLine`; tokens only |
+| 23 | Met | Tester: no sideways scroll at either size |
+| 24 | Met at `da18703`, needs re-running after R5 | Checks above |
+| 25 | Met | Scope above |
+| 26 | Not yet | Handoff section exists; PR not opened (comes after PASS) |
+
+**Required changes (most serious first):**
+
+- **R1.** `components/model-menu.tsx:86-87,113,116` — the panel and the "More models" flyout always open upward (`bottom-full`, `bottom-0`) with `max-h-[50vh]`/`max-h-[70vh]`. When the composer sits mid-screen (a new chat's greeting), the list starts above the viewport (−182px at 375×812; off screen at 1280×800 for ChatGPT), so some models can't be picked. This is checklist item 15, a student-blocking P1 on a screen students use today. Done looks like this:
+  - In a new chat and in a chat with messages, in all four apps at 375×812 and 1280×800, the main panel and "More models" (phone sub-list and desktop flyout) are fully inside the viewport, or scroll inside a box that is.
+  - Every model can be picked.
+  - Suggested fix: measure the room above and below the button and set the open direction and `max-height` from it, as `ChatRowMenu`'s `opensUp` does. Add a pure-helper unit test, plus the tester's `t-more.mjs` at both sizes.
+- **R2.** `app/chat/chat-app.tsx:951-957` — a non-OK `/api/chat` response before `meta` with no error code (an HTML 500, a proxy error) shows `errorText("unknown")`, "…Your chat is saved; try again shortly." That is not known to be true, so it breaks checklist item 1 and the "truthful states" safeguard. Done looks like this:
+  - When `!accepted` and the response had no `error` code, the text makes no "saved" claim. For example, reuse `lostConnectionText`, or add a small exported helper in `lib/chat/resend.ts` (such as "Something went wrong before Orbit got your message…" or similar), with a unit test.
+  - Coded errors (`budget`, `paused`, …) keep their current text.
+- **R3.** `lib/chat/resend.ts:43-45` with `app/chat/chat-app.tsx` (the `unknown` plan) — "Open your chats to check before sending it again" points to a Chats list that still says "No chats yet." until a page reload. A student who follows it sends again, and the server gets a second copy (and a second charge on live models). This breaks checklist item 4. Done looks like this: on the `unknown` plan the app reloads this app's chat list (the existing `setConvs(prev => ({ ...prev, [provider]: null }))` reload, as `onImported` does), so the chat appears if it was saved, and the text says what the student will actually see. Prove it with tester case E2 at both sizes.
+- **R4.** `app/chat/chat-app.tsx:876` (`refocusComposer`) — focus is restored only when the textarea had focus, so clicking or tapping Send on the first message leaves focus on `BODY`. This is checklist item 19. Done looks like this: refocus when the send came from the composer, Enter or the Send button. For example, check `document.activeElement` is inside the composer `form`, or set the flag in the form's `onSubmit`. Prove it with the tester's `t-focus.mjs` at both sizes.
+- **R5.** Branch vs `origin/main` — `origin/main` is now `f34e9dc` (#158 PR 4, #160 #146 PR 4b, #161 PR 5c). `git merge-tree` reports conflicts in `app/chat/chat-app.tsx`, `app/api/conversations/[id]/route.test.ts` and `docs/handoffs/2026-12-19-student-audit.md`. Done looks like this:
+  - Merge `origin/main` and keep both sides: 5c's `errorText` and error-box changes and this PR's `failedPlan`/`tryAgain`/`retryPlan`. Keep both sets of conversation route tests.
+  - Rerun lint, typecheck, test and build with the env prefix, and paste the results.
+  - The tester reruns the CHAT-2 cases (1a–1g), item 3 (delete) and item 7 (model) on the merged commit, because 5c changed the same error paths.
+- **R6.** `docs/reviews/feature-145-student-audit-5b-tester.md` — untracked. Done looks like: committed with the fixes (it is an allowed file).
+
+**Suggestions (not blocking):**
+- `lib/chat/resend.ts:733-741` (`savedQuestionPlan`): when the reloaded chat ends with the *same* question and a complete answer, the helper returns `resend` (the case where a student deliberately asks the same thing twice). If the server had in fact finished that turn without the client seeing `meta`, this resends it and charges again. That needs a complete answer saved without `meta` arriving, which is very unlikely because `meta` is sent before any text. A stronger check: compare the number of saved user messages with the number the client had before the failed send. If the server has one more, it was saved, so show it instead of resending.
+- Tester's pre-existing notes (Escape in a row menu leaves focus on `BODY`; New chat doesn't focus the box) are on `main` already and can go in the handoff's "left for later".
+
+**Human review:** not triggered. Nothing under `lib/auth`, `proxy.ts`, login or signup, `lib/billing`, `config/economics.ts` or `supabase/migrations` changed. The `app/api/chat/route.ts` change adds no call and leaves reserve, settle, retry and budget code unchanged (checked line by line). Re-check after the R5 merge.

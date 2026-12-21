@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lostConnectionText, retryPlan, savedQuestionPlan } from "./resend";
+import { lostConnectionText, refusalText, retryPlan, savedQuestionPlan } from "./resend";
 
 // #145 CHAT-2: "Try again" after a lost connection must answer the question the student asked.
 describe("retryPlan", () => {
@@ -63,11 +63,29 @@ describe("lostConnectionText", () => {
   });
 
   it("says the message may be saved when it can't tell", () => {
-    expect(lostConnectionText({ accepted: false, streamStarted: true })).toMatch(/may have been saved.*check/);
+    expect(lostConnectionText({ accepted: false, streamStarted: true })).toMatch(/may have been saved.*Chats list is being reloaded/);
     expect(lostConnectionText({ accepted: false, streamStarted: true, conversationId: "c1" })).toMatch(/may have been saved.*checks first/);
   });
 
   it("says the question is saved once the server accepted it", () => {
     expect(lostConnectionText({ accepted: true, streamStarted: true, conversationId: "c1" })).toMatch(/question is saved/);
+  });
+});
+
+describe("refusalText", () => {
+  const coded = (code: string) => `coded:${code}`;
+  it("keeps the text of a coded refusal", () => {
+    expect(refusalText("budget", { accepted: false }, coded)).toBe("coded:budget");
+    expect(refusalText("paused", { accepted: false, conversationId: "c1" }, coded)).toBe("coded:paused");
+  });
+  it("makes no 'saved' claim for a refusal with no code before the server accepted the turn", () => {
+    for (const conversationId of [null, "c1"]) {
+      const text = refusalText(undefined, { accepted: false, conversationId }, coded);
+      expect(text).toMatch(/may have been saved/);
+      expect(text).not.toMatch(/coded:|chat is saved/);
+    }
+  });
+  it("uses the ordinary unknown error once the question is saved (a later tool round)", () => {
+    expect(refusalText(undefined, { accepted: true, conversationId: "c1" }, coded)).toBe("coded:unknown");
   });
 });

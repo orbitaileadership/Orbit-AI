@@ -37,11 +37,25 @@ export function savedQuestionPlan(saved: SavedMessage[], question: { content: st
   return sameText && ids === [...question.attachmentIds].sort().join(",") ? "regenerate" : "resend";
 }
 
+/** The send may or may not have been saved. In an open chat Try again checks first; for a new chat with no id the app
+ * reloads the Chats list (the saved chat appears there if it exists) and offers no Try again. */
+function maybeSavedText(lead: string, conversationId?: string | null): string {
+  return conversationId
+    ? `${lead} Your message may have been saved. Try again: it checks first, so it won’t be sent twice.`
+    : `${lead} Your message may have been saved, so your Chats list is being reloaded. If the chat is there, open it instead of sending again.`;
+}
+
 /** The error under a reply whose send failed with no answer from the server (a thrown fetch or a broken stream). */
 export function lostConnectionText(state: { accepted: boolean; streamStarted: boolean; conversationId?: string | null }): string {
   if (state.accepted) return "The connection dropped before the answer finished. Your question is saved, so Try again gets a new answer.";
-  if (state.streamStarted) return state.conversationId
-    ? "The connection dropped while sending. Your message may have been saved. Try again: it checks first, so it won’t be sent twice."
-    : "The connection dropped while sending. Your message may have been saved. Open your chats to check before sending it again.";
+  if (state.streamStarted) return maybeSavedText("The connection dropped while sending.", state.conversationId);
   return "You’re offline or the connection dropped. Your message wasn’t sent.";
+}
+
+/** The error for a refused /api/chat response. A coded refusal keeps its own text (`coded`). One with no code (an
+ * HTML 500, a proxy error) before `meta` makes no "saved" claim either way. */
+export function refusalText(code: string | undefined, state: { accepted: boolean; conversationId?: string | null }, coded: (code: string) => string): string {
+  if (code) return coded(code);
+  if (state.accepted) return coded("unknown");
+  return maybeSavedText("Something went wrong before the reply started.", state.conversationId);
 }

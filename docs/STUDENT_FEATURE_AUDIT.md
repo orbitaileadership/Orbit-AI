@@ -296,7 +296,7 @@ Screen readers and contrast were not checked. The small targets without a bug id
 2. Tap the model name.
 - Expected: the menu fits. Actual: it starts 58–68 px off screen, hiding short model names. Measured, not seen in a screenshot.
 - Test: none (needs real layout). Fix: PR 5.
-- **Fixed by #150.** Re-measured in PR 5b at 375 px: the menu spans 42–362 px. No code change.
+- **Fixed in PR 5b.** #150 fixed the side edges. PR 5b's tester found "More models" opening off the top in a new chat, so the menu now opens up or down, whichever has more room, and scrolls inside that room (`menuPlacement` in `components/model-menu.tsx`). Test: `components/model-menu.test.ts`.
 
 **FILES-3. Files after the 10th are dropped without a message.** Both sizes. `chat-app.tsx:671`, `app/api/chat/route.ts:58,91`.
 1. Pick 12 files. Only 10 appear.

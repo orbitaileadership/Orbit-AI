@@ -6,7 +6,7 @@ import { FOLDER_ACCESS, IMAGE_MODELS, MENU_MAIN, PROVIDERS, defaultModelFor, get
 import { THEMES } from "@/config/themes";
 import { CHAT_TITLE_MAX_CHARS } from "@/config/context";
 import { missedConcepts, type QuizState } from "@/lib/chat/quiz";
-import { lostConnectionText, retryPlan, savedQuestionPlan, type RetryPlan } from "@/lib/chat/resend";
+import { lostConnectionText, refusalText, retryPlan, savedQuestionPlan, type RetryPlan } from "@/lib/chat/resend";
 import { STUDY_WIDGET_ERROR_TEXT } from "@/lib/courses/quiz-output";
 import { claimQuizSubmit, consumeQuizSubmit, quizLaunchBlocksSend } from "@/lib/courses/quiz-launch";
 import { answersLeft, answersText, isLow, timesCheaper, typicalAnswerMicros } from "@/lib/billing/estimate";
@@ -861,7 +861,7 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
   }, []);
 
   // ---------------------------------------------------------------- sending
-  async function send(text: string, retry = false, opts: { voice?: boolean; edit?: boolean; related?: boolean; resend?: { attachments: NonNullable<Message["attachments"]>; mentions: PluginId[]; replaces: string[] } } = {}) {
+  async function send(text: string, retry = false, opts: { voice?: boolean; edit?: boolean; related?: boolean; fromComposer?: boolean; resend?: { attachments: NonNullable<Message["attachments"]>; mentions: PluginId[]; replaces: string[] } } = {}) {
     // A clicked "Related" question is sent as text on its own: the composer draft, pending files, @mentions and image
     // mode are left exactly as the student set them. So is a question sent again after a lost connection (`resend`).
     const resend = retry ? undefined : opts.resend;
@@ -889,7 +889,8 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
       patchMessages(key, (m) => [...m.filter((x) => !resend?.replaces.includes(x.id)), { id: tmpId(), role: "user", kind: "text", content, status: "complete", attachments }]);
       if (!related && !resend) {
         // The first message moves the composer from the greeting to below the thread (a new textarea), so keep the focus.
-        refocusComposer.current = empty && document.activeElement instanceof HTMLTextAreaElement && document.activeElement.matches("textarea[data-composer]");
+        // Enter in the box or a click or tap on Send: focus was somewhere in the composer form. iOS doesn't focus a tapped button, so the form's submit says so too.
+        refocusComposer.current = empty && (Boolean(opts.fromComposer) || Boolean(document.activeElement?.closest("form")?.querySelector("textarea[data-composer]")));
         setInput("");
         setMentions([]);
         setMention(null);
@@ -949,7 +950,13 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
     // CHAT-2: `meta` proves the server saved the question. Before it, "Try again" must not regenerate an older one.
     let accepted = false;
     let streamStarted = false;
-    const failedPlan = () => ({ retryPlan: retryPlan({ accepted, streamStarted, conversationId: convId }), resendMentions: sentMentions });
+    // `uncertain`: the server may have saved the question (a stream that broke, or a refusal with no error code).
+    const failedPlan = (uncertain = streamStarted) => {
+      const plan = retryPlan({ accepted, streamStarted: uncertain, conversationId: convId });
+      // A new chat that may exist under an id we never got: reload the Chats list so the student can see it.
+      if (plan === "unknown") void reloadChatList(provider);
+      return { retryPlan: plan, resendMentions: sentMentions };
+    };
     try {
       // One request per model round. When the model asks for file actions, run them here (after Apply for changes),
       // then send the results back to continue the same reply.
@@ -967,7 +974,9 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
             adoptConversation(err.conversationId, content.slice(0, 60), key);
             currentKey = convId = err.conversationId;
           }
-          patchReply((m) => ({ ...m, status: "error", error: errorText(err.error ?? "unknown", label, theme.appName), ...failedPlan() }));
+          const plan = failedPlan(streamStarted || (!err.error && !accepted));
+          const error = refusalText(err.error, { accepted, conversationId: convId }, (code) => errorText(code, label, theme.appName));
+          patchReply((m) => ({ ...m, status: "error", error, ...plan }));
           return;
         }
         streamStarted = true;
@@ -1032,7 +1041,8 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
       const stopped = (e as Error).name === "AbortError";
       // A lost connection is a TypeError ("Failed to fetch"); never show it raw, and say whether the question was saved.
       const error = stopped ? undefined : e instanceof TypeError || !accepted ? lostConnectionText({ accepted, streamStarted, conversationId: convId }) : errorText("unknown", label, theme.appName);
-      patchReply((m) => ({ ...m, status: stopped ? "partial" : "error", error, ...(stopped ? {} : failedPlan()) }));
+      const plan = stopped ? {} : failedPlan();
+      patchReply((m) => ({ ...m, status: stopped ? "partial" : "error", error, ...plan }));
     } finally {
       if (firstQuizTurn && convId) {
         const checked = await fetch(`/api/conversations/${convId}`).catch(() => null);
@@ -1047,6 +1057,16 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
       abortRef.current = null;
       loadUsage();
     }
+  }
+
+  // Reload this app's chat list without dropping what is shown when the reload fails (offline), and without opening
+  // another chat (the error stays in view).
+  async function reloadChatList(p: ProviderId) {
+    const res = await fetch(`/api/conversations?provider=${p}`).catch(() => null);
+    if (res && handleAuth(res)) return;
+    const out = res?.ok ? ((await res.json().catch(() => null)) as { conversations?: ConvSummary[] } | null) : null;
+    if (!out?.conversations) { alertLine("Couldn't reload your chats. Check your connection, then reload the page."); return; }
+    setConvs((prev) => ({ ...prev, [p]: out.conversations! }));
   }
 
   // "Try again" under a failed reply (#145 CHAT-2). Regenerating is right only when the server saved this question;
@@ -1519,7 +1539,7 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
   const modelMenu = imageMode ? null : <ModelMenu provider={generationProvider} app={provider} value={modelId} onChange={setModel} disabled={busy || savingModel} />;
 
   const composer = (
-    <form onSubmit={(e) => { e.preventDefault(); send(input); }} className="relative w-full"
+    <form onSubmit={(e) => { e.preventDefault(); send(input, false, { fromComposer: true }); }} className="relative w-full"
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => { e.preventDefault(); if (e.dataTransfer.files.length) attachFiles(Array.from(e.dataTransfer.files)); }}
       onPaste={(e) => { const imgs = Array.from(e.clipboardData.files); if (imgs.length) { e.preventDefault(); attachFiles(imgs); } }}>
