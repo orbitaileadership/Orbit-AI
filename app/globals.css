@@ -572,5 +572,5 @@ a.md-cite:hover { color: var(--ink); }
 :root[data-width="wide"] .chat-column { max-width: 60rem; }
 :root[data-text="large"] .chat-transcript { zoom: 1.1; }
 :root[data-motion="reduced"] *, :root[data-motion="reduced"] *::before, :root[data-motion="reduced"] *::after {
-  animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important;
+  animation-duration: 0.01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important;
 }
