@@ -37,6 +37,7 @@ Local only, synthetic accounts and data, `LIVE_MODELS` off. No live or paid call
 - `npm run typecheck`: pass
 - `npm test`: 197 files, 2,271 tests pass
 - `npm run build`: pass (one existing font warning)
+- Final run on the pushed branch (after review round 4, `origin/main` `5364505`): all four pass again, same counts.
 - New tests: `app/api/images/orbit-route.test.ts` (success order reserve → generate → settle, new and existing Orbit chat, course, OpenAI forced, flag off, signed out, no key, paused, missing price, another student's chat, four-AI chat, missing chat, bad id, quiz chat, another student's course, empty description, rate limit, busy lease, allowance, failed save releases, 429 released, timeout uncertain, upload failure, new request id per click, four chats unchanged), `app/api/orbit/image-history.test.ts` (GET kind and signed URL for the owner only, own-folder paths only, older rows; plain path marker), `components/orbit-image.test.tsx` (Tools item, chip, one-message rules, explicit-only sending, double click, all reply states, error words), `lib/orbit/image-marker.test.ts`, and one added case in `app/api/orbit/tools-route.test.ts` (tool path marker). Also covered: `too_long` at 4,001 characters (4,000 accepted), both save codes, and the one-message rules. No existing test was edited; `app/api/images/route.test.ts` and `route.ownership.test.ts` pass unedited.
 - New chat reservation: the route test's fake reserve now refuses a chat id that isn't a saved chat of the student's, as the real reserve function does, and one test checks a new chat's reservation names no chat. These tests fail on the code before the fix.
 - Real reserve function, local database only (synthetic `@example.test` user, no provider call, no money): reserving with a not-yet-saved chat id fails with "conversation ownership" (the bug); reserving the way the fixed code does succeeds, releases to zero, and a settle after the chat is saved records the chat id in the row's metadata.
@@ -48,7 +49,7 @@ Review file: `docs/reviews/feature-146-orbit-only-9a.md`.
 - Round 2: PASS with HUMAN REVIEW REQUIRED.
 - Second-model review: found the new-chat reservation defect above. Fixed in `e60c801`; the second model re-checked `e60c801` and passed it.
 - Round 3 (on `e60c801`): code accepted, CHANGES_REQUESTED on the docs only (this description and the handoff). HUMAN REVIEW REQUIRED still applies.
-- Round 4 (docs re-check): pending.
+- Round 4 (docs re-check): PASS with HUMAN REVIEW REQUIRED.
 
 ## HUMAN REVIEW REQUIRED
 
@@ -62,7 +63,7 @@ The **second-model review** required for paid-call changes (`docs/DECISIONS.md`)
 ## Not verified yet
 
 - A real image from Orbit, and a real reserve and settle against a shared Supabase: not verifiable here, because live model tests aren't allowed on #146. The reserve function was checked only on the local database. Noah's production check after merge: "Create an image: an image appears, and stays after a reload."
-- Next: reviewer round 4 on these docs, then the PR gets `needs-human` and waits for Noah or Jake to approve in Slack. Voice (dictation, read aloud, voice conversation) follows in PR 9b.
+- Next: this PR has the `needs-human` label and no auto-merge; it waits for Noah or Jake to approve in Slack. Voice (dictation, read aloud, voice conversation) follows in PR 9b.
 
 ## Rollback
 
