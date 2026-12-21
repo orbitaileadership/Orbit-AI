@@ -11,8 +11,8 @@ describe("tool turn details (#146 PR 6)", () => {
     expect(parsed && isToolDetails(parsed)).toBe(true);
     expect(parseToolDetails(good)).toEqual(good);
   });
-  it("accepts not_used: search was offered and the AI answered without it (review round 1)", () => {
-    expect(parseToolDetails({ ...good, status: "complete", waiting: [], search: "not_used" })).toMatchObject({ search: "not_used" });
+  it("refuses not_used: Orbit no longer offers the AI a search tool, so it can't skip one (fix round 6)", () => {
+    expect(parseToolDetails({ ...good, status: "complete", waiting: [], search: "not_used" })).toBeNull();
   });
   it("keeps why a partial reply stopped, from a fixed list; older records without it still parse (review round 2)", () => {
     const cut = { ...good, status: "partial", waiting: [], finishReason: "length" };

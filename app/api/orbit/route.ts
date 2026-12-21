@@ -25,9 +25,8 @@ import type { AdaptiveAvailability } from "@/lib/orbit/adaptive-policy";
 import { isToolDetails, readOrbitDetails } from "@/lib/orbit/details";
 import { ORBIT_TOOLS } from "@/config/orbit";
 import { adaptiveDispatchGate } from "@/lib/billing/budget";
-import { parseSteps } from "@/lib/folder/run";
 import { runChatTurn, type ChatTurnInput } from "@/lib/chat/turn";
-import { chooseToolModel, COMPANY, CONTINUE_INSTRUCTION, CONTINUE_MESSAGE, orbitToolRoute } from "@/lib/orbit/tool-route";
+import { chooseToolModel, COMPANY, CONTINUE_INSTRUCTION, CONTINUE_MESSAGE } from "@/lib/orbit/tool-route";
 
 export const maxDuration = 300;
 type Row = { id: string; seq: number; role: "user" | "assistant"; content: string; model_id: string | null };
@@ -67,9 +66,10 @@ export async function POST(request: Request) {
   const adaptive = ADAPTIVE_ORBIT.enabled(); // one server snapshot, before the legacy all-four gate
   const body = await request.json().catch(()=>null);
   // #146 PR 6: a search tool turn is decided here, before the adaptive and all-four checks, so it works with adaptive
-  // Orbit on or off. Quiz chats and quiz starts stay on the plain path.
-  if (body && typeof body === "object" && body.startQuiz !== true && (body.run !== undefined || body.web === true || body.continueReply === true ||
-      (typeof body.content === "string" && orbitToolRoute({ content: body.content }).kind === "search"))) {
+  // Orbit on or off. Quiz chats and quiz starts stay on the plain path. Fix round 6 decision: only the student's
+  // "Search the web" (web: true) or a Continue on a tool reply takes this path. The free rule (lib/orbit/tool-route.ts)
+  // only suggests search on the screen; a message it matches, sent without web: true, is a plain turn with no Tavily call.
+  if (body && typeof body === "object" && body.startQuiz !== true && (body.web === true || body.continueReply === true)) {
     const tool = await toolTurn(request, auth, body, startedAt);
     if (tool) return tool;
   }
@@ -349,27 +349,26 @@ async function toolModel(live: boolean, thinkingLevel?: ThinkingLevel) {
 
 type ToolBody = { content?: unknown; thinkingLevel?: unknown; conversationId?: unknown; projectId?: unknown; attachmentIds?: unknown; web?: unknown; run?: unknown; continueReply?: unknown };
 /**
- * #146 PR 6: one AI answers with search offered or forced, through the shared chat engine (lib/chat/turn.ts).
+ * #146 PR 6: one AI answers a "Search the web" question (or a Continue on one), through the shared chat engine
+ * (lib/chat/turn.ts). The server runs the one search before the answer; the AI is offered no tools.
  * Returns null when the question should stay on the plain path (an existing quiz chat).
  */
 async function toolTurn(request: Request, auth: Exclude<Awaited<ReturnType<typeof requireAppUser>>, { error: Response }>, body: ToolBody, startedAt: number): Promise<Response | null> {
   const { user, supabase } = auth;
-  const run = body.run === undefined ? null : (() => {
-    const r = body.run as { replyId?: unknown; steps?: unknown } | null;
-    const steps = parseSteps(r?.steps);
-    return r && isUuid(r.replyId) && steps ? { replyId: r.replyId, steps } : undefined;
-  })();
+  // Fix round 6: Orbit offers the AI no tools (the server runs the one search itself, before the answer), so no Orbit
+  // reply ever waits for a tool round. A continuation run is refused before any call or charge.
+  if (body.run !== undefined) return json({ error: "bad_request", tool: true }, 400);
   const content = typeof body.content === "string" ? body.content.trim() : "";
   // "Continue" on a cut-off tool answer: a new question on the same tool path and the same AI (one AI per tool
   // question; the feature session's round-1 decision). It never goes to voting and never buys a new search.
   const continuing = body.continueReply === true;
   // Continue: a boolean, in an existing chat, with no tool run or files, and the message the screen shows ("Continue").
-  if (body.continueReply !== undefined && (typeof body.continueReply !== "boolean" || run || !isUuid(body.conversationId) ||
+  if (body.continueReply !== undefined && (typeof body.continueReply !== "boolean" || !isUuid(body.conversationId) ||
       body.attachmentIds !== undefined || (continuing && content !== CONTINUE_MESSAGE))) return json({ error: "bad_request" }, 400);
-  if (run === undefined || (run && !isUuid(body.conversationId)) || (!run && (!content || content.length > 24_000)) ||
+  if (!content || content.length > 24_000 ||
       (body.thinkingLevel !== undefined && !isThinkingLevel(body.thinkingLevel)) || (body.web !== undefined && typeof body.web !== "boolean") ||
       (body.conversationId !== undefined && !isUuid(body.conversationId)) || (body.projectId !== undefined && !isUuid(body.projectId)) ||
-      (body.attachmentIds !== undefined && (run || !Array.isArray(body.attachmentIds) || body.attachmentIds.length > ORBIT.maxAttachments || !body.attachmentIds.every(isUuid)))) return json({ error: "bad_request" }, 400);
+      (body.attachmentIds !== undefined && (!Array.isArray(body.attachmentIds) || body.attachmentIds.length > ORBIT.maxAttachments || !body.attachmentIds.every(isUuid)))) return json({ error: "bad_request" }, 400);
   if (estimateTokens(content) > 5_000) return json({ error: "context_too_large" }, 413);
   const thinkingLevel = body.thinkingLevel as ThinkingLevel | undefined;
   // Ownership before anything else: another student's chat, reply or course is refused with no paid call.
@@ -378,13 +377,8 @@ async function toolTurn(request: Request, auth: Exclude<Awaited<ReturnType<typeo
     const owned = await supabase.from("conversations").select("id,mode").eq("id", body.conversationId).eq("user_id", user.id).eq("orbit_mode", true).maybeSingle();
     if (owned.error) return dbError(owned.error, "load_failed");
     if (!owned.data) return json({ error: "not_found" }, 404);
-    if (owned.data.mode === "quiz") return run ? json({ error: "bad_request" }, 400) : null;
-    if (run) {
-      const reply = await supabase.from("messages").select("id,model_id").eq("id", run.replyId).eq("conversation_id", body.conversationId).eq("role", "assistant").maybeSingle();
-      if (reply.error) return dbError(reply.error, "load_failed");
-      if (!reply.data) return json({ error: "not_found" }, 404);
-      savedModelId = reply.data.model_id;
-    } else if (continuing) {
+    if (owned.data.mode === "quiz") return null;
+    if (continuing) {
       // Only the newest reply, and only a tool-turn reply that didn't finish, can be continued this way.
       const last = await supabase.from("messages").select("id,model_id,status,orbit_details").eq("conversation_id", body.conversationId).order("seq", { ascending: false }).limit(1).maybeSingle();
       if (last.error) return dbError(last.error, "load_failed");
@@ -397,9 +391,9 @@ async function toolTurn(request: Request, auth: Exclude<Awaited<ReturnType<typeo
     if (course.error || !course.data) return json({ error: "course_unavailable" }, 404);
   }
   const live = isLive();
-  // One AI, chosen before any paid call. A later round stays on the AI that started the reply; it never swaps.
+  // One AI, chosen before any paid call. Continue stays on the AI that wrote the cut-off reply; it never swaps.
   const chosen = await toolModel(live, thinkingLevel);
-  const model = run || continuing ? (chosen && savedModelId === chosen.id ? chosen : savedModelId && (ORBIT_TOOLS.searchModels as readonly string[]).includes(savedModelId) &&
+  const model = continuing ? (chosen && savedModelId === chosen.id ? chosen : savedModelId && (ORBIT_TOOLS.searchModels as readonly string[]).includes(savedModelId) &&
     (await chooseToolModel(async m => m.id === savedModelId && (!live || (Boolean(apiKeyFor(m.provider)) && await adaptiveDispatchGate(m.provider) === "ok")), thinkingLevel))) || null : chosen;
   if (!model) return json({ error: "orbit_tool_unavailable", tool: true }, 503);
   if (await overRateLimit(user.id)) return json({ error: "rate_limited", tool: true }, 429);
@@ -412,13 +406,13 @@ async function toolTurn(request: Request, auth: Exclude<Awaited<ReturnType<typeo
   const attachmentIds = Array.isArray(body.attachmentIds) ? body.attachmentIds as string[] : [];
   const input: ChatTurnInput = {
     // Only what Orbit offers: no study mode, course-only, folder, Python, plugins, skills or voice on this path.
-    body: { content, conversationId: body.conversationId, projectId: body.projectId, attachmentIds, web: body.web === true && !continuing, run: body.run },
+    body: { content, conversationId: body.conversationId, projectId: body.projectId, attachmentIds, web: body.web === true && !continuing },
     startedAt, provider: model.provider, homeProvider: model.provider, model, retry: false, edit: false, folderName: null,
-    run: run ?? null, content, attachmentIds,
+    run: null, content, attachmentIds,
   };
   const response = await runChatTurn({ user, supabase, request, input, policy: {
     kind: "orbit", ...(thinkingLevel ? { thinkingLevel } : {}), maxOutputTokens: ORBIT.answerOutput,
-    deadline: startedAt + ADAPTIVE_ORBIT.deadlineMs, offerSearch: !continuing, afterStream: release,
+    deadline: startedAt + ADAPTIVE_ORBIT.deadlineMs, afterStream: release,
     // Continue passed its checks above: the AI gets the full instruction; the saved question stays "Continue".
     ...(continuing ? { systemNote: CONTINUE_INSTRUCTION } : {}),
   } });

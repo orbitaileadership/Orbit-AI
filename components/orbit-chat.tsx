@@ -29,7 +29,7 @@ import type { Source } from "@/components/answer-text";
 import { WebSourcesRow } from "@/components/web-sources";
 import { RelatedQuestions, relatedFor } from "@/components/related-questions";
 import { hideRelatedMarkers } from "@/lib/chat/related";
-import { runToolLoop, searchStepResult, type TurnEvent } from "@/lib/chat/tool-loop";
+import { readTurn, type TurnEvent } from "@/lib/chat/tool-loop";
 import { CONTINUE_MESSAGE, orbitToolRoute } from "@/lib/orbit/tool-route";
 import { answersLeft, answersText, isLow, typicalAnswerMicros } from "@/lib/billing/estimate";
 
@@ -104,9 +104,8 @@ export const SEARCH_STATE_TEXT: Record<string, string> = {
   failed: TOOL_TEXT.failed,
   empty: "The search found nothing, so this answer isn't from a search.",
   unavailable: TOOL_TEXT.notSetUp,
-  not_used: "Orbit answered without searching the web.",
 };
-/** Pure: the privacy line shown when search is on or the free rule may offer it. Names the AI the server would use. */
+/** Pure: the privacy line shown only while Search the web is on. Names the AI the server would use. */
 export function searchPrivacyText(ai: { label: string; company: string } | null) {
   return `Search words go to Tavily. The results and your question go to ${ai ? `${ai.label} (${ai.company})` : "the one AI that answers"}.`;
 }
@@ -143,6 +142,30 @@ export function streamedToolDetails(ev: { details?: unknown }): ToolTurnDetails 
   const details = readOrbitDetails(ev.details);
   return details && isToolDetails(details) ? details : undefined;
 }
+/**
+ * Fix round 6: the free rule only suggests search. True when what's typed looks like it needs the web and Search the
+ * web is off; sending without accepting is a plain turn (no Tavily call, no tool turn).
+ */
+export function suggestSearch(i: { input: string; searchOn: boolean; disabled?: boolean }) {
+  return !i.searchOn && !i.disabled && Boolean(i.input.trim()) && orbitToolRoute({ content: i.input }).kind === "search";
+}
+/** The privacy line under the composer: only while Search the web is on (or once the suggestion is accepted). */
+export function SearchPrivacyNote({ on, ai }: { on: boolean; ai: { label: string; company: string } | null }) {
+  return on ? <p className="mx-auto mt-2 max-w-3xl text-center text-xs text-ink-muted">{searchPrivacyText(ai)}</p> : null;
+}
+/** "Search the web for this?" (44px target). Accepting turns Search the web on; the button then goes away. */
+export const SEARCH_SUGGESTION_TEXT = "Search the web for this?";
+export function SearchSuggestion({ onAccept }: { onAccept: () => void }) {
+  return <button type="button" onClick={onAccept} className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-line bg-surface-200 px-3 text-sm font-medium text-ink transition hover:bg-surface-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand">
+    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden className="shrink-0 text-ink-muted"><circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" strokeWidth="1.5"/><path d="M10.5 10.5L14 14" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/></svg>
+    {SEARCH_SUGGESTION_TEXT}
+  </button>;
+}
+/** Accepting the suggestion turns Search the web on and keeps focus on the message box (the button disappears). */
+export function acceptSearchSuggestion(setSearchOn: (on: boolean) => void, messageBox: { focus: () => void } | null) {
+  setSearchOn(true);
+  messageBox?.focus();
+}
 /** Turning off Search the web keeps keyboard focus on the message box instead of dropping it to the page. */
 export function turnOffSearch(setSearchOn: (on: boolean) => void, messageBox: { focus: () => void } | null) {
   setSearchOn(false);
@@ -157,10 +180,6 @@ export function toolFinishReason(m: { finishReason?: string; orbit_details?: Orb
 /** A tool-turn reply that didn't finish, with Continue (44px target) when it hit the length limit and is the newest. */
 export function ToolPartialNote({ finishReason, last, disabled, onContinue }: { finishReason?: string; last: boolean; disabled: boolean; onContinue: () => void }) {
   return <p className="mt-2 text-sm text-ink-muted">{finishReason==="length"?"This answer reached its length limit.":TOOL_TEXT.notFinished}{last&&finishReason==="length"&&<>{" "}<button type="button" disabled={disabled} onClick={onContinue} className="inline-flex min-h-11 min-w-11 items-center justify-center px-2 font-medium text-brand underline underline-offset-4 disabled:opacity-40">Continue</button></>}</p>;
-}
-/** The next request of a tool turn: the browser only passes the search request on; the server runs it. */
-export function orbitContinuationBody(i: { conversationId: string; replyId: string; steps: unknown[]; thinkingLevel: OrbitThinking; web: boolean }) {
-  return { conversationId: i.conversationId, run: { replyId: i.replyId, steps: i.steps }, ...(i.thinkingLevel === "auto" ? {} : { thinkingLevel: i.thinkingLevel }), ...(i.web ? { web: true } : {}) };
 }
 
 /** A tool turn's answer: which AI wrote it and whether it searched. No votes; one AI answered. */
@@ -413,17 +432,17 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
     const patch=(change:Partial<Message>)=>setMessages(prev=>prev.map(m=>m.id===localReply||m.id===serverReply?{...m,...change}:m));
     const firstQuizTurn=Boolean(active&&quizReadyIds.has(active));
     const continueReply=Boolean(opts?.continueReply&&active);
-    const web=searchOn&&!firstQuizTurn&&!continueReply;let conversationId=active,toolPath=false;
+    const web=searchOn&&!firstQuizTurn&&!continueReply;let toolPath=false;
     try {
       let text="";
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- each server event is checked field by field
       const event=(ev:any)=>{
         if(ev.t==="meta"&&ev.orbit){
           // A tool turn (#146 PR 6): one AI, through the shared chat engine.
-          accepted=true;toolPath=true;conversationId=ev.conversationId;setActive(ev.conversationId);setDropped(Boolean(ev.dropped));setPhase("tool_answering");
+          accepted=true;toolPath=true;setActive(ev.conversationId);setDropped(Boolean(ev.dropped));setPhase("tool_answering");
           serverReply=ev.replyId;patch({id:ev.replyId,model_id:ev.modelId,notices:Array.isArray(ev.notices)?ev.notices:undefined,orbit_details:streamedToolDetails(ev)??null});
         }
-        else if(ev.t==="meta"){accepted=true;conversationId=ev.conversationId;setActive(ev.conversationId);setDropped(ev.dropped);if(ev.path==="adaptive")setPhase("planning");}
+        else if(ev.t==="meta"){accepted=true;setActive(ev.conversationId);setDropped(ev.dropped);if(ev.path==="adaptive")setPhase("planning");}
         else if(ev.t==="stage")setPhase(ev.stage);
         else if(ev.t==="decision"){const details=readOrbitDetails(ev.decision);setDecision(details);patch({orbit_details:details});}
         else if(ev.t==="adaptive_run"){const details=readOrbitDetails(ev.run);if(details&&isAdaptiveDetails(details)){setDecision(details);patch({orbit_details:details});}}
@@ -438,29 +457,17 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
         else if(ev.t==="error"&&toolPath){terminal=true;patch({status:"partial",...(streamedToolDetails(ev)?{orbit_details:streamedToolDetails(ev)}:{})});setFiles(sentFiles);setError(toolErrorText(ev.code));}
         else if(ev.t==="error"){terminal=true;patch({status:ev.code==="study_widget_invalid"?"error":"partial",...(ev.code==="study_widget_invalid"?{content:STUDY_WIDGET_ERROR_TEXT}:{})});if(ev.code==="study_widget_invalid")setInput("Regenerate the interactive study set.");setFiles(sentFiles);setError(orbitErrorText(ev.code,"finish"));}
       };
-      // One request per round (lib/chat/tool-loop.ts). If the AI asks for a search, it goes back to the server, which runs it.
-      await runToolLoop({
-        first:orbitRequestBody({content,thinkingLevel,startQuiz:firstQuizTurn,attachmentIds,conversationId:active,projectId:course?.id,web,continueReply}),
-        post:async next=>{
-          const res=await fetch("/api/orbit",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(next),signal:abort.signal});
-          responded=true;
-          if(!res.ok){
-            const d=await res.json().catch(()=>({}));
-            if(d.error==="budget"&&d.tool)setUsageLink(true);
-            throw new OrbitSendError(d.tool||res.status===401?toolErrorText(d.error):orbitErrorText(d.error,accepted?"finish":"start"));
-          }
-          if(!res.body)throw new OrbitSendError("The response connection could not be opened.");
-          return res;
-        },
-        onEvent:(ev:TurnEvent)=>event(ev),
-        runCalls:async turn=>{
-          // Orbit offers only search here. Anything else ends the round, saved as unfinished.
-          if(!turn.calls.length||turn.calls.some(c=>c.name!=="web_search")){terminal=true;patch({status:"partial"});setError(TOOL_TEXT.couldntFinish);return null;}
-          setPhase("tool_searching");
-          return turn.calls.map(searchStepResult);
-        },
-        continuation:(turn,steps)=>orbitContinuationBody({conversationId:conversationId!,replyId:turn.replyId,steps,thinkingLevel,web}),
-      });
+      // One request (fix round 6): Orbit offers the AI no tools, so a reply never waits for a tool round.
+      const res=await fetch("/api/orbit",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(orbitRequestBody({content,thinkingLevel,startQuiz:firstQuizTurn,attachmentIds,conversationId:active,projectId:course?.id,web,continueReply})),signal:abort.signal});
+      responded=true;
+      if(!res.ok){
+        const d=await res.json().catch(()=>({}));
+        if(d.error==="budget"&&d.tool)setUsageLink(true);
+        throw new OrbitSendError(d.tool||res.status===401?toolErrorText(d.error):orbitErrorText(d.error,accepted?"finish":"start"));
+      }
+      if(!res.body)throw new OrbitSendError("The response connection could not be opened.");
+      // A tool request the server didn't offer ends the reply as unfinished.
+      if(await readTurn(res.body,(ev:TurnEvent)=>event(ev))){terminal=true;patch({status:"partial"});setError(TOOL_TEXT.couldntFinish);}
       if(!terminal)throw new OrbitSendError("The connection ended before Orbit finished. Refresh to check the saved answer before continuing.");
     } catch(e) {
       if(!accepted){setMessages(prev=>prev.filter(m=>m.id!==userId&&m.id!==localReply));setInput(content);setFiles(sentFiles);}
@@ -485,12 +492,12 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
   const empty=!messages.length&&!loading;
   const openFolder=(folder:{id:string;name:string;parent_course_id?:string|null})=>{cancelLaunch();view.current++;setSidebar(false);setLoading(false);setError("");setFolderFilter({id:folder.parent_course_id??folder.id,name:courseGroups.find(c=>c.id===folder.parent_course_id)?.name??folder.name});setCourse({id:folder.id,name:folder.name});setDraftFolder(folder.parent_course_id?{id:folder.id,name:folder.name}:null);setActive(null);setMessages([]);setInput("");setDecision(null);setDropped(false);};
   const folderIcon=<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden className="shrink-0"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h3l1.5 1.5h4.5A1.5 1.5 0 0 1 14 6v5.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z" fill="none" stroke="currentColor" strokeWidth="1.3" /></svg>;
-  // #146 PR 6: search may run when it's on, or when the server's free rule would offer it for what's typed.
-  const searchLikely=searchOn||(Boolean(input.trim())&&orbitToolRoute({content:input}).kind==="search");
+  // #146 PR 6 (fix round 6): search runs only when Search the web is on. The free rule only suggests turning it on.
+  const suggest=suggestSearch({input,searchOn,disabled:busy||loading});
   const searchModel=searchAI?getModel(searchAI.modelId):undefined;
   const remainingNow=usage?.live?(usage.available??usage.allowance-usage.spent-usage.reserved):Infinity;
   const perSearchAnswer=searchModel?typicalAnswerMicros(searchModel,usage?.typical):0;
-  const lowForSearch=Boolean(searchLikely&&usage?.live&&searchModel&&isLow(remainingNow,usage.allowance,perSearchAnswer));
+  const lowForSearch=Boolean(searchOn&&usage?.live&&searchModel&&isLow(remainingNow,usage.allowance,perSearchAnswer));
   const composer=(
     <form onSubmit={e=>{e.preventDefault();void send();}} className="w-full">
       {error&&<p ref={errorLine} role="alert" className="mx-auto mb-2 max-w-3xl rounded-xl border border-line-strong bg-surface-100 px-4 py-3 text-sm">{error}{usageLink&&onUsage&&<>{" "}<button type="button" onClick={onUsage} className="inline-flex min-h-11 items-center px-1 font-medium text-brand underline underline-offset-4">Open Usage</button></>}</p>}
@@ -499,6 +506,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
       </p>}
       {course&&<p className="mx-auto mb-2 max-w-3xl break-words px-2 text-xs text-ink-muted"><span className="mr-1.5 inline-block align-[-2px]">{folderIcon}</span><span className="font-medium text-ink">{course.name}</span> · Text from this course goes to the AIs that answer.</p>}
       <div className="orbit-composer chat-column relative mx-auto max-w-3xl rounded-[28px] border border-line bg-surface-100 p-2.5 pl-4 shadow-composer transition focus-within:border-line-strong">
+        {suggest&&<div className="mb-1 flex flex-wrap gap-2 pt-1"><SearchSuggestion onAccept={()=>acceptSearchSuggestion(setSearchOn,messageBox.current)}/></div>}
         {searchOn&&<div className="mb-1 flex flex-wrap gap-2 pt-1">
           <span className="inline-flex min-h-11 items-center gap-1 rounded-full border border-line bg-surface-200 pl-3 pr-1 text-sm font-medium text-ink">
             Search the web
@@ -529,7 +537,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
               </button>}
         </div>
       </div>
-      {searchLikely&&<p className="mx-auto mt-2 max-w-3xl text-center text-xs text-ink-muted">{searchPrivacyText(searchAI)}</p>}
+      <SearchPrivacyNote on={searchOn} ai={searchAI}/>
       <p className="mx-auto mt-2 max-w-3xl text-center text-xs text-ink-subtle">{DISCLOSURE}</p>
     </form>
   );

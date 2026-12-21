@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_THINKING_LEVEL } from "@/config/thinking";
 import { ORBIT_TOOLS } from "@/config/orbit";
 import { OrbitTools, SEARCH_HINT_OFF, SEARCH_HINT_ON } from "./orbit-tools";
-import { CONTINUE_TEXT, LeadChip, toolFinishReason, orbitContinuationBody, orbitRequestBody, SEARCH_STATE_TEXT, searchPrivacyText, spokenAnswer, streamedToolDetails, TOOL_NOTICE_TEXT, TOOL_TEXT, ToolChip, toolErrorText, ToolPartialNote, turnOffSearch } from "./orbit-chat";
+import { acceptSearchSuggestion, CONTINUE_TEXT, LeadChip, toolFinishReason, orbitRequestBody, SEARCH_STATE_TEXT, SEARCH_SUGGESTION_TEXT, SearchPrivacyNote, SearchSuggestion, suggestSearch, searchPrivacyText, spokenAnswer, streamedToolDetails, TOOL_NOTICE_TEXT, TOOL_TEXT, ToolChip, toolErrorText, ToolPartialNote, turnOffSearch } from "./orbit-chat";
 import { OrbitVotePanel } from "./orbit-vote-panel";
 import type { ToolTurnDetails } from "@/lib/orbit/details";
 
@@ -45,10 +45,10 @@ describe("tool turn words", () => {
   it("copy and read-aloud drop [W#] numbers and hidden markers", () => {
     expect(spokenAnswer("It opens at 9 [W1]. Closes at 5 [W2].")).toBe("It opens at 9. Closes at 5.");
   });
-  it("sends web only when the student turned search on, and continuations carry only the run", () => {
+  it("sends web only when the student turned search on (fix round 6: no continuation runs)", () => {
     expect(orbitRequestBody({ content: "Hi", thinkingLevel: "auto", startQuiz: false, attachmentIds: [], conversationId: null })).not.toHaveProperty("web");
-    expect(orbitContinuationBody({ conversationId: "c", replyId: "r", steps: [], thinkingLevel: "auto", web: false })).toEqual({ conversationId: "c", run: { replyId: "r", steps: [] } });
-    expect(orbitContinuationBody({ conversationId: "c", replyId: "r", steps: [], thinkingLevel: "high", web: true })).toMatchObject({ thinkingLevel: "high", web: true });
+    expect(orbitRequestBody({ content: "What is in the news today?", thinkingLevel: "auto", startQuiz: false, attachmentIds: [], conversationId: null })).not.toHaveProperty("web");
+    expect(orbitRequestBody({ content: "Hi", thinkingLevel: "high", startQuiz: false, attachmentIds: [], conversationId: "c", web: true })).toMatchObject({ thinkingLevel: "high", web: true });
   });
   it("the chip says which one AI answered and that it searched; demo is labelled", () => {
     expect(renderToStaticMarkup(createElement(ToolChip, { details, status: "complete" }))).toContain("Answered by Grok 4.7");
@@ -107,8 +107,38 @@ describe("review round 1: live replies match reloaded ones, targets and focus", 
     expect(setOn).toHaveBeenCalledWith(false);
     expect(box.focus).toHaveBeenCalledTimes(1);
   });
-  it("says so when the AI answered without searching", () => {
-    expect(SEARCH_STATE_TEXT.not_used).toBe("Orbit answered without searching the web.");
+  it("says search isn't set up; there is no \"answered without searching\" state any more (fix round 6)", () => {
+    expect(SEARCH_STATE_TEXT).not.toHaveProperty("not_used");
     expect(SEARCH_STATE_TEXT.unavailable).toBe(TOOL_TEXT.notSetUp);
+  });
+});
+
+describe("fix round 6: the free rule only suggests search", () => {
+  it("suggests on a rule match while Search the web is off, and never when it's on, busy or empty", () => {
+    expect(suggestSearch({ input: "What is in the news today?", searchOn: false })).toBe(true);
+    expect(suggestSearch({ input: "What is in the news today?", searchOn: true })).toBe(false);
+    expect(suggestSearch({ input: "What is in the news today?", searchOn: false, disabled: true })).toBe(false);
+    expect(suggestSearch({ input: "Explain binary search", searchOn: false })).toBe(false);
+    expect(suggestSearch({ input: "check my draft online for grammar", searchOn: false })).toBe(false);
+    expect(suggestSearch({ input: "   ", searchOn: false })).toBe(false);
+  });
+  it("is a real button with a 44px target, its words as its name, and Orbit's tokens", () => {
+    const html = renderToStaticMarkup(createElement(SearchSuggestion, { onAccept: noop }));
+    expect(html).toMatch(/^<button type="button"[^>]*class="[^"]*min-h-11[^"]*"/);
+    expect(html).toContain(SEARCH_SUGGESTION_TEXT);
+    expect(html).toMatch(/border-line bg-surface-200[^"]*text-ink/);
+    expect(html).toMatch(/focus-visible:ring-brand/);
+    expect(html).toMatch(/<svg[^>]*aria-hidden/);
+  });
+  it("accepting turns Search the web on and keeps focus on the message box", () => {
+    const setOn = vi.fn(), box = { focus: vi.fn() };
+    acceptSearchSuggestion(setOn, box);
+    expect(setOn).toHaveBeenCalledWith(true);
+    expect(box.focus).toHaveBeenCalledTimes(1);
+  });
+  it("the Tavily privacy line shows only once Search the web is on", () => {
+    const ai = { label: "Grok 4.7", company: "xAI" };
+    expect(renderToStaticMarkup(createElement(SearchPrivacyNote, { on: false, ai }))).toBe("");
+    expect(renderToStaticMarkup(createElement(SearchPrivacyNote, { on: true, ai }))).toContain("Search words go to Tavily");
   });
 });

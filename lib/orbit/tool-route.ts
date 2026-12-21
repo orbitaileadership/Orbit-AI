@@ -2,9 +2,10 @@ import { getModel, type ModelOption, type ProviderId } from "@/config/models";
 import { ORBIT_TOOLS } from "@/config/orbit";
 import { supportsThinkingLevel, type ThinkingLevel } from "@/config/thinking";
 
-// #146 PR 6: one free rule decides whether an Orbit question is a plain turn or a search tool turn (Noah's
-// December 20 decision 5). No AI call. It runs in the server; the screen uses the same function only to show the
-// privacy line before sending. The rule will miss some questions; "Search the web" in the Tools button forces it.
+// #146 PR 6: one free rule decides whether Orbit OFFERS a search for what the student typed (Noah's December 20
+// decision 5). No AI call. Fix round 6 decision: the rule only suggests. The screen shows "Search the web for this?"
+// when it matches; nothing is searched unless the student turns on "Search the web" (the server takes the search path
+// only for web: true or an accepted Continue on a tool reply, app/api/orbit/route.ts).
 
 export type ToolRoute = { kind: "plain" } | { kind: "search"; forced: boolean };
 
@@ -55,6 +56,11 @@ const STUDY_CONTEXT = new RegExp([
   String.raw`\b(?:quiz(?:zes)?|midterms?|exams?|finals?|grades?|marks?|class(?:es)?|tutorials?|transcripts?)\b`,
   String.raw`(?<!\bof )\bcourses?\b`,
   String.raw`\b(?:profs?|professors?|instructors?)\b`,
+  // Round 6 (tester R6-1): more of the student's own work and plans, named without a course word.
+  String.raw`\b(?:drafts?|thesis|theses|outlines?|cover letters?|resum[eé]s?|cvs?|flashcards?|timetables?|deadlines|paragraphs?|proposals?|presentations?)\b`,
+  String.raw`\b(?:my|our)\s+(?:[\w'’-]+\s+){0,2}?(?:work|answers?|projects?|reports?|schedule|calendar)\b`,
+  // "the article I pasted", "articles I saved", "studies I bookmarked"
+  String.raw`\b(?:articles?|stud(?:y|ies)|papers?|links?|pages?|sources?|posts?|websites?|sites?)\s+(?:i|we)\s+(?:pasted|saved|bookmarked|uploaded|shared|sent|attached|wrote|found|read)\b`,
 ].join("|"), "i");
 const TA = /\bTAs?\b/; // case-sensitive: "TA", not "ta"
 // Not the student's own: a bare plural asked "for" with no my/the/this ("look online for cheap textbooks", "search
@@ -63,7 +69,9 @@ const GENERIC_MATERIAL = /\bfor (?:(?!(?:my|our|your|his|her|their|the|this|that
 // Writing and explaining prompts (decision round 5): "Write …", "Explain …", "Describe …", "Define …", "Compare …",
 // "What does … mean", "Why …", "How does/do/is …" ask Orbit to write or explain, even when the topic is the web
 // ("How do I find reliable sources online?", "Write a story where a kid has to search the web").
-const WRITING = /^\W*(?:(?:write|explain|describe|define|compare|why)\b|what does\b[^?.!]*\bmean\b|how (?:does|do|is)\b)/i;
+// Round 6 (tester R6-2): also questions about searching and editing tasks ("What happens…", "Tell me…", "Summarize…",
+// "How can I…", "Is it safe…", "Teach me…", "What's a good way…", "Give me tips…", "Rewrite…", "Translate…", "Proofread…").
+const WRITING = /^\W*(?:(?:write|rewrite|explain|describe|define|compare|why|summari[sz]e|translate|proofread|teach me|tell me)\b|what does\b[^?.!]*\bmean\b|how (?:does|do|is|can i|can we|should i)\b|what happens\b|is it (?:safe|ok|okay|bad|wrong|normal|possible)\b|what(?:['’]?s| is) (?:a|the) (?:good|best|better|right) way\b|give me (?:some )?(?:tips|advice|ideas|examples)\b)/i;
 // Not world news: "news article", "news value", "news story for my assignment".
 const NOT_WORLD_NEWS = String.raw`(?!\s+(?:values?|articles?|stor(?:y|ies)|reports?|writing|pieces?|criteria|releases?|anchors?|outlets?|media|cycle|genre|style|format|lede|leads?|headlines?|literacy|sources?|writers?))`;
 const WORLD = new RegExp([
@@ -84,7 +92,7 @@ const WORLD = new RegExp([
 const RECENT_DATE = /\b20[2-3]\d\b|\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?) \d{1,2}(?:st|nd|rd|th)?,? 20[2-3]\d\b/i;
 const FACTUAL_QUESTION = /^\W*(?:who|what|when|where|which|how (?:many|much)|did|does|do|is|are|was|were|has|have)\b[^?]*\?/i;
 
-/** Pure: plain turn, or a search turn. `web` is the student's "Search the web" choice, sent with the message. */
+/** Pure: plain, or search (forced = "Search the web" is on). A non-forced search only shows the suggestion button. */
 export function orbitToolRoute(i: { content: string; web?: boolean }): ToolRoute {
   if (i.web === true) return { kind: "search", forced: true };
   const text = i.content.replace(/`[^`]*`/g, " ").trim(); // code the student pasted isn't a request to search

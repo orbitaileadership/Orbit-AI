@@ -71,7 +71,6 @@ export type OrbitToolPolicy = Readonly<{
   thinkingLevel?: ThinkingLevel;
   maxOutputTokens: number;
   deadline: number; // ms since epoch; shared by search, summary and answer
-  offerSearch: boolean; // the free rule (lib/orbit/tool-route.ts) matched: the AI may ask for one search
   afterStream: () => Promise<void>; // gives back the student's Orbit lease once the reply is saved and settled
   systemNote?: string; // an instruction for the AI in the system prompt, never saved (Continue, review round 2)
 }>;
@@ -361,14 +360,6 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
     }
   }
   if (request.signal.aborted) return json({error:"cancelled",conversationId:conversation.id},499);
-  // Orbit: the free rule chose the search path (not "Search the web"), but search can't run here. Say so truthfully, the
-  // same way as when the student forced it (review round 1, tester bug 3).
-  if (orbit?.offerSearch && !wantsWeb && !web && !searchCall && !searchState && !conversation.course_only && (!live || !searchKey())) {
-    searchState = "unavailable";
-    webNotes.push(!live
-      ? "This question may need a web search, but Orbit AI is in demo mode, so no search ran. Say so in one sentence."
-      : "This question may need a web search, but web search isn't set up yet (no search key), so none ran. Say so in one sentence and answer from what you know, clearly marked as not from a search.");
-  }
   if (web?.failed) webNotes.push("The web search failed this time. Say so in one sentence, and answer from what you know, clearly marked as not from a search.");
   if (orbit && (wantsWeb || web) && !searchState) searchState = web?.failed ? "failed" : web ? (web.results.length ? "ok" : "empty") : "unavailable";
   const webSources: Source[] = (web?.results ?? []).map((w, i) => ({
@@ -418,7 +409,7 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
   // Installed + connected plugins (Plugins page) and installed skills; the browser runs plugin tools with the student's sign-in.
   const pluginIds = FOLDER_ACCESS[provider] && Array.isArray(body.plugins) ? [...new Set(body.plugins.filter(isPluginId))] : [];
   const skillText = skillsPrompt(body.skills);
-  let automaticSearch = live && Boolean(searchKey()) && !conversation.course_only && !voice && !currentSearch && !searchCall && (!orbit || orbit.offerSearch);
+  let automaticSearch = live && Boolean(searchKey()) && !conversation.course_only && !voice && !currentSearch && !searchCall && !orbit; // Orbit: the server searches before the answer, only for "Search the web" (fix round 6)
   let orbitInputCap = Infinity;
   if (orbit && live) {
     // $0.15 across rounds: offer search only if this round, a search and the final answer all fit. Otherwise answer
@@ -676,8 +667,6 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
       const incomplete=finish==="length" || finish==="unknown";
       const wantsTools = !failure && !stopped && !incomplete && finish!=="blocked" && calls.length > 0;
       let status = failure ? "error" : stopped || wantsTools || incomplete ? "partial" : "complete";
-      // Search was offered and the AI answered without it: say so (review round 1, tester bug 3).
-      if (orbit && automaticSearch && tools && !failure && !wantsTools && !searchState) searchState = "not_used";
       // References only point at passages that were really sent: made-up [S#] markers are removed from the saved text.
       // Quiz results: the server keeps the score; the marker lines are removed from the saved answer.
       // Memories: [[remember: …]] lines are saved (only when the student turned memory on) and removed from the answer.

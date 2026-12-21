@@ -8,8 +8,8 @@ import type { Decision } from "./voting";
 export type ToolTurnStatus = "running" | "waiting" | "complete" | "partial" | "failed";
 export const TOOL_NOTICES = ["tools_withheld", "history_trimmed", "summary_skipped", "results_shortened"] as const;
 export type ToolNotice = (typeof TOOL_NOTICES)[number];
-// not_used: search was offered and the AI answered without it (review round 1).
-export const SEARCH_STATES = ["ok", "empty", "failed", "unavailable", "skipped", "not_used"] as const;
+// Fix round 6: no "not_used" state. Orbit offers the AI no search tool; only "Search the web" searches.
+export const SEARCH_STATES = ["ok", "empty", "failed", "unavailable", "skipped"] as const;
 export type SearchState = (typeof SEARCH_STATES)[number];
 // Why a saved partial reply stopped, so a reload shows the same note and Continue as the live reply (review round 2).
 export const TOOL_FINISH_REASONS = ["length", "unknown"] as const;

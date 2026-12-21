@@ -66,7 +66,7 @@ vi.mock("@/lib/providers", async () => {
 import { GET, POST } from "./route";
 import * as budget from "@/lib/billing/budget";
 import { ORBIT } from "@/config/orbit";
-import { SEARCH_RESULT_TOKENS, TOOL_TURN_LIMIT_MICROS } from "@/lib/orbit/tool-budget";
+import { TOOL_TURN_LIMIT_MICROS } from "@/lib/orbit/tool-budget";
 import { CONTINUE_TEXT } from "@/components/orbit-chat";
 import { CONTINUE_INSTRUCTION } from "@/lib/orbit/tool-route";
 
@@ -98,12 +98,24 @@ describe("Orbit search tool turns", () => {
     expect(s.fake!.db.messages.some(m => (m.orbit_details as { version?: string } | null)?.version === "orbit-tools-v1")).toBe(false);
   });
 
-  it("a question the rule matches offers search to the AI, and nothing is searched until it asks", async () => {
-    const ev = await events(await POST(post({ content: "What is in the news today?" })));
-    expect(ev.at(-1)).toMatchObject({ t: "done", status: "complete" });
-    expect(s.args[0].tools?.map(t => t.name)).toContain("web_search");
+  it("fix round 6: a question the rule matches, sent without Search the web, is a plain turn (legacy path, no Tavily)", async () => {
+    const res = await POST(post({ content: "What is in the news today?" }));
+    const text = await res.text();
+    expect(text).not.toContain('"orbit":true'); // not the tool path
     expect(tavily).not.toHaveBeenCalled();
-    expect(reply().orbit_details).toMatchObject({ version: "orbit-tools-v1", tools: ["web_search"] });
+    expect(reserves().some(c => c[5]?.operation === "search" || c[5]?.provider === "tavily")).toBe(false);
+    expect(s.args.every(a => !a.tools?.length)).toBe(true);
+    expect(s.fake!.db.messages.some(m => (m.orbit_details as { version?: string } | null)?.version === "orbit-tools-v1")).toBe(false);
+  });
+
+  it("fix round 6: the same question with Search the web on searches once, and the AI is offered no tools", async () => {
+    const ev = await events(await POST(post({ content: "What is in the news today?", web: true })));
+    expect(ev[0]).toMatchObject({ t: "meta", orbit: true });
+    expect(ev.at(-1)).toMatchObject({ t: "done", status: "complete", search: "ok" });
+    expect(tavily).toHaveBeenCalledTimes(1);
+    expect(reserves().filter(c => c[5]?.operation === "search")).toHaveLength(1);
+    expect(s.args[0].tools ?? []).toHaveLength(0);
+    expect(reply().orbit_details).toMatchObject({ version: "orbit-tools-v1", tools: ["web_search"], search: "ok" });
   });
 
   it("Search the web forces one search, cites it and saves the sources", async () => {
@@ -129,7 +141,7 @@ describe("Orbit search tool turns", () => {
   });
 
   it("sends the student's thinking level and caps the answer at Orbit's answer limit", async () => {
-    await events(await POST(post({ content: "Latest synthetic news", thinkingLevel: "high" })));
+    await events(await POST(post({ content: "Latest synthetic news", thinkingLevel: "high", web: true })));
     expect(s.args[0].thinkingLevel).toBe("high");
     expect(s.args[0].maxOutput).toBeLessThanOrEqual(ORBIT.answerOutput);
   });
@@ -147,11 +159,11 @@ describe("Orbit search tool turns", () => {
 
   it("falls back to Claude Sonnet 5.5 when Grok isn't available, and refuses with no charge when none is", async () => {
     s.keys.xai = false;
-    await events(await POST(post({ content: "Latest synthetic news" })));
+    await events(await POST(post({ content: "Latest synthetic news", web: true })));
     expect(s.args[0].provider).toBe("anthropic");
     vi.mocked(budget.reserve).mockClear(); tavily.mockClear();
     s.keys = { xai: false, anthropic: false, openai: false, google: true };
-    const res = await POST(post({ content: "Latest synthetic news" }));
+    const res = await POST(post({ content: "Latest synthetic news", web: true }));
     expect(res.status).toBe(503);
     expect(await res.json()).toEqual({ error: "orbit_tool_unavailable", tool: true });
     expect(budget.reserve).not.toHaveBeenCalled(); expect(tavily).not.toHaveBeenCalled();
@@ -195,7 +207,7 @@ describe("Orbit search tool turns", () => {
 
   it("refuses with orbit_turn_budget before the answer when not even a plain answer fits", async () => {
     s.spent = TOOL_TURN_LIMIT_MICROS;
-    const res = await POST(post({ content: "Latest synthetic news" }));
+    const res = await POST(post({ content: "Latest synthetic news", web: true }));
     expect(res.status).toBe(402);
     expect(await res.json()).toMatchObject({ error: "orbit_turn_budget", tool: true });
     expect(s.args).toHaveLength(0); expect(budget.reserve).not.toHaveBeenCalled();
@@ -203,13 +215,13 @@ describe("Orbit search tool turns", () => {
   });
 
   it("refuses the turn when its ledger can't be read, with no call", async () => {
-    const ev0 = await events(await POST(post({ content: "Latest synthetic news" })));
+    const ev0 = await events(await POST(post({ content: "Latest synthetic news", web: true })));
     const conversationId = ev0[0].conversationId;
     const before = s.args.length; tavily.mockClear();
     // A ledger that can't be read refuses the turn rather than guessing.
     const from = s.fake!.client.from.bind(s.fake!.client);
     vi.spyOn(s.fake!.client, "from").mockImplementation((t: string) => t === "ledger" ? ({ select: () => ({ eq: () => ({ eq: () => ({ eq: async () => ({ data: null, error: { message: "down" } }) }) }) }) }) as never : from(t));
-    const res = await POST(post({ conversationId, content: "Latest synthetic news again" }));
+    const res = await POST(post({ conversationId, content: "Latest synthetic news again", web: true }));
     expect(res.status).toBeGreaterThanOrEqual(400);
     expect((await res.json()).tool).toBe(true);
     expect(s.args.length).toBe(before); expect(tavily).not.toHaveBeenCalled();
@@ -218,7 +230,7 @@ describe("Orbit search tool turns", () => {
 
   it("a reply cut off at the length limit is saved as partial", async () => {
     s.rounds = [[{ delta: "Half an answer" }, { finish: "length" }, { usage }]];
-    const ev = await events(await POST(post({ content: "Latest synthetic news" })));
+    const ev = await events(await POST(post({ content: "Latest synthetic news", web: true })));
     expect(ev.at(-1)).toMatchObject({ t: "done", status: "partial" });
     expect(reply().status).toBe("partial");
     expect(reply().orbit_details).toMatchObject({ status: "partial", finishReason: "length" });
@@ -226,7 +238,7 @@ describe("Orbit search tool turns", () => {
 
   it("GET after a length finish returns why it stopped inside orbit_details, so a reload shows the note and Continue", async () => {
     s.rounds = [[{ delta: "Half an answer" }, { finish: "length" }, { usage }]];
-    const ev = await events(await POST(post({ content: "Latest synthetic news" })));
+    const ev = await events(await POST(post({ content: "Latest synthetic news", web: true })));
     const got = await (await GET(new Request(`http://x/api/orbit?conversationId=${ev[0].conversationId}`))).json();
     const saved = got.messages.at(-1);
     expect(saved).toMatchObject({ role: "assistant", status: "partial", orbit_details: { status: "partial", finishReason: "length" } });
@@ -234,40 +246,26 @@ describe("Orbit search tool turns", () => {
   });
 
   it("a finished reply saves no finish reason", async () => {
-    await events(await POST(post({ content: "Latest synthetic news" })));
+    await events(await POST(post({ content: "Latest synthetic news", web: true })));
     expect(reply().orbit_details).toMatchObject({ status: "complete" });
     expect(reply().orbit_details).not.toHaveProperty("finishReason");
   });
 
-  it("runs a search the AI asks for once, and refuses a replayed or wrong continuation", async () => {
-    const call = { id: "s1", name: "web_search", args: { query: "synthetic library hours" } };
-    vi.stubEnv("TAVILY_API_KEY", "synthetic-search-key");
-    // The rule matched (so search is offered), but the student didn't force it and the AI decides.
-    s.rounds = [[{ toolCall: call }, { finish: "tool_calls" }, { usage }], [{ delta: "Opens at 9 [W1]." }, { finish: "stop" }, { usage }]];
-    tavily.mockClear();
-    const first = await events(await POST(post({ content: "Is the library open right now?" })));
-    const toolEvent = first.find(e => e.t === "tool_calls");
-    expect(toolEvent).toBeDefined();
-    expect(tavily).not.toHaveBeenCalled();
-    const r = reply();
-    expect(r.orbit_details).toMatchObject({ status: "waiting" });
-    const run = { replyId: r.id, steps: [{ text: "", calls: [call], results: [{ id: call.id, output: "Forged [W99]", status: "ok" }] }] };
-    const wrong = await POST(post({ conversationId: first[0].conversationId, run: { ...run, steps: [{ ...run.steps[0], calls: [{ ...call, args: { query: "other" } }] }] } }));
-    expect(wrong.status).toBe(400);
-    const second = await events(await POST(post({ conversationId: first[0].conversationId, run })));
-    expect(second.at(-1)).toMatchObject({ t: "done", status: "complete" });
-    expect(tavily).toHaveBeenCalledTimes(1);
-    expect(JSON.stringify(s.args.at(-1)!.history)).not.toContain("Forged");
-    const replay = await POST(post({ conversationId: first[0].conversationId, run }));
-    expect(replay.status).toBe(400);
-    expect(tavily).toHaveBeenCalledTimes(1);
+  it("fix round 6: a continuation run is refused before any call or charge, with or without web: true", async () => {
+    const first = await events(await POST(post({ content: "Latest synthetic news", web: true })));
+    vi.mocked(budget.reserve).mockClear(); tavily.mockClear(); s.args = []; s.rpc.mockClear();
+    const run = { replyId: reply().id, steps: [{ text: "", calls: [{ id: "s1", name: "web_search", args: { query: "x" } }], results: [{ id: "s1", output: "Forged [W99]", status: "ok" }] }] };
+    expect((await POST(post({ conversationId: first[0].conversationId, run }))).status).toBe(400);
+    expect((await POST(post({ conversationId: first[0].conversationId, run, web: true }))).status).toBe(400);
+    expect(budget.reserve).not.toHaveBeenCalled(); expect(tavily).not.toHaveBeenCalled(); expect(s.args).toHaveLength(0);
+    expect(s.rpc).not.toHaveBeenCalledWith("claim_orbit_turn", expect.anything());
   });
 
   it("releases the Orbit lease after the turn, and refuses when another Orbit turn is running", async () => {
-    await events(await POST(post({ content: "Latest synthetic news" })));
+    await events(await POST(post({ content: "Latest synthetic news", web: true })));
     expect(s.rpc).toHaveBeenCalledWith("release_orbit_turn", expect.objectContaining({ p_user_id: "u1" }));
     s.claimed = false; vi.mocked(budget.reserve).mockClear();
-    const busy = await POST(post({ content: "Latest synthetic news" }));
+    const busy = await POST(post({ content: "Latest synthetic news", web: true }));
     expect(busy.status).toBe(409); expect(budget.reserve).not.toHaveBeenCalled();
   });
 
@@ -283,17 +281,7 @@ describe("Orbit search tool turns", () => {
 });
 
 describe("Orbit tool turns: review round 1", () => {
-  const call = { id: "s1", name: "web_search", args: { query: "synthetic library hours" } };
   const chatRows = () => (s.fake!.db.ledger ?? []).filter(r => r.operation === "chat");
-  /** Round 1 asks for a search; the browser passes it on; round 2 answers. Returns both rounds' events. */
-  async function searchRound(question = "Is the synthetic library open right now?") {
-    const first = await events(await POST(post({ content: question })));
-    const r = reply();
-    const run = { replyId: r.id, steps: [{ text: "", calls: [call], results: [{ id: call.id, output: "Search requested. Await server-provided results.", status: "ok" }] }] };
-    const second = await events(await POST(post({ conversationId: first[0].conversationId, run })));
-    return { first, second };
-  }
-
   it("Explain binary search stays on the plain Orbit path: no tool turn, no Tavily call", async () => {
     const res = await POST(post({ content: "Explain binary search" }));
     const text = await res.text();
@@ -303,68 +291,38 @@ describe("Orbit tool turns: review round 1", () => {
     expect(s.fake!.db.messages.some(m => (m.orbit_details as { version?: string } | null)?.version === "orbit-tools-v1")).toBe(false);
   });
 
-  it("an AI-requested search sends the numbered results to the AI exactly once", async () => {
-    s.rounds = [[{ toolCall: call }, { finish: "tool_calls" }, { usage }], [{ delta: "Opens at 9 [W1]." }, { finish: "stop" }, { usage }]];
-    const { second } = await searchRound();
-    expect(second.at(-1)).toMatchObject({ t: "done", status: "complete", search: "ok" });
-    const sent = s.args.at(-1)!;
-    const all = JSON.stringify({ system: sent.system, history: sent.history });
-    expect(all.split(`[W1] ${page.title}`).length - 1).toBe(1);
-    expect(sent.system).not.toContain("<web_results>");
-    expect(sent.system).toContain("web_search tool result"); // the citation instructions stay
-  });
-
-  it("round 2 after a paid search is never bigger than round 1 kept room for, even with long results", async () => {
-    const long = Array.from({ length: 5 }, (_, i) => ({ title: `Synthetic page ${i} `.repeat(15), url: `https://example.org/${"x".repeat(1_500)}/${i}`, content: "Synthetic text. ".repeat(400) }));
-    tavily.mockResolvedValue(Response.json({ results: long }));
-    s.rounds = [[{ toolCall: call }, { finish: "tool_calls" }, { usage }], [{ delta: "Done [W1]." }, { finish: "stop" }, { usage }]];
-    const { second } = await searchRound();
-    expect(second.at(-1)).toMatchObject({ t: "done", status: "complete" });
-    expect(second.at(-1).notices).toContain("results_shortened");
-    const [round1, round2] = chatRows().map(r => (r.metadata as { inputEstimate: number }).inputEstimate);
-    expect(round2).toBeLessThanOrEqual(round1 + SEARCH_RESULT_TOKENS);
+  it("Search the web sends the numbered results to the AI exactly once (fix round 6: in the prompt, no tool round)", async () => {
+    s.rounds = [[{ delta: "Opens at 9 [W1]." }, { finish: "stop" }, { usage }]];
+    const ev = await events(await POST(post({ content: "Is the synthetic library open right now?", web: true })));
+    expect(ev.at(-1)).toMatchObject({ t: "done", status: "complete", search: "ok" });
+    expect(s.args).toHaveLength(1);
+    const sent = s.args[0];
+    expect(JSON.stringify({ system: sent.system, history: sent.history }).split(`[W1] ${page.title}`).length - 1).toBe(1);
   });
 
   it("streams the same tool details it saves (chip and unfinished text match a reload)", async () => {
     s.rounds = [[{ delta: "Half an answer" }, { finish: "length" }, { usage }]];
-    const ev = await events(await POST(post({ content: "Latest synthetic news" })));
+    const ev = await events(await POST(post({ content: "Latest synthetic news", web: true })));
     expect(ev[0]).toMatchObject({ t: "meta", orbit: true, details: { version: "orbit-tools-v1", status: "running", modelId: "xai-default" } });
     expect(ev.at(-1).details).toEqual(reply().orbit_details);
     expect(ev.at(-1).details).toMatchObject({ status: "partial" });
   });
 
-  it("a rule-routed question in demo mode says search isn't available, with no search or charge", async () => {
+  it("fix round 6: a rule-matching question in demo mode or with no search key, without web: true, is plain with no search state", async () => {
     s.live = false;
-    const ev = await events(await POST(post({ content: "What is in the news today?" })));
-    expect(ev.at(-1)).toMatchObject({ t: "done", search: "unavailable" });
-    expect(reply().orbit_details).toMatchObject({ search: "unavailable" });
-    expect(tavily).not.toHaveBeenCalled(); expect(budget.reserve).not.toHaveBeenCalled();
-  });
-
-  it("a rule-routed question with no search key says search isn't available and offers no search", async () => {
-    vi.stubEnv("TAVILY_API_KEY", "");
-    const ev = await events(await POST(post({ content: "What is in the news today?" })));
-    expect(ev.at(-1)).toMatchObject({ t: "done", search: "unavailable" });
-    expect(s.args[0].tools ?? []).toHaveLength(0);
-    expect(s.args[0].system).toContain("web search isn't set up yet");
+    expect(await (await POST(post({ content: "What is in the news today?" }))).text()).not.toContain('"orbit":true');
+    s.live = true; vi.stubEnv("TAVILY_API_KEY", "");
+    expect(await (await POST(post({ content: "What is in the news today?" }))).text()).not.toContain('"orbit":true');
     expect(tavily).not.toHaveBeenCalled();
     expect(reserves().some(c => c[5]?.operation === "search")).toBe(false);
-  });
-
-  it("says Orbit answered without searching when the AI chose not to search", async () => {
-    const ev = await events(await POST(post({ content: "What is in the news today?" })));
-    expect(s.args[0].tools?.map(t => t.name)).toContain("web_search");
-    expect(ev.at(-1)).toMatchObject({ t: "done", status: "complete", search: "not_used" });
-    expect(ev.at(-1).sources).toEqual([]);
-    expect(reply().orbit_details).toMatchObject({ search: "not_used" });
-    expect(tavily).not.toHaveBeenCalled();
+    expect(s.fake!.db.messages.some(m => (m.orbit_details as { search?: string } | null)?.search)).toBe(false);
   });
 
   it("Stop partway: the answer round is settled at real cost, the reply isn't complete and the lease is released", async () => {
     const stop = new AbortController();
     s.rounds = [[{ delta: "First part. " }, { delta: "Second part." }, { finish: "stop" }, { usage }]];
     s.beforeYield = i => { if (i === 1) stop.abort(); };
-    const res = await POST(new Request("http://x/api/orbit", { method: "POST", body: JSON.stringify({ content: "Latest synthetic news" }), signal: stop.signal }));
+    const res = await POST(new Request("http://x/api/orbit", { method: "POST", body: JSON.stringify({ content: "Latest synthetic news", web: true }), signal: stop.signal }));
     await res.text().catch(() => "");
     expect(chatRows()).toHaveLength(1);
     expect(chatRows()[0]).toMatchObject({ state: "settled" });
@@ -379,7 +337,7 @@ describe("Orbit tool turns: review round 1", () => {
     const stop = new AbortController();
     s.rounds = [[{ delta: "First part. " }, { delta: "Second part." }, { finish: "stop" }]];
     s.beforeYield = i => { if (i === 1) stop.abort(); };
-    const res = await POST(new Request("http://x/api/orbit", { method: "POST", body: JSON.stringify({ content: "Latest synthetic news" }), signal: stop.signal }));
+    const res = await POST(new Request("http://x/api/orbit", { method: "POST", body: JSON.stringify({ content: "Latest synthetic news", web: true }), signal: stop.signal }));
     await res.text().catch(() => "");
     expect(chatRows()[0]).toMatchObject({ state: "uncertain" });
     expect(reply().status).not.toBe("complete");
@@ -401,7 +359,7 @@ describe("Orbit tool turns: review round 1", () => {
 
   it("the chosen AI refusing before it starts: released, saved as failed, error sent, no second AI called", async () => {
     s.rounds = [[{ fail: ["rate_limited", 429, false] }]];
-    const ev = await events(await POST(post({ content: "Latest synthetic news" })));
+    const ev = await events(await POST(post({ content: "Latest synthetic news", web: true })));
     expect(ev.at(-1)).toMatchObject({ t: "error", details: { status: "failed" } });
     expect(s.args.map(a => a.provider)).toEqual(["xai"]);
     expect(chatRows()[0]).toMatchObject({ state: "released" });
@@ -411,7 +369,7 @@ describe("Orbit tool turns: review round 1", () => {
 
   it("the chosen AI failing mid-stream: uncertain, never complete, error sent, no second AI called", async () => {
     s.rounds = [[{ delta: "Part of an answer" }, { fail: ["unknown", 500, true] }]];
-    const ev = await events(await POST(post({ content: "Latest synthetic news" })));
+    const ev = await events(await POST(post({ content: "Latest synthetic news", web: true })));
     expect(ev.at(-1)).toMatchObject({ t: "error" });
     expect(s.args.map(a => a.provider)).toEqual(["xai"]);
     expect(chatRows()[0]).toMatchObject({ state: "uncertain" });
@@ -433,8 +391,9 @@ describe("Orbit tool turns: review round 1", () => {
   it("Continue on a cut-off tool answer stays on the tool path with the same AI, with no new search", async () => {
     s.keys.xai = false; // Claude Sonnet 5.5 answers the first question
     s.rounds = [[{ delta: "Half an answer" }, { finish: "length" }, { usage }]];
-    const first = await events(await POST(post({ content: "Latest synthetic news" })));
+    const first = await events(await POST(post({ content: "Latest synthetic news", web: true })));
     expect(s.args[0].provider).toBe("anthropic");
+    tavily.mockClear();
     s.keys.xai = true; // Grok is back and would be first for a new question; Continue still stays on Claude
     const ev = await events(await POST(post({ conversationId: first[0].conversationId, content: CONTINUE_TEXT, continueReply: true, web: true })));
     expect(ev[0]).toMatchObject({ t: "meta", orbit: true, modelId: "anthropic-default" });
@@ -447,7 +406,7 @@ describe("Orbit tool turns: review round 1", () => {
 
   it("Continue saves \"Continue\" as the student's message; only the AI gets the full instruction, unsaved", async () => {
     s.rounds = [[{ delta: "Half an answer" }, { finish: "length" }, { usage }]];
-    const first = await events(await POST(post({ content: "Latest synthetic news" })));
+    const first = await events(await POST(post({ content: "Latest synthetic news", web: true })));
     expect(s.args[0].system).not.toContain(CONTINUE_INSTRUCTION);
     await events(await POST(post({ conversationId: first[0].conversationId, content: CONTINUE_TEXT, continueReply: true })));
     expect(CONTINUE_TEXT).toBe("Continue");
@@ -461,7 +420,7 @@ describe("Orbit tool turns: review round 1", () => {
 
   it("Continue with any other text is refused before any call or charge", async () => {
     s.rounds = [[{ delta: "Half an answer" }, { finish: "length" }, { usage }]];
-    const first = await events(await POST(post({ content: "Latest synthetic news" })));
+    const first = await events(await POST(post({ content: "Latest synthetic news", web: true })));
     vi.mocked(budget.reserve).mockClear(); s.args = [];
     const res = await POST(post({ conversationId: first[0].conversationId, content: CONTINUE_INSTRUCTION, continueReply: true }));
     expect(res.status).toBe(400);
@@ -471,7 +430,7 @@ describe("Orbit tool turns: review round 1", () => {
   it("Continue is refused when the same AI is gone, and when the last reply finished", async () => {
     s.keys.xai = false;
     s.rounds = [[{ delta: "Half an answer" }, { finish: "length" }, { usage }]];
-    const first = await events(await POST(post({ content: "Latest synthetic news" })));
+    const first = await events(await POST(post({ content: "Latest synthetic news", web: true })));
     const conversationId = first[0].conversationId;
     s.keys.anthropic = false; vi.mocked(budget.reserve).mockClear(); s.args = [];
     const gone = await POST(post({ conversationId, content: CONTINUE_TEXT, continueReply: true }));
@@ -501,12 +460,13 @@ describe("Orbit tool turn access", () => {
     expect(res.status).toBe(401); expect(tavily).not.toHaveBeenCalled(); expect(budget.reserve).not.toHaveBeenCalled();
   });
 
-  it("another student's chat or reply is 404, with no call or charge", async () => {
-    const ev = await events(await POST(post({ content: "Latest synthetic news" })));
+  it("another student's chat is 404 and their reply can't be continued, with no call or charge", async () => {
+    const ev = await events(await POST(post({ content: "Latest synthetic news", web: true })));
     const conversationId = ev[0].conversationId, replyId = reply().id;
     vi.mocked(budget.reserve).mockClear(); tavily.mockClear(); s.user = "u2";
     expect((await POST(post({ conversationId, content: "Latest synthetic news", web: true }))).status).toBe(404);
-    expect((await POST(post({ conversationId, run: { replyId, steps: [{ text: "", calls: [{ id: "s1", name: "web_search", args: { query: "x" } }], results: [{ id: "s1", output: "x", status: "ok" }] }] } }))).status).toBe(404);
+    // Fix round 6: a run is refused (400) before ownership is even read; no Orbit reply waits for a tool round.
+    expect((await POST(post({ conversationId, web: true, run: { replyId, steps: [{ text: "", calls: [{ id: "s1", name: "web_search", args: { query: "x" } }], results: [{ id: "s1", output: "x", status: "ok" }] }] } }))).status).toBe(400);
     expect(budget.reserve).not.toHaveBeenCalled(); expect(tavily).not.toHaveBeenCalled();
   });
 
