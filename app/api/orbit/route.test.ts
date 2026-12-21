@@ -39,9 +39,9 @@ describe("question attribution route",()=>{
   const id=crypto.randomUUID();s.fake!.db.conversations.push({id,user_id:"u",orbit_mode:true,summary:null,summary_upto:null});
   for(let i=0;i<30;i++)s.fake!.db.messages.push({id:`old-${i}`,conversation_id:id,seq:i-30,role:i%2?"assistant":"user",content:"synthetic ".repeat(100),status:"complete",kind:"text"});
   vi.mocked(updateSummary).mockResolvedValueOnce("Synthetic summary");
-  const response=await(await POST(req({conversationId:id,content:"Synthetic current question"}))).text();
+  const response=await(await POST(req({conversationId:id,content:"Synthetic follow-up question"}))).text();
   expect(response).toContain('"t":"done"');
-  const current=s.fake!.db.messages.find(row=>row.role==="user"&&row.content==="Synthetic current question")!;
+  const current=s.fake!.db.messages.find(row=>row.role==="user"&&row.content==="Synthetic follow-up question")!;
   expect(updateSummary).toHaveBeenCalledTimes(1);
   expect(updateSummary).toHaveBeenCalledWith(expect.objectContaining({userMessageId:current.id}));
   for(const [call] of s.call.mock.calls)expect(call.userMessageId).toBe(current.id);

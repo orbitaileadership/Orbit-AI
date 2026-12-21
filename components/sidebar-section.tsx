@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 /**
  * A titled, collapsible group in the chat sidebar ("Folders", "Recents"), styled like the apps' own
@@ -15,15 +15,26 @@ export function SidebarSection({ title, storageKey, action, actionVisible = fals
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(true);
+  // Clipped only while closed or opening, so an open section never cuts off a row's "⋯" menu (#145 CHAT-3).
+  const [opening, setOpening] = useState(false);
+  const openingTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(openingTimer.current), []);
   const id = useId();
   const key = `orbit.sidebar.section.${storageKey}`;
   useEffect(() => {
     try { if (localStorage.getItem(key) === "closed") setOpen(false); } catch {} // eslint-disable-line react-hooks/set-state-in-effect
   }, [key]);
-  const toggle = () => setOpen(o => {
-    try { localStorage.setItem(key, o ? "closed" : "open"); } catch {}
-    return !o;
-  });
+  const toggle = () => {
+    clearTimeout(openingTimer.current);
+    if (!open) {
+      setOpening(true);
+      openingTimer.current = setTimeout(() => setOpening(false), 250); // just after the 200 ms open animation
+    } else setOpening(false);
+    setOpen(o => {
+      try { localStorage.setItem(key, o ? "closed" : "open"); } catch {}
+      return !o;
+    });
+  };
   return (
     <section className="mt-4">
       <div className="group/section flex h-8 items-center gap-1 pl-3 pr-1">
@@ -37,7 +48,7 @@ export function SidebarSection({ title, storageKey, action, actionVisible = fals
         {action && <span className={`flex shrink-0 items-center transition ${actionVisible ? "" : "md:opacity-0 md:group-hover/section:opacity-100 md:focus-within:opacity-100"}`}>{action}</span>}
       </div>
       <div id={id} className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out ${open ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"}`}>
-        <div className="min-h-0 min-w-0 overflow-hidden">{children}</div>
+        <div className={`min-h-0 min-w-0 ${open && !opening ? "overflow-visible" : "overflow-hidden"}`}>{children}</div>
       </div>
     </section>
   );

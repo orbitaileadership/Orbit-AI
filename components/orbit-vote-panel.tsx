@@ -2,7 +2,7 @@ import { PROVIDERS } from "@/config/models";
 import { THEMES } from "@/config/themes";
 import { OrbitHero } from "@/components/orbit-hero";
 import type { Decision } from "@/lib/orbit/voting";
-import { isAdaptiveDetails, readOrbitDetails, type OrbitDetails } from "@/lib/orbit/details";
+import { isAdaptiveDetails, isToolDetails, readOrbitDetails, type OrbitDetails } from "@/lib/orbit/details";
 
 const STEPS = ["voting", "summarizing", "collaborating", "answering"] as const;
 const LABELS: Record<string, string> = { voting: "Vote", summarizing: "Context", collaborating: "Specialist", answering: "Answer" };
@@ -14,7 +14,10 @@ export function OrbitAvailabilityNotice({ decision }: { decision: Decision }) {
 // Live view of an Orbit turn: the orbit spins fast while the four AIs vote, then the chosen lead lifts out.
 // Purely presentational; it only reflects stage/decision events the server already sends.
 export function OrbitVotePanel({ phase, decision: raw, message }: { phase: string; decision: OrbitDetails | null; message: string }) {
-  const decision = readOrbitDetails(raw);
+  const read = readOrbitDetails(raw);
+  // A tool turn (#146 PR 6) has no votes: one AI answers, so it shows only the status line.
+  const decision = read && isToolDetails(read) ? null : read;
+  if (read && isToolDetails(read)) return <p role="status" aria-live="polite" className="orbit-shimmer py-2 text-[16px] font-medium">{message}</p>;
   if ((decision && isAdaptiveDetails(decision)) || phase === "planning" || phase.startsWith("adaptive_") || phase === "preparing") {
     return <div role="status" aria-live="polite" className="min-w-0 py-2">
       <p className="orbit-shimmer text-[16px] font-medium">{message}</p>

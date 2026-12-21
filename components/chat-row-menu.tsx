@@ -1,8 +1,30 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 type Folder = { id: string; name: string };
+type Edge = { top: number; bottom: number };
+
+/** Open the menu above its button when it doesn't fit below, inside the area that would cut it off (#145 CHAT-3),
+ * and there is more room above. */
+export function opensUp(button: Edge, menuHeight: number, area: Edge, gap = 4): boolean {
+  if (button.bottom + gap + menuHeight <= area.bottom) return false;
+  return button.top - area.top > area.bottom - button.bottom;
+}
+
+/** The visible area of the nearest scrolling or clipping container (the sidebar list), within the window. */
+function visibleArea(el: HTMLElement): Edge {
+  let top = 0, bottom = window.innerHeight;
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    if (/(auto|scroll|hidden|clip)/.test(getComputedStyle(p).overflowY)) {
+      const r = p.getBoundingClientRect();
+      top = Math.max(top, r.top);
+      bottom = Math.min(bottom, r.bottom);
+      break;
+    }
+  }
+  return { top, bottom };
+}
 
 /** The "⋯" menu on a chat in the sidebar, as in ChatGPT and Claude: rename, move to a folder, delete. */
 export function ChatRowMenu({ title, folders, folderId, onRename, onMove, onDelete, onArchive }: {
@@ -16,7 +38,16 @@ export function ChatRowMenu({ title, folders, folderId, onRename, onMove, onDele
 }) {
   const [open, setOpen] = useState(false);
   const [moving, setMoving] = useState(false);
+  const [up, setUp] = useState(false);
   const root = useRef<HTMLDivElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+
+  // Measure before paint; again when "Move to folder" changes the menu's height.
+  useLayoutEffect(() => {
+    const button = root.current, panel = menu.current;
+    if (!open || !button || !panel) return;
+    setUp(opensUp(button.getBoundingClientRect(), panel.offsetHeight, visibleArea(button)));
+  }, [open, moving]);
 
   useEffect(() => {
     if (!open) return;
@@ -37,7 +68,7 @@ export function ChatRowMenu({ title, folders, folderId, onRename, onMove, onDele
         <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden><circle cx="3.5" cy="8" r="1.2" fill="currentColor" /><circle cx="8" cy="8" r="1.2" fill="currentColor" /><circle cx="12.5" cy="8" r="1.2" fill="currentColor" /></svg>
       </button>
       {open && (
-        <div role="menu" className="model-menu absolute right-0 top-full z-40 mt-1 w-52 origin-top-right rounded-xl border border-line bg-composer p-1 shadow-menu">
+        <div ref={menu} role="menu" className={`model-menu absolute right-0 z-40 w-52 rounded-xl ${up ? "bottom-full mb-1 origin-bottom-right" : "top-full mt-1 origin-top-right"} border border-line bg-composer p-1 shadow-menu`}>
           {moving ? (
             <>
               <button type="button" role="menuitem" onClick={() => setMoving(false)} className={`${row} text-ink-muted`}>
