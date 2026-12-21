@@ -1,0 +1,62 @@
+Part of #146
+
+## What students can now do
+
+In Orbit, students can add a photo, a pasted screenshot, a scanned PDF or a full document (up to 3 files), by the attach button, by pasting, or by dragging them onto the chat, with or without typing a question. One AI reads them and answers, with numbered source cards for the pages it used. Before sending, the line by the files says which AI will read them ("One AI reads this: Grok 4.7 (xAI)."). Later questions in that chat keep going to one AI, which still sees the files. If a file is too big to read in one question, Orbit reads fewer pages and says which ("Orbit read pages 1–5 of scan.pdf, not pages 6–8."). The old message "For images or scanned pages, use ChatGPT, Claude, Gemini or Grok" is gone.
+
+## What changed
+
+**Routing and paid calls (server)**
+- `app/api/orbit/route.ts`: a question with files, or in a chat with files, is a tool turn (one AI through `runChatTurn`), with adaptive Orbit on or off. Files are checked against the signed-in student before any write, lease or reservation: another student's, already used elsewhere, in a course, failed, still processing or missing → 404 `attachment_unavailable`; 4 files or bad IDs → 400. Empty text is allowed when files are attached (the chat is titled with the first file's name). No AI that can read everything → 503 (`orbit_files_unavailable` for scanned pages), nothing saved or charged. Quiz chats keep today's path; images and scans there are refused (`orbit_quiz_files`). New `GET /api/orbit?tools=files` names the AI and every AI company that has read files in the chat (owner only, no paid call).
+- `lib/orbit/tool-route.ts`, `config/orbit.ts`: AI choice by what the files need: scanned or picture PDFs → Claude Sonnet 5.5, then GPT-6.1 Sol (`ORBIT_TOOLS.pageModels`, new, existing IDs); everything else → Grok 4.7, then Claude, then Sol. Chosen once before any paid call; never swapped. `ORBIT.messageChars` (15,000) added. No price, allowance, limit or model ID changed.
+- `lib/chat/turn.ts` (Orbit policy only; the four chats are unchanged): refuses a file used elsewhere since the route's check (never drops it silently); follow-ups and Continue re-read the chat's latest files; if the question and its pages don't fit the turn's $0.15 or the AI's context, reads fewer pages from the end before anything is reserved and tells the AI which; a scan with no page left is refused (402) with no charge; saves which pages were read and a partial-read notice with the reply.
+- `lib/chat/material.ts`: an optional page cap (default unchanged) and a record of the pages sent and left out.
+- `lib/orbit/details.ts`: optional `pagesRead` and a `files_partial` notice in `orbit-tools-v1` (older records still parse).
+
+**Screen**
+- `components/orbit-chat.tsx`: images and scanned PDFs attach; paste a screenshot; drop files on the chat (desktop; the attach button covers phones); send files with no text; the box stops at 15,000 characters with a plain note for a too-long paste; the privacy lines and the memory note by the files; file source cards and `[S#]` chips (the four chats' components); the pages-read and partial-read notes; plain words for each refusal.
+- `components/file-chip.tsx`: an optional 44px remove button (Orbit only); focus moves to the next chip or the box after removing one.
+
+## Cost per question (estimates from docs/ORBIT_TOOLS_PLAN.md section 7; no live calls)
+
+| Question | AI | Estimate | Against a plain question ($0.0107) |
+|---|---|---|---|
+| Image | Grok 4.7 | $0.0134 | 1.3× |
+| Ordinary document | Grok 4.7 | $0.0142 | 1.3× |
+| Large document | Grok 4.7 | $0.0342 | 3.2× |
+| Scanned PDF, 8 pages | Claude Sonnet 5.5 | $0.0450 | 4.2× |
+| Largest file request | Claude, fewer pages | ≤ $0.15 | up to 14× |
+
+File questions no longer buy a planner or four votes (about $0.0005 saved) but send much more of the file, so most cost about the same to 3× more, and scanned PDFs cost more because Claude reads them. Follow-ups in a chat with images or scans re-send them, so they cost about as much as the first question. Every paid call still goes through reserve → call → reconcile with the reply's `parentRequestId`, inside the existing $0.15 and 8 calls per question. No new kind of paid call (no OCR or vision call) was added.
+
+## How it was tested
+
+- `npm run lint`: passed. `npm run typecheck`: passed. `npm test`: 197 files, 2,299 passed, 0 failing. `npm run build`: passed. Run locally through the safe wrapper (live models off, no keys, local Supabase), after merging `origin/main` `5364505`.
+- New tests (all mocked): `app/api/orbit/files-route.test.ts` (44 cases: one AI per file turn with adaptive on and off, AI choice and fallbacks, none available, follow-ups for text, images and scans, empty text, 4 files, too long, each ownership case with zero writes and reservations, another student's chat, the engine's late refusal, quiz chats, one reserve and settle with `parentRequestId`, image and page tokens in the reservation, release on 429, uncertain on mid-stream error, Stop, fewer pages with the notice, refusal when no page fits, the 8-page cap, partial-read notice, `[S#]` kept and stripped and returned to the owner only, a scanned page cited by page, Continue on the same AI with the files, memory off and on, no content in logs, demo mode, the GET preview and "more than one AI"); `lib/orbit/tool-route-files.test.ts`; `lib/chat/material-pages.test.ts`; `components/orbit-files.test.tsx`.
+- Existing tests changed, with why: 6 attachment tests in `app/api/orbit/route.test.ts` and 1 in `app/api/orbit/adaptive-route.test.ts` now run in a legacy quiz chat, because files take the plain path only there now (assertions unchanged). `components/orbit-chat-screen.test.ts` checked the removed "use ChatGPT…" text; it now checks the text is gone. No test in `app/api/chat` or `lib/chat/*.test.ts` changed.
+- Phone (375×812) and desktop (1280×800) checks: not run yet (student-tester round pending).
+
+## Reviewer verdict
+
+Pending. Review file: `docs/reviews/feature-146-orbit-only-7a.md`.
+
+## HUMAN REVIEW REQUIRED
+
+- `app/api/orbit/route.ts` (paid-call routing for file turns, file ownership, GET preview of the AI)
+- `lib/chat/turn.ts` (the shared billable engine: late file refusal, page fit before reservation, follow-up files)
+- `lib/orbit/tool-route.ts` and `config/orbit.ts` (which paid AI reads files)
+- `lib/chat/material.ts` (page counts that feed the reservation)
+
+A second-model review of the paid-call routing and accounting is needed before merge.
+
+## Not verified yet
+
+Browser checks at both sizes; the fewer-pages path in a live session (demo mode skips the $0.15 check, so it is unit-test evidence only); real image and scanned-PDF reading and real costs; staging and production. Before merge, Noah checks one real question per kind in production: a pasted screenshot with no text, a scanned PDF page question, and two questions about a text PDF.
+
+## Rollback
+
+Revert the PR. Saved file replies stay readable; a reply saved with the new partial-read notice shows without its "Answered by" chip on older code.
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
+https://claude.ai/code/session_01FCUyNGHFTXWuWS5F67wavg
