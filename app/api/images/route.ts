@@ -34,9 +34,16 @@ export async function POST(request: Request): Promise<Response> {
     if (data.provider !== provider) return json({ error: "wrong_app" }, 400);
     conversation = data;
   } else {
+    const projectId = isUuid(body.projectId) ? body.projectId : null;
+    // Another student's folder (or a missing one) is "not found", before anything is written or reserved.
+    if (projectId) {
+      const owned = await supabase.from("projects").select("id").eq("id", projectId).eq("user_id", user.id).maybeSingle();
+      if (owned.error) return json({ error: "load_failed" }, 500);
+      if (!owned.data) return json({ error: "not_found" }, 404);
+    }
     const { data, error } = await supabase
       .from("conversations")
-      .insert({ user_id: user.id, provider, model_id: `${provider}-default`, title: prompt.slice(0, 60), project_id: isUuid(body.projectId) ? body.projectId : null })
+      .insert({ user_id: user.id, provider, model_id: `${provider}-default`, title: prompt.slice(0, 60), project_id: projectId })
       .select("id, title")
       .single();
     if (error || !data) return json({ error: "save_failed" }, 500);

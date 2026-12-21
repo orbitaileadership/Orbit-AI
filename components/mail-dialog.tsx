@@ -99,7 +99,7 @@ export function MailDialog({ target, onClose, onPicked }: { target: MailTarget; 
         <div className="flex items-center gap-2">
           <h2 className="text-lg font-medium">{title}</h2>
           <span className="rounded-full bg-surface-200 px-2 py-0.5 text-xs text-ink-subtle">read-only</span>
-          <button type="button" onClick={onClose} aria-label="Close" className="ml-auto rounded-full px-2.5 py-1 text-ink-muted hover:bg-surface-300">✕</button>
+          <button type="button" onClick={onClose} aria-label="Close" className="ml-auto grid h-11 w-11 shrink-0 place-items-center rounded-full text-ink-muted hover:bg-surface-300">✕</button>
         </div>
 
         {target?.kind === "mail" && (
@@ -138,11 +138,11 @@ export function MailDialog({ target, onClose, onPicked }: { target: MailTarget; 
 
         {target?.kind === "calendar" && (
           <>
-            <div className="mt-3 flex items-center gap-2 text-sm">
+            <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
               <span className="text-ink-muted">Next</span>
               {[7, 14, 30].map((n) => (
                 <button key={n} type="button" onClick={() => { setDays(n); void loadEvents(n); }} disabled={busy}
-                  className={`rounded-full px-3 py-1 text-xs ${days === n ? "bg-surface-300 font-medium" : "border border-line hover:bg-surface-200"}`}>{n} days</button>
+                  className={`min-h-11 rounded-full px-4 text-sm ${days === n ? "bg-surface-300 font-medium" : "border border-line hover:bg-surface-200"}`}>{n} days</button>
               ))}
             </div>
             <ul className="mt-3 min-h-0 flex-1 overflow-y-auto rounded-2xl border border-line" aria-label="Events">

@@ -52,7 +52,7 @@ export function SearchChats({ open, onClose, chats, onOpen, onNew, appName }: {
             if (e.key === "Enter") { e.preventDefault(); pick(at); }
           }}
           className="min-w-0 flex-1 bg-transparent text-[16px] outline-none placeholder:text-ink-subtle" />
-        <button type="button" onClick={onClose} aria-label="Close" className="rounded-full px-2 py-0.5 text-ink-muted hover:bg-surface-300">✕</button>
+        <button type="button" onClick={onClose} aria-label="Close" className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-ink-muted hover:bg-surface-300">✕</button>
       </div>
       <ul className="max-h-[60vh] overflow-y-auto p-2" role="listbox" aria-label="Matching chats">
         {!q && (

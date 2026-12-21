@@ -45,7 +45,7 @@ export function ArchivedChats({ provider, onClose, onRestored }: { provider: str
   }
   const hits = matchChats(chats, query);
   return <dialog ref={ref} onClose={onClose} onClick={e => e.target === ref.current && onClose()} aria-labelledby="archived-title" className="m-auto w-[min(94vw,640px)] rounded-3xl border border-line bg-composer p-5 text-ink shadow-menu backdrop:bg-black/50">
-    <div className="flex items-center justify-between gap-3"><h2 id="archived-title" className="text-lg font-medium">Archived chats</h2><button onClick={onClose} aria-label="Close archived chats" className="rounded-lg px-3 py-2 hover:bg-surface-200">✕</button></div>
+    <div className="flex items-center justify-between gap-3"><h2 id="archived-title" className="text-lg font-medium">Archived chats</h2><button onClick={onClose} aria-label="Close archived chats" className="grid h-11 w-11 shrink-0 place-items-center rounded-lg hover:bg-surface-200">✕</button></div>
     <p className="mt-2 text-sm text-ink-muted">Restore a chat to continue where you left off. Its messages and attachments stay saved.</p>
     <input aria-label="Search archived chats" placeholder="Search archived chats…" value={query} onChange={e => setQuery(e.target.value)} className="mt-4 w-full rounded-xl border border-line-strong bg-surface-000 p-3 text-sm" />
     <ul className="mt-3 max-h-[50dvh] divide-y divide-line overflow-y-auto">
