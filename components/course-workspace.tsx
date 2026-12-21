@@ -1,10 +1,11 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { mergeRevision } from '@/lib/courses/parse';
-import { uploadFile } from '@/lib/files/upload-client';
+import { UPLOAD_FAILED, uploadFile } from '@/lib/files/upload-client';
 import type { Course, CourseChat, CourseDraft, CourseFile, CourseItem, CourseLaunch } from '@/lib/courses/types';
 import { draftFieldId, draftProblemMessage, draftProblems, type DraftProblem } from '@/lib/courses/draft-check';
-import { courseFetch, reloadError, unreachableMessage, unsavedResult } from '@/lib/courses/network';
+import { courseFetch, reloadError, SignedOutError, SIGNED_OUT_EVENT, unsavedResult } from '@/lib/courses/network';
 import { CourseHub, type CourseTab } from './course-hub';
 import { DocumentPreview } from './document-preview';
 
@@ -71,6 +72,11 @@ export function CourseWorkspace({userId,onChat,onLaunch,active=true}:{active?:bo
  const [details,setDetails]=useState<{id:string;files:CourseFile[];chats:CourseChat[];error:boolean}|null>(null),[refresh,setRefresh]=useState(0);
  const reviewRef=useRef<HTMLDivElement>(null),syllabusInput=useRef<HTMLInputElement>(null),operation=useRef(false);
  const [archived,setArchived]=useState<Course[]>([]);
+ // The course list never loaded (offline, 500, abort): its own state, separate from `error`, which failed saves also set (#145 COURSE-3).
+ const [listFailed,setListFailed]=useState(false),[listTry,setListTry]=useState(0),listLoaded=useRef(false);
+ // A signed-out course request (401, 403 waitlisted, redirect) goes to `/` once, as chat's handleAuth does (#145 COURSE-10).
+ const router=useRouter(),leaving=useRef(false);
+ useEffect(()=>{const leave=()=>{if(leaving.current)return;leaving.current=true;router.replace('/');router.refresh();};window.addEventListener(SIGNED_OUT_EVENT,leave);return()=>window.removeEventListener(SIGNED_OUT_EVENT,leave);},[router]);
  // After a Confirm with problems, the form marks each field to fix (#145 COURSE-2); the server still checks everything.
  const [checked,setChecked]=useState(false);
  const course=courses.find(c=>c.id===selected)??archived.find(c=>c.id===selected)??null;
@@ -78,22 +84,24 @@ export function CourseWorkspace({userId,onChat,onLaunch,active=true}:{active?:bo
  const closeReview=useCallback(()=>{setChecked(false);setDraft(null);setDraftFile(null);setEditing(null);setRevision(null);setUploaded(null);setImporting(false);setSource(null);setError('');},[]);
  const modalOpen=Boolean(draft||importing);
  useEffect(()=>{if(!modalOpen||!active)return;const previous=document.activeElement as HTMLElement|null;const panel=reviewRef.current;panel?.querySelector<HTMLElement>("button,input")?.focus();const key=(e:KeyboardEvent)=>{if(e.key==='Escape'&&!operation.current)closeReview();if(e.key!=='Tab'||!panel)return;const controls=Array.from(panel.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled),textarea:not(:disabled),select:not(:disabled),a[href]'));const first=controls[0],last=controls.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}};document.addEventListener('keydown',key);return()=>{document.removeEventListener('keydown',key);previous?.focus();};},[modalOpen,active,closeReview]);
- const load=useCallback(async()=>{const d=await api('/api/courses');setCourses(d.courses);setArchived(d.archived??[]);setLoading(false);},[]);
- useEffect(()=>{let alive=true;if(!active||busy)return;api('/api/courses').then(d=>{if(alive&&!operation.current){setCourses(d.courses);setArchived(d.archived??[]);setLoading(false);}}).catch(e=>{if(alive&&!operation.current){setError(current=>reloadError(current,e.message));setLoading(false);}});return()=>{alive=false;};},[active,busy]);
- useEffect(()=>{let alive=true;if(!selected||!active||busy)return;api(`/api/courses/${selected}`).then(d=>{if(alive&&!operation.current)setDetails({id:selected,files:d.files,chats:d.chats,error:false});}).catch(()=>{if(alive&&!operation.current)setDetails({id:selected,files:[],chats:[],error:true});});return()=>{alive=false;};},[selected,active,refresh,busy]);
+ const load=useCallback(async()=>{const d=await api('/api/courses');setCourses(d.courses);setArchived(d.archived??[]);listLoaded.current=true;setListFailed(false);setLoading(false);},[]);
+ useEffect(()=>{let alive=true;if(!active||busy)return;api('/api/courses').then(d=>{if(alive&&!operation.current){setCourses(d.courses);setArchived(d.archived??[]);listLoaded.current=true;setListFailed(false);setLoading(false);}}).catch(e=>{if(alive&&!operation.current&&!(e instanceof SignedOutError)){setError(current=>reloadError(current,e.message));if(!listLoaded.current)setListFailed(true);setLoading(false);}});return()=>{alive=false;};},[active,busy,listTry]);
+ /** Reload after the list couldn't load: one GET (the effect above), with the loading state hiding the button meanwhile. */
+ const reloadList=()=>{setError('');setLoading(true);setListTry(v=>v+1);};
+ useEffect(()=>{let alive=true;if(!selected||!active||busy)return;api(`/api/courses/${selected}`).then(d=>{if(alive&&!operation.current)setDetails({id:selected,files:d.files,chats:d.chats,error:false});}).catch(e=>{if(alive&&!operation.current&&!(e instanceof SignedOutError))setDetails({id:selected,files:[],chats:[],error:true});});return()=>{alive=false;};},[selected,active,refresh,busy]);
  const act=async(fn:()=>Promise<void>)=>{if(operation.current)return;operation.current=true;setBusy(true);setError('');try{await fn();}catch(e){setError(e instanceof Error?e.message:'Please try again.');}finally{operation.current=false;setBusy(false);}};
  const pick=(id:string|null)=>{if(id===selected)setRefresh(v=>v+1);setSelected(id);setTab('Overview');setItem(null);setDetails(null);setSource(null);};
  const showSource=(id:string)=>act(async()=>{const d=await api(`/api/courses/source?id=${id}`);setSource(d.source);});
  const openFile=(id:string)=>setPreviewFileId(id);
  const updateCourse=useCallback((c:Course)=>{setCourses(old=>old.map(x=>x.id===c.id?c:x));setArchived(old=>old.map(x=>x.id===c.id?{...c,archived_at:x.archived_at}:x));},[]);
  const saveCourse=async(c:Course,d:CourseDraft)=>{const out=await api(`/api/courses/${c.id}`,{draft:d,version:c.updated_at},'PATCH');updateCourse(out.course);return out.course as Course;};
- const importSyllabus=(f:File)=>{if(operation.current)return;setImporting(true);void act(async()=>{const out=await uploadFile(f,userId);if(!('id'in out))throw new Error(out.error);setUploaded(out.id);await extract(out.id);});};
+ const importSyllabus=(f:File)=>{if(operation.current)return;setImporting(true);void act(async()=>{const out=await uploadFile(f,userId).catch(()=>({error:UPLOAD_FAILED}));if(!('id'in out))throw new Error(out.error);setUploaded(out.id);await extract(out.id);});};
  async function extract(fileId:string){const out=await api('/api/courses/import',{fileId,...(revision?{courseId:revision.id,version:revision.updated_at}:{})});if(out.courseId){await load();pick(out.courseId);setImporting(false);return;}setDraft(revision?.course_data?mergeRevision(revision.course_data,out.draft):out.draft);setDraftFile(fileId);setEditing(null);setImporting(false);}
  async function confirm(){if(!draft)return;if(editing&&!draftFile){await saveCourse(editing,draft);}else if(draftFile){const out=await api('/api/courses/confirm',{fileId:draftFile,draft});await load();pick(out.courseId);}else{const out=await api('/api/courses',{draft});await load();pick(out.courseId);}closeReview();}
  const uploadMaterials=(list:File[])=>{if(!course||!list.length||operation.current)return;const courseId=course.id;void act(async()=>{
   const failures:string[]=[];setUploading(list.map(f=>f.name));
   try{for(let n=0;n<list.length;n++){
-   const f=list[n];try{const out=await uploadFile(f,userId,courseId);if(!('id'in out)){failures.push(`${f.name}: ${out.error}`);}else{setDetails(old=>old?.id===courseId?{...old,files:[{id:out.id,name:out.name,status:out.status,kind:out.kind,page_count:out.pageCount,project_id:courseId},...old.files]}:old);}}catch{failures.push(`${f.name}: Upload failed. Please try again.`);}setUploading(list.slice(n+1).map(f=>f.name));
+   const f=list[n];try{const out=await uploadFile(f,userId,courseId);if(!('id'in out)){failures.push(`${f.name}: ${out.error}`);}else{setDetails(old=>old?.id===courseId?{...old,files:[{id:out.id,name:out.name,status:out.status,kind:out.kind,page_count:out.pageCount,project_id:courseId},...old.files]}:old);}}catch{failures.push(`${f.name}: ${UPLOAD_FAILED}`);}setUploading(list.slice(n+1).map(f=>f.name));
   }}finally{setUploading([]);}
   window.dispatchEvent(new CustomEvent('orbit:folders-changed',{detail:{filesFor:courseId}}));
   if(failures.length)setError(failures.join(' • '));
@@ -104,9 +112,7 @@ export function CourseWorkspace({userId,onChat,onLaunch,active=true}:{active?:bo
   if(operation.current)throw new Error('Another change is still saving, so the course was not deleted. Wait a moment, then try again.');
   operation.current=true;setBusy(true);
   try{
-   let r:Response;
-   try{r=await fetch(`/api/courses/${c.id}`,{method:'DELETE'});}
-   catch{throw new Error(unreachableMessage('the course was not deleted'));}
+   const r=await courseFetch(`/api/courses/${c.id}`,{method:'DELETE'},'the course was not deleted');
    if(!r.ok){const d=await r.json().catch(()=>({}));throw new Error(deleteErrors[d.error]??'The course was not deleted. Please try again.');}
    setCourses(old=>old.filter(x=>x.id!==c.id));setArchived(old=>old.filter(x=>x.id!==c.id));setSelected(null);setItem(null);setDetails(null);setSource(null);setTab('Overview');setError('');
    window.dispatchEvent(new CustomEvent('orbit:folders-changed',{detail:{deletedId:c.id}}));
@@ -117,9 +123,7 @@ export function CourseWorkspace({userId,onChat,onLaunch,active=true}:{active?:bo
   if(operation.current)throw new Error('Another change is still saving, so nothing changed. Wait a moment, then try again.');
   operation.current=true;setBusy(true);
   try{
-   let r:Response;
-   try{r=await fetch(`/api/courses/${c.id}/archive`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({archived:archive})});}
-   catch{throw new Error(unreachableMessage('nothing changed'));}
+   const r=await courseFetch(`/api/courses/${c.id}/archive`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({archived:archive})},'nothing changed');
    const d=await r.json().catch(()=>({}));
    if(!r.ok)throw new Error(archiveErrors[d.error]??'Nothing changed. Please try again.');
    const next={...c,archived_at:d.course?.archived_at??null};
@@ -140,8 +144,8 @@ export function CourseWorkspace({userId,onChat,onLaunch,active=true}:{active?:bo
  const currentItem=item?(course?.course_data?.items.find(i=>i.id===item.id)??null):null;
  return <div className="font-ui text-ink">
   <div inert={modalOpen}>
-   {error&&!modalOpen&&<div className="hub-global-alert" role="alert"><span>{error}</span><button className={button} disabled={busy} onClick={()=>act(async()=>{await load();setDetails(null);setRefresh(v=>v+1);})}>Reload</button><button className={button} onClick={()=>setError('')}>Dismiss</button></div>}
-   <CourseHub courses={courses} course={course} files={files} chats={chats} item={currentItem} tab={tab} ai={ai} loading={loading} detailLoading={Boolean(selected&&details?.id!==selected)} detailError={Boolean(details&&details.id===selected&&details.error)} busy={busy} active={active} userId={userId} uploading={uploading}
+   {error&&!modalOpen&&!listFailed&&<div className="hub-global-alert" role="alert"><span>{error}</span><button className={button} disabled={busy||loading} onClick={()=>listFailed?reloadList():act(async()=>{await load();setDetails(null);setRefresh(v=>v+1);})}>Reload</button><button className={button} onClick={()=>setError('')}>Dismiss</button></div>}
+   <CourseHub courses={courses} listFailed={listFailed} onReloadList={reloadList} course={course} files={files} chats={chats} item={currentItem} tab={tab} ai={ai} loading={loading} detailLoading={Boolean(selected&&details?.id!==selected)} detailError={Boolean(details&&details.id===selected&&details.error)} busy={busy} active={active} userId={userId} uploading={uploading}
     onChatsChanged={()=>setRefresh(v=>v+1)} onPick={pick} onTab={t=>{setTab(t as CourseTab);setSource(null);}} onItem={setItem} onAi={setAi} onChat={onChat} onLaunch={onLaunch}
     onImport={c=>{closeReview();if(c)setRevision(c);setImporting(true);}}
     onEdit={c=>{closeReview();setEditing(c);setDraft(c.course_data??{...empty(),name:c.name});}} onUpload={uploadMaterials} onOpenFile={openFile} onRemoveFile={removeFile} onSource={showSource} onCourse={updateCourse} onDeleteCourse={deleteCourse} archived={archived} onArchiveCourse={archiveCourse}

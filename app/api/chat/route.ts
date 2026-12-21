@@ -7,6 +7,7 @@ import { courseContext } from "@/lib/courses/context";
 import { RESPONSE_QUALITY_VERSION } from "@/config/quality";
 import { fitToolContext } from "@/lib/chat/tool-context";
 import { CONTEXT } from "@/config/context";
+import { MAX_MESSAGE_ATTACHMENTS as MAX_ATTACHMENTS } from "@/config/files";
 import { trackEvent } from "@/lib/analytics/events";
 import { usageContext } from '@/lib/analytics/context';
 import { retrieveRelevant } from "@/lib/chat/retrieval";
@@ -54,8 +55,6 @@ type Body = {
   plugins?: unknown; skills?: unknown; mentions?: unknown; startQuiz?: unknown;
 };
 type Row = { id: string; seq: number; role: "user" | "assistant"; content: string; status: string; kind: string; attachment_ids: string[] | null; model_id: string | null };
-
-const MAX_ATTACHMENTS = 10;
 
 export async function POST(request: Request): Promise<Response> {
   const startedAt = Date.now();

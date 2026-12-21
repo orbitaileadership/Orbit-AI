@@ -10,12 +10,14 @@ import { downloadCourseFile } from './course-calendar';
 import { ProviderLogo } from './provider-logo';
 import { OrbitGlyph } from './app-rail';
 import { HubIcon } from './course-hub-icons';
+import { courseFetch, reloadError, unsavedResult } from '@/lib/courses/network';
 
 type Session = { id: string; title: string; provider: string; orbit_mode: boolean; study_config: StudyConfig };
 type SavedMessage = { role: string; status: string; study_cards?: StudyCard[] };
 
-async function api(path: string, body?: object) {
-  const response = await fetch(path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : undefined);
+/** Quiz request: GET without a body, POST with one. Offline gives the plain course wording, never "Failed to fetch" (#145 COURSE-3). */
+export async function quizApi(path: string, body?: object) {
+  const response = await courseFetch(path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : undefined, unsavedResult(body ? 'POST' : 'GET'));
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error === 'quiz_launch_pending' ? 'This quiz is being saved. Open it from Saved quizzes.' : data.error === 'db_setup' ? 'Quiz sessions need the workspace database update.' : 'Could not open the quiz. Try again.');
   return data;
@@ -46,7 +48,8 @@ export function CourseQuiz({ course, ai, onAi, onCourse, onLaunch, onSessionSave
   useEffect(() => {
     if (!active) return;
     let alive = true;
-    api(base).then(data => { if (alive) setSessions(data.sessions ?? []); }).catch(e => { if (alive) setError(e.message); });
+    // The reload after a failed Start keeps Start's message, e.g. "…so nothing was saved…" (#145 PR 4 tester BUG-1).
+    quizApi(base).then(data => { if (alive) setSessions(data.sessions ?? []); }).catch(e => { if (alive) setError(current => reloadError(current, e.message)); });
     return () => { alive = false; };
   }, [active, base, revision]);
 
@@ -69,10 +72,10 @@ export function CourseQuiz({ course, ai, onAi, onCourse, onLaunch, onSessionSave
     }
     const requestLaunchId = launchId.current;
     try {
-      const workspace = await api(`/api/courses/${course.id}/assignments/${sectionId}`, {});
+      const workspace = await quizApi(`/api/courses/${course.id}/assignments/${sectionId}`, {});
       if (token !== view.current.version) return;
       if (workspace.course) onCourse(workspace.course);
-      const saved = await api(base, { launchId: requestLaunchId, sectionId, format, count, provider: ai });
+      const saved = await quizApi(base, { launchId: requestLaunchId, sectionId, format, count, provider: ai });
       launchId.current = crypto.randomUUID();
       if (token !== view.current.version) return;
       onSessionSaved();
@@ -86,7 +89,7 @@ export function CourseQuiz({ course, ai, onAi, onCourse, onLaunch, onSessionSave
     const token = view.current.version;
     locked.current = true; setBusy(true); setError('');
     try {
-      const saved = await api(`${base}?conversationId=${session.id}`);
+      const saved = await quizApi(`${base}?conversationId=${session.id}`);
       if (token !== view.current.version) return;
       const item = sections.find(section => section.id === session.study_config.section_id);
       if (!item?.folderId) throw new Error('This graded section is no longer available.');
@@ -100,7 +103,7 @@ export function CourseQuiz({ course, ai, onAi, onCourse, onLaunch, onSessionSave
     locked.current = true; setBusy(true); setError('');
     setCards(null);
     try {
-      const saved = await api(`${base}?conversationId=${session.id}`);
+      const saved = await quizApi(`${base}?conversationId=${session.id}`);
       const values = [...new Map((saved.messages as SavedMessage[]).filter(m => m.role === 'assistant' && m.status === 'complete')
         .flatMap(m => validStudyCards(m.study_cards)).map(card => [JSON.stringify(card), card])).values()].slice(0, 100);
       if (!values.length) throw new Error('No completed flashcards to export yet.');

@@ -28,9 +28,10 @@ export function TaskRow({ course, item, showCourse, onOpen }: { course: Course; 
 
 /**
  * The typed name must match the course name, ignoring spaces at either end. Both sides are compared in Unicode NFC
- * with curly quotes (‘ ’ “ ”) read as straight ones, so phone and desktop keyboards both work. Letter case counts.
+ * with curly quotes (‘ ’ “ ”) read as straight ones and each dash (‐ ‑ ‒ – — ― −) read as one hyphen, so phone and
+ * desktop keyboards both work (#145 COURSE-5). Letter case and the number of dashes count.
  */
-const confirmText = (s: string) => s.normalize('NFC').replace(/[‘’]/g, "'").replace(/[“”]/g, '"').trim();
+const confirmText = (s: string) => s.normalize('NFC').replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[\u2010-\u2015\u2212]/g, '-').trim();
 export function courseNameMatches(typed: string, name: string) { const t = confirmText(typed); return t !== '' && t === confirmText(name); }
 
 /** Typed-name confirmation for permanently deleting a course. Uses the native modal dialog, like the calendar event editor. */
@@ -167,6 +168,10 @@ type HubProps = {
   archived: Course[];
   /** Archives (true) or restores (false) the course; rejects with a message to show when it fails. */
   onArchiveCourse: (course: Course, archived: boolean) => Promise<void>;
+  /** The course list never loaded (offline, 500, abort): show "Courses couldn’t load" instead of an empty state (#145 COURSE-3). */
+  listFailed?: boolean;
+  /** Reloads the course list after it couldn't load. */
+  onReloadList?: () => void;
   /** Starting view; only used by tests. Students always start on the Dashboard. A course always opens on Overview. */
   initialView?: 'home' | 'week' | 'library';
 };
@@ -207,11 +212,12 @@ export function CourseHub(p: HubProps) {
         <button type="button" className="hub-new" disabled={busy} onClick={() => { setMenu(false); p.onImport(); }}><HubIcon name="plus" size={23} />New course</button>
         <nav aria-label="Academic hub">{([{ id: 'home', label: 'Dashboard', icon: 'home' }, { id: 'week', label: 'Calendar', icon: 'calendar' }, { id: 'library', label: 'All courses', icon: 'book' }] as const).map(n => <button key={n.id} disabled={busy} aria-current={!course && view === n.id ? 'page' : undefined} onClick={() => home(n.id)}><HubIcon name={n.icon} size={19} />{n.label}{n.id === 'library' && <span className="hub-count">{courses.length}</span>}</button>)}</nav>
         <div className="hub-sidebar-title">Your courses</div><nav aria-label="Your courses">{courses.map(c => <button key={c.id} disabled={busy} aria-current={course?.id === c.id ? 'page' : undefined} onClick={() => pick(c.id)} title={c.name}><CourseBadge course={c} size={32} /><span className="hub-grow">{c.name}</span></button>)}</nav>
-        {!courses.length && !p.loading && <p className="hub-sidebar-empty">Your courses will appear here.</p>}
+        {!courses.length && !p.loading && !p.listFailed && <p className="hub-sidebar-empty">Your courses will appear here.</p>}
       </aside>
       <main className="hub-main" aria-busy={p.loading}>
         {p.loading ? <div className="hub-loading" role="status"><span className="hub-spinner" />Loading your workspace…<div className="hub-skeleton-grid">{[0, 1, 2].map(n => <div key={n} className="pending-line" />)}</div></div> : !course ? <>
           <div className="hub-page-heading"><div><h1 ref={heading} tabIndex={-1}>{view === 'home' ? 'Dashboard' : view === 'week' ? 'Your calendar' : 'All courses'}</h1>{view !== 'home' && <p>{view === 'week' ? 'See what’s coming up and pick your next step.' : 'Everything you need for each class, in one place.'}</p>}</div></div>
+          {p.listFailed ? <div role="alert"><HubEmpty title="Courses couldn’t load" action={<button type="button" className="hub-button" disabled={busy} onClick={p.onReloadList}>Reload</button>}>Your saved courses are still there. Reload when your connection is ready.</HubEmpty></div> : <>
           {view==='home'&&work.length>0&&<div className="workspace-dashboard-priorities">{[{label:'Overdue',rows:work.filter(w=>w.i.due&&daysUntil(w.i.due)<0)},{label:'Today',rows:work.filter(w=>w.i.due&&daysUntil(w.i.due)===0)},{label:'Coming up',rows:work.filter(w=>w.i.due&&daysUntil(w.i.due)>0)}].map(group=><section className="hub-panel" data-priority={group.label} key={group.label}><div className="hub-section-heading"><h2>{group.label}</h2><span className="hub-count">{group.rows.length}</span></div>{group.rows.slice(0,3).map(w=>task(w.c,w.i,true))}{!group.rows.length&&<p className="hub-muted">Nothing here right now.</p>}</section>)}</div>}
           {view === 'week' ? <>
             <CourseCalendar courses={courses} onSection={openItem} active={p.active}/>
@@ -230,6 +236,7 @@ export function CourseHub(p: HubProps) {
               </li>)}</ul>
             </section>}
             {view === 'home' && work.length > 0 && <section className="hub-panel hub-agenda"><div className="hub-section-heading"><div><h2>On your horizon</h2><p>Your next assignments and exams across courses.</p></div></div>{work.slice(0, 4).map(w => task(w.c, w.i, true))}</section>}
+          </>}
           </>}
         </> : <>
           <div className="hub-breadcrumb"><button onClick={() => home('library')}>All courses</button><span>/</span><span>{course.course_data?.term || 'Course workspace'}</span></div>

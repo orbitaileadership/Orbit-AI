@@ -71,13 +71,14 @@ async function handleUpload(request: Request): Promise<Response> {
     return json({ error: "upload_missing", message: "The upload didn't arrive. Check your connection and try again." }, 400);
   }
   const size = Number(stored.size);
-  if (!Number.isSafeInteger(size) || size <= 0) return json({ error: "upload_missing", message: "The upload has no valid size." }, 400);
-  let mime = detectMime(name, stored.contentType ?? "");
-  const isImage = IMAGE_TYPES.has(mime);
   const reject = async (code: string, message: string) => {
     await storage.remove([path]);
     return json({ error: code, message }, 400);
   };
+  if (size === 0) return reject("empty_file", "This file is empty. Check that it has content and upload it again.");
+  if (!Number.isSafeInteger(size) || size < 0) return json({ error: "upload_missing", message: "The upload has no valid size." }, 400);
+  let mime = detectMime(name, stored.contentType ?? "");
+  const isImage = IMAGE_TYPES.has(mime);
   if (size > (isImage ? MAX_IMAGE_BYTES : MAX_DOCUMENT_UPLOAD_BYTES)) {
     return reject("too_large", isImage ? "That image is over 5 MB." : "Files can be up to 20 MB. Try splitting it or exporting a smaller PDF.");
   }
@@ -124,6 +125,7 @@ async function handleUpload(request: Request): Promise<Response> {
       console.error("files.upload extract failed", { id, mime, message: msg.slice(0, 200) });
       errorText = msg === "too_many_pages" ? "That document has too many pages (max 400)."
         : /password|encrypt/i.test(msg) ? "This file is password-protected. Remove the password and upload it again."
+        : mime === "application/pdf" ? "We couldn't read this PDF. It may be damaged. Open it, save or export it as a new PDF, and upload that."
         : "We couldn't read this file. Try saving it as PDF and uploading that.";
     }
   }

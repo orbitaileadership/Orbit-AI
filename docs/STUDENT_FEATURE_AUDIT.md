@@ -76,17 +76,17 @@ The P1 count includes TOOLS-4, which is a missing feature rather than a defect. 
 
 | Journey | Phone | Desktop | Wrong input | Failed network | Signed-out | Another student's data | Notes |
 |---|---|---|---|---|---|---|---|
-| Upload text PDF, reach ready | works | works | FILES-6, FILES-9 | works: clear message | 401 | refused | 3 pages |
+| Upload text PDF, reach ready | works | works | FILES-6, FILES-9 (fixed in PR 2) | works: clear message | 401 | refused | 3 pages |
 | Upload scanned PDF, reach ready | works | works | not checked separately | not checked separately (same code) | 401 | refused | "Scanned - 2 pages - read as page images" |
-| Upload DOCX, TXT and image (PNG) | works | works | FILES-7, FILES-9 | works; wording FILES-8 | 401 | refused | Accents and emoji in names work |
+| Upload DOCX, TXT and image (PNG) | works | works | FILES-7, FILES-9 (fixed in PR 2) | works; wording FILES-8 (fixed in PR 2) | 401 | refused | Accents and emoji in names work |
 | Size, page and photo limits | refusals work | works | works | not checked | not checked separately | not checked separately | 400 pages accepted, 401 refused; 21 and 25 MB refused |
-| Upload 6–20 MB | FILES-11; worked only with the storage port rewritten | not checked (same code) | not checked | message after about 40 seconds of retries | not checked separately | not checked separately | Hosted address covered by a unit test only |
-| More than 10 files | FILES-3 | FILES-3 | FILES-3 | not checked | not checked separately | not checked separately | |
+| Upload 6–20 MB | FILES-11 (fixed in PR 2; a real upload awaits staging); worked only with the storage port rewritten | not checked (same code) | not checked | message after about 40 seconds of retries | not checked separately | not checked separately | Hosted address covered by a unit test only |
+| More than 10 files | FILES-3 (fixed in PR 2) | FILES-3 (fixed in PR 2) | FILES-3 (fixed in PR 2) | not checked | not checked separately | not checked separately | |
 | Ask about a file | CHAT-1; works after New chat | CHAT-1; works after New chat | failed files are still sent with the message | CHAT-2 | 401 | ids ignored, no data | Double-click sends once |
 | `[S#]` citations and passage viewer | works | works | not checked | not checked | not checked separately | 404 | Passages from pages 1 and 2 opened the right text |
-| Preview PDF and image | works | works | works | FILES-10 | 401 | 404 | Escape closes; focus returns |
-| Preview DOCX and TXT | message and Download shown | message and Download shown | not checked | FILES-10 | 401 | refused | Office preview needs the worker |
-| Add and remove folder files | works | remove works; add not reported | FILES-12 | FILES-4 | 401 | refused | FILES-5 |
+| Preview PDF and image | works | works | works | FILES-10 (fixed in PR 2) | 401 | 404 | Escape closes; focus returns |
+| Preview DOCX and TXT | message and Download shown | message and Download shown | not checked | FILES-10 (fixed in PR 2) | 401 | refused | Office preview needs the worker |
+| Add and remove folder files | works | remove works; add not reported | FILES-12 (fixed in PR 2) | FILES-4 (fixed in PR 2) | 401 | refused | FILES-5 |
 | Remove an unsent attachment | FILES-5 | FILES-5 (size not recorded) | n/a | n/a (no request is made) | n/a | n/a | Chip goes away, file stays stored |
 | Delete a chat that has a file | works | not checked | not checked | not checked | 401 on file routes | not checked separately | File returned 404 afterwards |
 | Switch app or refresh mid-upload | FILES-5 | not checked | n/a | not checked | n/a | n/a | No stuck spinner, but draft and file are lost |
@@ -95,19 +95,19 @@ The P1 count includes TOOLS-4, which is a missing feature rather than a defect. 
 
 | Journey | Phone | Desktop | Wrong input | Failed network | Signed-out | Another student's data | Notes |
 |---|---|---|---|---|---|---|---|
-| Empty state | works | works | n/a | COURSE-3 (offline first load shows the first-course empty state; still open) | 401; page shows landing | empty list | |
-| Create manually | works with valid input; COURSE-2 | works with valid input; COURSE-2 | COURSE-2 | COURSE-3 (fixed in #146 PR 4a); form kept, retry works | 401 | COURSE-6 | Double-click makes one course (desktop) |
+| Empty state | works | works | n/a | COURSE-3 (fixed in #145 PR 4: "Courses couldn’t load" with Reload) | 401; page shows landing (COURSE-10, fixed in #145 PR 4) | empty list | |
+| Create manually | works with valid input; COURSE-2 | works with valid input; COURSE-2 | COURSE-2 | COURSE-3 (fixed in #146 PR 4a); form kept, retry works | 401 | COURSE-6 (fixed in #145 PR 4) | Double-click makes one course (desktop) |
 | Create from a syllabus | works up to the model call | works up to the model call | works: PNG and empty file (desktop) | not checked | 401 | 404 | Extraction needs a live model |
 | Edit course, add section | works | not checked | not checked | not checked | 401 | 409, nothing changed | |
-| Graded sections and progress | works | view works; progress not checked | n/a | COURSE-3 | 401 | 404 | |
-| Resources | works: add, open, remove TXT | works: add TXT | works: .exe and 21 MB PDF refused (desktop) | COURSE-3; retry works | not checked in this area (file routes 401) | empty list; file 404 | |
-| Section chat, new | CHAT-1, COURSE-9 | CHAT-1 | n/a | not checked | not checked in this area (chat API 401) | 404 | |
+| Graded sections and progress | works | view works; progress not checked | n/a | COURSE-3 (fixed in #146 PR 4a and #145 PR 4) | 401 | 404 | |
+| Resources | works: add, open, remove TXT | works: add TXT | works: .exe and 21 MB PDF refused (desktop) | COURSE-3 (fixed in #145 PR 4); retry works | not checked in this area (file routes 401) | empty list; file 404 | |
+| Section chat, new | CHAT-1, COURSE-9 (fixed in #145 PR 4) | CHAT-1 | n/a | not checked | not checked in this area (chat API 401) | 404 | |
 | Section chat, existing | works | not checked | n/a | not checked | not checked in this area (chat API 401) | 404 | Demo reply cites the section file |
-| Quiz | launch works; quiz itself not checked | launch works; quiz itself not checked | n/a | COURSE-3 | 401 | 404 | Every demo quiz ends in "The model couldn't create the interactive study set. Try again." |
+| Quiz | launch works; quiz itself not checked | launch works; quiz itself not checked | n/a | COURSE-3 (fixed in #145 PR 4) | 401 | 404 | Every demo quiz ends in "The model couldn't create the interactive study set. Try again." |
 | Calendar and events | works: create, edit, delete | create works; edit and delete not reported | works: end before start, blank title | COURSE-3 (fixed in #146 PR 4a); form kept, retry works | 401 | empty list; changes 409, nothing changed | |
 | Archive | works | works | n/a | works: clear message, retry works (phone) | 401 | 404 | |
 | Restore | works | works | n/a | works: clear message, retry works (desktop) | 401 | 404 | Section, file and chats were intact |
-| Delete | works | works | COURSE-5 | works: clear message, retry works (desktop) | 401 | 404 | Section file removed, chat kept |
+| Delete | works | works | COURSE-5 (fixed in #145 PR 4) | works: clear message, retry works (desktop) | 401 | 404 | Section file removed, chat kept |
 
 ### Plugins and connectors
 
@@ -297,23 +297,27 @@ Screen readers and contrast were not checked. The small targets without a bug id
 2. On desktop, add 2 more and send.
 - Expected: a "10 files at most" message. Actual: all 12 show on the message but only 10 are used, and 10 remain after reload.
 - Test: none (DOM). Fix: PR 2.
+- **Fixed in PR 2.** The composer adds files up to the limit and says how many weren't added (`lib/files/attachments.ts`; the limit is `MAX_MESSAGE_ATTACHMENTS` in `config/files.ts`, also used by `/api/chat`). Test: `lib/files/attachments.test.ts`.
 
 **FILES-4. Removing a folder file fails silently.** Both sizes. `chat-app.tsx:740`.
 1. Open a folder > Manage files.
 2. Lose the connection and press the file's x.
 - Expected: an error. Actual: nothing. By code, the server's message about files used by a course is dropped the same way.
 - Test: none (DOM). Fix: PR 2.
+- **Fixed in PR 2.** Both Manage files dialogs (chat and sidebar) show a plain message or the server's course message inside the dialog, and the file stays (`removeFile` in `lib/files/messages.ts`). Test: `lib/files/messages.test.ts`.
 
 **FILES-9. On a phone, the reason a file was refused is cut off.** Pending file chip, 375×812.
 1. Attach an .exe, an old .doc, a broken PDF, or a 401-page or 25 MB PDF.
 - Expected: a readable reason. Actual: 158 px of 247–573 px shows. The rest is in a hover tooltip, which touch doesn't have.
 - Test: none (needs real layout). Fix: PR 2.
+- **Fixed in PR 2.** A refused file's reason wraps and its chip can use the full row. Test: `components/file-chip.test.tsx`.
 
 **FILES-10. Preview offline shows a raw error and a dead Download button.** Both sizes. `components/document-preview.tsx:25,62`.
 1. Lose the connection and open a preview.
 2. Or open it first, lose the connection, and press Download.
 - Expected: a plain message and a retry. Actual: "Failed to fetch" under "Opening file...", or nothing visible after Download.
 - Test: none (DOM). Fix: PR 2.
+- **Fixed in PR 2.** The preview says "Couldn't open this file. Check your connection." with Try again; a failed Download shows a message in the dialog. Test: `lib/files/messages.test.ts`.
 
 **COURSE-2. Confirm looks dead when an item has no title.** Both sizes. `components/course-workspace.tsx`, `lib/courses/parse.ts:16`.
 1. Create a course and type a name.
@@ -327,18 +331,19 @@ Screen readers and contrast were not checked. The small targets without a bug id
 - Expected: plain wording, as archive and delete have. Actual: "Failed to fetch". Nothing was lost, and the retries tried (create, upload, event, quiz) worked.
 - Test: none (DOM; helpers aren't exported). Fix: PR 4.
 - **Partly fixed in #146 PR 4a.** Every request in `components/course-workspace.tsx` (`api()`: loading courses, create by hand, Edit course, add section, progress, syllabus import and confirm, removing a resource) and `components/course-calendar.tsx` (`localApi()`: loading, saving and deleting events) now goes through `lib/courses/network.ts`, which says "You’re offline, so nothing was saved. Reconnect, then try again." (or "Orbit couldn’t be reached…" when the browser thinks it is online). Archive and delete use the same wording. The form keeps what was typed. Test: `lib/courses/network.test.ts`. **Still open:** uploading a resource or syllabus (`lib/files/upload-client.ts`), starting or loading a quiz (`components/course-quiz.tsx`). Google and Outlook calendar requests already had their own plain wording. **Also open (found by the #146 PR 4a tester, already on `main`):** when the course list fails to load, for example offline, Courses → Dashboard shows the "Your semester starts here… add your first one" empty state under the offline alert (`components/course-hub.tsx`, `HubEmpty`), so a student with courses could think they are gone and make duplicates. Expected fix: while the list couldn’t load, show a "Courses couldn’t load" state with Reload, like the Quiz tab's, instead of the first-course invitation.
+- **Fixed in #145 PR 4.** Quiz requests (`quizApi` in `components/course-quiz.tsx`: loading saved quizzes, Start in selected AI, opening a quiz, loading flashcards) and section workspace requests (`sectionApi` in `components/assignment-workspace.tsx`: loading, creating the section folder, removing a file) use `courseFetch`. A failed resource or syllabus upload says "Upload failed. Check your connection and try again." (`UPLOAD_FAILED`, `lib/files/upload-client.ts`), and when the section folder can't be created first the message names the files. When the course list never loaded, Dashboard, Calendar and All courses show "Courses couldn’t load. Your saved courses are still there." with Reload (one request per press) instead of "Your semester starts here", "No active courses" or "Room to breathe"; this has its own state, so a failed save never hides loaded courses. Tests: `components/course-requests.test.ts`, `components/course-hub.test.tsx`.
 
 **COURSE-9. The menu still covers the screen after Start chat.** Phone. `chat-app.tsx:1481`.
 1. Open menu > Courses > a section > Chats.
 2. Press Start chat.
 - Expected: the chat. Actual: the menu is still open over it. Seen in a screenshot.
-- Test: none (DOM). Fix: PR 4.
+- Test: none (DOM). **Fixed in #145 PR 4.** The Courses button in the provider and Orbit menus closes the phone menu before Courses opens, and applying a course launch closes it too (`app/chat/chat-app.tsx`, `components/orbit-chat.tsx`). The launch itself is unchanged. Checked in the browser harness, not by a unit test.
 
 **COURSE-10. An expired session in Courses gives no way to sign in.** `components/course-workspace.tsx:14-17`. Screen size not recorded.
 1. Let the session end (simulated with 401 replies).
 2. Open Courses.
 - Expected: sent to sign in, as chat does. Actual: "Could not complete that action. Please try again." with a Reload that can't help.
-- Test: none (DOM). Fix: PR 4.
+- **Fixed in #145 PR 4.** `courseFetch` (`lib/courses/network.ts`) treats 401, 403 (waitlisted) and a redirected response as signed out, the same rule as chat's `handleAuth`. It tells Courses, which goes to `/` once (`router.replace('/')`, then `router.refresh()`), and shows no error. Course list, details, save, delete, archive, calendar events, quiz and section requests all use it. Other errors (400, 404, 409, 500, offline) keep their messages. Test: `lib/courses/network.test.ts`, `components/course-requests.test.ts`. A real expired session is awaiting staging.
 
 **PLUGINS-3. After closing a plugin sheet with Escape, no sheet opens until reload.** Plugins page, both sizes. `components/plugins-page.tsx:348-361`.
 1. Open any plugin and press Escape.
@@ -431,27 +436,32 @@ Screen readers and contrast were not checked. The small targets without a bug id
 1. Attach a fake PDF.
 - Expected: advice that fits a PDF. Actual: "We couldn't read this file. Try saving it as PDF and uploading that."
 - Test: `app/api/files/route.files-audit.test.ts`. Fix: PR 2.
+- **Fixed in PR 2.** A PDF gets PDF advice; other documents still get "Try saving it as PDF".
 
 **FILES-7. An empty file says "The upload has no valid size."** `app/api/files/route.ts:74`. Server message, so any size.
 1. Attach an empty file.
 - Expected: "This file is empty." Actual: the text above, and the stored file is left behind.
 - Test: `app/api/files/route.files-audit.test.ts`. Fix: PR 2.
+- **Fixed in PR 2.** The server says "This file is empty." and removes the stored object; the browser refuses an empty file before uploading it.
 
 **FILES-8. "Upload finished, but registration failed."** `lib/files/upload-client.ts:98`. Screen size not recorded.
 1. Make the save step fail after an upload.
 - Expected: plain words. Actual: "Upload finished, but registration failed. Select the same file to retry." Retrying works, but the old red chip stays.
 - Test: none (wording and DOM). Fix: PR 2.
+- **Fixed in PR 2.** New wording, and picking the same file again replaces its red chip. Tests: `lib/files/upload-client.test.ts`, `lib/files/attachments.test.ts`.
 
 **FILES-11. Files over 6 MB can't upload on a local Supabase.** `lib/files/upload-client.ts:114-115`.
 1. On the local stack, attach a 9.5 MB file.
 - Expected: it uploads. Actual: it fails, because the port is dropped. Hosted addresses have no port, so production should be unaffected; that is inferred, not tested.
 - Test: `lib/files/upload-client.files-audit.test.ts`. Fix: PR 2.
+- **Fixed in PR 2** (port kept). A real resumable upload is awaiting staging.
 
 **FILES-12. Folder upload errors appear behind the dialog.** Phone.
 1. Open a folder's files.
 2. Add an old .doc file.
 - Expected: the error is in the dialog. Actual: it shows under the dark backdrop and goes after 6 seconds.
 - Test: none (DOM). Fix: PR 2.
+- **Fixed in PR 2.** Folder errors show inside the dialog and stay until the next successful action or the dialog closes. Test: `components/course-hub.test.tsx`.
 
 **COURSE-4. Course tabs run off the screen.** Phone.
 1. Open a course at 375 px.
@@ -462,12 +472,12 @@ Screen readers and contrast were not checked. The small targets without a bug id
 1. Name a course with "–".
 2. Delete it, typing "-".
 - Expected: accepted. Actual: Delete course stays disabled with no hint.
-- Test: `components/course-audit-delete-confirm.test.ts`. Fix: PR 4.
+- Test: `components/course-audit-delete-confirm.test.ts`. **Fixed in #145 PR 4:** each dash (‐ ‑ ‒ – — ― −) counts as one hyphen, like curly quotes count as straight ones; "Chem -- Midterm" still doesn't match "Chem – Midterm".
 
 **COURSE-6. Creating a course saves a folder link the student doesn't own.** API. `app/api/courses/route.ts`.
 1. As B, create a course with A's folder id.
 - Expected: the link is dropped, as editing does. Actual: it's saved. No A data was shown.
-- Test: `app/api/courses/course-audit-create.test.ts`. Fix: PR 4.
+- Test: `app/api/courses/course-audit-create.test.ts`. **Fixed in #145 PR 4:** POST uses `keepOwnedFolders` as PATCH and syllabus confirm do. A course that doesn't exist yet can't contain folders, so every `folderId` is dropped on create, the student's own included (no screen sends one). The student's own section folder keeps its link through PATCH once it is inside the course (`app/api/courses/[id]/route.test.ts`). Real RLS with a second account is awaiting staging.
 
 **COURSE-7. Browser Back leaves Orbit from inside a course.** Screen size not recorded.
 1. Open a course.
@@ -545,6 +555,8 @@ Screen readers and contrast were not checked. The small targets without a bug id
 
 These come from reading code and are not in the totals.
 
+- Course materials upload has no control on screen: `CourseHub` takes `onUpload` (`components/course-hub.tsx`), and `CourseWorkspace` wires it to `uploadMaterials`, but no button or drop target calls it, since course files moved into sections (October 24). Found in #145 PR 4. Noah decides whether to remove the prop or add a control.
+
 - The Notion window says "Notion connected." before the sign-in is verified (`app/auth/notion/page.tsx:15`).
 - If a student closes the Notion window, the button may stay on "Waiting for sign-in…" for up to 5 minutes (`lib/connectors/notion-client.ts:37-58`).
 - Plugin Disconnect and Uninstall don't handle a failed Microsoft sign-out (`components/plugins-page.tsx:407,431,528`).
@@ -554,17 +566,17 @@ These come from reading code and are not in the totals.
 
 | File | Passing | Known bugs (`it.fails`) |
 |---|---|---|
-| `app/api/courses/course-audit-create.test.ts` | 2 | COURSE-6 |
-| `components/course-audit-delete-confirm.test.ts` | 1 | COURSE-5 |
-| `app/api/files/route.files-audit.test.ts` | 2 | FILES-6, FILES-7 |
-| `lib/files/upload-client.files-audit.test.ts` | 1 | FILES-11 |
+| `app/api/courses/course-audit-create.test.ts` | 6 | none (COURSE-6 fixed in #145 PR 4) |
+| `components/course-audit-delete-confirm.test.ts` | 5 | none (COURSE-5 fixed in #145 PR 4) |
+| `app/api/files/route.files-audit.test.ts` | 5 | none (FILES-6 and FILES-7 fixed in PR 2) |
+| `lib/files/upload-client.files-audit.test.ts` | 2 | none (FILES-11 fixed in PR 2) |
 | `app/api/extensions/route.plugins-audit.test.ts` | 9 | none |
-| `app/api/plugins/read/route.plugins-audit.test.ts` | 3 | PLUGINS-6 |
+| `app/api/plugins/read/route.plugins-audit.test.ts` | 5 | none (fixed in PR 3) |
 | `components/plugins-page.plugins-audit.test.tsx` | 3 | none |
 | `components/sidebar-section.chat-audit.test.tsx` | 1 | CHAT-3 |
 | `app/api/memories/[id]/route.tools-audit.test.ts` | 3 | TOOLS-6 |
 | `lib/import/history.tools-audit.test.ts` | 3 | TOOLS-7 |
-| **Total** | **28** | **9** |
+| **Total** | **34** | **5** |
 
 When a bug is fixed, its `it.fails` test starts failing and must be changed to `it`. The CHAT-3 test checks a CSS class, so rewrite it if the fix moves the menu instead.
 

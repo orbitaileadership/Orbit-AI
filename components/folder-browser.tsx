@@ -3,13 +3,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { folderSections, type Folder } from '@/lib/folders/types';
 import { uploadFile, type UploadedFile } from '@/lib/files/upload-client';
+import { removeFile } from '@/lib/files/messages';
 import { ProjectDialog } from './project-dialog';
 import { DocumentPreview } from './document-preview';
 import { FolderIcon, PlusIcon, SectionAction, SidebarSection } from './sidebar-section';
 
 type CourseOption = { id: string; name: string };
 async function request(path: string, body?: object, method = 'POST') {
-  const response = await fetch(path, body ? { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : undefined);
+  const response = await fetch(path, body ? { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : undefined)
+    .catch(() => { throw new Error("Couldn't reach Orbit. Check your connection and try again."); });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error === 'db_setup' ? 'Folders are not available in this environment yet. Please contact the Orbit team.' : data.message ?? 'Could not load or save folders. Please try again.');
   return data;
@@ -96,7 +98,7 @@ export function FolderBrowser({ userId, courseId, standaloneOnly = false, active
       </button>}
     </div>
     <ProjectDialog open={editing !== undefined} initial={editing ?? undefined} courses={courses} archivedCourses={archivedCourses} defaultCourseId={courseId}
-      files={files} uploading={uploading} error={error} onClose={() => { dialogVersion.current++; setEditing(undefined); }}
+      files={files} uploading={uploading} error={error} onClose={() => { dialogVersion.current++; setEditing(undefined); setError(''); }}
       onSave={async value => act(async () => { await request(editing ? `/api/projects/${editing.id}` : '/api/projects', value, editing ? 'PATCH' : 'POST'); setEditing(undefined); changed(); })}
       onDelete={editing ? () => act(async () => { await request(`/api/projects/${editing.id}`, {}, 'DELETE'); changed({ deletedId: editing.id }); setEditing(undefined); }) : undefined}
       onUpload={editing ? list => { const folder = editing; void act(async () => {
@@ -104,7 +106,7 @@ export function FolderBrowser({ userId, courseId, standaloneOnly = false, active
         try { for (const file of list) { const out = await uploadFile(file, userId, folder.id); if (!('id' in out)) throw new Error(out.error); setFiles(old => [out, ...old]); changed({ filesFor: folder.id }); } }
         finally { setUploading([]); }
       }); } : undefined}
-      onDeleteFile={editing ? id => { void act(async () => { await request(`/api/files/${id}`, {}, 'DELETE'); setFiles(old => old.filter(f => f.id !== id)); changed({ filesFor: editing.id }); }); } : undefined}
+      onDeleteFile={editing ? id => { void act(async () => { const problem = await removeFile(id); if (problem) throw new Error(problem); setFiles(old => old.filter(f => f.id !== id)); changed({ filesFor: editing.id }); }); } : undefined}
       onOpenFile={id => setPreviewFileId(id)}/>
   </SidebarSection><DocumentPreview fileId={previewFileId} onClose={() => setPreviewFileId(null)} /></>;
 }

@@ -1,5 +1,6 @@
 import {validateDraft} from '@/lib/courses/parse';
 import { dbError,json,requireAppUser } from '@/lib/api';
+import { keepOwnedFolders } from '@/lib/courses/assignment-folders';
 const COURSE_COLUMNS='id,name,instructions,course_data,syllabus_id,updated_at';
 type DbErr={code?:string;message?:string}|null;
 const missing=(error:DbErr,column:string)=>Boolean(error&&(error.code==='42703'||error.code==='PGRST204')&&error.message?.includes(column));
@@ -29,8 +30,11 @@ export async function GET(){
 export async function POST(request:Request){
  const auth=await requireAppUser();if('error'in auth)return auth.error;
  const body=await request.json().catch(()=>null);
- try{const draft=validateDraft(body?.draft,new Set());draft.items=draft.items.map(i=>({...i,id:crypto.randomUUID()}));
- const {data,error}=await auth.supabase.from('projects').insert({user_id:auth.user.id,provider:null,name:draft.name,instructions:'',course_data:draft}).select('id').single();
+ try{const draft=validateDraft(body?.draft,new Set());
+ // A new course can't contain folders yet, so keepOwnedFolders with no course drops every folderId, as syllabus confirm
+ // does for a new course (#145 COURSE-6). Links to the student's own section folders are kept by PATCH once they exist.
+ const kept=await keepOwnedFolders(auth.supabase,auth.user.id,null,draft);kept.items=kept.items.map(i=>({...i,id:crypto.randomUUID()}));
+ const {data,error}=await auth.supabase.from('projects').insert({user_id:auth.user.id,provider:null,name:kept.name,instructions:'',course_data:kept}).select('id').single();
  if(error)return dbError(error,'save_failed');return json({courseId:data.id});
  }catch{return json({error:'invalid_draft'},400);}
 }
