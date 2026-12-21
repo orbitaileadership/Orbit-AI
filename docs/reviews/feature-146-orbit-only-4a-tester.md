@@ -71,3 +71,60 @@ The focused unit tests pass (`course-hub`, `course-calendar`, `course-workspace`
 
 ## Test files added or changed
 None. Bug 1 is layout only, which jsdom can't measure. Bugs 2–5 were already there before this PR.
+
+## Round 2
+
+1 bug found (minor, in 4a's fix for round 1 bug 2). One more minor issue seen in chat, outside 4a.
+
+Tested commit `db46b4f` (round 1 fixes `e960b36` plus the merge of `origin/main` `8f471f2`, #151) in `/home/user/Orbit-AI-4a`. Dev server on port 3044, started through `safe-env.sh` (provider keys, remote Supabase and waitlist variables removed, `LIVE_MODELS=off`, `WAITLIST_MODE=off`), using local Supabase `http://127.0.0.1:54321` from `.env.local`. Demo replies only, no paid calls. No redirect went to port 3000. Accounts: `orbitonly4a-a@example.test` and `orbitonly4a-b@example.test`. Playwright Chromium at 375×812 (mobile, touch) and 1280×800, light and dark. Harnesses, screenshots and logs are in `/tmp/claude-0/s/782726663303/scratchpad/pr4a/r2/`, outside the repo. The server was stopped at the end.
+
+### Bug R2-1. Offline New course and Edit course show "You're offline. Reconnect, then try again." without "nothing was saved". Minor, caused by 4a's fix
+- **Where:** New course (manual) → Confirm course, and Edit course details → Save changes, at 375 and 1280, light and dark. `components/course-workspace.tsx:82`: the course-list reload effect depends on `busy`. When the failed save ends and `busy` goes back to false, it runs `GET /api/courses` while still offline, and its catch calls `setError(e.message)`. That swaps the save's message for the GET's message, which has no result to name (`unsavedResult('GET')` is `undefined`). On a course page the details reload (`:83`) also fails at the same moment.
+- **Steps:** 1. Sign in and open Courses. 2. Press New course, then "Enter course manually instead". 3. Type a name (for example `CHEM 1302 — Chimie organique 🧪`). 4. Turn the network off (browser offline mode). 5. Press Confirm course.
+- **Expected:** "You’re offline, so nothing was saved. Reconnect, then try again." That is the wording in the PR description, and the event editor already shows it.
+- **Actual:** "You’re offline. Reconnect, then try again." The request log shows `POST /api/courses` failing, then `GET /api/courses` failing right after, and the second message wins. Edit course does the same (`PATCH`, then `GET /api/courses` and `GET /api/courses/:id`). The form keeps the name, accents and emoji. After reconnecting, one more press saves exactly once (1 POST, 1 new course; 1 PATCH, value saved), and the alert clears.
+- **Not affected:** when only the save request fails (for example the server refuses the connection while loads still work), both forms show "Orbit couldn’t be reached, so nothing was saved. Check your connection, then try again." Saving and deleting an event offline show "You’re offline, so nothing was saved. …" and "You’re offline, so nothing was deleted. …". Retrying both after reconnecting works once.
+- **Likely fix:** keep the save error when a background reload fails (for example, don't overwrite an error that is already set, or leave that reload's error out while offline).
+- **Test:** none added. The repo has no DOM test environment (no jsdom or Testing Library), and this needs React effects to run. Screenshots: `/tmp/claude-0/s/782726663303/scratchpad/pr4a/r2/shots/off-new-offline-375.png` and `off-edit-offline-1280.png`.
+
+### Outside 4a: a long item title makes the chat page scroll sideways after a course launch. Minor, already there before 4a
+- **Where:** chat at 375×812, the course chip above the composer (`components/orbit-chat.tsx:324`). 4a doesn't change this file.
+- **Steps:** 1. Make a course item whose title has a long word with no spaces (I used `Midterm — chapitres 1–4` followed by 150 `x`). 2. Open it → Chats → Start chat → send. 
+- **Actual:** after the send, `scrollWidth` is 653 on a 375 page. The chip's title doesn't wrap and pushes "· selected course text goes to this turn’s participating models" off the right edge. With a normal title ("Lab report 1: café enzymes ☕") there is no sideways scroll. Screenshot: `/tmp/claude-0/s/782726663303/scratchpad/pr4a/r2/shots/launch2-375-Midter.png`. This belongs with the chat screen (PR 3).
+
+### Round 1 fixes
+
+| Round 1 bug | Result |
+|---|---|
+| 1. Gap under New course | Fixed. Archived-only and empty states, Dashboard and All courses, at 375 in light and dark: the button's bottom is at 129 and the h1's top at 153, a 24px gap (it was about 116px). No sideways scroll. With the drawer open nothing changed: one New course (top 91, 58px tall), Dashboard, Calendar and All courses, and "Your courses will appear here." It matches the round 1 drawer screenshot. Desktop is unchanged: the sidebar is its own column. |
+| 2. "Failed to fetch" | Partly fixed. See bug R2-1. Every path now shows plain wording, keeps the form and retries once. New course and Edit course lose "so nothing was saved" when the browser is actually offline. |
+| 3. Revised-syllabus dialog | Fixed. Details → Add syllabus, and Details → Upload revision (after I attached a synthetic syllabus file to the course in the local database): the dialog reads "Upload revised syllabus" with "Edit course details instead". Pressing it opens "Edit course" for that course, with its name, office hours and 2 items filled in. Save changes sent one `PATCH /api/courses/:id` and no POST, the course count stayed at 2, the change was saved, and `syllabus_id` was kept. A later New course shows "Enter course manually instead" and a blank New course again. Checked at 375 dark and 1280 light. |
+| 4. Calendar buttons at 375 | Fixed. Previous and Next are 44×44. Day is 52×44, Week 66×44, Month 71×44 and Agenda 80×44 in every view, light and dark. No sideways scroll (the week grid scrolls inside its own box, as before). At 1280 they stay 36×36 and 38px tall. The file icon buttons are unchanged: Remove is 36×36 in list and grid view at both sizes, and Course options is 44×44. |
+| 5. Type named twice | Fixed. Overview and Assignments rows read "Assignment", "Midterm Exam" (the badge, then the kind, because they differ) and "Exam 40%", each once. Dashboard rows read the badge, then the course name. Both sizes, both themes. |
+
+### Regression pass (round 1's passing items)
+
+| Check | Result |
+|---|---|
+| One New course | Pass. Exactly one on Dashboard, Calendar, All courses, empty, archived-only and with the drawer open. |
+| Manual create and COURSE-2 | Pass at 375 and 1280. A blank item 2 gives `aria-invalid`, "Item 2 needs a title" and focus on the field, which is on screen (top 385 of 812 and 379 of 800). A double-click on Confirm made one course. The manual form never says "extract". A blank or spaces-only name keeps Confirm disabled, and names stop at 80 characters. |
+| Tabs fit at 375 | Pass. scrollWidth 343 = clientWidth 343 with all four tabs inside, 16px, `aria-current` correct, a 2px focus ring, Enter switches. View all, task row and ← Assignments go to the right place. |
+| Phone month day list | Pass. Exact counts in 16px, at most 3 dots, full wrapped titles with course name and time, "Add event on this day" prefills 2026-12-30, an empty day shows "No events on this day.", Open day view works. Phone starts on Agenda, desktop on Month. "Connect or export" is closed, .ics downloads, Connect buttons are disabled. |
+| 16px and contrast | Pass. Same audit as round 1 on every hub screen, tab, the assignment page, the … menu, the create dialog and the manual form with an error, in both themes and sizes: no text under 16px. The only text under 4.5:1 is still the disabled Connect buttons (3.67, light). No sideways scroll anywhere. |
+| B can't see A's data | Pass. As B with A's ids: course GET, archive, quiz GET and POST, source, conversation and DELETE return 404. Course PATCH returns 409 `course_changed`, with no change. Event PATCH returns 404, event DELETE and POST with A's id return 409 `event_conflict`, and a POST linked to A's course returns 404. B's calendar is empty, B's hub doesn't list A's course, and A's course was unchanged. |
+| Signed out | Pass. `/` shows the public landing page with no hub. GET, PATCH and DELETE `/api/courses/:id`, `/archive`, `/quiz`, GET and POST `/api/courses`, `/import`, `/confirm`, `/source`, and GET, POST and DELETE `/api/course-calendar` all return 401 `not_signed_in`. |
+| #151 first message in a blank chat | Pass. From a course launch (assignment → Chats → Orbit → Start chat), the composer is prefilled with "Help me get started on …", and the first Enter sends it (1 `POST /api/orbit` 200, with a demo reply) at 375 and 1280. A plain blank chat for B sends its first message too (1 `POST /api/chat` 200, with a demo reply, and the composer clears) at both sizes. |
+| Errors | No page errors in any run. The only console errors (duplicate React keys) came from an item I added through the API with a copied id. They went away once I gave it its own id, so they're not an app bug. |
+
+Also noticed, not counted: on phone the file browser's Grid view and List view toggles are 37×34 (already like this before 4a). The focused unit tests pass (`course-hub`, `course-workspace`, `course-calendar`, `network`, `draft-check`, `quiz-launch`: 74 tests).
+
+### Not checked in round 2, and why
+- Syllabus extraction, revision comparison, real quiz cards and their export: these need live models, which this feature doesn't allow.
+- Google and Outlook connect: not configured here.
+- Real iOS Safari and Android: only Chromium emulation. The gap fix uses CSS `:has()`, which needs Safari 15.4 or later.
+
+### Test data I changed
+I briefly set `syllabus_id` on `a-375` in the local database to reach "Upload revision", then set it back to null. I also added Midterm and Final exam items to `a-375`, uploaded `notes-synthetic.txt` to one of its sections, and created "CHEM 1302 …" test courses for A and two "BIO 1001 … b-*" courses for B. B's round 1 courses were archived, then deleted, to test the archived-only and empty states. All of it is synthetic data in local Supabase.
+
+### Test files added or changed in round 2
+None. Bug R2-1 needs a DOM test environment, which the repo doesn't have.
