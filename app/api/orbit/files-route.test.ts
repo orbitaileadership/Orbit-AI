@@ -296,7 +296,7 @@ describe("A8. ownership and unusable files are refused before any write or charg
     const from = s.fake!.client.from.bind(s.fake!.client);
     let checks = 0;
     // The route's check sees the file free; by the time the engine links it, another chat has it.
-    vi.spyOn(s.fake!.client, "from").mockImplementation((t: string) => { if (t === "files" && ++checks === 2) f.conversation_id = "elsewhere"; return from(t); });
+    vi.spyOn(s.fake!.client, "from").mockImplementation((t: string) => { if (t === "files" && ++checks === 2) (f as Record<string, unknown>).conversation_id = "elsewhere"; return from(t); });
     const res = await POST(post({ content: "Explain osmosis", attachmentIds: [f.id] }));
     expect(res.status).toBe(404);
     expect((await res.json()).error).toBe("attachment_unavailable");
