@@ -229,3 +229,62 @@ Real web asks that stay plain and need "Search the web" by hand: "search up the 
 ### Test files changed
 
 - `lib/orbit/tool-route-student.test.ts` (round 4 block: 14 failing plain cases for R4-1, 3 failing search cases for R4-2, 13 passing plain and 10 passing search cases)
+
+## Round 5
+
+**3 bugs found** (1 major, 2 minor). Tested at HEAD `08cdb77`, 2026-12-21.
+
+Setup: dev server on port 3046 through the safe-env wrapper (live keys, `TAVILY_API_KEY` and remote Supabase variables removed, `LIVE_MODELS=off`), local Supabase `http://127.0.0.1:54321`, synthetic accounts `orbitonly6-a@example.test` and `orbitonly6-b@example.test` and the round 3 synthetic folders and courses. Headless Playwright (Chromium) at 375×812 (touch) and 1280×800, light and dark. Demo replies only: no live model call, no Tavily call. The round 4 list (117 lines in the file; round 4 said 116) and 50 new phrasings were typed into the composer at all four size/theme pairs (identical results in all four, and identical to `orbitToolRoute` run directly). Scripts, screenshots and logs are in `/tmp/claude-0/s/782726663303/scratchpad/pr6r5/` (not committed). No redirect went to port 3000. The server was stopped afterwards.
+
+### R5-1. The student's own notes, reading or uploads still go to search when a web word is part of a title or noun, or when they ask to "find" their own papers (major, cost and privacy)
+
+- **Where:** `lib/orbit/tool-route.ts`, all before the study guard at line 83:
+  - line 34 (`WEB_ASK`, "search/look/check the web|the internet|online"): the "not followed by" list has course nouns only, so "the internet section", "the web of causation", "the web development notes", "the internet of things chapter" all match;
+  - lines 28–31 (`WEB_PLACE`): "and" and ":" count as the end of the web phrase, so a reading or chapter title such as "the internet and society reading" or "The Internet: A History" matches;
+  - line 39 (find-sources): "find papers I uploaded" and "Find three studies in my reading list" match, because the own-work check only looks at the words between "find" and "papers/studies", not after.
+- **Steps:**
+  1. Sign in as `orbitonly6-a@example.test` and open Orbit.
+  2. Type "Can you find papers I uploaded last week?" (do not send yet).
+  3. The line "Search words go to Tavily. The results and your question go to Grok 4.7 (xAI)." appears (375 light, 1280 dark; screenshots `shots/r5-uploaded-*.png`).
+  4. Send it: the reply comes from `xai-default` on the tool path, not `path:"legacy"` (1280 light). "Check the internet section of my notes for errors" (375 light) and "Look at the internet and society reading and summarize it" (1280 light) were also sent: both tool path.
+  5. Also try "check the web of causation in my epidemiology notes", "search the web development notes for the CSS grid part", "search the internet of things chapter for sensor examples", "Look at the internet: a history, chapter 3", "Find three studies in my reading list about sleep".
+- **Expected:** each is about the student's own notes, reading, chapter or uploads; the round 3–4 rule says those stay plain unless the student asks for the web as the place to search.
+- **Actual:** all 8 offer search. Live, their own-notes wording would go to Tavily and the turn would cost a tool turn and skip voting. "Internet of things", "web development", "web of causation" and "The Internet and Society" are ordinary course and reading names.
+- **Test:** `lib/orbit/tool-route-student.test.ts`, block "round 5", first `it.each` (8 failing).
+
+### R5-2. Everyday questions about sources or the internet as a topic offer search (minor, cost)
+
+- **Where:** `lib/orbit/tool-route.ts` line 40 ("cite sources", "online sources" anywhere), line 34 ("check online banking", "search the internet for answers" as a description), line 39 ("find reliable sources online" as a how-to).
+- **Steps:** in Orbit, type "What does it mean to cite sources in APA?" (sent at 375 dark and 1280 dark: tool path, `xai-default`), "Explain why online sources can be unreliable", "How do I find reliable sources online?", "How do I check online banking safely?" (sent at 375 light: tool path), "Write a paragraph on why students search the internet for answers", "Write a story where a kid has to search the web for a lost dog".
+- **Expected:** plain: none asks Orbit to look anything up. "What does it mean to cite sources in APA?" is one of the commonest first-year writing questions.
+- **Actual:** all 6 show the Tavily privacy line and send as tool turns. Minor because no own material is in most of them, but each costs a tool turn and skips voting.
+- **Test:** same block, second `it.each` (6 failing).
+
+### R5-3. Web asks with a longer gap now stay plain; one that searched in round 4 no longer does (minor)
+
+- **Where:** `lib/orbit/tool-route.ts` line 29–31 (at most 4 words between the verb and "online"), line 39 (at most 3 words before "articles"), then the study guard (line 83) catches "prof".
+- **Steps:** type "Can you search for reviews of my prof online" (5 words between "search" and "online"; it offered search in round 4), "search up the latest iPhone price online", "Find me five peer reviewed journal articles about microplastics".
+- **Expected:** search offered.
+- **Actual:** no privacy line; plain voting. Minor: "Search the web" by hand works.
+- **Test:** same block, last `it.each` (3 failing).
+
+### Notes (not counted, by design: phrase shapes only)
+
+Still plain, need "Search the web" by hand: "search up the population of Canada", "what's the weather in London Ontario today", "Who won the game last night?", "whats the exchange rate today", "can u look up the weather", "what time does the bookstore close today", "lookup on the web: who is the CEO of OpenAI" ("lookup" as one word). Arguable, now searching: "My TA said to check online for the answer key but I want you to explain it", "Google it is not an option for my take-home exam, explain osmosis" (a sentence starting with "Google it"), "Can you look online-style formatting up in APA?", "search for patterns in this data online retailers sell more in December" (contrived).
+
+### What passed
+
+- **Item 1, round 4 sweep:** 108 of 117 route as expected (round 4: 86). The 14 R4-1 plain cases and the 3 R4-2 find-sources cases now pass. Remaining misroutes: plain question offered search (cost/privacy): 2, "How do I find reliable sources online?", "Write a paragraph on why students search the internet for answers" (both in R5-2). Web ask stayed plain: 7, "search up the population of Canada", "what's the weather in London Ontario today", "Who won the game last night?", "whats the exchange rate today", "Can you search for reviews of my prof online" (R5-3, a regression), "can u look up the weather", "what time does the bookstore close today".
+- **Item 2, 50 new adversarial phrasings (30 plain, 20 search):** 30 as expected. Plain that stay plain: "look at my notes on the internet chapter", "search for the meaning of 'online' in my reading", "google docs won't open my essay", "browse my slides then summarize", "Can you look at the web design rubric …", "Check online quiz 2 answers with me", "Look over the internet history timeline I wrote", "I searched online for hours …", "Look how online learning affects grades …", "Why do people google their symptoms …", "find me the sources section in my essay", "look at this: online vs offline shopping …", "browse through the internet chapter with me". Search that searches: 17 of 20, including "can you look online for cheap textbooks", "Search on Google for the best laptop …", "google the boiling point of ethanol", "find me recent articles about AI in education", "Please browse the web and tell me …", "go online and find the bus schedule …", "search google scholar for papers …", "search online for my prof's office hours", "could u search online for scholarships". Misses: 17 plain→search (R5-1, R5-2 and the 4 arguable notes) and 3 search→plain (R5-3 two, "lookup on the web").
+- **Item 3, sends:** plain → `path:"legacy"`, no privacy line: "Is Google a good company?" (375 dark), "Explain how the internet works" (1280 dark). Search → `xai-default` tool path with the Tavily/Grok 4.7 (xAI) privacy line: "can you look online for cheap textbooks" (1280 dark), "google the boiling point of ethanol" and "Search on Google for the best laptop for engineering students" (375 dark). Misroutes sent as tool turns are listed under R5-1 and R5-2. Two parallel runs on one account got `409 orbit_busy` (the per-account lock working), so sends were rerun one at a time.
+- **Item 4:** "Search the web" by hand at all four size/theme pairs: privacy line appears for "Is Google a good company?", the send carries `web:true` and the reply comes from `xai-default`; chip stays on after sending; × is 44×44; turning it off with the keyboard leaves focus on "Message Orbit" and the privacy line goes away. Length note on a reply marked `status:"partial"`, `finishReason:"length"` in local Supabase: shown on open, after reload and after switching chats and back (1280 light, 375 dark); the other chat shows no note; Continue 84×44 sends `{content:"Continue", continueReply:true}`, the bubble reads "Continue", the reply comes from the same `xai-default`, the instruction never shows before or after reload; "Please keep going", "continue", "Continue please" with `continueReply` get 400. #161: `POST /api/chat` (all four providers) and `POST /api/orbit` (plain and search) with B's folder, B's course or a missing id: 404 and no new conversation; own folder/course 200. Folder deleted while open: Orbit 404 "This course is no longer available…" with the text kept (1280, 375); ChatGPT 404 "That chat or folder isn't available anymore…" with Try again (1280). ChatGPT, Claude, Gemini and Grok each sent, regenerated and edited (with "ñ"), all 200 demo replies at 1280 and 375. Signed out: `GET /api/orbit?tools=search`, `GET /api/orbit?conversationId=…`, `POST /api/orbit` (plain, `web:true`, Continue), `GET`/`DELETE /api/conversations/<id>` all 401 `not_signed_in`; `/` shows none of A's text. B with A's Orbit chat id: `GET /api/orbit`, Continue, search, plain, `web:true`, `GET`/`PATCH`/`DELETE /api/conversations/<id>` all 404 `not_found`; A's title unchanged; `/?chat=<A's id>` shows none of it. Offline (375 light, 1280 dark): "You’re offline or the connection dropped. Your message wasn’t sent. Try again." with the text kept; Send once online worked. No horizontal scrolling at either size; no text under 4.5:1 except the dark gradient greeting (unmeasurable, as before).
+- **Tests:** `safe-env.sh npx vitest run lib/orbit app/api/orbit lib/chat components/orbit-search.test.tsx app/api/chat`: 38 files, 795 passed, 17 failed (the round 5 cases above; all round 1–4 tester cases pass). ESLint on the test file and `tsc --noEmit` clean.
+
+### Not checked in round 5
+
+- Real search results, AI-requested search rounds, cost limits: need live models and Tavily, not allowed.
+- A real length-limit cut: demo replies never hit it; the saved reply was edited in local Supabase.
+
+### Test files changed
+
+- `lib/orbit/tool-route-student.test.ts` (round 5 block: 8 failing own-material plain cases for R5-1, 6 failing topic plain cases for R5-2, 3 failing search cases for R5-3, 11 passing plain and 13 passing search cases)

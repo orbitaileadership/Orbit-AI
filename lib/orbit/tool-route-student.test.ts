@@ -152,3 +152,81 @@ describe("orbitToolRoute round 4: a web word as the topic, not the place to sear
     expect(orbitToolRoute({ content }).kind).toBe("search");
   });
 });
+
+// Round 5: only phrase shapes count as a web ask now. These name the student's own notes, reading, essay or uploads,
+// with "the internet", "the web" or "online" as part of a title or noun ("the internet section", "the web of
+// causation", "the internet of things chapter", "the internet and society reading"), or "find … papers/studies" about
+// their own files. Each matches a web phrase before the study guard, so a live send would put the student's own
+// material into a Tavily search and cost a tool turn.
+describe("orbitToolRoute round 5: the student's own material named with a web word stays plain", () => {
+  it.each([
+    "check the internet section of my notes for errors",
+    "check the web of causation in my epidemiology notes",
+    "search the web development notes for the CSS grid part",
+    "search the internet of things chapter for sensor examples",
+    "Look at the internet and society reading and summarize it",
+    "Look at the internet: a history, chapter 3",
+    "Can you find papers I uploaded last week?",
+    "Find three studies in my reading list about sleep",
+  ])("%s", (content) => {
+    expect(orbitToolRoute({ content })).toEqual({ kind: "plain" });
+  });
+
+  // Everyday questions about sources or the internet as a topic: none asks Orbit to go online.
+  it.each([
+    "What does it mean to cite sources in APA?",
+    "Explain why online sources can be unreliable",
+    "How do I find reliable sources online?",
+    "How do I check online banking safely?",
+    "Write a paragraph on why students search the internet for answers",
+    "Write a story where a kid has to search the web for a lost dog",
+  ])("topic, not a request: %s", (content) => {
+    expect(orbitToolRoute({ content })).toEqual({ kind: "plain" });
+  });
+
+  // Adversarial wording from the round 5 brief that already stays plain.
+  it.each([
+    "look at my notes on the internet chapter",
+    "search for the meaning of 'online' in my reading",
+    "google docs won't open my essay",
+    "browse my slides then summarize",
+    "Can you look at the web design rubric and tell me what I'm missing?",
+    "Check online quiz 2 answers with me",
+    "Look over the internet history timeline I wrote",
+    "I searched online for hours and still don't get recursion, explain it",
+    "Why do people google their symptoms instead of seeing a doctor?",
+    "find me the sources section in my essay",
+    "browse through the internet chapter with me",
+  ])("stays plain: %s", (content) => {
+    expect(orbitToolRoute({ content })).toEqual({ kind: "plain" });
+  });
+
+  // Real web asks that offer search.
+  it.each([
+    "can you look online for cheap textbooks",
+    "Search on Google for the best laptop for engineering students",
+    "check the internet for when Western's add/drop deadline is",
+    "google the boiling point of ethanol",
+    "find me recent articles about AI in education",
+    "look this up online: average rent in London Ontario",
+    "search online, what's the population of Toronto",
+    "Please browse the web and tell me who won the Nobel Prize in chemistry",
+    "go online and find the bus schedule for route 2",
+    "look on google for good study cafes near campus",
+    "search google scholar for papers on sleep and memory",
+    "search online for my prof's office hours",
+    "could u search online for scholarships",
+  ])("still searches: %s", (content) => {
+    expect(orbitToolRoute({ content }).kind).toBe("search");
+  });
+
+  // Web asks with more than four words between the verb and "online", or four before "articles", now stay plain.
+  // "Can you search for reviews of my prof online" offered search in round 4.
+  it.each([
+    "Can you search for reviews of my prof online",
+    "search up the latest iPhone price online",
+    "Find me five peer reviewed journal articles about microplastics",
+  ])("longer web ask searches: %s", (content) => {
+    expect(orbitToolRoute({ content }).kind).toBe("search");
+  });
+});
