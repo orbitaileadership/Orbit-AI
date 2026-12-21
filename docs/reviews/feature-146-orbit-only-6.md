@@ -1,0 +1,152 @@
+# Review: feature/146-orbit-only-6 (#146 PR 6)
+
+## Goal
+
+A student who asks Orbit about something recent or checkable ("What's new with the library hours this week?") gets an answer built from real web results, with source cards, numbered `[W#]` chips and Related questions, instead of being told Orbit can't browse. Plain questions stay on today's cheaper Orbit path, and every paid call (AI and search) stays inside the existing $0.15 per-question limit. **Priority: P1** (essential student experience in the Orbit-only direction; it also touches P0 areas: budget reservation, context integrity and error states).
+
+**This PR is risky.** It adds paid calls to Orbit (Tavily search and tool rounds) and changes cost accounting. It ends with the `needs-human` label and Slack approval, never auto-merge.
+
+Part of #146. Baseline: `origin/main` at `d2607f7` (PRs 1, 2, 3, 4a and 5 merged). Design source: `docs/ORBIT_TOOLS_PLAN.md` sections 3, 4, 5, 6, 7, 8, 10, 11 and 12, and Noah's December 20 answers on #146 (all five "yes"). The ones that matter here:
+
+- **(1)** Orbit counts each finished tool round at its real cost. The $0.15 limit per question stays.
+- **(5)** One free rule on the server decides when to offer search. Students can also use the Tools button ("Search the web").
+- Choices already made: a question that needs a tool goes to one AI with no voting or planner (Grok 4.7 usually). `/api/chat` and `/api/orbit` share one chat engine (`lib/chat/turn.ts`) instead of two tool systems.
+
+State checked on December 21, 2026: #143 is still open and `lib/orbit/direct-context.ts` was last changed by #118, so that file must not be edited in this PR. No pull requests were open (so nothing from #145 or PR 4b/11 overlaps yet). PR 4b (`/home/user/Orbit-AI-4b`, plugins, settings, dialogs) and PR 11 (`/home/user/Orbit-AI-11`, login/sign-up) are in progress in other worktrees.
+
+## In scope
+
+The three separate commits that `docs/ORBIT_TOOLS_PLAN.md` section 3 asks for, then the Orbit search work:
+
+1. **The move.** `app/api/chat/route.ts`'s turn body moves to `lib/chat/turn.ts` (`runChatTurn({ user, supabase, request, input, policy })`) with no behaviour change. `app/api/chat/route.ts` keeps sign-in, request checks and "a chat uses its own AI".
+2. **Two tested behaviour changes in the engine.** (a) The reply ID is generated before the first paid call and carried on every reservation as `parentRequestId`; the reply row is still inserted where it is today. (b) Retry and edit check the allowance and reserve **before** deleting the old reply.
+3. **The browser loop move.** The tool-continuation loop from `app/chat/chat-app.tsx` (search step only) moves to `lib/chat/tool-loop.ts`, with no behaviour change for the four chats.
+4. Then, for Orbit:
+   - `lib/orbit/tool-route.ts` (new): one pure function. Plain turn or search tool turn, and which AI answers (Grok 4.7, then Claude Sonnet 5.5, then GPT-6.1 Sol, using IDs already in `config/`).
+   - `lib/orbit/tool-budget.ts` (new): this turn's cost so far from the ledger, and whether tools plus the final answer fit in $0.15.
+   - `config/orbit.ts`: additive only, e.g. the tool-turn AI order and any new flag, referencing existing model IDs.
+   - `app/api/orbit/route.ts`: plain turns unchanged; tool turns go to `runChatTurn` with an Orbit policy (chosen AI, thinking level, 4,000-token answer cap, $0.15 check, one deadline, memory rule, how to save the Orbit reply). GET returns saved sources for the owner.
+   - `lib/orbit/details.ts`: a new small Orbit details version for tool turns (AI, tools, any calls it waits for), which older screens ignore.
+   - `components/orbit-chat.tsx`, `components/orbit-tools.tsx`: "Search the web" in PR 3's Tools button, source cards, `[W#]` chips with popover, Related questions, search activity/notices, low-allowance warning, privacy line. Reuse the four chats' existing components (extract shared pieces from `app/chat/chat-app.tsx` only where needed to reuse them).
+   - Tests: `app/api/chat/route.test.ts` (existing, plus new cases for the two behaviour changes), `lib/orbit/tool-route.test.ts`, `lib/orbit/tool-budget.test.ts`, `lib/chat/tool-loop.test.ts`, `app/api/orbit/tools-route.test.ts` (new), component tests for the new Orbit UI.
+   - `docs/ORBIT_MODE.md`: a short dated note on tool turns and search. `docs/ORBIT_TOOLS_PLAN.md` only if the built design differs, with the reason.
+   - Review, tester report, handoff (`docs/handoffs/<date>-orbit-only.md`) and PR description (`docs/reviews/feature-146-orbit-only-6-pr.md`).
+
+## Out of scope
+
+- Images, paste/drag, files without text, scanned PDFs, full documents, `[S#]`, course-only (PR 7). Python, plugins, folder, Wolfram, @mention, skills, YouTube, study modes (PR 8). Create image, dictation, voice (PR 9). Removing the four chats (PR 10).
+- `lib/orbit/direct-context.ts` (waits for #143). The adaptive planner, voting, specialist and plain-answer code paths in `lib/orbit/` (they must behave exactly as today).
+- Any change to prices, allowances, limits, model IDs, fallbacks or existing flags in `config/` (`config/models.ts`, `config/economics.ts`, `config/search.ts`, `config/context.ts`, `config/thinking.ts`, existing keys in `config/orbit.ts`). `config/economics.ts` must not be in the diff.
+- `lib/auth`, `proxy.ts`, `app/login`, `app/signup` (PR 11). Plugins, settings and dialogs screens (PR 4b). `lib/plugins/*`, `lib/folder/*` (PR 8 / #145).
+- `supabase/migrations` (the plan needs no migration: sources, web results and Orbit details already have columns). Any `lib/billing/*` change beyond what the ledger read strictly needs (and if one is needed, it is HUMAN REVIEW REQUIRED).
+- `docs/CURRENT_STATE.md`, `docs/DECISIONS.md` (feature PRs don't edit them). The public privacy page (it doesn't name Tavily today for the four chats either; note it under "Next action" in the handoff).
+- New dependencies, new outside services (Tavily is already used by the four chats), live model or live search calls.
+
+## Done checklist
+
+"Tool turn" means an Orbit question the server sends to one AI with search offered or forced. "Mocked" means fake provider and fake Tavily replies; no test or tester check may call a live model or live search (`LIVE_MODELS=off`; live tests are **not allowed** for this PR). Browser checks use synthetic accounts and local Supabase.
+
+### Engine move (commits 1–3)
+
+1. **The move changes nothing.** Commit 1 moves the turn body to `lib/chat/turn.ts`; every existing test in `app/api/chat/route.test.ts` passes **unedited** at that commit. *Proof:* reviewer checks out commit 1 and runs `npm test -- app/api/chat` (or reads CI on it); `git diff <commit1>^ <commit1> -- '*.test.ts'` is empty.
+2. **Early reply ID.** The server generates the reply ID before the first paid call; every reservation in the turn (search, summary, older-message lookup, answer, each tool round) carries it as `parentRequestId`. A refused turn (budget, paused, provider unavailable) leaves no empty reply row. *Proof:* new route tests assert `parentRequestId` on every mocked `reserve` call and no assistant row after a refused turn.
+3. **Retry/edit reserve before delete.** Retry and edit check the allowance and reserve the answer before deleting the old reply. Out of allowance: refused, old reply still there. *Proof:* route test for retry and edit with a budget refusal; old reply row unchanged.
+4. **Browser loop move.** Commit 3 moves the search continuation step into `lib/chat/tool-loop.ts`; the four chats' search continuation behaves as before. *Proof:* `lib/chat/tool-loop.test.ts`; existing chat tests pass; tester runs one mocked search in a four-AI chat.
+5. **Four chats' web search unchanged.** Old chats keep "Always search first", automatic search, sources, `[W#]` and Related exactly as on `main`, apart from items 2 and 3. Their policy changes nothing (still 8,000 output tokens, existing tools). *Proof:* existing chat tests pass; diff read of the four-chat policy; tester repeats one search answer and reloads an old chat with saved sources.
+
+### When search is offered, and which AI answers
+
+6. **One free rule on the server.** `lib/orbit/tool-route.ts` is a pure function with no AI call. It offers search for a link, an explicit ask ("look this up", "search", "find sources") or recent facts (this week, latest, today, news, current, a year). Plain questions ("Explain photosynthesis", "Fix my thesis sentence") stay on today's plain/adaptive path with no search cost. *Proof:* `lib/orbit/tool-route.test.ts` with a table of matching and non-matching questions; route test that a plain question makes no Tavily call and no `runChatTurn` call.
+7. **"Search the web" forces it.** The Tools button has a "Search the web" item that, when on, makes every question in that chat search first (like "Always search first"), until turned off. It is shown on, with a visible chip or state, and is sent to the server; the server decides, not the browser. *Proof:* component test for the item and its state; route test that `web: true` forces the search; tester keeps asking in one chat with it on.
+8. **One AI, chosen before any paid call.** A tool turn goes to the first available AI in the configured order (Grok 4.7, then Claude Sonnet 5.5, then GPT-6.1 Sol), using adaptive Orbit's strict availability check, with no planner, voting or specialist. It works with `ORBIT_ADAPTIVE_ENABLED` on and off, and doesn't need all four AIs available. The saved reply names the AI that actually answered. *Proof:* route tests with adaptive on and off, and with Grok unavailable (goes to Sonnet); no `orbit_plan`/`orbit_vote` reservation on a tool turn.
+9. **No silent substitution.** If no listed AI is available: nothing is sent or charged, the student sees "That tool isn't available right now." If the chosen AI fails after the call starts, the turn fails and no other AI is called. *Proof:* route tests (all unavailable; chosen AI fails mid-stream) assert no second provider call and no charge for the refused case.
+10. **Thinking level honoured** on tool turns; answers capped at Orbit's 4,000 tokens (not the engine's 8,000). *Proof:* route test inspects the mocked provider request for effort and max output tokens.
+
+### Paid calls and the $0.15 limit (HUMAN REVIEW REQUIRED)
+
+11. **Reserve → call → reconcile for every paid call.** Each AI round, the Tavily search, any summary and any older-message lookup reserves first, calls, then settles: real cost on success, released on a provider refusal before start (401/403/404/429), uncertain (full reservation) on timeout, cut-off or unknown. Retries and tool rounds included. Search keeps operation `search` and $0.008 from `config/search.ts`. *Proof:* route tests assert reserve-before-call and one settle per reserve for success, failure and Stop; reviewer reads every new provider/Tavily call site.
+12. **No double purchase.** One search per question: its ledger ID comes from the question (as `chat:278-279` does), so a resend, retry of the same round or race can't buy it again. Each round's ledger ID comes from the reply ID and round number, so a replayed round is refused by the ledger. *Proof:* route test sends the same continuation twice: one Tavily call, one search reservation.
+13. **The limit across rounds (Noah's decision 1).** Before each paid call, `tool-budget.ts` adds up this student's ledger rows for the chat and reply ID: a **finished** (settled) round counts at its real cost; a pending or uncertain call counts at its reservation. If the ledger can't be read, the call is refused. All rounds share one $0.15 (`ADAPTIVE_ORBIT.reservationBudgetMicros`) and one 8-call limit (`maxCalls`). *Proof:* `lib/orbit/tool-budget.test.ts`: settled at real cost, pending/uncertain at reservation, unreadable ledger refused, ninth call refused, over $0.15 refused.
+14. **Final answer always fits.** Before round 1 and every later round, the server checks: cost so far + this call at its real size + a possible search ($0.008) + a final answer on the same AI at this call's size plus the most results can still add. If over $0.15 it, in order, sends fewer older messages (tells the student and the AI), skips a due summary (tells both), then withholds search ("There wasn't room to use tools on this question."). If even one answer doesn't fit, the question is refused before any charge. *Proof:* tool-budget and route tests for each step, including a large first request on Sonnet (tools withheld, answer finishes).
+15. **Search results sent once**, not twice as in `chat:312-317`/`chat:341` today, and within the 10,000-token tool-result limit in `config/context.ts`; when shortened, the existing code does it and the AI and student are told. *Proof:* route test inspects the mocked answer request.
+16. **One deadline per server request** (240 s, `config/orbit.ts`) shared by search, summary, lookup and answer, leaving time to save, settle and give back the lease. *Proof:* route test with a slow mocked search: the turn stops, cost is still settled, lease released.
+17. **Lease.** A tool turn takes the student's Orbit lease and gives it back each round, including on error and Stop; a concurrent turn gets the existing busy response. *Proof:* route tests.
+18. **No config value changes.** No price, allowance, limit, model ID, fallback or existing flag in `config/` changes. Anything new (tool-turn AI order, a flag) is added in `config/orbit.ts` and uses existing IDs. *Proof:* reviewer reads `git diff main...HEAD -- config/`; it is additive only; `config/models.test.ts` and `config/orbit.test.ts` pass.
+19. **Expected cost per question stated.** The PR description states the expected effect, from `docs/ORBIT_TOOLS_PLAN.md` section 7 and labelled as estimates: plain questions unchanged (about $0.0107); search chosen about $0.0272 (2.6×); AI-decided search about $0.0346 (3.2×); a tool turn skips the planner (about $0.0005); worst case stays under $0.15; hidden thinking tokens not included; no live measurement. *Proof:* reviewer reads `docs/reviews/feature-146-orbit-only-6-pr.md`.
+20. **Low-allowance warning.** When the remaining allowance is low for a tool turn, Orbit shows the same kind of warning the four chats show, before sending. *Proof:* component test; tester with a synthetic low balance.
+
+### Rounds and continuations
+
+21. **A search the AI asked for completes.** When the AI requests `web_search`, the browser passes the request on, the server runs the search (never accepting browser-supplied results) and the answer finishes. *Proof:* `lib/chat/tool-loop.test.ts` and route test with a mocked tool-call round.
+22. **Continuations are checked.** The chat must belong to the student; the reply must be the newest, from the same AI, and still waiting; the results must match the calls the AI asked for. Refused: a replayed round, a finished or stopped reply, a call the AI never asked for, a second search. Round number and cost come from the ledger, never from the browser. *Proof:* route tests for each refusal.
+23. **Saved as partial between rounds.** After each round the reply is saved "partial" with Orbit details marked waiting. A closed tab leaves it partial and it shows "This answer didn't finish." Continue sends a new turn with a new reply ID and its own $0.15. *Proof:* route test; tester closes the tab mid-turn and reopens.
+
+### Truthful citations and saved sources
+
+24. **Only real sources.** Source cards and `[W#]` numbers come only from results Tavily actually returned for this turn (or the saved search the turn reuses). A `[W#]` with no matching source is removed or not rendered as a link; no source is invented from model text. *Proof:* route/unit test where the mocked answer cites `[W9]` with 3 results: no `[W9]` chip, no card.
+25. **Sources saved and reloaded.** The question's `web_results` and the reply's sources are saved; Orbit GET returns them only to the owner; after a reload the cards, chips and Related questions are the same. Old Orbit chats with no sources render exactly as before. *Proof:* route test of GET; tester reloads.
+26. **Related questions.** Shown only on answers with web results, parsed from the existing `[[related: …]]` marker (`lib/chat/related.ts`), at most 3, plain text, hidden from copy/export/read-aloud and model history. Tapping one sends it as a new question. No extra AI call to make them. *Proof:* component test; route test that history sent to the model has no marker.
+27. **Orbit details.** Tool turns save a new details version (AI, tools, waiting calls). `readOrbitDetails` returns it for new screens and older versions still parse; malformed records return null. *Proof:* unit test in `lib/orbit/`.
+
+### Failure and empty states (tests for success, failure and running out of allowance)
+
+28. **Search fails** (Tavily error, timeout, unreachable): settled per the existing rule, the failure remembered so a later round can't buy another search, and the answer says plainly it couldn't search and marks what it says as not from a search. The UI shows "That tool didn't work. Orbit answered without it." *Proof:* route test with a mocked Tavily 500 and a timeout.
+29. **Search finds nothing:** the answer says so; no cards, no chips. *Proof:* route test with an empty result list.
+30. **Search not set up** (no `TAVILY_API_KEY`) or demo mode: no Tavily call, no search charge, and the reply says search isn't available. *Proof:* route test.
+31. **AI provider fails** (before start and mid-stream): the reply is saved partial or failed, never complete; the loading state ends; the student sees "Orbit couldn't finish. Try again." *Proof:* route tests; tester with a mocked failure.
+32. **Out of allowance:** before search, refused with no Tavily call; before the answer, refused with no model call; the student sees "You've used your AI allowance for now." with a link to Usage, and the typed message is kept. *Proof:* route tests for both points; component test for the message.
+33. **Stop** partway: the call is drained and settled at real cost if reported, otherwise uncertain; the reply is not marked complete. *Proof:* route test; tester presses Stop.
+34. **Cut-off answer** (hit 4,000 tokens) shows as incomplete, with Continue. *Proof:* route test with a mocked `length` finish.
+
+### Access, isolation and privacy
+
+35. **Signed out: 401.** `/api/orbit` POST and GET (and `/api/chat`) return 401 with no provider, Tavily or ledger call. In the UI the student sees "Please sign in again." and the typed message is kept. *Proof:* route tests; tester signs out mid-chat.
+36. **Eligibility and early access** still enforced on the server for tool turns (waitlisted or ineligible account refused before any paid call). *Proof:* existing `app/api/orbit/student-access.test.ts` passes; one new case for a tool turn.
+37. **Another student's data.** Another student's conversation ID, reply ID (continuation), or saved sources are refused (404/403) with no paid call and no data returned. *Proof:* route tests with two synthetic users.
+38. **Disclosure.** When search is on, or the rule may offer it, the composer area says that the search words go to the search provider and the question and results go to the one AI that answers, naming the server-chosen AI, e.g. "Search words go to Tavily. The results and your question go to Grok (xAI)." The existing "Orbit can make mistakes…" line stays. *Proof:* component test; tester screenshot.
+39. **Search query is public-only.** The search query is the student's question (or the AI's requested query), never saved memories, profile, file passages or account IDs; web page text is treated as untrusted data in the prompt. *Proof:* route test inspects the mocked Tavily body; reviewer reads the prompt.
+40. **No student content in logs.** No message text, search query, result text, URLs from results or reply text in `console.*` or ledger metadata; errors log codes only. *Proof:* reviewer greps the diff for `console.` and metadata fields; route test spies on `console` during a failed search.
+41. **Keys server-side.** `TAVILY_API_KEY` and provider keys are read only in server code; nothing new in client bundles. *Proof:* reviewer greps client components; `npm run build` output.
+
+### New UI (phone 375×812 and desktop 1280×800, light and dark)
+
+42. **16px minimum** for all new text (Tools item, chips, popover, cards, Related, notices); no new sub-1rem sizes; `app/design-tokens.test.ts` passes. *Proof:* guard test; tester computed-style sweep.
+43. **Contrast at least 4.5:1** for all new text in light and dark, colours from `app/globals.css` tokens and `components/brand.tsx` only. *Proof:* tester measurement; reviewer greps the diff for raw hex, `rgb(` and Tailwind palette colours.
+44. **375px layout.** No sideways scroll (`scrollWidth <= clientWidth`), cards wrap or scroll inside their own row, the popover stays on screen, touch targets at least 44px. Desktop lays out cleanly. *Proof:* tester screenshots at both sizes and modes.
+45. **Keyboard and labels.** "Search the web" toggles by keyboard and announces its state; `[W#]` chips open their popover by keyboard, Escape closes it and focus returns; Related questions are buttons with readable names; search progress and failures are announced (live region). *Proof:* component tests; tester keyboard-only pass.
+
+### Scope and checks
+
+46. **Scope.** Every file in `git diff --stat main...HEAD` is listed under In scope or is a test for it. `lib/orbit/direct-context.ts`, `config/economics.ts`, `supabase/migrations`, `lib/auth`, `proxy.ts`, `app/login`, `app/signup`, plugin/folder code and PR 4b's screens are untouched. No harnesses, screenshots, logs, temporary configs or new dependencies (`package.json`/`package-lock.json` unchanged). *Proof:* reviewer reads the diff stat and every file.
+47. **Checks pass:** `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`. *Proof:* reviewer re-runs them (using the safe-env wrapper) and pastes results.
+48. **Tester report** at `docs/reviews/feature-146-orbit-only-6-tester.md` shows a mocked search answer, the failure, no-result, out-of-allowance, signed-out, Stop and reload cases on phone and desktop, with no open bugs. *Proof:* the report.
+
+## Safeguards that apply (AGENTS.md)
+
+- **Server-side secrets:** Tavily and provider keys stay on the server (items 30, 41).
+- **No student message content in logs** (item 40).
+- **Ownership and RLS:** chat, reply, continuation and sources checked against the signed-in student (items 22, 25, 37). Eligibility and early access on the server (item 36).
+- **Reserve → call → reconcile** for every model and search call, including retries and tool rounds, inside the $0.15 and 8-call limits (items 11–17).
+- **No silent model substitution or dropped history:** one AI chosen before any call, no swap after; older messages dropped only with a notice (items 8, 9, 14).
+- **Truthful citations and explicit incomplete states** (items 24–34).
+- **Payments disabled:** `config/economics.ts` and `paymentsEnabled` untouched (item 46).
+- **Config values in `config/`:** no existing value changes; new ones live in `config/orbit.ts` (item 18).
+- **Design tokens and branding** (items 42–44).
+- **Orbit Mode rules** in `docs/ORBIT_MODE.md`: plain path, admission, lease, partial states and demo labelling unchanged.
+- **No live paid calls:** live model and live search tests are not allowed for this PR.
+
+## Human review needed
+
+- **HUMAN REVIEW REQUIRED:** new paid calls in Orbit: Tavily search and AI tool rounds through `runChatTurn` (`lib/chat/turn.ts`, `app/api/orbit/route.ts`).
+- **HUMAN REVIEW REQUIRED:** budget and cost accounting: `lib/orbit/tool-budget.ts` (ledger sums, finished rounds at real cost, the $0.15 and 8-call checks, final-answer headroom), and any `lib/billing/*` change.
+- **HUMAN REVIEW REQUIRED:** the engine's reservation changes that also affect the four live chats: early reply ID on every reservation, and retry/edit reserving before delete (`lib/chat/turn.ts`, `app/api/chat/route.ts`).
+- **HUMAN REVIEW REQUIRED:** the PR's stated cost-per-question effect (item 19).
+- **Second-model review required** before merge (AGENTS.md: cost accounting and context transfer; `docs/ORBIT_TOOLS_PLAN.md` section 12). Each of the three engine commits should be reviewable on its own.
+- No migration and no auth/sign-up change are expected. If either appears, it is HUMAN REVIEW REQUIRED and, for a migration, it must be applied to production before merge.
+- This PR ends with the `needs-human` label and the Slack approval; it does not turn on auto-merge. Commits pushed after the Slack post need a person to merge on GitHub.
+
+## Rounds
+
+| Date | Commit | Verdict | Problems | Checks run |
+|---|---|---|---|---|
+| 2026-12-21 | Round 0 (baseline `d2607f7`) | Checklist written | None yet | None (no code) |
