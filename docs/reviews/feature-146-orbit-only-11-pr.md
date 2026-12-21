@@ -46,9 +46,11 @@ All checks ran locally through `safe-env.sh` with live models off, local Supabas
 
 Not checked locally: the sign-up code step (local Supabase signs new accounts straight in). The login code step was checked.
 
+**Student-tester round 2** (same report, after the badge fix and the merge with the latest `main`): **no bugs**. 0 logo badges on every sign-in, sign-up, reset and waitlist page and step at phone and desktop size, light and dark; the home page still shows all four. The 16px, contrast, sideways-scroll and 44px sweep is clean on every page. Login, sign-up in both email modes, reset, waitlist and the expired-session path from `main` all behave as in round 1.
+
 ## Reviewer
 
-Round 1: CHANGES_REQUESTED with three items (the badge overlap, merging `main`, and updating this description and the handoff); all three are done. Review file: `docs/reviews/feature-146-orbit-only-11.md`. The reviewer agreed with the three decisions above. Final verdict: pending the next review round.
+Round 1: CHANGES_REQUESTED with three items (the badge overlap, merging `main`, and updating this description and the handoff); all three are done. Round 2: **PASS, with HUMAN REVIEW REQUIRED**. The reviewer confirmed the sign-in, sign-up and reset forms, actions, eligibility and redirects are identical to `main`. Review file: `docs/reviews/feature-146-orbit-only-11.md`. The reviewer agreed with the three decisions above.
 
 **This PR gets the `needs-human` label and no auto-merge.** It waits for Noah or Jake to approve in Slack.
 
@@ -63,10 +65,13 @@ This PR changes the login, sign-up, password reset and waitlist pages, which nee
 
 Please check that no sign-in logic changed: no action, `lib/auth`, `proxy.ts` or Supabase file is in the diff, and the new form tests match `main`.
 
+**Noah, please decide:** school tiles are two per row on phones so full names fit at 16px. The cost is that "Other school" starts at the bottom of the first screen and the form is further down. Keep it, or switch to three per row with names wrapping, or put "Other school" first.
+
 ## Not verified yet
 
-- The tester has not re-run the full browser pass after the badge fix and the merge with `main`; the badge fix was measured by the updater.
-- Real phones, a screen reader, the sign-up code step, staging and production after deploy.
+- The sign-up code step (local Supabase signs new accounts straight in; the login and reset code steps were checked).
+- Real phones and a screen reader (checked only in headless Chrome at phone and desktop size).
+- Staging and production after deploy.
 - Next step: Noah or Jake approves in Slack; after merge, check `/login`, `/signup` and `/waitlist` on the Vercel deploy at phone and desktop size.
 
 ## Rollback
