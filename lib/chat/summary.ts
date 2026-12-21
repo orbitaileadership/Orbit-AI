@@ -61,6 +61,7 @@ export async function updateSummary(o: {
   userId: string;
   conversationId: string;
   userMessageId?: string;
+  parentRequestId?: string; // the reply this summary is bought for (#146 PR 6)
   provider: ProviderId;
   apiKey: string;
   existing: string | null;
@@ -94,7 +95,7 @@ export async function updateSummary(o: {
 
 /** One summarizing call: the current summary plus a batch of messages → the new summary (null if it didn't work). */
 async function foldIn(
-  o: { userId: string; conversationId: string; userMessageId?: string; provider: ProviderId; apiKey: string; scope?: AdaptiveSummaryScope },
+  o: { userId: string; conversationId: string; userMessageId?: string; parentRequestId?: string; provider: ProviderId; apiKey: string; scope?: AdaptiveSummaryScope },
   existing: string | null,
   batch: SummaryMessage[],
 ): Promise<string | null> {
@@ -123,7 +124,7 @@ async function foldIn(
     return result.text; // orbitCall requires nonempty terminal stop before returning
   }
   const requestId = crypto.randomUUID();
-  const r = await reserve(o.userId, requestId, model!.id, "text", reservationMicros(model!, estimateTokens(prompt + system), maxOutput), { conversationId: o.conversationId, ...(o.userMessageId ? { userMessageId: o.userMessageId } : {}), provider: o.provider, operation: "summary" });
+  const r = await reserve(o.userId, requestId, model!.id, "text", reservationMicros(model!, estimateTokens(prompt + system), maxOutput), { conversationId: o.conversationId, ...(o.userMessageId ? { userMessageId: o.userMessageId } : {}), ...(o.parentRequestId ? { parentRequestId: o.parentRequestId } : {}), provider: o.provider, operation: "summary" });
   if (!r.ok) return null; // no budget for a summary: carry on without updating it
 
   let text = "";

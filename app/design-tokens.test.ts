@@ -54,8 +54,6 @@ describe("default colours", () => {
   }
 });
 
-// Sign-up and sign-in text waits for #146 PR 11, which needs human review. Allowed count per file.
-const LATER: Record<string, number> = { "app/signup/registration-form.tsx": 2, "components/auth-ui.tsx": 1 };
 const ADMIN = /^(app\/admin\/|components\/(analytics-token-usage|feedback-admin-queue)\.tsx)/;
 
 const files = (dir: string, ext: string): string[] => readdirSync(root + dir, { withFileTypes: true })
@@ -106,7 +104,7 @@ describe("16px minimum text", () => {
     const sources = [...files("app", ".tsx"), ...files("components", ".tsx"), ...files("app", ".css"), ...files("components", ".css"), "config/themes.ts"]
       .filter((f) => !f.includes(".test.") && !ADMIN.test(f));
     expect(sources.length).toBeGreaterThan(60);
-    const problems = sources.flatMap((f) => { const hits = smallText(read(f)); return hits.length > (LATER[f] ?? 0) ? [`${f}: ${hits.join(", ")}`] : []; });
+    const problems = sources.flatMap((f) => { const hits = smallText(read(f)); return hits.length ? [`${f}: ${hits.join(", ")}`] : []; });
     expect(problems).toEqual([]);
   });
 

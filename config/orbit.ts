@@ -66,3 +66,13 @@ export const ADAPTIVE_EXECUTION = Object.freeze({
   analysisChars: 1_800, verifierChars: 900, analysisOutput: 900, verifierOutput: 300,
   verificationDomains: ["math", "code"] as readonly string[],
 });
+
+/** #146 PR 6: tool turns. A question that needs a tool goes to ONE AI, with no planner, voting or specialist.
+ * The first available AI in this order answers (docs/ORBIT_TOOLS_PLAN.md section 4, row 4): Grok 4.7, then Claude
+ * Sonnet 5.5, then GPT-6.1 Sol. IDs already listed above; no price, limit or model changes. It never swaps AI mid-turn.
+ * The turn shares ADAPTIVE_ORBIT's $0.15 (reservationBudgetMicros), 8 calls (maxCalls) and 240 s (deadlineMs), and
+ * ORBIT's 4,000-token answer cap (answerOutput). */
+export const ORBIT_TOOLS = Object.freeze({
+  version: "orbit-tools-v1" as const,
+  searchModels: Object.freeze(["xai-default", "anthropic-default", "openai-default"] as const),
+});

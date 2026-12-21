@@ -26,14 +26,16 @@ export default async function WaitlistPage() {
         </div>
         <h1 className="mt-4 text-2xl font-semibold tracking-tight">You&apos;re on the waitlist</h1>
         <p className="mt-3 text-ink-muted">
-          Thanks for signing up. Orbit AI brings GPT, Claude, Gemini and Grok together in one place for
-          students, and we&apos;re opening access school by school.
+          Thanks for signing up. Orbit is one AI for school that works with AIs from OpenAI, Anthropic, Google
+          and xAI, and we&apos;re opening access school by school.
         </p>
         <p className="mt-3 text-ink-muted">
-          We&apos;ll email <span className="font-medium text-ink">{result.user.email}</span>{" "}
+          We&apos;ll email <span className="break-all font-medium text-ink">{result.user.email}</span>{" "}
           as soon as your spot opens.
         </p>
         <p className="mt-6 text-xs text-ink-subtle">Joined {joined}</p>
+        {/* Computers show this line in the side panel; phones have no side panel. */}
+        <p className="mt-3 text-xs leading-5 text-ink-subtle lg:hidden">Orbit AI isn&apos;t affiliated with or endorsed by OpenAI, Anthropic, Google or xAI.</p>
       </div>
       <SignOutForm action={signOut} className="mt-4 text-center" buttonClassName={linkButtonClass} />
     </AuthShell>
