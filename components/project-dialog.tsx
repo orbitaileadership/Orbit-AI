@@ -81,7 +81,7 @@ export function ProjectDialog({ open, initial, files, onClose, onSave, onDelete,
           <div className="mt-5">
             <div className="flex items-center justify-between">
               <p className="text-sm font-medium">Folder files</p>
-              <button type="button" onClick={() => fileInput.current?.click()} className="rounded-full border border-line-strong px-3 py-1 text-xs font-medium hover:bg-surface-300">
+              <button type="button" onClick={() => fileInput.current?.click()} className="min-h-11 rounded-full border border-line-strong px-4 text-sm font-medium hover:bg-surface-300">
                 + Add files
               </button>
               <input ref={fileInput} type="file" multiple accept={ACCEPT_ATTR} hidden
