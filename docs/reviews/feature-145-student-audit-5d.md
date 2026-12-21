@@ -168,3 +168,45 @@ No billing, migrations or live paid model calls are involved.
 - 19: not done yet, as planned.
 
 **Safeguards:** no client env access added. No logging was added: there are no `console` calls in the diff. Eligibility stays on the server, and no domain check was added on the client. No billing or model calls. Payments are untouched. The message reuses `unreachableMessage()` without claiming that nothing was sent. `unstable_rethrow` keeps redirects working (unit test plus harness). The open problem is the clear-text password in the code box (problem 1).
+
+### Round 2 — 2026-12-21 — commit `a414868` — **PASS pending items 18 and 19 (post-#159 merge and docs)**
+
+**Verdict: PASS for items 1–17 and the safeguards. The PR is not ready to open yet:** item 18 (merge `origin/main` once #159 is in, then re-run the checks and tester items 1–6) and item 19 (audit doc and handoff) are still pending by design. A final reviewer round on the merged diff is required. **HUMAN REVIEW REQUIRED** for `app/login/login-form.tsx`, `app/signup/signup-form.tsx` and `components/auth-action.ts` (used only by those forms). A second-model review is needed before merge. The label is `needs-human`, with no auto-merge.
+
+**Round 1 problems:**
+1. Password in the code box (blocker): **fixed.** Each step's `<form>` now has its own key: `credentials`/`verify` on login (`app/login/login-form.tsx:23,44`) and `details`/`verify` on sign-up (`app/signup/signup-form.tsx:27,49`). The tester found the code box empty on arrival from both forms at both sizes, and Verify sends only the typed code.
+2. Code in the password box after Back or Change email (major): **fixed.** The tester found the password and confirm boxes empty and the email kept.
+3. Regression test: **met.** `components/auth-forms.test.tsx` checks that each step's root `<form>` has a non-null key that differs from the other step's, on both forms. I copied it onto a temporary checkout of `33c3aa9` in the scratchpad, outside the repo: **2 failed** ("expected null not to be null"). At `a414868`: passes. The tester's harness sweep found the typed password only ever in a `type="password"` input, at every step and both sizes.
+
+The suggestions from round 1 were not taken (`clearPassword`, the internal Next import in the test). Not blocking. The new test calls components as functions with mocked hooks, which is fine for checking keys.
+
+**Checks run by the reviewer at `a414868`** (env scrubbed, `LIVE_MODELS=off`, against `origin/main` `154b000`, before #159):
+- `npm run lint`: exit 0. `npm run typecheck`: exit 0.
+- `npm test`: 177 files, **1781 passed, 3 expected fail**.
+- `npm run build`: exit 0.
+- `npx vitest run components/auth-forms.test.tsx` at `33c3aa9` with the new test copied in: 2 failed (as expected).
+
+**Scope:** `git diff --stat origin/main...HEAD` lists the two forms, `components/auth-action.ts`, `components/auth-action.test.ts`, `components/auth-forms.test.tsx`, this review file and the tester report. All are allowed. No dependency, harness, screenshot, script, config, `actions.ts`, `lib/auth`, `config/`, `proxy.ts`, `app/auth` or migration file. The tester's round-2 section is not committed yet; the updater commits it with the docs.
+
+**Checklist at `a414868`:**
+- 1–5: met (harness plus unit).
+- 6: met in unit tests and the harness. Real navigation is awaiting staging.
+- 7: **met now.** No password in a non-password input, storage, URL, cookies, server state or console.
+- 8–13: met.
+- 14: met. The code box's `autoFocus` now fires. Focus drops to `<body>` after Back or Change email and while pending, the same as on `main`, so it is not a regression. The handoff should note it as a follow-up.
+- 15: met (diff).
+- 16: **met now.** The happy path reaches the code step with an empty code box.
+- 17: met.
+- 18: pending (re-run after merging `origin/main` with #159; the numbers above are from before #159).
+- 19: pending.
+
+**Safeguards:** met as in round 1. The one open item from round 1, the clear-text password, is resolved.
+
+**Still awaiting staging** (PR and handoff must say so): a real server-action request that fails, including one that reached the server and then dropped; real Supabase sign-in, sign-up and code steps; real navigation after `redirect("/")`; a submit made before the page hydrates being replayed.
+
+**Next:**
+1. Wait for #159 to merge.
+2. Merge `origin/main`, keeping #159's restyle and its tests unchanged unless an edit is the minimum needed, and listing any such edit in the PR description.
+3. Re-run all four checks and tester items 1–6.
+4. Write item 19 (CHAT-7 and CHAT-9 fixed in `docs/STUDENT_FEATURE_AUDIT.md`; handoff with the password decision, the reset-form follow-up, the focus-after-Back follow-up and the awaiting-staging list).
+5. Then a final reviewer round on `git diff origin/main...HEAD`.

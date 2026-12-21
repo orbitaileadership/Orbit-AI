@@ -77,3 +77,30 @@ Unit tests: `npx vitest run components/auth-action.test.ts app/login app/signup`
 - Screen-reader output (only role checked).
 
 Test files added or changed: none.
+
+## Round 2 — commit a414868 (each step's `<form>` has its own key)
+
+**No bugs found.** Bug 1 and Bug 2 are fixed. Same harness, rebuilt from a414868 (`r2.mjs`, `leak.mjs`, `login.mjs`,
+`signup.mjs`, `backfocus.mjs`; outputs `r2.out`, `login-r2.out`, `signup-r2.out`), 375×812 and 1280×800.
+
+- **Bug 1 retest:** code box is `""` on arrival from sign-up (Other school) and from an unverified sign-in, at both
+  sizes. Verify sends only `email`, `code` (the typed `654321` / `123450`), `intent` (+ `institution` on sign-up).
+  Screenshot `shots/r2-signup-code-375.png`.
+- **Bug 2 retest:** after Back (login) and Change email (sign-up), password and confirm boxes are `""`, email kept.
+- **Sweep:** no input with a type other than `password` held the typed password at any step (details, code step,
+  after Verify, after Send a new code, after Change email), at either size.
+- **autoFocus:** now fires; focus is on the code box on arrival at the code step (it was `<body>` before; the input
+  is now newly mounted).
+- **Items 1–3 and 7–10:** `login.mjs` and `signup.mjs` re-run at both sizes, light and dark; output is identical to
+  round 1 except for the fixed lines (code box empty, password empty after Back/Change email, code-step focus).
+  Connection failure keeps step, email, both passwords and typed code for every intent with the plain message; one
+  call per submit; no password in storage, URL, cookies, attributes or console; sign-up keeps both passwords after
+  each details error; sign-in clears the password after a server error and keeps it after a connection failure;
+  school change clears only the details error and it doesn't come back.
+- **Note (same on main, not a bug in this PR):** after Back / Change email succeeds, focus is on `<body>` (the
+  pressed button is gone with the old form). Baseline `main` build does the same.
+- Unit tests: `npx vitest run components/auth-action.test.ts components/auth-forms.test.tsx app/login app/signup`
+  → 4 files, 31 tests passed.
+- Still awaiting staging: real server-action round trips, real Supabase, real navigation after redirect.
+
+Test files added or changed by the tester: none.
