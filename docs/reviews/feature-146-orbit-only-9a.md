@@ -353,3 +353,27 @@ No code change is requested. Once the docs are fixed, round 4 only needs to chec
 ### HUMAN REVIEW REQUIRED
 
 HUMAN REVIEW REQUIRED: `lib/orbit/image.ts` and `app/api/images/route.ts` (paid live OpenAI image calls from Orbit, reserve/settle metadata including the new-chat `conversationId` change), `config/orbit.ts` (`ORBIT_IMAGES`), and the history changes in `app/api/orbit/route.ts` and `lib/chat/turn.ts`. The PR ends with `needs-human` and Slack approval, never auto-merge.
+
+## Review round 4
+
+**Verdict: PASS (docs only).** HUMAN REVIEW REQUIRED still applies.
+
+- Date: 2026-12-21. Commit: `1fe72b1` on `feature/146-orbit-only-9a` (after round 3 at `af4a0a0`). `git fetch origin`: `origin/main` is still `5364505`, so the branch needs no new merge.
+- Scope: `git show 1fe72b1 --stat` touches only `docs/handoffs/2026-12-19-orbit-only.md` and `docs/reviews/feature-146-orbit-only-9a-pr.md`. `git diff e60c801 HEAD --stat` shows only those two files plus this review file, so no code changed since `e60c801` and the round 3 results (lint, typecheck, 197 files / 2,271 tests, build, all pass) still hold. Not re-run this round. `git diff --check e60c801 HEAD` is clean. No "fix/close/resolve #<number>" wording in the three docs.
+
+### Round 3 items
+
+1. PR description cost-accounting trade-off (`-pr.md:15`): met. It says `ledger.conversation_id` stays empty for new-chat images, that they're missing from `conversation_spend` (`0020`) but still counted per student, per model and in totals, that the chat id is kept in the ledger row's metadata, and that budget limits don't use `conversation_id`. This matches what round 3 read in `lib/orbit/image.ts:70,106,110` and `settle_budget_v2`. The alternative it names (save the chat first) matches round 3.
+2. Stale second-model and re-check text (`-pr.md:47-51`, `:60`): met. Lists round 2, the second-model review (defect found, fixed in `e60c801`, re-check passed), round 3 (code accepted, docs changes requested) and round 4 as pending. That was true when written. This round is its result.
+3. "Not verified yet" (`-pr.md:64-65`): met. The reviewer re-check is gone. It now lists the real image and real reserve/settle against a shared Supabase as not verifiable (live tests not allowed on #146), and gives the next step as `needs-human` plus Slack approval.
+4. Handoff (`docs/handoffs/2026-12-19-orbit-only.md:341`, `:348`, `:349`): met. The fix round 2 line records the defect, the `e60c801` fix and the re-check passing. Next action is reviewer round 4, then `needs-human` (no auto-merge) and Slack approval. The second-model review is no longer listed under authorization still needed.
+
+Status line (`:325`): "implemented; tester rounds 1-2 done, reviewer round 3 accepted the code, round 4 (docs) pending", still risky with `needs-human` and no auto-merge. Accurate as of `1fe72b1`.
+
+Not verifiable here: the second-model review and its re-check PASS come from the feature session's summary. I didn't see that review myself.
+
+Suggestion (non-blocking): when the PR opens, the updater can change "Round 4 (docs re-check): pending" in the PR description and the handoff Status line to "PASS". That's a docs-only change and doesn't need another review.
+
+### HUMAN REVIEW REQUIRED
+
+HUMAN REVIEW REQUIRED: `lib/orbit/image.ts` and `app/api/images/route.ts` (paid live OpenAI image calls from Orbit, reserve/settle metadata including the new-chat `conversationId` change), `config/orbit.ts` (`ORBIT_IMAGES`), and the history changes in `app/api/orbit/route.ts` and `lib/chat/turn.ts`. The PR ends with `needs-human` and Slack approval, never auto-merge.
