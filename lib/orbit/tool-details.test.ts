@@ -14,7 +14,17 @@ describe("tool turn details (#146 PR 6)", () => {
   it("accepts not_used: search was offered and the AI answered without it (review round 1)", () => {
     expect(parseToolDetails({ ...good, status: "complete", waiting: [], search: "not_used" })).toMatchObject({ search: "not_used" });
   });
+  it("keeps why a partial reply stopped, from a fixed list; older records without it still parse (review round 2)", () => {
+    const cut = { ...good, status: "partial", waiting: [], finishReason: "length" };
+    expect(parseToolDetails(cut)).toMatchObject({ status: "partial", finishReason: "length" });
+    expect(parseToolDetails({ ...cut, finishReason: "unknown" })).toMatchObject({ finishReason: "unknown" });
+    const old = parseToolDetails({ ...good, status: "partial", waiting: [] });
+    expect(old).not.toBeNull();
+    expect(old).not.toHaveProperty("finishReason");
+  });
   it.each([
+    ["unknown finish reason", { ...good, finishReason: "stop" }],
+    ["finish reason that isn't text", { ...good, finishReason: 1 }],
     ["unknown status", { ...good, status: "done" }],
     ["unknown tool", { ...good, tools: ["fetch_page"] }],
     ["bad hash", { ...good, waiting: [{ id: "c", name: "web_search", argsHash: "xyz" }] }],

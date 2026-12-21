@@ -11,11 +11,14 @@ export type ToolNotice = (typeof TOOL_NOTICES)[number];
 // not_used: search was offered and the AI answered without it (review round 1).
 export const SEARCH_STATES = ["ok", "empty", "failed", "unavailable", "skipped", "not_used"] as const;
 export type SearchState = (typeof SEARCH_STATES)[number];
+// Why a saved partial reply stopped, so a reload shows the same note and Continue as the live reply (review round 2).
+export const TOOL_FINISH_REASONS = ["length", "unknown"] as const;
+export type ToolFinishReason = (typeof TOOL_FINISH_REASONS)[number];
 export type ToolTurnDetails = Readonly<{
   version: typeof ORBIT_TOOLS.version; modelId: string; provider: ProviderId; demo: boolean;
   tools: readonly "web_search"[]; status: ToolTurnStatus; rounds: number;
   waiting: readonly Readonly<{ id: string; name: "web_search"; argsHash: string }>[];
-  notices: readonly ToolNotice[]; search?: SearchState;
+  notices: readonly ToolNotice[]; search?: SearchState; finishReason?: ToolFinishReason;
 }>;
 export type OrbitDetails = Decision | AdaptiveRun | ToolTurnDetails;
 export const isAdaptiveDetails = (details: OrbitDetails): details is AdaptiveRun => details.version === ADAPTIVE_ORBIT.version;
@@ -32,11 +35,13 @@ export function parseToolDetails(value: unknown): ToolTurnDetails | null {
     !Array.isArray(r.tools) || r.tools.length > 1 || !r.tools.every(t => t === "web_search") ||
     !Array.isArray(r.waiting) || r.waiting.length > 8 || !r.waiting.every(w => w && typeof w === "object" && shortId(w.id) && w.name === "web_search" && typeof w.argsHash === "string" && /^[a-f0-9]{64}$/.test(w.argsHash)) ||
     !Array.isArray(r.notices) || r.notices.length > TOOL_NOTICES.length || !r.notices.every(n => (TOOL_NOTICES as readonly unknown[]).includes(n)) ||
-    (r.search !== undefined && !(SEARCH_STATES as readonly unknown[]).includes(r.search))) return null;
+    (r.search !== undefined && !(SEARCH_STATES as readonly unknown[]).includes(r.search)) ||
+    (r.finishReason !== undefined && !(TOOL_FINISH_REASONS as readonly unknown[]).includes(r.finishReason))) return null;
   return Object.freeze({ version: ORBIT_TOOLS.version, modelId: r.modelId, provider: r.provider, demo: r.demo, tools: Object.freeze([...r.tools]) as readonly "web_search"[],
     status: r.status as ToolTurnStatus, rounds: r.rounds as number,
     waiting: Object.freeze(r.waiting.map(w => Object.freeze({ id: w.id as string, name: "web_search" as const, argsHash: w.argsHash as string }))),
-    notices: Object.freeze([...r.notices]) as readonly ToolNotice[], ...(r.search !== undefined ? { search: r.search as SearchState } : {}) });
+    notices: Object.freeze([...r.notices]) as readonly ToolNotice[], ...(r.search !== undefined ? { search: r.search as SearchState } : {}),
+    ...(r.finishReason !== undefined ? { finishReason: r.finishReason as ToolFinishReason } : {}) });
 }
 
 /** Client-safe version boundary: unknown/malformed records never become ballot assumptions. */

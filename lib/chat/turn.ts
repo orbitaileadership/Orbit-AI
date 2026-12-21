@@ -33,7 +33,7 @@ import { loadPersonal, relevantMemories, parseRemember, personalPrompt, saveMemo
 import { toolLog, type Step } from "@/lib/folder/run";
 import type { ThinkingLevel } from "@/config/thinking";
 import { ORBIT_TOOLS } from "@/config/orbit";
-import { readOrbitDetails, isToolDetails, type SearchState, type ToolNotice, type ToolTurnDetails } from "@/lib/orbit/details";
+import { readOrbitDetails, isToolDetails, type SearchState, type ToolFinishReason, type ToolNotice, type ToolTurnDetails } from "@/lib/orbit/details";
 import { checkCall, largestInput, readTurnSpend, SEARCH_MICROS, SEARCH_RESULT_TOKENS, summaryBoundMicros, toolHeadroom, ToolBudgetError, type TurnSpend } from "@/lib/orbit/tool-budget";
 
 import type { ModelOption, ProviderId } from "@/config/models";
@@ -597,10 +597,11 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
 
   // ---- placeholder reply row (a tool run keeps adding to the same one), then stream
   const round = (run?.steps.length ?? 0) + 1;
-  const orbitDetails = (status: ToolTurnDetails["status"], waiting: ToolCall[] = []): ToolTurnDetails => ({
+  const orbitDetails = (status: ToolTurnDetails["status"], waiting: ToolCall[] = [], finishReason?: ToolFinishReason): ToolTurnDetails => ({
     version: ORBIT_TOOLS.version, modelId: model.id, provider: model.provider, demo: !live, tools: tools || searchCall || wantsWeb || web ? ["web_search"] : [],
     status, rounds: waiting.length ? round : round - 1, waiting: waiting.map((c) => ({ id: c.id, name: "web_search" as const, argsHash: callHash(c) })),
     notices: [...new Set<ToolNotice>([...orbitNotices, ...(toolContextCompacted ? ["results_shortened" as const] : [])])], ...(searchState ? { search: searchState } : {}),
+    ...(finishReason ? { finishReason } : {}),
   });
   if (run) {
     await supabase.from("messages").update({ model_id: model.id, status: "partial", ...(orbit ? { orbit_details: orbitDetails("running") } : {}) }).eq("id", replyId);
@@ -693,7 +694,9 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
       const sources = citedSources(savedText, allSources);
       const ground = grounding(allSources, sources);
       // The same details are saved and streamed, so the live reply matches the reloaded one (chip, "didn't finish").
-      const savedDetails = orbit ? orbitDetails(failure ? "failed" : wantsTools ? "waiting" : status === "complete" ? "complete" : "partial", wantsTools ? calls : []) : null;
+      // A cut-off reply keeps why it stopped, so a reload shows "reached its length limit" and Continue (review round 2).
+      const savedFinish: ToolFinishReason | undefined = !failure && !stopped && status === "partial" && (finish === "length" || finish === "unknown") ? finish : undefined;
+      const savedDetails = orbit ? orbitDetails(failure ? "failed" : wantsTools ? "waiting" : status === "complete" ? "complete" : "partial", wantsTools ? calls : [], savedFinish) : null;
       await supabase.from("messages").update({ content: savedText, status, ...(study?.cards.length && status==="complete" ? {study_cards:study.cards}:{}), sources: ground === "none" ? null : sources,
         ...(savedDetails ? { orbit_details: savedDetails } : {}) }).eq("id", replyId);
       if (orbit && status === "complete") await supabase.from("conversations").update({ model_id: model.id }).eq("id", conversation.id);

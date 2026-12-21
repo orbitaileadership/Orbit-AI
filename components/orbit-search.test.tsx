@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_THINKING_LEVEL } from "@/config/thinking";
 import { ORBIT_TOOLS } from "@/config/orbit";
 import { OrbitTools, SEARCH_HINT_OFF, SEARCH_HINT_ON } from "./orbit-tools";
-import { CONTINUE_TEXT, LeadChip, orbitContinuationBody, orbitRequestBody, SEARCH_STATE_TEXT, searchPrivacyText, spokenAnswer, streamedToolDetails, TOOL_NOTICE_TEXT, TOOL_TEXT, ToolChip, toolErrorText, ToolPartialNote, turnOffSearch } from "./orbit-chat";
+import { CONTINUE_TEXT, LeadChip, toolFinishReason, orbitContinuationBody, orbitRequestBody, SEARCH_STATE_TEXT, searchPrivacyText, spokenAnswer, streamedToolDetails, TOOL_NOTICE_TEXT, TOOL_TEXT, ToolChip, toolErrorText, ToolPartialNote, turnOffSearch } from "./orbit-chat";
 import { OrbitVotePanel } from "./orbit-vote-panel";
 import type { ToolTurnDetails } from "@/lib/orbit/details";
 
@@ -91,6 +91,15 @@ describe("review round 1: live replies match reloaded ones, targets and focus", 
   it("Continue stays on the tool path: it asks the server to continue, and never forces a search", () => {
     const body = orbitRequestBody({ content: CONTINUE_TEXT, thinkingLevel: "auto", startQuiz: false, attachmentIds: [], conversationId: "c", web: true, continueReply: true });
     expect(body).toEqual({ content: CONTINUE_TEXT, startQuiz: false, conversationId: "c", continueReply: true });
+  });
+  it("a reloaded cut-off reply shows the length note and Continue from its saved details (review round 2)", () => {
+    const saved = { orbit_details: { ...details, status: "partial" as const, search: undefined, finishReason: "length" as const } };
+    expect(toolFinishReason(saved)).toBe("length");
+    const reloaded = renderToStaticMarkup(createElement(ToolPartialNote, { finishReason: toolFinishReason(saved), last: true, disabled: false, onContinue: () => {} }));
+    expect(reloaded).toContain("This answer reached its length limit.");
+    expect(reloaded).toMatch(/<button[^>]*>Continue<\/button>/);
+    expect(toolFinishReason({ finishReason: "length", orbit_details: details })).toBe("length"); // live stream reason
+    expect(toolFinishReason({ orbit_details: details })).toBeUndefined(); // an older record: "didn't finish", no Continue
   });
   it("turning off Search the web keeps focus on the message box", () => {
     const setOn = vi.fn(), box = { focus: vi.fn() };

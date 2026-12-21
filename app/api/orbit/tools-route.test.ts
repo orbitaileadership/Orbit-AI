@@ -220,7 +220,22 @@ describe("Orbit search tool turns", () => {
     const ev = await events(await POST(post({ content: "Latest synthetic news" })));
     expect(ev.at(-1)).toMatchObject({ t: "done", status: "partial" });
     expect(reply().status).toBe("partial");
-    expect(reply().orbit_details).toMatchObject({ status: "partial" });
+    expect(reply().orbit_details).toMatchObject({ status: "partial", finishReason: "length" });
+  });
+
+  it("GET after a length finish returns why it stopped inside orbit_details, so a reload shows the note and Continue", async () => {
+    s.rounds = [[{ delta: "Half an answer" }, { finish: "length" }, { usage }]];
+    const ev = await events(await POST(post({ content: "Latest synthetic news" })));
+    const got = await (await GET(new Request(`http://x/api/orbit?conversationId=${ev[0].conversationId}`))).json();
+    const saved = got.messages.at(-1);
+    expect(saved).toMatchObject({ role: "assistant", status: "partial", orbit_details: { status: "partial", finishReason: "length" } });
+    expect(saved).not.toHaveProperty("finishReason"); // no new column: the reason lives in the saved details
+  });
+
+  it("a finished reply saves no finish reason", async () => {
+    await events(await POST(post({ content: "Latest synthetic news" })));
+    expect(reply().orbit_details).toMatchObject({ status: "complete" });
+    expect(reply().orbit_details).not.toHaveProperty("finishReason");
   });
 
   it("runs a search the AI asks for once, and refuses a replayed or wrong continuation", async () => {

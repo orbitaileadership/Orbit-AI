@@ -149,6 +149,10 @@ export function turnOffSearch(setSearchOn: (on: boolean) => void, messageBox: { 
   messageBox?.focus();
 }
 export const CONTINUE_TEXT = "Continue your previous reply from where it stopped, without repeating the completed parts.";
+/** Why a tool-turn reply stopped: the live stream's reason, or the saved one after a reload (review round 2). */
+export function toolFinishReason(m: { finishReason?: string; orbit_details?: OrbitDetails | null }): string | undefined {
+  return m.finishReason ?? (m.orbit_details && isToolDetails(m.orbit_details) ? m.orbit_details.finishReason : undefined);
+}
 /** A tool-turn reply that didn't finish, with Continue (44px target) when it hit the length limit and is the newest. */
 export function ToolPartialNote({ finishReason, last, disabled, onContinue }: { finishReason?: string; last: boolean; disabled: boolean; onContinue: () => void }) {
   return <p className="mt-2 text-sm text-ink-muted">{finishReason==="length"?"This answer reached its length limit.":TOOL_TEXT.notFinished}{last&&finishReason==="length"&&<>{" "}<button type="button" disabled={disabled} onClick={onContinue} className="inline-flex min-h-11 min-w-11 items-center justify-center px-2 font-medium text-brand underline underline-offset-4 disabled:opacity-40">Continue</button></>}</p>;
@@ -608,7 +612,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
                   ? <OrbitVotePanel phase={phase} decision={decision} message={PHASES[phase]??"Working…"}/>
                   : <>{m.sources&&<WebSourcesRow sources={m.sources} text={m.content}/>}<div className={`text-[16px] leading-7 ${m.status==="streaming"?"md-streaming":""}`}><Markdown text={hideRememberMarkers(m.content)} sources={m.sources??undefined} final={m.status!=="streaming"} interaction={{storageScope:`${userId}:${active??"draft"}:${m.id}`}}/></div></>}
                 {m.status==="partial"&&(m.orbit_details&&isToolDetails(m.orbit_details)
-                  ? <ToolPartialNote finishReason={m.finishReason} last={idx===messages.length-1} disabled={busy||loading} onContinue={()=>void send(CONTINUE_TEXT,{continueReply:true})}/>
+                  ? <ToolPartialNote finishReason={toolFinishReason(m)} last={idx===messages.length-1} disabled={busy||loading} onContinue={()=>void send(CONTINUE_TEXT,{continueReply:true})}/>
                   : <p className="mt-2 text-xs text-ink-subtle">[Incomplete answer]</p>)}
                 {m.status!=="streaming"&&(()=>{const lines=[...(m.notices??(m.orbit_details&&isToolDetails(m.orbit_details)?m.orbit_details.notices:[])).map(n=>TOOL_NOTICE_TEXT[n]),SEARCH_STATE_TEXT[m.search??(m.orbit_details&&isToolDetails(m.orbit_details)?m.orbit_details.search??"":"")]].filter(Boolean);
                   return lines.length?<ul role="status" className="mt-2 space-y-1 text-sm text-ink-muted">{[...new Set(lines)].map(line=><li key={line}>{line}</li>)}</ul>:null;})()}
