@@ -34,17 +34,28 @@ describe("files audit: wrong input", () => {
   });
 
   // #145 FILES-6
-  it.fails("doesn't tell a student with a broken PDF to save it as PDF", async () => {
+  it("doesn't tell a student with a broken PDF to save it as PDF", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const { body } = await upload("broken.pdf", Uint8Array.from({ length: 5000 }, (_, i) => (i * 37) % 256), "application/pdf");
-    if (body.file?.status !== "failed") return; // a different outcome is not this bug
+    expect(body.file.status).toBe("failed");
     expect(body.file.error).not.toMatch(/saving it as PDF/i);
+    expect(body.file.error).toMatch(/PDF/);
+  });
+
+  it("still suggests PDF for a broken Word file", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { body } = await upload("broken.docx", Uint8Array.from({ length: 5000 }, (_, i) => (i * 37) % 256), "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+    expect(body.file.status).toBe("failed");
+    expect(body.file.error).toMatch(/saving it as PDF/i);
   });
 
   // #145 FILES-7
-  it.fails("says an empty file is empty", async () => {
-    const { body } = await upload("empty.txt", new Uint8Array(), "text/plain");
+  it("says an empty file is empty and removes the stored object", async () => {
+    const { res, body } = await upload("empty.txt", new Uint8Array(), "text/plain");
+    expect(res.status).toBe(400);
     expect(body.message).toMatch(/empty/i);
+    expect(state.fake!.storage[`student-b/${id}/empty.txt`]).toBeUndefined();
+    expect(state.fake!.db.files ?? []).toHaveLength(0);
   });
 });
 

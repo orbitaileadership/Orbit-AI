@@ -3,7 +3,7 @@
 One handoff for the whole feature, updated with each PR.
 
 - Date / owner: 2026-12-19. Feature session (Claude Code) for Noah (engineering) and Jake (product).
-- Status: PR 1 (audit, #148) and PR 5a (CHAT-1 hotfix, #151) are merged. PR 3 (plugin and connector privacy): the reviewer passed `ffc9f30` in round 3 (2026-12-21); the PR is open with auto-merge on (see "PR 3" below). PRs 2, 4 and 5 are not done.
+- Status: PR 1 (audit, #148) and PR 5a (CHAT-1 hotfix, #151) are merged. PR 3 (plugin and connector privacy): the reviewer passed `ffc9f30` in round 3 (2026-12-21); the PR is open with auto-merge on (see "PR 3" below). PR 2 (files) is in progress on `feature/145-student-audit-2`. PRs 4 and 5 are not done.
 - Task and acceptance criteria: issue #145. PR 1 records every student journey on phone and desktop in `docs/STUDENT_FEATURE_AUDIT.md` and adds cheap tests. Checklist: `docs/reviews/feature-145-student-audit-1.md`.
 - Repository / branch / exact commit or PR: `orbitaileadership/Orbit-AI`, branch `feature/145-student-audit-1` from `eec22b8`, which is also the app commit audited.
 - Working tree: `.agents/` and `.codex/` are untracked, not part of this work, and were left alone.
@@ -64,6 +64,21 @@ One handoff for the whole feature, updated with each PR.
   - Environment note: this cloud container exports `LIVE_MODELS=on`, real provider keys and production Supabase variables. The checks above ran with them unset. Early full test runs by agents, before the warning, had them set. The network proxy blocks Supabase, OpenAI, xAI and Anthropic; only Gemini (`*.googleapis.com`) was reachable. Noah could check Gemini usage for 2026-12-21 in case a test reached it.
   - Database: no migration. Release: not deployed; merges to `main` by auto-merge once required checks pass.
   - Rollback: revert the squash commit. Nothing on the server changes. Students would only lose the browser-side clearing.
+- PR 2, files and PDFs (2026-12-21, round 1 built; not yet reviewed):
+  - Branch `feature/145-student-audit-2` from `origin/main` `90f7de4`. Checklist: `docs/reviews/feature-145-student-audit-2.md`.
+  - What changed:
+    - FILES-3: the chat composer adds files up to 10 and says how many weren't added (`lib/files/attachments.ts`). Every picker goes through `attachFiles`. The limit moved to `MAX_MESSAGE_ATTACHMENTS` in `config/files.ts` (value unchanged); `/api/chat` imports it and keeps its slice as a backstop.
+    - FILES-4: both Manage files dialogs (chat and sidebar folders) remove files through `removeFile` in `lib/files/messages.ts`: offline gives "Couldn't remove the file. Check your connection and try again.", a 409 shows the server's course message, and the file stays.
+    - FILES-12: the chat's folder dialog shows upload, remove, save and delete errors through `ProjectDialog`'s `error` alert (inside the top-layer dialog), scrolled into view, kept until the next successful action or close.
+    - FILES-9: a refused chip's reason wraps and the chip may use the full row (`sm:max-w-96` on desktop). Ready and uploading chips are unchanged.
+    - FILES-10: the preview shows "Couldn't open this file. Check your connection." with Try again; Download failures show a message in the dialog and never throw. The 404 text is unchanged.
+    - FILES-6: a broken PDF gets PDF advice. FILES-7: a zero-byte upload gets "This file is empty. ..." and its stored object is removed; the browser refuses it before upload too. FILES-8: plain save-step wording, no raw error codes, and picking the same file again (same name, size and modified time) replaces its red chip. FILES-11: a local Supabase URL keeps its port.
+  - Decisions (feature session, "Features" step 7): failed chips count toward the 10 until removed or replaced; all accepted chips appear at once (later ones say "Uploading…" while they wait their turn); folder save and delete errors also moved into the dialog, because the page toast was behind its backdrop too.
+  - Checks (local, `LIVE_MODELS=off`, provider, Supabase and `ORBIT_ADAPTIVE_ENABLED` variables unset): `npm run lint` exit 0; `npm run typecheck` exit 0; `npm test`: 162 files, 1631 passed, 5 expected failures (FILES-6, 7 and 11 flipped), 0 failed; `npm run build` exit 0 (the `Google Sans` font warning only). The updater's quick harness (headed Chrome, mocked routes, 375×812 and 1280×800) checked chip wrapping, the dialog alert being topmost, preview offline/retry/download/404 and sidebar folder remove offline/409/success. The student-tester's full pass is still to come.
+  - Awaiting staging: a real resumable upload over 6 MB; signed-out and second-account checks against a real server; upload → ready → ask about the file with real Storage.
+  - Database: no migration. Release: not deployed.
+  - Rollback: revert the squash commit. No data or schema changes.
+  - Not fixed here: FILES-5 (waits for Noah). Folder uploads in the chat dialog still stop at 20 files without a message (not in the audit). The audit's "Tests added" row for `/api/plugins/read` still lists PLUGINS-6, which PR 3 fixed.
 - Next action and owner:
   - Feature session: PR 2 (files) next, then PRs 4 and 5. CHAT-7 and CHAT-9 go in a `needs-human` PR. Post the PR 3 decisions above as a comment on #145.
   - PR 5 (chat bugs) should fix the focus loss found while testing the CHAT-1 hotfix: after the first message in a blank chat, focus leaves the message box (`document.activeElement` is `BODY`), because `{composer}` is rendered twice in `app/chat/chat-app.tsx` (about line 1620 for the empty greeting and about line 1802 below the messages), so the textarea is remounted without focus. It also happens on `main` after New chat. Fix by keeping one mounted composer or refocusing after the empty-to-chat switch.

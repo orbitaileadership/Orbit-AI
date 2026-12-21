@@ -23,6 +23,8 @@ import { SourceList, type Source } from "@/components/answer-text";
 import { WebSourcesRow } from "@/components/web-sources";
 import { RelatedQuestions, relatedFor } from "@/components/related-questions";
 import { ACCEPT_ATTR, fileNote, uploadFile, type UploadedFile } from "@/lib/files/upload-client";
+import { attachLimitMessage, fileSignature, planAttachments } from "@/lib/files/attachments";
+import { removeFile } from "@/lib/files/messages";
 import { FolderDialog } from "@/components/folder-dialog";
 import { ExportMenu, type ExportOption } from "@/components/export-menu";
 import { CopyAnswer, Markdown } from "@/components/markdown";
@@ -82,7 +84,7 @@ type Message = {
   toolLog?: ToolLogEntry[]; // saved file actions, as loaded from the server
   remembered?: string[]; // memories this answer saved (Settings → Memory)
 };
-type Pending = { key: string; file?: UploadedFile; name: string; uploading: boolean; progress?: number; error?: string };
+type Pending = { key: string; file?: UploadedFile; name: string; sig?: string; uploading: boolean; progress?: number; error?: string };
 type ChatSettings = { mode: StudyMode; courseOnly: boolean; web?: boolean; summarized?: boolean; summaryIncomplete?: boolean; quiz?: QuizState | null };
 type ConvSummary = { id: string; title: string; modelId: string; projectId: string | null; sectionFolderId?: string | null; updatedAt: string };
 type Project = { id: string; name: string; instructions: string; parent_course_id?: string | null };
@@ -193,6 +195,9 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
   const [projectDialog, setProjectDialog] = useState<null | { editing?: Project }>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [pending, setPending] = useState<Pending[]>([]); // files attached to the next message
+  const pendingRef = useRef<Pending[]>([]); // read by attachFiles, so two quick picks can't pass the limit
+  useEffect(() => { pendingRef.current = pending; }, [pending]);
+  const [folderError, setFolderError] = useState(""); // shown inside the folder dialog, above its backdrop
   const [settings, setSettings] = useState<Record<string, ChatSettings>>({});
   const [courseFiles, setCourseFiles] = useState<Record<string, UploadedFile[]>>({});
   const [courseUploading, setCourseUploading] = useState<string[]>([]);
@@ -624,6 +629,7 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
   function openCourse(p: Project) {
     if (!projects[provider].some(folder => folder.id === p.id)) { onCourses?.(); return; }
     setProjectDialog({ editing: p });
+    setFolderError("");
     loadCourseFiles(p.id);
   }
 
@@ -633,12 +639,13 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
       method: editing ? "PATCH" : "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(editing ? v : { ...v, provider }),
-    });
-    if (!res.ok) {
-      const e = (await res.json().catch(() => ({}))) as { message?: string };
-      alertLine(e.message ?? "Couldn't save the folder. Try again.");
+    }).catch(() => null);
+    if (!res?.ok) {
+      const e = (res ? await res.json().catch(() => ({})) : {}) as { message?: string };
+      setFolderError(e.message ?? (res ? "Couldn't save the folder. Try again." : "Couldn't save the folder. Check your connection and try again."));
       return;
     }
+    setFolderError("");
     const { project } = (await res.json()) as { project: Project };
     // Each app has its own courses.
     setProjects((prev) => ({
@@ -657,9 +664,9 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
   }
 
   async function deleteProject(id: string) {
-    const res = await fetch(`/api/projects/${id}`, { method: "DELETE" });
-    if (!res.ok) {
-      alertLine("Couldn't delete the folder. Try again.");
+    const res = await fetch(`/api/projects/${id}`, { method: "DELETE" }).catch(() => null);
+    if (!res?.ok) {
+      setFolderError(res ? "Couldn't delete the folder. Try again." : "Couldn't delete the folder. Check your connection and try again.");
       return;
     }
     setProjects((prev) => Object.fromEntries(PROVIDERS.map((pv) => [pv, prev[pv].filter((p) => p.id !== id)])) as Record<ProviderId, Project[]>);
@@ -671,9 +678,14 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
 
   // ---------------------------------------------------------------- files
   async function attachFiles(list: File[]) {
-    for (const f of list.slice(0, 10)) {
-      const key = tmpId();
-      setPending((prev) => [...prev, { key, name: f.name, uploading: true }]);
+    // Every picker (files, drop, paste, GitHub, Drive, OneDrive, mail, Notion, Zotero) comes through here.
+    const plan = planAttachments(pendingRef.current, list);
+    if (plan.refused) alertLine(attachLimitMessage(plan.refused));
+    const chips: Pending[] = plan.accepted.map((f) => ({ key: tmpId(), name: f.name, sig: fileSignature(f), uploading: true }));
+    pendingRef.current = [...pendingRef.current.filter((x) => !plan.replaced.includes(x.key)), ...chips];
+    setPending((prev) => [...prev.filter((x) => !plan.replaced.includes(x.key)), ...chips]);
+    for (const [i, f] of plan.accepted.entries()) {
+      const key = chips[i].key;
       const out = await uploadFile(f, userId, undefined, fraction =>
         setPending(prev => prev.map(x => x.key === key ? { ...x, progress: Math.round(fraction * 100) } : x)));
       setPending((prev) => prev.map((x) => (x.key !== key ? x : !("id" in out) ? { ...x, uploading: false, error: out.error } : { ...x, uploading: false, file: out })));
@@ -718,11 +730,13 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
   }, [activeProjectId, loadCourseFiles]);
 
   async function uploadCourseFiles(projectId: string, list: File[]) {
+    setFolderError("");
+    const failed: string[] = [];
     for (const f of list.slice(0, 20)) {
       setCourseUploading((prev) => [...prev, f.name]);
       const out = await uploadFile(f, userId, projectId);
       setCourseUploading((prev) => prev.filter((n) => n !== f.name));
-      if (!("id" in out)) alertLine(`${f.name}: ${out.error}`);
+      if (!("id" in out)) { failed.push(`${f.name}: ${out.error}`); setFolderError(failed.join(" ")); }
       else setCourseFiles((prev) => ({ ...prev, [projectId]: [out, ...(prev[projectId] ?? [])] }));
     }
   }
@@ -741,8 +755,10 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
   }
 
   async function deleteCourseFile(projectId: string, fileId: string) {
-    const res = await fetch(`/api/files/${fileId}`, { method: "DELETE" }).catch(() => null);
-    if (res?.ok) setCourseFiles((prev) => ({ ...prev, [projectId]: (prev[projectId] ?? []).filter((f) => f.id !== fileId) }));
+    const problem = await removeFile(fileId);
+    setFolderError(problem ?? "");
+    if (problem) return;
+    setCourseFiles((prev) => ({ ...prev, [projectId]: (prev[projectId] ?? []).filter((f) => f.id !== fileId) }));
   }
 
   const [notice, setNotice] = useState<string | null>(null);
@@ -1862,7 +1878,8 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
         initial={projectDialog?.editing}
         files={projectDialog?.editing ? courseFiles[projectDialog.editing.id] : undefined}
         uploading={courseUploading}
-        onClose={() => setProjectDialog(null)}
+        error={folderError || undefined}
+        onClose={() => { setProjectDialog(null); setFolderError(""); }}
         onSave={saveProject}
         onDelete={projectDialog?.editing ? () => deleteProject(projectDialog.editing!.id) : undefined}
         onUpload={projectDialog?.editing ? (list) => uploadCourseFiles(projectDialog.editing!.id, list) : undefined}

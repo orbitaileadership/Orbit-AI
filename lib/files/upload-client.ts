@@ -42,9 +42,14 @@ const HINTS: Record<string, string> = {
   m4a: "Audio can't be read. Upload a transcript instead.",
 };
 
+/** Shown when the file reached Storage but saving it to Orbit failed (FILES-8). */
+export const SAVE_STEP_FAILED = "Your file uploaded, but Orbit couldn't save it. Check your connection, then add the same file again.";
+export const EMPTY_FILE = "This file is empty. Check that it has content and upload it again.";
+
 export function checkFile(file: File): string | null {
   const ext = file.name.toLowerCase().split(".").pop() ?? "";
   if (HINTS[ext]) return HINTS[ext];
+  if (file.size === 0) return EMPTY_FILE;
   if (!IMAGE_EXT.includes(ext) && file.size > MAX_DOCUMENT_UPLOAD_BYTES) return "Files can be up to 20 MB. Try splitting it or exporting a smaller PDF.";
   return null;
 }
@@ -95,9 +100,9 @@ export async function uploadFile(original: File, userId: string, projectId?: str
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id, path, name: file.name, projectId }),
     }).catch(() => null);
-    if (!res) return { error: "Upload finished, but registration failed. Select the same file to retry." };
+    if (!res) return { error: SAVE_STEP_FAILED };
     const out = (await res.json().catch(() => ({}))) as { file?: UploadedFile; error?: string; message?: string };
-    if (!res.ok || !out.file) return { error: out.message ?? `We couldn't process that file (${out.error ?? `error ${res.status}`}). Try again, or upload it as PDF.` };
+    if (!res.ok || !out.file) return { error: out.message ?? "We couldn't process that file. Try again, or upload it as PDF." };
     try { if (resumeKey) window.localStorage.removeItem(resumeKey); } catch { /* No persistent upload state. */ }
     return out.file;
   };
@@ -111,8 +116,9 @@ export async function uploadFile(original: File, userId: string, projectId?: str
     if (!session?.access_token) return { error: "Sign in again before uploading this file." };
     const tus = await import("tus-js-client");
     const base = new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!);
+    // Hosted projects use the storage host; a local stack (http://127.0.0.1:54321) keeps its port.
     const host = base.hostname.endsWith(".supabase.co")
-      ? base.hostname.replace(/\.supabase\.co$/, ".storage.supabase.co") : base.hostname;
+      ? base.hostname.replace(/\.supabase\.co$/, ".storage.supabase.co") : base.host;
     const endpoint = `${base.protocol}//${host}/storage/v1/upload/resumable`;
     uploadError = await new Promise<string | null>((resolve) => {
       const transfer = new tus.Upload(file, {

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { PdfDocumentPreview } from "./pdf-document-preview";
+import { downloadProblem, previewProblem } from "@/lib/files/messages";
 
 type Preview = { name: string; status: "ready" | "processing" | "failed"; mime?: string; url?: string; message?: string };
 
@@ -12,7 +13,9 @@ export function DocumentPreview({ fileId, onClose }: { fileId: string | null; on
 
 function PreviewContent({ fileId, onClose }: { fileId: string; onClose: () => void }) {
   const [preview, setPreview] = useState<Preview | null>(null);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<{ message: string; retry: boolean } | null>(null);
+  const [downloadError, setDownloadError] = useState("");
+  const [attempt, setAttempt] = useState(0);
   const dialogRef = useRef<HTMLElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const onCloseRef = useRef(onClose);
@@ -21,21 +24,16 @@ function PreviewContent({ fileId, onClose }: { fileId: string; onClose: () => vo
     let alive = true;
     let timer: number | undefined;
     const load = async () => {
-      try {
-        const response = await fetch(`/api/files/${fileId}/preview`, { cache: "no-store" });
-        if (!response.ok) throw new Error(response.status === 404 ? "This file is no longer available." : "Could not open this file.");
-        const result = await response.json() as Preview;
-        if (alive) {
-          setPreview(result); setError("");
-          if (result.status === "processing") timer = window.setTimeout(() => { void load(); }, 5_000);
-        }
-      } catch (cause) {
-        if (alive) setError(cause instanceof Error ? cause.message : "Could not open this file.");
-      }
+      const response = await fetch(`/api/files/${fileId}/preview`, { cache: "no-store" }).catch(() => null);
+      const result = response?.ok ? await response.json().catch(() => null) as Preview | null : null;
+      if (!alive) return;
+      if (!result) { setError(previewProblem(response ? (response.ok ? 500 : response.status) : null)); return; }
+      setPreview(result); setError(null);
+      if (result.status === "processing") timer = window.setTimeout(() => { void load(); }, 5_000);
     };
     void load();
     return () => { alive = false; window.clearTimeout(timer); };
-  }, [fileId]);
+  }, [fileId, attempt]);
   useEffect(() => {
     const previousFocus = document.activeElement as HTMLElement | null;
     const previousOverflow = document.body.style.overflow;
@@ -59,12 +57,14 @@ function PreviewContent({ fileId, onClose }: { fileId: string; onClose: () => vo
     };
   }, []);
   const download = async () => {
-    const response = await fetch(`/api/files/${fileId}`);
-    if (!response.ok) { setError("Could not download this file."); return; }
-    const { url, name } = await response.json() as { url: string; name: string };
+    const response = await fetch(`/api/files/${fileId}`).catch(() => null);
+    const result = response?.ok ? await response.json().catch(() => null) as { url?: string; name?: string } | null : null;
+    let target: URL | null = null;
+    try { if (result?.url) target = new URL(result.url); } catch { /* Shown as a failed download below. */ }
+    if (!target || !result?.name) { setDownloadError(downloadProblem(response ? (response.ok ? 500 : response.status) : null)); return; }
+    setDownloadError("");
     const link = document.createElement("a");
-    const target = new URL(url);
-    target.searchParams.set("download", name);
+    target.searchParams.set("download", result.name);
     link.href = target.toString();
     link.rel = "noopener noreferrer";
     document.body.appendChild(link); link.click(); link.remove();
@@ -75,12 +75,17 @@ function PreviewContent({ fileId, onClose }: { fileId: string; onClose: () => vo
       <header className="flex min-h-16 items-center gap-3 border-b border-line px-3 sm:px-5">
         <div className="min-w-0 flex-1">
           <p className="text-xs font-medium uppercase tracking-wide text-ink-subtle">Document preview</p>
-          <h2 className="truncate text-sm font-semibold sm:text-base">{preview?.name ?? "Opening file…"}</h2>
+          <h2 className="truncate text-sm font-semibold sm:text-base">{preview?.name ?? (error ? "File not opened" : "Opening file…")}</h2>
         </div>
         <button type="button" className="rounded-full border border-line px-3 py-1.5 text-sm hover:bg-surface-200" onClick={() => void download()}>Download</button>
         <button ref={closeRef} type="button" className="rounded-full border border-line px-3 py-1.5 text-sm hover:bg-surface-200" onClick={onClose} aria-label="Close document preview">Close</button>
       </header>
-      {error ? <div role="alert" className="m-auto max-w-md p-6 text-center text-sm">{error}</div>
+      {downloadError && <p role="alert" className="border-b border-line bg-danger-surface px-3 py-2 text-sm text-danger sm:px-5">{downloadError}</p>}
+      {error ? <div role="alert" className="m-auto max-w-md p-6 text-center text-sm">
+          <p>{error.message}</p>
+          {error.retry && <button type="button" onClick={() => { setError(null); setAttempt((n) => n + 1); closeRef.current?.focus(); }}
+            className="mt-4 rounded-full border border-line-strong px-4 py-1.5 text-sm font-medium hover:bg-surface-200">Try again</button>}
+        </div>
         : preview?.status === "ready" && preview.url ? preview.mime?.startsWith("image/")
           // Private signed images must load directly from Storage; an image proxy would duplicate the full file.
           // eslint-disable-next-line @next/next/no-img-element
