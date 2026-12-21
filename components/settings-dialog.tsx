@@ -65,11 +65,21 @@ function Segmented<T extends string>({ label, value, options, onChange }: { labe
   );
 }
 
-/** Where focus goes when Settings closes: the control that opened it if it's still on the page, otherwise the visible
- *  account menu button (the account menu's Settings item is gone once its menu closes). Exported for tests. */
-export function settingsFocusTarget(opener: HTMLElement | null, doc: Pick<Document, "body" | "querySelectorAll">): HTMLElement | null {
-  if (opener && opener !== doc.body && opener.isConnected) return opener;
-  for (const el of doc.querySelectorAll<HTMLElement>("[data-account-menu]")) if (el.getClientRects().length) return el;
+/** True when the element has a box that is at least partly inside the viewport (a slid-away phone sidebar at x = -276
+ *  or a `hidden` button is not). */
+function onScreen(el: HTMLElement, view: { innerWidth: number; innerHeight: number }) {
+  const r = el.getBoundingClientRect();
+  return r.width > 0 && r.height > 0 && r.right > 0 && r.bottom > 0 && r.left < view.innerWidth && r.top < view.innerHeight;
+}
+
+/** Where focus goes when Settings closes: the control that opened it if it's still on the page and on screen; otherwise
+ *  the visible "Open menu" button (phone, sidebar slid away), then the visible account menu button (the account menu's
+ *  Settings item is gone once its menu closes). Exported for tests. */
+export function settingsFocusTarget(opener: HTMLElement | null, doc: Pick<Document, "body" | "querySelectorAll">,
+  view: { innerWidth: number; innerHeight: number } = window): HTMLElement | null {
+  if (opener && opener !== doc.body && opener.isConnected && onScreen(opener, view)) return opener;
+  for (const sel of ['button[aria-label="Open menu"]', "[data-account-menu]"])
+    for (const el of doc.querySelectorAll<HTMLElement>(sel)) if (onScreen(el, view)) return el;
   return null;
 }
 

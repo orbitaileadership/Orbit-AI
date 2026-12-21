@@ -11,7 +11,7 @@ Fixes #145 PLUGINS-5, PLUGINS-9, PLUGINS-10 and PLUGINS-11. PR 4 was split on De
 - Tap Settings and dialog buttons that are at least 44 px on a phone, and see the current Settings section in the phone tab strip. Tabbing through that strip on a phone keeps the focused section fully on screen.
 - Find their folders' instructions under Settings > Folders, which now says what it lists and how to add a folder (sidebar > Folders > New folder).
 - See that "How your budget works" and "Yearly and Regular prices" open (each has an arrow), and read Billing text that is true with the prices closed.
-- Keep their place with a keyboard: closing a plugin sheet or Settings puts focus back on the button that opened it (the account button for Settings).
+- Keep their place with a keyboard: closing a plugin sheet or Settings puts focus back on the button that opened it (the Add button for Add > Create skill). On a phone, where the sidebar has slid away, closing Settings focuses the visible menu button instead of a hidden one.
 
 ## What changed
 
@@ -21,7 +21,7 @@ Fixes #145 PLUGINS-5, PLUGINS-9, PLUGINS-10 and PLUGINS-11. PR 4 was split on De
 - "Soon": at least 44×44 px, 16px text, `ink-muted` on a stronger border, accessible name "<plugin> isn't available yet — see details". Opens the same sheet.
 - Bigger targets: Connections, Add, menu items, Install (+), Installed (✓), sheet ✕, and Connect/Disconnect in Connections.
 - Add menu hints use `ink-muted` (at least 4.5:1 on the resting and focused background in every theme).
-- Sheets remember what had focus when they opened and put it back when they close by ✕, Escape or an outside tap.
+- Sheets remember what had focus when they opened and put it back when they close by ✕, Escape or an outside tap. Add > Create skill moves focus to the Add button before the menu closes, so its sheet returns there.
 - Catalog copy only: Outlook tagline, description and one example, and OneDrive's description. No id, scope, auth, permission, action or model-facing text changed.
 
 **Settings** (`components/settings-dialog.tsx`, `components/account-menu.tsx`)
@@ -29,7 +29,7 @@ Fixes #145 PLUGINS-5, PLUGINS-9, PLUGINS-10 and PLUGINS-11. PR 4 was split on De
 - Billing says "Every paid plan includes…" (was "Both plans", with the second plan hidden), and the yearly line inside the closed section names the Student plan.
 - Both closed sections show a chevron that turns when open; the summary stays 44 px.
 - Focusing an item in the phone strip scrolls it fully into view.
-- Closing Settings returns focus to its opener, or to the account menu button when the opener was the account menu's Settings item. The account menu focuses its button before opening Settings.
+- Closing Settings returns focus to its opener when it is on screen; otherwise to the visible "Open menu" button (phone, sidebar slid away), then a visible account menu button. The account menu focuses its button before opening Settings.
 - Settings starts on the requested tab on first render (it already switched to it in an effect).
 - 44 px on phones for section buttons, search, close, segmented choices, Save, Add, memory Delete and Delete all, course Edit, Try again and "How your budget works".
 - The phone section strip scrolls the current section into view. A long email wraps.
@@ -64,10 +64,10 @@ No action was removed.
 
 ## How it was tested
 
-Round 1, after merging main (`99deaa8`, PR 4a), `LIVE_MODELS=off`:
+Round 3, after merging main (`d2607f7`, PR 3), `LIVE_MODELS=off`:
 - `npm run lint`: passed
 - `npm run typecheck`: passed
-- `npm test`: 170 files, 1,716 passed, 5 expected failures (main's count since PR 4a; this PR adds none). New: `components/plugins-page.simplify.test.tsx` (Add menu Escape, outside press, focus out and focus return; GitHub sentence count with and without sign-in; Soon name and size classes; no school named in the catalog; sheet focus return; hint contrast class) and `components/settings-dialog.test.tsx` (Folders tab wording, Billing text with prices closed, disclosure markers, Settings focus target, phone strip scrolling)
+- `npm test`: 174 files, 1,745 passed, 5 expected failures (same as main; this PR adds none). New: `components/plugins-page.simplify.test.tsx` (Add menu Escape, outside press, focus out and focus return; GitHub sentence count with and without sign-in; Soon name and size classes; no school named in the catalog; sheet focus return; hint contrast class) and `components/settings-dialog.test.tsx` (Folders tab wording, Billing text with prices closed, disclosure markers, Settings focus target including an off-screen opener and off-screen account button, phone strip scrolling); Add > Create skill focus return
 - `npm run build`: passed
 - Phone (375×812) and desktop (1280×800): _to be filled in from the tester report_ (`docs/reviews/feature-146-orbit-only-4b-tester.md`)
 

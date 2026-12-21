@@ -142,7 +142,7 @@ export function PluginsPage({ ext, appName, onTry, initialTab = "plugins", isAdm
             {addOpen && (
               <div ref={addMenu} id="plugins-add-menu" role="menu" aria-label="Add a skill" onKeyDown={menuArrowKeys}
                 className="model-menu absolute right-0 top-full z-20 mt-2 w-[min(15rem,calc(100vw-2rem))] rounded-2xl border border-line bg-composer p-1.5 shadow-menu">
-                <MenuItem onClick={() => { setAddOpen(false); setTab("skills"); setSkillOpen("new"); }} title="Create skill" hint="Write instructions in your own words" />
+                <MenuItem onClick={() => { setAddOpen(false); addButton.current?.focus(); setTab("skills"); setSkillOpen("new"); }} title="Create skill" hint="Write instructions in your own words" />
                 <MenuItem onClick={() => { setAddOpen(false); upload.current?.click(); }} title="Upload skill" hint="A SKILL.md or .txt file" />
               </div>
             )}

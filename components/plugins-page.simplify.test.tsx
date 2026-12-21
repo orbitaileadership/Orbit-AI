@@ -146,6 +146,19 @@ describe("sheet focus return (round 1, problem 3)", () => {
   });
 });
 
+describe("Add > Create skill focus return (round 2, problem 2)", () => {
+  it("moves focus to the Add button before the menu item unmounts, so the sheet returns there", async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync(new URL("./plugins-page.tsx", import.meta.url), "utf8");
+    expect(src).toMatch(/setAddOpen\(false\); addButton\.current\?\.focus\(\); setTab\("skills"\); setSkillOpen\("new"\);/);
+    // The sheet records whatever has focus when it opens: the Add button, not the gone menu item.
+    const { rememberFocus } = await load();
+    const add = { isConnected: true, focus: vi.fn() };
+    rememberFocus({ activeElement: add as never, body: {} as never })();
+    expect(add.focus).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("Add menu hint contrast (round 1, problem 4)", () => {
   it("uses ink-muted, not ink-subtle, so it reads on the focused surface-300 background", async () => {
     const { readFileSync } = await import("node:fs");

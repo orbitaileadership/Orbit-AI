@@ -70,20 +70,40 @@ describe("Billing with the prices section closed (problems 2 and 5)", () => {
 });
 
 describe("focus after Settings closes (problem 3)", () => {
-  const el = (connected = true, visible = true) => ({ isConnected: connected, getClientRects: () => (visible ? [{}] : []), focus: vi.fn() });
-  const doc = (body: object, menus: object[]) => ({ body, querySelectorAll: () => menus }) as never;
+  const view = { innerWidth: 375, innerHeight: 812 };
+  const box = (left: number, top = 10, width = 40, height = 40) => ({ left, top, width, height, right: left + width, bottom: top + height });
+  const el = (connected = true, rect: ReturnType<typeof box> | null = box(10)) =>
+    ({ isConnected: connected, getBoundingClientRect: () => rect ?? box(0, 0, 0, 0), focus: vi.fn() });
+  // querySelectorAll by selector: the "Open menu" button(s) and the account menu button(s).
+  const doc = (body: object, menus: object[], openMenu: object[] = []) =>
+    ({ body, querySelectorAll: (sel: string) => (sel.includes("Open menu") ? openMenu : menus) }) as never;
 
-  it("returns to the opener when it is still on the page", () => {
+  it("returns to the opener when it is still on the page and on screen", () => {
     const opener = el();
-    expect(settingsFocusTarget(opener as never, doc({}, [el()]))).toBe(opener);
+    expect(settingsFocusTarget(opener as never, doc({}, [el()]), view)).toBe(opener);
   });
 
   it("falls back to the visible account menu button when the opener (a menu item) is gone", () => {
-    const hidden = el(true, false), shown = el();
-    expect(settingsFocusTarget(el(false) as never, doc({}, [hidden, shown]))).toBe(shown);
+    const hidden = el(true, null), shown = el();
+    expect(settingsFocusTarget(el(false) as never, doc({}, [hidden, shown]), view)).toBe(shown);
     const body = el();
-    expect(settingsFocusTarget(body as never, doc(body, [shown]))).toBe(shown);
-    expect(settingsFocusTarget(null, doc({}, []))).toBeNull();
+    expect(settingsFocusTarget(body as never, doc(body, [shown]), view)).toBe(shown);
+    expect(settingsFocusTarget(null, doc({}, []), view)).toBeNull();
+  });
+
+  it("skips an off-screen opener and off-screen account button (phone sidebar slid away) for the visible Open menu button", () => {
+    const opener = el(true, box(-276)), account = el(true, box(-276, 760)), openMenu = el(true, box(16, 12));
+    const hiddenOpenMenu = el(true, null); // the md:hidden copy on desktop
+    expect(settingsFocusTarget(opener as never, doc({}, [account], [hiddenOpenMenu, openMenu]), view)).toBe(openMenu);
+    // No visible Open menu button and the account button off screen too: nothing on screen to focus.
+    expect(settingsFocusTarget(opener as never, doc({}, [account], [hiddenOpenMenu]), view)).toBeNull();
+    // Below or right of the viewport counts as off screen as well.
+    expect(settingsFocusTarget(el(true, box(10, 900)) as never, doc({}, [el(true, box(400))]), view)).toBeNull();
+  });
+
+  it("prefers the Open menu button over the account button when the opener is off screen", () => {
+    const account = el(), openMenu = el(true, box(16, 12));
+    expect(settingsFocusTarget(el(true, box(-276)) as never, doc({}, [account], [openMenu]), view)).toBe(openMenu);
   });
 
   it("marks the account menu button so Settings can find it", () => {
