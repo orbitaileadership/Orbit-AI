@@ -387,3 +387,37 @@ Unchanged. This PR is `needs-human` whatever the verdict; a PASS here doesn't re
 - `lib/chat/turn.ts` — HUMAN REVIEW REQUIRED (shared billable engine; now also the left-out-images note for all chats)
 - `lib/orbit/tool-route.ts`, `config/orbit.ts` — HUMAN REVIEW REQUIRED (which paid AI reads files)
 - `lib/chat/material.ts` — HUMAN REVIEW REQUIRED (page counts that feed the reservation; `loadImages` return shape)
+
+## Round 4 (December 21, 2026, commit `6c31fdb`)
+
+**Verdict: PASS.** HUMAN REVIEW REQUIRED stands (list unchanged from round 3).
+
+### What changed
+
+`git show 6c31fdb` (nit round after round 3 PASS `93016d0`, second-model re-check PASS, tester round 4 `fa6d74c` with no bugs) touches only `lib/chat/material.ts`, `lib/chat/turn.ts`, `components/orbit-chat.tsx`, two test files (additions only), the PR description and the handoff. Scope: met; no harness, screenshot, log, config or dependency. `origin/main` fetched: still `b545079`, no merge needed.
+
+- **S7: met.** `loadImages` returns `sent: count` (0 on the empty path). `imagesLeftOutNote(leftOut, sent)` opens "Only the newest 4 images..." when `sent >= MAX_IMAGES`, else "Some images in this chat were not sent with this question."; `lib/chat/turn.ts:521-523` passes the count; it is the only caller. Tested in `lib/chat/material.test.ts` (5 downloadable images → "newest 4", names `photo-0.png`; 1 of 2 missing in storage → neutral opening, no "newest").
+- **Name cap: met.** Each name is cut to 100 characters (`n.slice(0, 100)`), the 15-name limit kept; tested (300-character name → 100, no 101; no note when nothing is left out).
+- **S10: met.** `dropOverlayText({imageMode})` returns `IMAGE_TEXT.noFiles` ("Turn off Create image to add files", the same constant as the paste/drop refusal and the Add files hint) in Create image mode, else `DROP_TEXT`; used in the overlay. Tested in `components/orbit-files.test.tsx`.
+- No existing test edited (both test diffs are additions only: one import line extended, new cases appended).
+- **S8/S9 docs: met.** The PR description no longer says the four chats are unchanged in `lib/chat/turn.ts`; reviewer verdict, second-model re-check and tester round 4 are current; the handoff's fix round 2 line notes Create image mode (PR 9a) and the status/next action are current. The test counts (205 files, 2,397) match what I ran. No closing keywords anywhere in the commit; "Part of #146" present.
+
+### Suggestions (not blocking)
+
+- `lib/chat/material.ts` `imagesLeftOutNote`: if one of the newest images fails to download and an older one fills the 4th slot, `sent` is 4 and the note says "Only the newest 4 images"; the named images are still the right ones, so the AI is never told it saw an image it didn't. Rare; fine to leave.
+- `docs/reviews/feature-146-orbit-only-7a-pr.md` "Screen" bullet: a period is missing after "instead of "Drop files to add them"" before "A connection error...". Fix when the PR is opened, if convenient.
+
+### Checks run (worktree `/home/user/Orbit-AI-7`, through `safe-env.sh`, live models off, no paid call)
+
+- `npm run lint`: passed
+- `npm run typecheck`: passed
+- `npm test`: 205 files, 2,397 tests passed, 0 failing
+- `npm run build`: passed
+
+### Checklist and safeguards
+
+Unchanged from round 3 (all met); item 34 (tester, no open bugs) now met at `3a3e142` by tester round 4; item 35 (second-model review) met with its re-check PASS. The nit round adds no logging (file names go only into the AI prompt, now capped), no new paid call and no change to reservation or routing. The drag text and the note wording are unit-test evidence only (not retested in a browser), as the handoff says.
+
+### HUMAN REVIEW REQUIRED
+
+Unchanged: `app/api/orbit/route.ts`, `lib/chat/turn.ts`, `lib/orbit/tool-route.ts`, `config/orbit.ts`, `lib/chat/material.ts` — HUMAN REVIEW REQUIRED (paid-call routing and accounting). The PR ends with `needs-human`, not auto-merge; this PASS doesn't replace Noah's or Jake's approval.
