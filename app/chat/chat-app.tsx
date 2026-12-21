@@ -782,7 +782,8 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
   const [notice, setNotice] = useState<string | null>(null);
   function alertLine(text: string) {
     setNotice(text);
-    setTimeout(() => setNotice((n) => (n === text ? null : n)), 6000);
+    // Longer notices (a folder and file name plus the reason) stay up longer: 6 s at least, about 70 ms a character, 15 s at most.
+    setTimeout(() => setNotice((n) => (n === text ? null : n)), Math.min(15_000, Math.max(6_000, text.length * 70)));
   }
 
   // Voice conversations send through the latest send() once any earlier reply has finished.
@@ -1906,7 +1907,7 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
       />
       <DocumentPreview fileId={previewFileId} onClose={() => setPreviewFileId(null)} />
       {notice && (
-        <div role="status" className="fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-full bg-ink px-4 py-2 text-sm text-surface-000 shadow-menu">{notice}</div>
+        <div role="status" className="fixed inset-x-4 bottom-6 z-50 mx-auto w-fit max-w-md rounded-2xl bg-ink px-4 py-2 text-center text-sm text-surface-000 shadow-menu">{notice}</div>
       )}
     </div>
     {settingsDialog}

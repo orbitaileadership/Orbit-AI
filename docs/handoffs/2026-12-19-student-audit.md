@@ -3,7 +3,7 @@
 One handoff for the whole feature, updated with each PR.
 
 - Date / owner: 2026-12-19. Feature session (Claude Code) for Noah (engineering) and Jake (product).
-- Status: PR 1 (audit, #148) and PR 5a (CHAT-1 hotfix, #151) are merged. PR 3 (plugin and connector privacy): the reviewer passed `ffc9f30` in round 3 (2026-12-21); the PR is open with auto-merge on (see "PR 3" below). PR 2 (files) is in progress on `feature/145-student-audit-2`. PRs 4 and 5 are not done.
+- Status: PR 1 (audit, #148) and PR 5a (CHAT-1 hotfix, #151) are merged. PR 3 (plugin and connector privacy): the reviewer passed `ffc9f30` in round 3 (2026-12-21); the PR is open with auto-merge on (see "PR 3" below). PR 2 (files): the reviewer passed `308ce6a`; one minor notice fix followed in round 3 (see "PR 2" below). PRs 4 and 5 are not done.
 - Task and acceptance criteria: issue #145. PR 1 records every student journey on phone and desktop in `docs/STUDENT_FEATURE_AUDIT.md` and adds cheap tests. Checklist: `docs/reviews/feature-145-student-audit-1.md`.
 - Repository / branch / exact commit or PR: `orbitaileadership/Orbit-AI`, branch `feature/145-student-audit-1` from `eec22b8`, which is also the app commit audited.
 - Working tree: `.agents/` and `.codex/` are untracked, not part of this work, and were left alone.
@@ -64,8 +64,8 @@ One handoff for the whole feature, updated with each PR.
   - Environment note: this cloud container exports `LIVE_MODELS=on`, real provider keys and production Supabase variables. The checks above ran with them unset. Early full test runs by agents, before the warning, had them set. The network proxy blocks Supabase, OpenAI, xAI and Anthropic; only Gemini (`*.googleapis.com`) was reachable. Noah could check Gemini usage for 2026-12-21 in case a test reached it.
   - Database: no migration. Release: not deployed; merges to `main` by auto-merge once required checks pass.
   - Rollback: revert the squash commit. Nothing on the server changes. Students would only lose the browser-side clearing.
-- PR 2, files and PDFs (2026-12-21, round 1 built; not yet reviewed):
-  - Branch `feature/145-student-audit-2` from `origin/main` `90f7de4`. Checklist: `docs/reviews/feature-145-student-audit-2.md`.
+- PR 2, files and PDFs (2026-12-21; reviewer PASS on `308ce6a` in round 1, then one minor tester fix in round 3):
+  - Branch `feature/145-student-audit-2` from `origin/main` `90f7de4`, with `origin/main` `99deaa8` (#154, #155) merged in. Checklist and review: `docs/reviews/feature-145-student-audit-2.md`. Tester report: `docs/reviews/feature-145-student-audit-2-tester.md`. PR description: `docs/reviews/feature-145-student-audit-2-pr.md`.
   - What changed:
     - FILES-3: the chat composer adds files up to 10 and says how many weren't added (`lib/files/attachments.ts`). Every picker goes through `attachFiles`. The limit moved to `MAX_MESSAGE_ATTACHMENTS` in `config/files.ts` (value unchanged); `/api/chat` imports it and keeps its slice as a backstop.
     - FILES-4: both Manage files dialogs (chat and sidebar folders) remove files through `removeFile` in `lib/files/messages.ts`: offline gives "Couldn't remove the file. Check your connection and try again.", a 409 shows the server's course message, and the file stays.
@@ -73,15 +73,26 @@ One handoff for the whole feature, updated with each PR.
     - FILES-9: a refused chip's reason wraps and the chip may use the full row (`sm:max-w-96` on desktop). Ready and uploading chips are unchanged.
     - FILES-10: the preview shows "Couldn't open this file. Check your connection." with Try again; Download failures show a message in the dialog and never throw. The 404 text is unchanged.
     - FILES-6: a broken PDF gets PDF advice. FILES-7: a zero-byte upload gets "This file is empty. ..." and its stored object is removed; the browser refuses it before upload too. FILES-8: plain save-step wording, no raw error codes, and picking the same file again (same name, size and modified time) replaces its red chip. FILES-11: a local Supabase URL keeps its port.
-  - Decisions (feature session, "Features" step 7): failed chips count toward the 10 until removed or replaced; all accepted chips appear at once (later ones say "Uploading…" while they wait their turn); folder save and delete errors also moved into the dialog, because the page toast was behind its backdrop too.
-  - Checks (local, `LIVE_MODELS=off`, provider, Supabase and `ORBIT_ADAPTIVE_ENABLED` variables unset): `npm run lint` exit 0; `npm run typecheck` exit 0; `npm test`: 162 files, 1631 passed, 5 expected failures (FILES-6, 7 and 11 flipped), 0 failed; `npm run build` exit 0 (the `Google Sans` font warning only). The updater's quick harness (headed Chrome, mocked routes, 375×812 and 1280×800) checked chip wrapping, the dialog alert being topmost, preview offline/retry/download/404 and sidebar folder remove offline/409/success. The student-tester's full pass is still to come.
-  - Round 2 (tester bug 1): a folder error is tied to its folder (`folderErrorTarget` and `folderNotice` in `lib/files/messages.ts`). It shows in that folder's dialog only if it is the open one when the error arrives; otherwise the page notice names the folder and file. The uploading list is filtered by folder too. A 500 with no message on a PDF no longer says "upload it as PDF". Checks after round 2: lint 0, typecheck 0, `npm test` 163 files, 1638 passed, 5 expected failures, 0 failed; build 0. The tester's `folders2.mjs` and `cross.mjs` now show the notice after closing and no alert in another folder's dialog. Tester files committed: `docs/reviews/feature-145-student-audit-2-tester.md`, `app/api/files/route.signed-out.test.ts`.
+    - Round 2 (tester bug 1): a folder error is tied to its folder (`folderErrorTarget` and `folderNotice` in `lib/files/messages.ts`, with tests). It shows in that folder's dialog only if that dialog is open when the error arrives; otherwise the page notice names the folder and file. The dialog's uploading list is filtered by folder too. A 500 with no message on a PDF says "We couldn't process that PDF. Try again." instead of "upload it as PDF".
+    - Round 3 (tester minor bug): the chat page notice was squeezed to half the width and clipped on a 375 px phone. It is now `inset-x-4 mx-auto w-fit max-w-md rounded-2xl` (screen width minus 16 px margins on phone, 448 px at most on desktop, short notices still small), using the same `bg-ink` / `text-surface-000` tokens. It stays up for 6 s, or about 70 ms a character for longer text, 15 s at most.
+  - Decisions (feature session, "Features" step 7):
+    - A failed chip counts toward the 10 until it is removed or replaced by picking the same file again.
+    - All accepted chips appear at once; the ones waiting their turn show "Uploading…", since uploads still run one at a time.
+    - Folder save and delete errors moved into the dialog too, because the page toast was behind its backdrop.
+    - Folder errors are tied to their folder, with the page notice when that folder's dialog is closed.
+    - The empty-file text is written in both `lib/files/upload-client.ts` and `app/api/files/route.ts`, because the server can't import the browser upload code.
+    - Long notices stay longer (scaled timeout) rather than staying until dismissed, because that is the smaller change.
+  - Checks (local, `LIVE_MODELS=off`, provider, Supabase and `ORBIT_ADAPTIVE_ENABLED` variables unset), after merging `99deaa8`: `npm run lint` exit 0; `npm run typecheck` exit 0; `npm test`: 168 files, 1692 passed, 5 expected failures (FILES-6, 7 and 11 flipped in this PR), 0 failed; `npm run build` exit 0 (the `Google Sans` font warning only). Browser checks: the student-tester's harness mounts the real `ChatApp`, `FolderBrowser`, `ProjectDialog`, `FileChip` and `DocumentPreview` with mocked routes in headed Chrome at 375×812 and 1280×800; after round 3 the long folder notice fits on screen with nothing clipped at both sizes (`r2.mjs`).
   - Awaiting staging: a real resumable upload over 6 MB; signed-out and second-account checks against a real server; upload → ready → ask about the file with real Storage.
-  - Database: no migration. Release: not deployed.
+  - Database: no migration. Release: not deployed; merges to `main` by auto-merge once required checks pass.
   - Rollback: revert the squash commit. No data or schema changes.
-  - Not fixed here: FILES-5 (waits for Noah). Folder uploads in the chat dialog still stop at 20 files without a message (not in the audit). The audit's "Tests added" row for `/api/plugins/read` still lists PLUGINS-6, which PR 3 fixed.
+  - Known limits:
+    - If folder A's error arrives while folder B's dialog is open, the page notice for A sits under B's dialog backdrop until B closes or the notice times out.
+    - The chat's folder upload still stops at 20 files with no message (not in the audit).
+    - The sidebar `FolderBrowser` upload error doesn't name the file, and after its dialog closes it shows under the folder list with a Retry that reloads folders (same as `main`).
+    - FILES-5 stays open, waiting on Noah's severity decision.
 - Next action and owner:
-  - Feature session: PR 2 (files) next, then PRs 4 and 5. CHAT-7 and CHAT-9 go in a `needs-human` PR. Post the PR 3 decisions above as a comment on #145.
+  - Feature session: open PR 2 (files) with auto-merge, then PRs 4 and 5. CHAT-7 and CHAT-9 go in a `needs-human` PR. Post the PR 3 decisions above as a comment on #145.
   - PR 5 (chat bugs) should fix the focus loss found while testing the CHAT-1 hotfix: after the first message in a blank chat, focus leaves the message box (`document.activeElement` is `BODY`), because `{composer}` is rendered twice in `app/chat/chat-app.tsx` (about line 1620 for the empty greeting and about line 1802 below the messages), so the textarea is remounted without focus. It also happens on `main` after New chat. Fix by keeping one mounted composer or refocusing after the empty-to-chat switch.
   - Noah: decide the severity of FILES-5 (removed attachments stay stored with no way to see or delete them).
   - Jake: decide whether students need to edit memories (TOOLS-4) or whether delete and add again is enough.

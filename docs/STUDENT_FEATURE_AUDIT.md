@@ -568,12 +568,12 @@ These come from reading code and are not in the totals.
 | `app/api/files/route.files-audit.test.ts` | 5 | none (FILES-6 and FILES-7 fixed in PR 2) |
 | `lib/files/upload-client.files-audit.test.ts` | 2 | none (FILES-11 fixed in PR 2) |
 | `app/api/extensions/route.plugins-audit.test.ts` | 9 | none |
-| `app/api/plugins/read/route.plugins-audit.test.ts` | 3 | PLUGINS-6 |
+| `app/api/plugins/read/route.plugins-audit.test.ts` | 5 | none (fixed in PR 3) |
 | `components/plugins-page.plugins-audit.test.tsx` | 3 | none |
 | `components/sidebar-section.chat-audit.test.tsx` | 1 | CHAT-3 |
 | `app/api/memories/[id]/route.tools-audit.test.ts` | 3 | TOOLS-6 |
 | `lib/import/history.tools-audit.test.ts` | 3 | TOOLS-7 |
-| **Total** | **32** | **6** |
+| **Total** | **34** | **5** |
 
 When a bug is fixed, its `it.fails` test starts failing and must be changed to `it`. The CHAT-3 test checks a CSS class, so rewrite it if the fix moves the menu instead.
 
