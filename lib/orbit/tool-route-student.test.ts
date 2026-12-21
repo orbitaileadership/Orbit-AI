@@ -234,3 +234,80 @@ describe("Decision round 5: own material and writing prompts stay plain", () => 
     expect(orbitToolRoute({ content })).toEqual({ kind: "plain" });
   });
 });
+
+// Round 6 (tester, at 8b9b26d): the decision round 5 order, retested with new phrasings. R6-1: the student's own work
+// named with a word the study guard doesn't list ("my draft", "my thesis", "my cover letter", "my deadlines", "the
+// article I pasted", "articles I saved") still matches a web phrase or "look up", so a live send would put their own
+// work into a Tavily search and cost a tool turn. R6-2: questions about searching, and editing tasks that quote a web
+// phrase, start with a word the writing check doesn't list ("What happens…", "Tell me…", "Rewrite…", "Translate…").
+describe("orbitToolRoute round 6: own work with other nouns stays plain (R6-1)", () => {
+  it.each([
+    "check my work online for mistakes",
+    "Can you check my cover letter online?",
+    "check my draft online for grammar",
+    "Search my thesis online for plagiarism",
+    "check my report online for plagiarism",
+    "look online at my project proposal and give feedback",
+    "Look up my deadlines for this week",
+    "look up my timetable",
+    "search my presentation online for typos",
+    "check my answers online",
+    "Can you google my thesis topic and compare it to my outline?",
+    "check my resume on the web",
+    "search my flashcards online for the Krebs cycle",
+    "Summarize the article I pasted about the latest research on sleep",
+    "Check this paragraph I wrote about the news today",
+    "Please find articles I saved last week",
+    "Can you find studies I bookmarked on caffeine?",
+  ])("%s", (content) => {
+    expect(orbitToolRoute({ content })).toEqual({ kind: "plain" });
+  });
+});
+
+describe("orbitToolRoute round 6: questions about searching and editing tasks stay plain (R6-2)", () => {
+  it.each([
+    "What happens when you search the web?",
+    "Tell me why kids search online for answers",
+    "Summarize why people search the internet for medical advice",
+    "how can I search the web more effectively?",
+    "Is it safe to check online banking on campus wifi?",
+    "Teach me how to google effectively",
+    "What's a good way to search online without getting distracted?",
+    "Give me tips to look online for reliable info",
+    "Rewrite this sentence: students search online for answers too often",
+    "Translate to French: can you look it up online",
+    "Proofread: I need you to find sources for the claim",
+  ])("%s", (content) => {
+    expect(orbitToolRoute({ content })).toEqual({ kind: "plain" });
+  });
+});
+
+describe("orbitToolRoute round 6: controls", () => {
+  it.each([
+    "I always google the answers, is that bad?",
+    "What's the latest thing I asked you?",
+    "What did we talk about right now?",
+  ])("stays plain: %s", (content) => {
+    expect(orbitToolRoute({ content })).toEqual({ kind: "plain" });
+  });
+
+  it.each([
+    "look up the latest Leafs score",
+    "check online if the Weldon library is open on Sunday",
+    "search the web for scholarships for first-year students",
+    "Search online for cheap flights home for reading week",
+    "google how to cook rice",
+    "Who is the current prime minister of Canada?",
+    "search the web: Ontario minimum wage 2026",
+    "Can you look up when the drop deadline is?",
+    "find me sources on climate change",
+    "whats trending on tiktok right now",
+    "look it up pls: tallest building in Canada",
+    "Can you google the CEO of Shopify?",
+    "check online for job postings at the campus bookstore",
+    "what's the exchange rate right now",
+    "look online for papers about sleep and memory",
+  ])("still searches: %s", (content) => {
+    expect(orbitToolRoute({ content }).kind).toBe("search");
+  });
+});

@@ -288,3 +288,53 @@ Still plain, need "Search the web" by hand: "search up the population of Canada"
 ### Test files changed
 
 - `lib/orbit/tool-route-student.test.ts` (round 5 block: 8 failing own-material plain cases for R5-1, 6 failing topic plain cases for R5-2, 3 failing search cases for R5-3, 11 passing plain and 13 passing search cases)
+
+## Round 6
+
+**2 bugs found** (1 major, 1 minor). Tested at HEAD `8b9b26d` (decision round 5 order), 2026-12-21.
+
+Setup: dev server on port 3046 through the safe-env wrapper (live keys, `TAVILY_API_KEY` and remote Supabase variables removed, `LIVE_MODELS=off`), local Supabase, synthetic accounts `orbitonly6-a@example.test` and `orbitonly6-b@example.test`. Headless Playwright (Chromium) at 375×812 (touch) and 1280×800, light and dark. Demo replies only: no live model call, no Tavily call. 89 phrasings typed into the composer at 1280 dark, 375 light and 375 dark (the 27 base cases also at 1280 light): the privacy line matched `orbitToolRoute` run directly for every line at every pair. Scripts, logs and screenshots are in `/tmp/claude-0/s/782726663303/scratchpad/pr6r6/` (not committed). No redirect went to port 3000. The server was stopped afterwards.
+
+### R6-1. The student's own work named with a noun the study guard doesn't list still goes to search (major, cost and privacy)
+
+- **Where:** `lib/orbit/tool-route.ts` lines 59–66 (`STUDY_CONTEXT`): the list has notes, slides, essay, paper, chapter and so on, but not draft, thesis, report, work, answers, project, proposal, presentation, outline, cover letter, resume, flashcards, timetable, deadlines, paragraph, or "the article I pasted" / "articles I saved" / "studies I bookmarked". Those messages then match `WEB_PLACE`/`WEB_ASK` (line 29–36), `GOOGLE_VERB` (line 50), `SEARCH_ASK` "look up" at the start (line 22) or find-sources (line 41, which only checks the words before "articles/studies", not "I saved" after).
+- **Steps:**
+  1. Sign in as `orbitonly6-a@example.test` and open Orbit.
+  2. Type "check my draft online for grammar" (do not send yet).
+  3. The line "Search words go to Tavily. The results and your question go to Grok 4.7 (xAI)." appears.
+  4. Send it: the reply comes from `xai-default` on the tool path, not `path:"legacy"` (1280 light). Also sent: "Look up my deadlines for this week" (1280 dark), "Please find articles I saved last week" (375 dark): both tool path.
+  5. Also type "check my work online for mistakes", "Can you check my cover letter online?", "Search my thesis online for plagiarism", "check my report online for plagiarism", "look online at my project proposal and give feedback", "look up my timetable", "search my presentation online for typos", "check my answers online", "Can you google my thesis topic and compare it to my outline?", "check my resume on the web", "search my flashcards online for the Krebs cycle", "Summarize the article I pasted about the latest research on sleep", "Check this paragraph I wrote about the news today", "Can you find studies I bookmarked on caffeine?".
+- **Expected:** plain: each is about the student's own work, which decision round 5 says always stays plain.
+- **Actual:** all 17 show the privacy line and send as tool turns. Live, the student's own draft, thesis, cover letter or deadlines would become Tavily search words and the turn would cost a tool turn and skip voting.
+- **Test:** `lib/orbit/tool-route-student.test.ts`, "round 6: own work with other nouns stays plain (R6-1)" (17 failing).
+
+### R6-2. Questions about searching, and editing tasks that quote a web phrase, offer search (minor, cost)
+
+- **Where:** `lib/orbit/tool-route.ts` line 74 (`WRITING`) only covers write, explain, describe, define, compare, why, "what does … mean" and "how does/do/is", so "What happens…", "Tell me…", "Summarize why…", "How can I…", "Is it safe…", "Teach me…", "What's a good way…", "Give me tips…", "Rewrite…", "Translate…", "Proofread:" fall through to the web phrases.
+- **Steps:** in Orbit, type "Rewrite this sentence: students search online for answers too often" (sent at 375 light: tool path, `xai-default`), "What happens when you search the web?", "Tell me why kids search online for answers", "Summarize why people search the internet for medical advice", "how can I search the web more effectively?", "Is it safe to check online banking on campus wifi?", "Teach me how to google effectively", "What's a good way to search online without getting distracted?", "Give me tips to look online for reliable info", "Translate to French: can you look it up online", "Proofread: I need you to find sources for the claim".
+- **Expected:** plain: none asks Orbit to look anything up; the editing ones quote the student's own sentence.
+- **Actual:** all 11 offer search. Minor: no own material in most, but each costs a tool turn and skips voting; the editing ones would send the student's sentence to Tavily.
+- **Test:** same file, "round 6: questions about searching and editing tasks stay plain (R6-2)" (11 failing).
+
+### Acceptable by design (web ask stays plain; "Search the web" by hand works)
+
+The study guard matches words, not ownership, so clear web asks with an ordinary study word stay plain: "search online for exam tips", "google the final score of the Raptors game" ("final"), "look online for a used chemistry textbook" (singular, so the "for … textbooks" carve-out misses it), "search online for the cheapest printer paper", "Can you search the web for the best note-taking apps?" ("note"), "check online for first class stamp price" ("class"), "search the web for how to compress files", "search online for Western's exam schedule", "search online for free online courses on python", "search for a paper on sleep and memory online". The writing check runs before world signals, so world questions starting with why/how/explain/describe stay plain: "Explain the news today about interest rates", "Describe what's in the news today", "Why is the stock market down today?", "How is the Canadian dollar doing right now?". Also "What's the weather tomorrow in London Ontario?" ("tomorrow" isn't a signal). Arguable, now searching: "my friend said just google it, what's a derivative".
+
+### What passed
+
+- **Item 1:** all 8 R5-1 and 6 R5-2 cases stay plain with no privacy line at all four size/theme pairs. Sent, `path:"legacy"`: "Can you find papers I uploaded last week?", "What does it mean to cite sources in APA?" (1280 light), "Check the internet section of my notes for errors", "Write a story where a kid has to search the web for a lost dog" (1280 dark), "Look at the internet and society reading and summarize it", "How do I check online banking safely?" (375 light), "Find three studies in my reading list about sleep", "Explain why online sources can be unreliable" (375 dark).
+- **Item 2:** control web asks still show the privacy line (11 base controls and 15 new controls, including "look up the latest Leafs score", "check online if the Weldon library is open on Sunday", "Search online for cheap flights home for reading week", "Can you look up when the drop deadline is?", "look online for papers about sleep and memory"). Sent, tool path with `xai-default`: "can you look online for cheap textbooks" (1280 light), "google the boiling point of ethanol" (1280 dark), "find me recent articles about AI in education" (375 light), "What's in the news today?" (375 dark).
+- **Item 3:** flipped own-material cases show no privacy line; with Tools → "Search the web" on, the line reads "Search words go to Tavily. The results and your question go to Grok 4.7 (xAI)." and the send carries `web:true` and is answered by `xai-default` (Grok 4.7), so the line is accurate: "Search my notes online for more chain rule examples" (1280 light, 375 dark), "google my professor's research paper" (1280 dark), "Find sources for my essay on climate change" (375 light), "Can you check online for my course textbook price?" (375 dark). The chip stays on after sending, its × is 44×44, and turning it off with the keyboard leaves focus on "Message Orbit".
+- **Item 4:** 62 new phrasings (32 plain, 30 search): 18 as expected; misroutes are R6-1 (17), R6-2 (11), "my friend said just google it" (arguable) and the 15 accepted-by-design plain cases above.
+- **Item 5:** length note on a reply marked `status:"partial"`, `finishReason:"length"` in local Supabase shows "This answer reached its length limit." and Continue (84×44) on open and after reload (1280 light, 375 dark); Continue sends `{content:"Continue", continueReply:true}`, answered by the same `xai-default`; after reload the instruction never shows. Signed out: `GET /api/orbit?tools=search`, `GET /api/orbit?conversationId=…`, `POST /api/orbit` (plain, Continue, run), `GET`/`DELETE /api/conversations/<id>` all 401 `not_signed_in`. Account B with A's ids: `GET /api/orbit`, Continue, search, plain, `web:true`, `GET`/`PATCH`/`DELETE /api/conversations/<id>` all 404 `not_found` (a malformed `run` body gets 400 before any lookup); A's title unchanged; B's screen shows none of A's text. ChatGPT at 375: send, regenerate and edit (with "ñ") all 200 demo replies. No horizontal scrolling and no text under 4.5:1 in the chat at any pair.
+- **Tests:** `safe-env.sh npx vitest run lib/orbit app/api/orbit lib/chat components/orbit-search.test.tsx app/api/chat`: 38 files, 829 passed, 28 failed (the round 6 R6-1 and R6-2 cases; all round 1–5 and decision round 5 cases pass). ESLint on the test file and `tsc --noEmit` clean.
+
+### Not checked in round 6
+
+- Real search results, AI-requested search rounds, cost limits: need live models and Tavily, not allowed.
+- A real length-limit cut: demo replies never hit it; the saved reply was edited in local Supabase.
+- Claude, Gemini and Grok chats, offline and stubbed API failures (not in this short round's scope; passed in round 5).
+
+### Test files changed
+
+- `lib/orbit/tool-route-student.test.ts` (round 6 block: 17 failing R6-1 cases, 11 failing R6-2 cases, 3 passing plain and 15 passing search controls; the decision round 5 block unchanged)
