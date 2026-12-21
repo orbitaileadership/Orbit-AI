@@ -32,16 +32,25 @@ describe("Orbit's Tools button", () => {
   it("holds only what Orbit can do today", () => {
     const html = render({ defaultOpen: true, course: { name: "Synthetic Biology 101" }, onClearCourse: noop });
     expect(html).toContain("Add files");
-    expect(html).toContain("Synthetic Biology 101");
-    expect(html).toContain(">Remove</button>");
+    expect(html).toMatch(/role="menuitem"[^>]*aria-label="Remove course Synthetic Biology 101"[^>]*>.*Remove course<\/span><\/button>/);
     for (const missing of [/search/i, /image/i, /python/i, /plugin/i, /folder/i, /study mode/i, /quiz/i, /voice/i, /dictat/i, /coming soon/i, /only use my course/i])
       expect(html).not.toMatch(missing);
   });
 
-  it("shows a saved chat's course without a remove button, and disables Add files when full", () => {
+  it("doesn't repeat the course name as visible text (the course line above the box shows it)", () => {
+    const html = render({ defaultOpen: true, course: { name: "Synthetic Biology 101" }, onClearCourse: noop });
+    const visible = html.replace(/<[^>]*>/g, " ");
+    expect(visible).not.toContain("Synthetic Biology 101");
+    expect(visible).toContain("Remove course");
+    expect(html.match(/Synthetic Biology 101/g)).toHaveLength(1); // only in the Remove item's aria-label
+    expect(html).toMatch(/class="[^"]*min-h-11[^"]*"[^>]*aria-label="Remove course Synthetic Biology 101"/);
+  });
+
+  it("shows no course item in a saved chat, and disables Add files when full", () => {
     const html = render({ defaultOpen: true, course: { name: "Synthetic Course" }, canAddFiles: false });
-    expect(html).toContain("Synthetic Course");
-    expect(html).not.toContain(">Remove</button>");
+    expect(html).not.toContain("Synthetic Course");
+    expect(html).not.toContain("Remove course");
+    expect(html.match(/role="menuitem"/g)).toHaveLength(1);
     expect(html).toMatch(/role="menuitem"[^>]*disabled=""/);
   });
 
@@ -51,8 +60,7 @@ describe("Orbit's Tools button", () => {
 
   it("keeps static text out of the menu's items and uses a unique label id", () => {
     const html = render({ defaultOpen: true, course: { name: "Synthetic Biology 101" }, onClearCourse: noop });
-    expect(html).toMatch(/<div role="presentation"[^>]*>.*Synthetic Biology 101/);
-    expect(html).toContain('aria-label="Remove course Synthetic Biology 101"');
+    expect(html).not.toMatch(/<div role="presentation"/);
     expect(html).not.toContain('id="orbit-thinking-label"');
     const id = /role="group" aria-labelledby="([^"]+)"/.exec(html)?.[1];
     expect(id).toBeTruthy();

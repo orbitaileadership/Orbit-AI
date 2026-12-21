@@ -256,7 +256,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
   useEffect(()=>{
     if(!courseLaunch)return;
     if(appliedLaunch.current?.key===courseLaunch.key&&appliedLaunch.current.submitQuiz===courseLaunch.submitQuiz)return;
-    appliedLaunch.current=courseLaunch;
+    appliedLaunch.current=courseLaunch;setSidebar(false);
     if(sendLock.current){consumeQuizSubmit(courseLaunch.submitQuiz);setError(orbitErrorText("orbit_busy","start"));return;}
     const auto=claimQuizSubmit(courseLaunch.submitQuiz,launchOwner.current);
     setQuizLaunch(auto?courseLaunch:null);
@@ -401,7 +401,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
         </button>
         <button disabled={busy||loading} onClick={()=>{setArchivesOpen(true);setSidebar(false);}} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[16px] hover:bg-surface-200 disabled:opacity-50">Archived chats</button>
         {archiveStatus&&<p role="status" className="px-3 py-2 text-xs text-ink-muted">{archiveStatus}</p>}
-        <button onClick={onCourses} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[16px] transition hover:bg-surface-200 disabled:opacity-50">
+        <button onClick={()=>{setSidebar(false);onCourses?.();}} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[16px] transition hover:bg-surface-200 disabled:opacity-50">
           <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden><path d="M3 5.5 10 3l7 2.5L10 8 3 5.5zM5.5 7v4.2c0 1.3 2 2.3 4.5 2.3s4.5-1 4.5-2.3V7M17 5.5V10" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/></svg>
           Courses
         </button>

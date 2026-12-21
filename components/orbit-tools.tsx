@@ -45,7 +45,7 @@ function visibleArea(from: HTMLElement) {
 }
 
 /**
- * Orbit's one Tools button. It holds only what Orbit does today: add files, the chosen course, and thinking level.
+ * Orbit's one Tools button. It holds only what Orbit does today: add files, removing the chosen course, and thinking level.
  * Later #146 PRs add search, images, Python and the rest when they work in Orbit.
  */
 export function OrbitTools(p: {
@@ -137,20 +137,13 @@ export function OrbitTools(p: {
             </span>
           </button>
 
-          {p.course && (
-            <div role="presentation" className="flex items-center gap-3 px-3 py-2">
+          {/* The course name is already shown in the course line above the message box, so the menu only offers to clear it. */}
+          {p.course && p.onClearCourse && (
+            <button type="button" role="menuitem" data-tools-item className={item} aria-label={`Remove course ${p.course.name}`}
+              onClick={() => { const clear = p.onClearCourse!; close(true); clear(); }}>
               <span className={icon}><BookIcon /></span>
-              <span className="min-w-0 flex-1">
-                <span className="block text-xs text-ink-muted">Course</span>
-                <span className="block break-words text-sm font-medium text-ink">{p.course.name}</span>
-              </span>
-              {p.onClearCourse && (
-                <button type="button" role="menuitem" data-tools-item aria-label={`Remove course ${p.course.name}`} onClick={() => { const clear = p.onClearCourse!; close(true); clear(); }}
-                  className="min-h-11 shrink-0 rounded-full px-3 text-sm font-medium text-ink-muted transition hover:bg-surface-300 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand">
-                  Remove
-                </button>
-              )}
-            </div>
+              <span className="min-w-0 flex-1 text-sm font-medium text-ink">Remove course</span>
+            </button>
           )}
 
           <div role="group" aria-labelledby={thinkingId} aria-describedby={`${thinkingId}-note`} className="px-1 pb-1 pt-2">

@@ -4,7 +4,8 @@ Part of #146
 
 - Open the app and land straight in Orbit, without first choosing an AI.
 - See one message box with one **Tools** button and short, plain sentences instead of small labels and long notes.
-- Use **Tools** to add up to 3 text files (like PDF or Word), see or remove the chosen course, and pick a thinking level (Auto, Low, Medium, High).
+- Use **Tools** to add up to 3 text files (like PDF or Word), remove the chosen course (before a chat is saved), and pick a thinking level (Auto, Low, Medium, High). The course itself shows in the line just above the message box.
+- On a phone, tapping **Courses** in Orbit's menu closes the menu, so the course page and any chat started from it aren't hidden behind it.
 - See errors right above the message box, also on short phones, in plain words. A lost connection never shows "Failed to fetch".
 - Keep attached files when choosing a course in Orbit's sidebar.
 
@@ -21,10 +22,12 @@ The four separate AIs (ChatGPT, Claude, Gemini, Grok) are still one tap away: ic
 - Plain file messages: "Orbit can read text files like PDF or Word. For images or scanned pages, use ChatGPT, Claude, Gemini or Grok." and "A file is still being read. Send once it shows Ready."
 - With Orbit switched off, the message names where the other AIs are on phone and computer.
 - Choosing a course no longer removes attached files.
+- Short phones (under 704px tall) hide the Orbit graphic on the empty screen so the box, Tools, Send and the disclosure line stay on screen; a long unbroken word in a message wraps instead of widening the page.
+- The phone drawer closes when Courses is pressed or a course launch reaches Orbit (pre-existing; fixed here because Orbit is now the default).
 
 **Tools button** (`components/orbit-tools.tsx`, new)
-- Holds only what Orbit already does: Add files, the chosen course, Thinking level.
-- Opens upward or downward, whichever has room below the header; never sits under it.
+- Holds only what Orbit already does: Add files, one compact "Remove course" item when the course can be removed (none in a saved chat), Thinking level. It doesn't repeat the course name, so the whole menu fits on a 375×600 phone (about 286px against 319px of room).
+- Opens upward or downward, whichever has room below the header; never sits under it. Opening it doesn't scroll the page.
 - A double tap leaves it open; keyboard and single taps still toggle.
 - Static text in the menu is marked for screen readers; unique label ids.
 
@@ -35,18 +38,19 @@ The four separate AIs (ChatGPT, Claude, Gemini, Grok) are still one tap away: ic
 
 ## How it was tested
 
-_To be finalized after the tester's retest and reviewer round 2._
+_To be finalized after the tester's retest and reviewer round 4._
 
+- Round 3 fixes, locally on December 21, 2026 after merging main (#155), live models off: `npm run lint`, `npm run typecheck`, `npm run build` passed; `npm test` 169 files, 1,688 passed, 8 expected failures from #145.
 - Round 1 fixes, locally on December 21, 2026 with live models off: `npm run lint`, `npm run typecheck`, `npm run build` passed; `npm test` 162 files, 1,606 passed, 9 expected failures from #145.
-- Tester round 1 ([report](feature-146-orbit-only-3-tester.md)): phone 375×812 and 375×600, desktop 1280×800; 4 bugs plus 1 pre-existing, all fixed in round 1. Retest: _pending_.
+- Tester round 1 ([report](feature-146-orbit-only-3-tester.md)): phone 375×812 and 375×600, desktop 1280×800; 4 bugs plus 1 pre-existing, all fixed in round 1. Rounds 2 and 3 found the short-phone message box, a long word widening the page, the Tools menu scrolling inside on 375×600/667 with a long course name, and the drawer staying open after Courses; all fixed. Retest of round 3 fixes: _pending_.
 
 ## Reviewer verdict
 
-_To be finalized._ Round 1: CHANGES_REQUESTED (6 items, all fixed). Review file: `docs/reviews/feature-146-orbit-only-3.md`.
+_To be finalized._ Rounds 1–3: CHANGES_REQUESTED (6, 2 and 2 items, all fixed); round 4 pending. Review file: `docs/reviews/feature-146-orbit-only-3.md`.
 
 ## Human review
 
-None expected: no auth, billing, migration, config or paid-call change. _Confirm after round 2._
+None expected: no auth, billing, migration, config or paid-call change. Reviewer round 3 agreed (not required).
 
 ## Not verified yet
 
