@@ -66,7 +66,7 @@ PR 4a (feature session; Noah or Jake can overrule):
 | Phone month view shows two letters per event, green course colours | Fixed in PR 4a |
 | Settings wording that points to "New course" | Check in PR 4b (still true after 4a) |
 | Weak grey text in the old AI themes (about 3.1 to 3.6 in light) | PR 10 |
-| Two small sizes in `app/signup/registration-form.tsx`, one in `components/auth-ui.tsx` (10–11px) | PR 11, needs human review |
+| Two small sizes in `app/signup/registration-form.tsx`, one in `components/auth-ui.tsx` (10–11px) | Fixed in PR 11 (waiting for human review) |
 | Chat "…" menu cut off in the sidebar | #145, CHAT-3 |
 | Long unbroken course item title in the chat course chip scrolls sideways at 375 (`components/orbit-chat.tsx`, predates 4a) | Fixed in PR 3 |
 
@@ -130,3 +130,23 @@ PR 1, run locally on December 19, 2026:
 - Not yet verified: real phones (checks used browser viewports), a screen reader, staging and production after deploy; Orbit answering in the app (Orbit mode off locally; claims checked against code)
 - Database: no migration. Release: not deployed. Rollback: revert the PR
 - Next action (feature session): confirm the PR merges once required checks pass, tick PR 5 in #146, check the home page on the Vercel deploy at phone and desktop size, then continue with the next PR. PR 11 owner: pick up the auth-ui/waitlist pitch and the Other-school hint above. Product question for Jake: who qualifies for the Student plan versus Regular; the page doesn't say, and must not invent an answer until Jake decides
+
+## PR 11: login and sign-up in the new look
+
+- Branch `feature/146-orbit-only-11`, from main at `99deaa8`. Checklist: [feature-146-orbit-only-11.md](../reviews/feature-146-orbit-only-11.md). Status: built, not yet tested by the student-tester or reviewed. **Risky:** login and sign-up pages are under "Needs a human" in `docs/code_review.md`, so the PR gets `needs-human` and no auto-merge
+- What changed (visual and copy only; how sign-in, sign-up, reset and the waitlist work is unchanged):
+  - `components/auth-ui.tsx`: the desktop side panel uses the home page pitch ("Four leading AIs. One AI for school." and "Orbit is one AI for school that works with AIs from OpenAI, Anthropic, Google and xAI."), shows the four company names with their logos (not ChatGPT / Claude / Gemini / Grok), adds the provider non-affiliation line, and lists schools two per row with 16px names (was 10px). Link buttons and text links are at least 44px tall
+  - `app/signup/registration-form.tsx`: school tile names and the school disclaimer are 16px (were 11px); tiles are two per row on phones and three from 640px wide so full names fit without cutting off. The Other school hint follows the email mode: by default "Sign up with any email address…"; with `SCHOOL_EMAILS_ONLY=on`, "Use a school email from any university or college…"
+  - `app/signup/page.tsx`: reads `schoolEmailsOnly()` on the server and passes it to the form (the browser can't read `SCHOOL_EMAILS_ONLY`). `lib/auth/eligibility.ts` is not edited
+  - `app/waitlist/page.tsx`: new pitch sentence, long emails wrap, the provider non-affiliation line on phones (computers have it in the side panel)
+  - `app/login/login-form.tsx`: "Forgot password?" is at least 44px tall
+  - `app/design-tokens.test.ts`: the `LATER` allowance is gone, so the 16px test covers auth files like every other
+  - New tests: `app/login/login-form.test.tsx`, `app/signup/registration-form.test.tsx`, `app/reset/reset-form.test.tsx`, `app/waitlist/page.test.tsx`, `components/auth-ui.test.tsx`. They pin each form's action, field names, types, `required`, `minLength`, `maxLength`, `autoComplete`, `inputMode`, hidden values and `intent` values, both hint modes, the server page passing `schoolEmailsOnly()`, the redirects and the copy
+- Not changed (checklist "Out of scope"): `app/*/actions.ts`, `lib/auth/**`, `config/institutions.ts`, `proxy.ts`, `app/auth/**`, `app/api/waitlist/**`, `lib/supabase/**`, server error wording, `primaryButtonClass` (used by the home page and pricing)
+- Decisions (updater; Noah or Jake can overrule): side panel headline "Four leading AIs. One AI for school." follows the home page headline without its price, since prices are out of scope here; school tiles go to two per row on phones because 16px names don't fit three across at 375px. This makes the picker taller on phones, so the form starts lower on the page
+- Pre-existing quirk, left as is: the reset code field has no `required` (the test records it)
+- Checks, run locally on December 21, 2026 through `safe-env.sh`, live models off: lint passed; typecheck passed; `npm test` 170 files, 1,685 passed, 8 expected failures (#145 audit, unchanged); build passed (`/signup`, `/login`, `/waitlist` dynamic)
+- Tester and reviewer: pending
+- Not yet verified: phone and desktop in a browser, both email modes in the browser, real sign-up and sign-in on local Supabase, real phones, staging
+- Database: no migration. Release: not deployed. Rollback: revert the PR
+- Next action: feature session runs the student-tester and reviewer; on PASS, PR with `needs-human`, waiting for Noah or Jake
