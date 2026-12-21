@@ -1,0 +1,143 @@
+"use client";
+
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { THINKING_LEVELS, type ThinkingLevel } from "@/config/thinking";
+import { ClipIcon } from "./tools-menu";
+
+export type OrbitThinking = ThinkingLevel | "auto";
+
+/** Orbit's thinking choices, in menu order. Same values as before: "auto" is sent as no thinkingLevel. */
+export const ORBIT_THINKING_OPTIONS: { value: OrbitThinking; label: string }[] = [
+  { value: "auto", label: "Auto" },
+  ...THINKING_LEVELS.map((level) => ({ value: level, label: level[0].toUpperCase() + level.slice(1) })),
+];
+export const thinkingLabel = (value: OrbitThinking) => ORBIT_THINKING_OPTIONS.find((o) => o.value === value)?.label ?? value;
+export const THINKING_NOTE = "Higher thinking can take longer and use more of your allowance.";
+
+/**
+ * Orbit's one Tools button. It holds only what Orbit does today: add files, the chosen course, and thinking level.
+ * Later #146 PRs add search, images, Python and the rest when they work in Orbit.
+ */
+export function OrbitTools(p: {
+  onAddFiles: () => void;
+  addFilesHint: string;
+  canAddFiles: boolean;
+  course: { name: string } | null;
+  onClearCourse?: () => void; // omitted when the course can't change (a saved chat keeps its course)
+  thinking: OrbitThinking;
+  onThinking: (value: OrbitThinking) => void;
+  disabled?: boolean;
+  defaultOpen?: boolean; // tests render the open menu without a browser
+}) {
+  const [open, setOpen] = useState(Boolean(p.defaultOpen));
+  const [place, setPlace] = useState<{ up: boolean; max: number }>({ up: true, max: 480 });
+  const root = useRef<HTMLDivElement>(null), button = useRef<HTMLButtonElement>(null), menu = useRef<HTMLDivElement>(null);
+
+  const items = () => Array.from(menu.current?.querySelectorAll<HTMLButtonElement>("[data-tools-item]:not(:disabled)") ?? []);
+  const close = (focusButton: boolean) => { setOpen(false); if (focusButton) button.current?.focus(); };
+
+  function toggle() {
+    // Open upward when the box is low on the screen, downward when it's high, and never off-screen.
+    const r = root.current?.getBoundingClientRect();
+    if (r) {
+      const above = r.top - 16, below = window.innerHeight - r.bottom - 16;
+      const up = above >= below;
+      setPlace({ up, max: Math.max(200, Math.min(480, up ? above : below)) });
+    }
+    setOpen((o) => !o);
+  }
+
+  useEffect(() => { if (p.disabled) setOpen(false); }, [p.disabled]); // eslint-disable-line react-hooks/set-state-in-effect
+  useEffect(() => {
+    if (!open) return;
+    items()[0]?.focus();
+    const onDown = (e: PointerEvent) => { if (!root.current?.contains(e.target as Node)) setOpen(false); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); close(true); } };
+    const onFocus = (e: FocusEvent) => { if (e.target instanceof Node && !root.current?.contains(e.target)) setOpen(false); };
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("focusin", onFocus);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("focusin", onFocus);
+    };
+  }, [open]);
+
+  function onMenuKey(e: ReactKeyboardEvent) {
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
+    const list = items();
+    if (!list.length) return;
+    e.preventDefault();
+    const at = list.indexOf(document.activeElement as HTMLButtonElement);
+    const next = e.key === "Home" ? 0 : e.key === "End" ? list.length - 1
+      : e.key === "ArrowDown" ? (at + 1) % list.length : (at - 1 + list.length) % list.length;
+    list[next]?.focus();
+  }
+
+  const item = "flex w-full min-h-11 items-center gap-3 rounded-xl px-3 py-2 text-left transition hover:bg-surface-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent";
+  const icon = "grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-surface-200";
+
+  return (
+    <div ref={root} className="relative shrink-0">
+      <button ref={button} type="button" onClick={toggle} disabled={p.disabled} aria-haspopup="menu" aria-expanded={open}
+        className={`flex h-9 items-center gap-1.5 rounded-full border border-line px-3 text-sm font-medium text-ink-muted transition hover:bg-surface-200 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-40 ${open ? "bg-surface-200 text-ink" : ""}`}>
+        <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden className={`transition-transform ${open ? "rotate-45" : ""}`}>
+          <path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+        </svg>
+        Tools
+      </button>
+
+      {open && (
+        <div ref={menu} role="menu" aria-label="Tools" onKeyDown={onMenuKey} style={{ maxHeight: place.max }}
+          className={`model-menu absolute left-0 z-40 w-[min(20rem,calc(100vw-2rem))] overflow-y-auto rounded-2xl ${place.up ? "bottom-full mb-2 origin-bottom-left" : "top-full mt-2 origin-top-left"} border border-line bg-composer p-1.5 shadow-menu`}>
+          <button type="button" role="menuitem" data-tools-item className={item} disabled={!p.canAddFiles} onClick={() => { close(false); p.onAddFiles(); }}>
+            <span className={icon}><ClipIcon /></span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-medium text-ink">Add files</span>
+              <span className="block text-xs text-ink-muted">{p.addFilesHint}</span>
+            </span>
+          </button>
+
+          {p.course && (
+            <div className="flex items-center gap-3 px-3 py-2">
+              <span className={icon}><BookIcon /></span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-xs text-ink-muted">Course</span>
+                <span className="block break-words text-sm font-medium text-ink">{p.course.name}</span>
+              </span>
+              {p.onClearCourse && (
+                <button type="button" role="menuitem" data-tools-item onClick={() => { const clear = p.onClearCourse!; close(true); clear(); }}
+                  className="min-h-11 shrink-0 rounded-full px-3 text-sm font-medium text-ink-muted transition hover:bg-surface-300 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand">
+                  Remove
+                </button>
+              )}
+            </div>
+          )}
+
+          <div role="group" aria-labelledby="orbit-thinking-label" className="px-1 pb-1 pt-2">
+            <p id="orbit-thinking-label" className="px-2 text-sm font-medium text-ink">Thinking level: {thinkingLabel(p.thinking)}</p>
+            <p className="px-2 pb-2 text-xs text-ink-muted">{THINKING_NOTE}</p>
+            <div className="grid grid-cols-4 gap-1">
+              {ORBIT_THINKING_OPTIONS.map((o) => (
+                <button key={o.value} type="button" role="menuitemradio" aria-checked={p.thinking === o.value} data-tools-item
+                  onClick={() => p.onThinking(o.value)}
+                  className={`min-h-11 rounded-xl px-1 text-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${p.thinking === o.value ? "bg-surface-300 font-medium text-ink" : "text-ink-muted hover:bg-surface-200 hover:text-ink"}`}>
+                  {o.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function BookIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden>
+      <path d="M8 4c-1.5-1-3.5-1.3-5.5-1v9.5c2-.3 4 0 5.5 1 1.5-1 3.5-1.3 5.5-1V3c-2-.3-4 0-5.5 1zm0 0v9.5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
+    </svg>
+  );
+}

@@ -1,7 +1,7 @@
 # Task handoff — Orbit-only app (#146)
 
 - Date / owner: updated December 20, 2026 / Noah (feature session builds it)
-- Status: PR 1 (written plan) merged as #149. PR 2 (new look) passed review, PR open with auto-merge. PRs 3–11 not started
+- Status: PR 1 (plan) merged as #149, PR 2 (new look) merged as #150. PR 3 (Orbit by default, simpler chat screen) built on `feature/146-orbit-only-3`, waiting for tester and reviewer. PRs 4a–11 not started
 - Task and acceptance criteria: issue #146. Checklists: [PR 1](../reviews/feature-146-orbit-only-1.md), [PR 2](../reviews/feature-146-orbit-only-2.md)
 - Repository / branch / exact commit or PR: PR 2 is `feature/146-orbit-only-2`; reviewed code at `d85c629`, up to date with main at `138d784`. Find it with `gh pr list --head feature/146-orbit-only-2 --state all`
 - Working tree: clean after this commit
@@ -39,11 +39,17 @@ PR 2 (feature session; Noah or Jake can overrule):
 - The four AIs keep their own chat colours until PR 10 removes them.
 - `app/design-tokens.test.ts` fails if small text or weak default colours come back.
 
+PR 3 (feature session; Noah or Jake can overrule):
+
+- Orbit always opens first, even when the browser last saved one of the four AIs. That AI's chat still loads behind Orbit and is one tap away in the rail or switcher. Course launches that name a separate AI still open it. The rule is `app/chat/start-app.ts`.
+- Orbit's Tools button is its own small component (`components/orbit-tools.tsx`) rather than a changed `components/tools-menu.tsx`, so the four separate chats are untouched until PR 10 removes them. It holds Add files, the chosen course (removable only before a chat is saved, as today) and Thinking level (Auto, Low, Medium, High; Medium by default).
+- Errors now show just above the message box on both the empty screen and in a chat, so short phones see them. A lost connection never shows the browser's "Failed to fetch".
+
 ## Left for later
 
 | Item | Where |
 |---|---|
-| Layout clean-up, "Failed to fetch" message, send error off screen on short phones | PR 3 |
+| Layout clean-up, "Failed to fetch" message, send error off screen on short phones | PR 3 (built, being tested) |
 | Phone month view shows two letters per event, green course colours | PR 4 |
 | Weak grey text in the old AI themes (about 3.1 to 3.6 in light) | PR 10 |
 | Two small sizes in `app/signup/registration-form.tsx`, one in `components/auth-ui.tsx` (10–11px) | PR 11, needs human review |
