@@ -138,3 +138,50 @@ Each item says how it is proven. "Tester" means the student-tester at 375×812 a
 | Round | Date | Commit | Verdict | Problems | Checks run |
 |---|---|---|---|---|---|
 | 0 | 2026-12-21 | (this commit) | Checklist written; no code yet | — | None of lint/typecheck/test/build (documentation only). `git diff --stat 824c0d8 HEAD` after this commit: only this file |
+| 1 | 2026-12-21 | `9cba619` | PASS, conditional on the student-tester report (item 22 not yet seen) | No blocking defect. Two suggestions (below) | lint, typecheck, test (217 files, 2,587 tests), build: all passed, run by the reviewer |
+
+## Round 1 (December 21, 2026, `9cba619`)
+
+**Verdict: PASS, conditional on the student-tester report.** The code and the checks meet every item a reviewer can check. Item 22 (and the browser half of items 1–8 and 15–18) needs the student-tester report, which the reviewer has not seen. The feature session goes on to step 5 only if that report has no open bugs. A tester bug sends this back to the updater.
+
+**Safe.** No HUMAN REVIEW REQUIRED. `git diff --stat 824c0d8...HEAD -- app/api/orbit lib/chat lib/orbit lib/billing lib/auth config proxy.ts app/login app/signup supabase package.json package-lock.json` is empty. No paid call, migration or dependency. Auto-merge after required checks.
+
+### Checks run by the reviewer
+
+Run in `/home/user/Orbit-AI-8d` through `safe-env.sh` (LIVE_MODELS off, no paid calls):
+- `npm run lint`: exit 0, no problems
+- `npm run typecheck`: exit 0
+- `npm test`: exit 0, 217 test files, 2,587 tests passed
+- `npm run build`: exit 0, compiled, 43/43 static pages
+- `git diff 824c0d8...HEAD -- '*.test.ts' '*.test.tsx'`: no removed lines. The existing tests are unedited, and the changes are a new file plus new cases
+- Closing keywords in `git log 824c0d8..HEAD --format=%B`: 0 matches
+- Raw colours in added TS/TSX (`#hex`, `rgb(`, `hsl(`, with `#146` excluded): none. No new `eslint-disable`
+
+### Scope (`git diff --stat 824c0d8...HEAD`, 17 files)
+
+Each file is the change, its tests, or a doc file the checklist allows: `app/api/conversations/[id]/route.ts` and its test, `app/api/import/route.ts` and `route.orbit.test.ts`, `app/chat/chat-app.tsx`, `components/{chat-row-menu,export-menu,import-history,search-chats,settings-dialog,orbit-chat}.tsx`, new `components/orbit-manage.ts` and `components/orbit-chat-manage.test.tsx`, `docs/ORBIT_MODE.md` (a dated note), the handoff section, the PR description and this file. No harnesses, screenshots, logs or configs. `settings-dialog.tsx` changes only the `onImported` type, which import into Orbit needs.
+
+### Points checked
+
+- **GET `/api/conversations/:id` owner filter** (`app/api/conversations/[id]/route.ts:16`): it adds `.eq("user_id", auth.user.id)` to the chat lookup, matching PATCH (`:97`) and DELETE (`:108`). The later `quiz_state` and message reads are gated by that lookup. The response shape is unchanged. The other callers (`app/chat/chat-app.tsx:503`, `:1043`, `:1088`) only load the student's own chats, and their tests pass unedited. New cases: another student's Orbit chat gives 404 for GET, PATCH (title, projectId, archived) and DELETE, with nothing changed. Signed out gives 401 for all three. A bad ID gives 404. 130 messages are all returned.
+- **Import into Orbit** (`app/api/import/route.ts:18-20`, `:28`, `:51`): `provider: "orbit"` saves `provider: "openai"`, `orbit_mode: true`, `model_id: "openai-default"`. `user_id` comes from the session only, the upsert key (`user_id,import_key`) is unchanged, and messages are unchanged. Analytics are `feature`/`provider`/`count`. "Orbit" with a capital O and unknown sources get 400. `route.orbit.test.ts` covers listing under `provider=orbit` and not `openai`, de-duplication (also across apps), a body that names another user, no `rpc`, no `fetch`, and a signed-out 401 with nothing written.
+- **Shortcuts:** `chatShortcut` (`components/search-chats.tsx:463-469`) is pure. The four chats' listener (`app/chat/chat-app.tsx:236-250`) reads an `orbitModeRef` that an effect keeps current, so it does nothing while Orbit is shown. Orbit's listener (`components/orbit-chat.tsx:328-335`) runs only while `visible` (`= orbitMode`, `app/chat/chat-app.tsx:1615`), and its dialog is `open={searchOpen&&visible}`. When a four-chat app is shown, `chatShortcut(e, true)` gives the same results as the old inline checks (Ctrl/Cmd+K without Shift, Ctrl/Cmd+Shift+O). Tested at `components/orbit-chat-manage.test.tsx:196-211`.
+- **Shared components:** `ChatRowMenu` (`touch`, `disabled`, `moveLabel`) and `ExportMenu` (`touch`, `disabled`) props are optional. With the defaults, the class strings and labels are the same as on main, and focus-back runs only with `touch`. Static-render tests check this at `components/orbit-chat-manage.test.tsx:254-263`. `ImportHistory` defaults to `"openai"` as before and only adds Orbit to the list.
+- **Export** (`components/orbit-manage.ts:117-152`): it loads every message through `GET /api/conversations/:id`. It never reads `imageUrl`, so signed URLs can't leak. An image becomes `[Image]` with no sources. An answer that isn't `complete` gets `_[Incomplete answer]_`. Markers are removed by the shared `cleanAnswer` (through `chatMarkdown`). Export is disabled while a turn runs (`components/orbit-chat.tsx:320`, `:414-415`). 401 and load failures each have their own text.
+- **Save to course** (`components/orbit-manage.ts:96-105`, `components/orbit-chat.tsx:776-785`, `:1282-1286`): it sends one `PATCH /api/files/:id` per file. Ownership stays with the existing files-route tests. The saved state comes from a read-only `GET /api/files?projectId=`. Failed files are never offered. A partial failure keeps the saved IDs, and a 401 gives the sign-in text.
+- **Rename, move, archive, delete** (`components/orbit-chat.tsx:824-873`, `orbit-manage.ts:39-58`): the requests go only to `/api/conversations/:id`. An offline request or a 401 each gets its own text. Rename falls back to the old name on failure unless the chat was renamed again meanwhile. Moving the open chat updates the course line, the section and the filter straight away. Delete confirms with the chat's name, does nothing if cancelled, and clears that chat's quiz and study storage as before. Every action is disabled while a turn runs or a chat opens.
+- **Targets:** the row-menu button and items, Search chats, Export and its options, Save file, and the header Archive and Delete are 44px (`h-11`/`min-h-11`).
+- **Updater decisions 1–6** (handoff, PR 8d section): all are small, reversible and within scope. Decision 4 (the header Delete confirm names the chat) changes wording that only Orbit shows. The reviewer accepts all six.
+
+### Safeguards
+
+Secrets: none in client code, and the export never reads signed URLs. Logs: no new logging, and import analytics carry no content. Ownership: GET now matches PATCH/DELETE, and import uses the session user. Reserve/reconcile: not applicable (no billable call; tested). No dropped history: export uses the full server history and marks incomplete answers. Citations: the shared `cleanAnswer` is used. Payments: untouched. Config: `CHAT_TITLE_MAX_CHARS` is reused. Tokens: no raw colours. Eligibility: every route keeps `requireAppUser`.
+
+### Suggestions (not blocking)
+
+1. `components/orbit-chat.tsx:1194-1195`: Search chats lists every Orbit chat, including chats in an archived course, but the course tree hides those (`:1223`, `archivedCourseIds`). Filter the search list the same way, so search never finds a chat the sidebar hides.
+2. `components/course-chat-tree.tsx:19` (shared, unchanged here): the course-tree rename box has no Escape-to-cancel and uses `text-xs`, so iOS zooms in on focus. The Orbit "Chats" rename box (`components/orbit-chat.tsx:396-398`) does both correctly. Worth a small follow-up so both behave the same.
+
+### Not verifiable here
+
+Items 1–8 and 15–19 in a browser: phone and desktop, light and dark, keyboard and focus, the drawer, demo sends after a move or an import, and opening exported files. They depend on the student-tester report (item 22).
