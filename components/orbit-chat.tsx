@@ -50,6 +50,7 @@ export const FILES_TOO_BIG_TEXT = "This is too much to read in one question. Ask
 export const NO_FILE_AI_TEXT = "No AI can read all of this right now. Remove it or try again later.";
 export const NO_PAGE_AI_TEXT = "No AI can read all of this right now: scanned pages. Remove it or try again later.";
 export const DROP_TEXT = "Drop files to add them";
+export const QUIZ_FILE_TEXT = "In a quiz chat, your files go to the AIs that answer.";
 type AIName = { label: string; company: string };
 /** Pure: the privacy line by the files. Names the one AI the server would use now (GET ?tools=files, same choice as sending). */
 export function filesPrivacyText(ai: AIName | null, pages: boolean) {
@@ -66,6 +67,41 @@ export function pasteAction(i: { files: number; text: string; length: number; se
 }
 /** Pure: a drag carries files (not text or a link), so the drop area shows. */
 export const dragHasFiles = (types: readonly string[]) => types.includes("Files");
+type FileDrag = { dataTransfer: { types: ArrayLike<string> | readonly string[]; files: FileList | ArrayLike<File> } | null; preventDefault(): void };
+/**
+ * Pure: drag handlers for the whole Orbit chat area (round 1, defect 4). A drag carrying files shows the drop area and
+ * the drop attaches them; text and link drags are left alone, so they still go into the message box as before.
+ */
+export function fileDropHandlers(o: { enabled: () => boolean; setDragging: (on: boolean) => void; attach: (files: FileList | File[]) => void }) {
+  return {
+    onDragOver(e: FileDrag) { if (!e.dataTransfer || !dragHasFiles(Array.from(e.dataTransfer.types))) return; e.preventDefault(); if (o.enabled()) o.setDragging(true); },
+    onDragLeave(e: { currentTarget: { contains(n: Node | null): boolean }; relatedTarget: EventTarget | null }) { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) o.setDragging(false); },
+    onDrop(e: FileDrag) { if (!e.dataTransfer?.files.length) return; e.preventDefault(); o.setDragging(false); o.attach(Array.from(e.dataTransfer.files)); },
+  };
+}
+/** Pure: a file dropped anywhere else on the Orbit screen never makes the browser open it (and leave Orbit). */
+export function blockFileDrop(e: FileDrag) { if (e.dataTransfer && dragHasFiles(Array.from(e.dataTransfer.types))) e.preventDefault(); }
+/** Pure: the GET ?tools=files query. A saved chat is always named, so the server knows a quiz chat (round 1, defect 2). */
+export function filesPreviewQuery(i: { fileKey: string; active: string | null }) {
+  return new URLSearchParams({ tools: "files", ...(i.fileKey ? { ids: i.fileKey } : {}), ...(i.active ? { conversationId: i.active } : {}) }).toString();
+}
+// Round 1, defect 3: a new chat's send with files that ended (Stop, lost connection) before Orbit confirmed it.
+export const SAVED_CHAT_OPENED_TEXT = "Your question was saved with its files in this chat. Check whether it was answered before you send it again.";
+export const MAYBE_SAVED_TEXT = "Your question may have been saved with its files. Open it from your chat list to check, then ask there.";
+/** Pure: the title the server gives a new chat (lib/chat/turn.ts): the question, or the first file's name. */
+export const newChatTitle = (content: string, files: readonly { name: string }[]) => (content || files[0]?.name || "Files").slice(0, 60);
+/**
+ * Pure: what the screen does after such a send. The server may already have saved the chat with the files, and then
+ * the chips can't be sent again. Open the new chat if the refreshed list shows it; drop the chips if the server says
+ * the files are no longer free (404); otherwise (not saved, or no answer) put the chips back as before.
+ */
+export function lostFileSendAction(i: { chats: readonly { id: string; title: string }[] | null; known: ReadonlySet<string>; title: string; preview: number | null }):
+  { kind: "open"; id: string } | { kind: "drop" } | { kind: "restore" } {
+  const found = (i.chats ?? []).filter(c => !i.known.has(c.id) && c.title === i.title);
+  if (found.length === 1) return { kind: "open", id: found[0].id };
+  if (found.length > 1 || i.preview === 404) return { kind: "drop" };
+  return { kind: "restore" };
+}
 /** Pure: Send is allowed with text, or with files and no text (#146 PR 7a). Never while a file is still uploading. */
 export const canSend = (i: { input: string; files: number; loading: boolean; uploading: boolean }) => (Boolean(i.input.trim()) || i.files > 0) && !i.loading && !i.uploading;
 /** Pure: "1–3, 5" from page numbers. */
@@ -164,6 +200,7 @@ export function toolErrorText(code: unknown, files = false) {
   if (files && (code === "orbit_turn_budget" || code === "orbit_call_limit" || code === "context_too_large")) return FILES_TOO_BIG_TEXT;
   if (code === "budget" || code === "orbit_turn_budget" || code === "orbit_call_limit") return code === "budget" ? TOOL_TEXT.allowance : `${TOOL_TEXT.noRoom} Try a shorter question, or turn off Search the web.`;
   if (code === "not_signed_in") return TOOL_TEXT.signIn;
+  if (files && code === "orbit_tool_unavailable") return NO_FILE_AI_TEXT; // the student picked no tool; no AI can read the files
   if (code === "orbit_tool_unavailable" || code === "not_configured" || code === "provider_disabled") return TOOL_TEXT.unavailable;
   if (code === "timeout" || code === "orbit_turn_timeout") return TOOL_TEXT.timeout;
   if (typeof code === "string" && ERRORS[code] && !["orbit_call_failed", "orbit_incomplete_response", "budget"].includes(code)) return ERRORS[code];
@@ -205,10 +242,11 @@ export function SearchPrivacyNote({ on, ai }: { on: boolean; ai: { label: string
   return on ? <p className="mx-auto mt-2 max-w-3xl text-center text-xs text-ink-muted">{searchPrivacyText(ai)}</p> : null;
 }
 /** #146 PR 7a: the lines by the files: the one AI that reads them, more than one AI in this chat, and the memory note. */
-export function FilesPrivacyNote({ ai, pages, readers, memory }: { ai: AIName | null; pages: boolean; readers: readonly AIName[]; memory: boolean }) {
-  const more = readersText(readers);
+export function FilesPrivacyNote({ ai, pages, readers, memory, quiz }: { ai: AIName | null; pages: boolean; readers: readonly AIName[]; memory: boolean; quiz?: { refused: boolean } }) {
+  const more = quiz ? null : readersText(readers);
   return <div role="status" aria-live="polite" className="mb-1 space-y-0.5 px-1 text-[16px] leading-6 text-ink-muted">
-    <p>{filesPrivacyText(ai, pages)}</p>
+    {/* A quiz chat keeps the plain path: no single AI reads the files there, and images and scans are refused. */}
+    <p>{quiz ? (quiz.refused ? ERRORS.orbit_quiz_files : QUIZ_FILE_TEXT) : filesPrivacyText(ai, pages)}</p>
     {more && <p>{more}</p>}
     {memory && <p>{MEMORY_FILE_TEXT}</p>}
   </div>;
@@ -401,7 +439,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
   const [usage,setUsage]=useState<{live:boolean;allowance:number;spent:number;reserved:number;available?:number;typical?:Record<string,number>}|null>(null);
   const [usageLink,setUsageLink]=useState(false);
   // #146 PR 7a: the one AI that would read the files now, and who has read this chat's files (GET ?tools=files).
-  const [fileAI,setFileAI]=useState<{files:AIName|null;pages:boolean;readers:AIName[]}|null>(null);
+  const [fileAI,setFileAI]=useState<{files:AIName|null;pages:boolean;readers:AIName[];quiz?:boolean;quizRefused?:boolean}|null>(null);
   const [memoryOn,setMemoryOn]=useState(false), [dragging,setDragging]=useState(false);
   const loadToolState=useCallback(()=>{
     void fetch("/api/orbit?tools=search").then(r=>r.ok?r.json():null).then(d=>setSearchAI(d?.search??null)).catch(()=>{});
@@ -461,6 +499,12 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
     if(visible){seen.current=true;onActivity?.(null);}
     else if(!seen.current)onActivity?.("done");
   },[busy,visible,onActivity]);
+  // A file dropped outside the chat area (the sidebar, the header) is never opened by the browser over Orbit.
+  useEffect(()=>{
+    if(!visible)return;
+    window.addEventListener("dragover",blockFileDrop);window.addEventListener("drop",blockFileDrop);
+    return()=>{window.removeEventListener("dragover",blockFileDrop);window.removeEventListener("drop",blockFileDrop);};
+  },[visible]);
   useEffect(()=>{fetch("/api/profile").then(r=>r.ok?r.json():null).then((j:{profile?:{display_name?:string;memory_enabled?:boolean}}|null)=>{if(j){setFirstName((j.profile?.display_name??"").trim().split(/\s+/)[0]??"");setMemoryOn(j.profile?.memory_enabled===true);}}).catch(()=>{});},[]);
   const fileKey=files.filter(f=>f.status==="ready"||f.status==="needs_ocr").map(f=>f.id).join(",");
   const chatHasFiles=Boolean(active)&&messages.some(m=>m.attachments?.length);
@@ -468,8 +512,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
   useEffect(()=>{
     if(!fileKey&&!chatHasFiles)return;
     let alive=true;
-    const q=new URLSearchParams({tools:"files",...(fileKey?{ids:fileKey}:{}),...(chatHasFiles&&active?{conversationId:active}:{})});
-    void fetch(`/api/orbit?${q}`).then(r=>r.ok?r.json():null).then(d=>{if(alive)setFileAI(d&&typeof d.pages==="boolean"?d:null);}).catch(()=>{});
+    void fetch(`/api/orbit?${filesPreviewQuery({fileKey,active})}`).then(r=>r.ok?r.json():null).then(d=>{if(alive)setFileAI(d&&typeof d.pages==="boolean"?d:null);}).catch(()=>{});
     return()=>{alive=false;};
   },[fileKey,chatHasFiles,active,busy]);
   async function openChat(id:string,preserveInput=false) {
@@ -551,9 +594,9 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
     if(asked!==undefined&&files.length){setError("Send or remove the attached files first.");return;}
     if(files.some(f=>f.status==="queued"||f.status==="processing")){setError(FILE_STILL_READING_TEXT);return;}
     consumeQuizSubmit(quizLaunch?.submitQuiz);sendLock.current=true;
-    const attachmentIds=files.map(f=>f.id),sentFiles=files;
+    const attachmentIds=files.map(f=>f.id),sentFiles=files,knownChats=new Set(chats.map(c=>c.id)),newChat=!active;
     setBusy(true);setError("");setUsageLink(false);if(asked===undefined)setInput("");setFiles([]);setDecision(null);
-    const userId=crypto.randomUUID(),localReply=crypto.randomUUID();let terminal=false,completed=false,accepted=false,responded=false,serverReply:string|undefined;
+    const userId=crypto.randomUUID(),localReply=crypto.randomUUID();let terminal=false,completed=false,accepted=false,responded=false,refused=false,serverReply:string|undefined;
     setMessages(prev=>[...prev,{id:userId,role:"user",content,attachments:sentFiles},{id:localReply,displayKey:localReply,role:"assistant",content:"",status:"streaming"}]);
     const abort=new AbortController();controller.current=abort;
     const patch=(change:Partial<Message>)=>setMessages(prev=>prev.map(m=>m.id===localReply||m.id===serverReply?{...m,...change}:m));
@@ -593,6 +636,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
       const res=await fetch("/api/orbit",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(orbitRequestBody({content,thinkingLevel,startQuiz:firstQuizTurn,attachmentIds,conversationId:active,projectId:course?.id,web,continueReply})),signal:abort.signal});
       responded=true;
       if(!res.ok){
+        refused=true;
         const d=await res.json().catch(()=>({}));
         if(d.error==="budget"&&d.tool)setUsageLink(true);
         // A refused file turn in a new chat may already have saved the chat with the files in it: resend there.
@@ -604,9 +648,22 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
       if(await readTurn(res.body,(ev:TurnEvent)=>event(ev))){terminal=true;patch({status:"partial"});setError(TOOL_TEXT.couldntFinish);}
       if(!terminal)throw new OrbitSendError("The connection ended before Orbit finished. Refresh to check the saved answer before continuing.");
     } catch(e) {
-      if(!accepted){setMessages(prev=>prev.filter(m=>m.id!==userId&&m.id!==localReply));setInput(content);setFiles(sentFiles);}
+      if(!accepted&&!refused&&newChat&&sentFiles.length){
+        // Stop or a lost connection before Orbit confirmed a new chat with files: the server may already have saved the
+        // chat with these files, and then the chips can't be sent again. Refusals (!res.ok) are handled as before.
+        setMessages(prev=>prev.filter(m=>m.id!==userId&&m.id!==localReply));setInput(content);
+        const failure=orbitFailureText(e,{responded,accepted,completed,aborted:abort.signal.aborted});
+        const listed=await fetch("/api/conversations?provider=orbit").then(r=>r.ok?r.json():null).catch(()=>null) as {conversations?:Chat[]}|null;
+        const preview=await fetch(`/api/orbit?${filesPreviewQuery({fileKey:attachmentIds.join(","),active:null})}`).then(r=>r.status).catch(()=>null);
+        const next=lostFileSendAction({chats:listed?.conversations??null,known:knownChats,title:newChatTitle(content,sentFiles),preview});
+        if(listed?.conversations)setChats(listed.conversations);
+        if(next.kind==="open"){await openChat(next.id,true);setInput(content);setError(SAVED_CHAT_OPENED_TEXT);}
+        else if(next.kind==="drop")setError(MAYBE_SAVED_TEXT);
+        else{setFiles(sentFiles);setError(failure);}
+      }
+      else if(!accepted){setMessages(prev=>prev.filter(m=>m.id!==userId&&m.id!==localReply));setInput(content);setFiles(sentFiles);}
       else if(!completed){patch({status:"partial"});setFiles(sentFiles);}
-      setError(orbitFailureText(e,{responded,accepted,completed,aborted:abort.signal.aborted}));
+      if(accepted||refused||!newChat||!sentFiles.length)setError(orbitFailureText(e,{responded,accepted,completed,aborted:abort.signal.aborted}));
     }
     finally{
       if(firstQuizTurn&&active){const checked=await fetch(`/api/orbit?conversationId=${active}`).catch(()=>null);if(checked?.ok){const status=await checked.json().catch(()=>null);setQuizReadyIds(previous=>{const next=new Set(previous);if(status?.quizStartReady)next.add(active);else next.delete(active);return next;});}}
@@ -633,11 +690,9 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
   const remainingNow=usage?.live?(usage.available??usage.allowance-usage.spent-usage.reserved):Infinity;
   const perSearchAnswer=searchModel?typicalAnswerMicros(searchModel,usage?.typical):0;
   const lowForSearch=Boolean(searching&&usage?.live&&searchModel&&isLow(remainingNow,usage.allowance,perSearchAnswer));
+  const drop=fileDropHandlers({enabled:()=>!busy&&!loading,setDragging,attach:list=>void attach(list)});
   const composer=(
-    <form onSubmit={e=>{e.preventDefault();void send();}} className="relative w-full"
-      onDragOver={e=>{if(!dragHasFiles(Array.from(e.dataTransfer.types)))return;e.preventDefault();if(!busy&&!loading)setDragging(true);}}
-      onDragLeave={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node|null))setDragging(false);}}
-      onDrop={e=>{if(!e.dataTransfer.files.length)return;e.preventDefault();setDragging(false);void attach(e.dataTransfer.files);}}>
+    <form onSubmit={e=>{e.preventDefault();void send();}} className="relative w-full">
       {dragging&&<div aria-hidden className="pointer-events-none absolute inset-0 z-10 grid place-items-center rounded-[28px] border-2 border-dashed border-brand bg-surface-100/90 text-[16px] font-medium text-ink">{DROP_TEXT}</div>}
       {error&&<p ref={errorLine} role="alert" className="mx-auto mb-2 max-w-3xl rounded-xl border border-line-strong bg-surface-100 px-4 py-3 text-sm">{error}{usageLink&&onUsage&&<>{" "}<button type="button" onClick={onUsage} className="inline-flex min-h-11 items-center px-1 font-medium text-brand underline underline-offset-4">Open Usage</button></>}</p>}
       {lowForSearch&&searchModel&&<p role="status" className="mx-auto mb-2 max-w-3xl rounded-xl border border-line bg-surface-200 px-4 py-2.5 text-sm">
@@ -655,7 +710,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
           {files.map(f=><FileChip key={f.id} name={f.name} kind={f.kind} state={f.status} detail={fileNote(f)} touch onOpen={()=>setPreviewFileId(f.id)} onRemove={busy?undefined:()=>removeFile(f.id)}/>)}
           {uploading&&<FileChip name="Uploading" state="uploading"/>}
         </div>}
-        {showFileLine&&fileAI&&<FilesPrivacyNote ai={fileAI.files} pages={fileAI.pages} readers={chatHasFiles?fileAI.readers:[]} memory={memoryOn&&files.length>0}/>}
+        {showFileLine&&fileAI&&<FilesPrivacyNote ai={fileAI.files} pages={fileAI.pages} readers={chatHasFiles?fileAI.readers:[]} memory={memoryOn&&files.length>0} quiz={fileAI.quiz?{refused:fileAI.quizRefused===true}:undefined}/>}
         <textarea ref={messageBox} aria-label="Message Orbit" placeholder={empty?"Ask Orbit anything":"Reply to Orbit…"} maxLength={ORBIT.messageChars}
           onPaste={e=>{const pasted=Array.from(e.clipboardData.files),t=e.currentTarget;
             const action=pasteAction({files:pasted.length,text:e.clipboardData.getData("text"),length:input.length,selected:t.selectionEnd-t.selectionStart});
@@ -722,7 +777,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
       </div>}
       {account&&<div className="border-t border-line px-3 py-2 md:hidden">{account(false)}</div>}
     </aside>
-    <main className="relative flex min-w-0 flex-1 flex-col">
+    <main className="relative flex min-w-0 flex-1 flex-col" onDragOver={drop.onDragOver} onDragLeave={drop.onDragLeave} onDrop={drop.onDrop}>
       <header className="flex min-h-14 items-center gap-2 px-4 py-2.5">
         <button onClick={()=>setSidebar(true)} className="rounded-md p-1 text-ink-muted hover:text-ink md:hidden" aria-label="Open menu"><svg viewBox="0 0 16 16" width="18" height="18" aria-hidden><path d="M2.5 4h11M2.5 8h11M2.5 12h11" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round"/></svg></button>
         <span className="hidden items-center gap-2 text-lg sm:flex">Orbit</span>
@@ -750,7 +805,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
             {loading&&<p role="status" className="orbit-shimmer text-sm">Opening chat…</p>}
             {dropped&&<p className="mb-6 rounded-xl bg-surface-200 px-4 py-2.5 text-center text-xs text-ink-muted">Recent messages and any available summary are used. Older history may be left out or partly summarized. This view shows the latest {ORBIT.contextRows} saved messages.</p>}
             {messages.map((m,idx)=>m.role==="user"
-              ? <div key={m.id} className="group msg-in mb-8 flex flex-col items-end gap-1">{m.content&&<div className={USER_BUBBLE_CLASS}>{m.content}</div>}{m.attachments?.length ? <div className="flex max-w-[85%] flex-wrap justify-end gap-2">{m.attachments.map(f=><FileChip key={f.id} name={f.name} kind={f.kind} state={f.status} detail={fileNote(f)} onOpen={()=>setPreviewFileId(f.id)}/>)}</div> : null}<div className="opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 max-md:opacity-100"><CopyButton text={m.content}/></div></div>
+              ? <div key={m.id} className="group msg-in mb-8 flex flex-col items-end gap-1">{m.content&&<div className={USER_BUBBLE_CLASS}>{m.content}</div>}{m.attachments?.length ? <div className="flex max-w-[85%] flex-wrap justify-end gap-2">{m.attachments.map(f=><FileChip key={f.id} name={f.name} kind={f.kind} state={f.status} detail={fileNote(f)} onOpen={()=>setPreviewFileId(f.id)}/>)}</div> : null}{m.content&&<div className="opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 max-md:opacity-100"><CopyButton text={m.content}/></div>}</div>
               : <article key={m.displayKey??m.id} className="msg-in mb-8">
                 {m.orbit_details&&<LeadChip decision={m.orbit_details} status={m.status} content={m.content}/>}
                 {m.status==="error"&&m.content===STUDY_WIDGET_ERROR_TEXT

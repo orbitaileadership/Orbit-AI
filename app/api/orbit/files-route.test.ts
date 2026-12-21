@@ -499,3 +499,57 @@ describe("tester round 1: the GET preview in a quiz chat", () => {
     expect(body.files?.modelId).toBeUndefined();
   });
 });
+
+// #146 PR 7a review round 1 (updater fix round 1): the defects' tests.
+describe("review round 1", () => {
+  it("defect 1: a 2-page scan read in full saves no files_partial notice and no pagesRead", async () => {
+    const f = await scan(2);
+    const ev = await events(await POST(post({ content: "Explain my scanned notes", attachmentIds: [f.id] })));
+    expect(ev.at(-1)).toMatchObject({ t: "done", status: "complete" });
+    const details = reply().orbit_details as { notices?: string[]; pagesRead?: unknown };
+    expect(details.notices ?? []).not.toContain("files_partial");
+    expect(details.pagesRead).toBeUndefined();
+    expect(s.args[0].system ?? "").not.toContain("only the opening passages");
+  });
+
+  it("defect 2: the quiz preview says quiz (no single AI) for a text file, and refused for an image", async () => {
+    const conversationId = quiz();
+    expect(await (await get(`tools=files&conversationId=${conversationId}&ids=${textDoc().id}`)).json())
+      .toEqual({ files: null, pages: false, readers: [], quiz: true, quizRefused: false });
+    expect(await (await get(`tools=files&conversationId=${conversationId}&ids=${image().id}`)).json())
+      .toEqual({ files: null, pages: false, readers: [], quiz: true, quizRefused: true });
+    expect(await (await get(`tools=files&conversationId=${conversationId}&ids=${(await scan(1)).id}`)).json()).toMatchObject({ quiz: true, quizRefused: true });
+    // Another student's file is still refused in a quiz chat.
+    expect((await get(`tools=files&conversationId=${conversationId}&ids=${textDoc({ user_id: "u2" }).id}`)).status).toBe(404);
+    expect(budget.reserve).not.toHaveBeenCalled();
+  });
+
+  it("defect 5: if the 'does this chat have files' check fails, 500 load_failed (tool), nothing saved or reserved", async () => {
+    const f = textDoc();
+    const first = await events(await POST(post({ content: "Explain osmosis", attachmentIds: [f.id] })));
+    s.args = []; vi.mocked(budget.reserve).mockClear();
+    const before = s.fake!.db.messages.length;
+    const client = s.fake!.client as unknown as { from: (t: string) => { select: (c: string) => unknown } };
+    const realFrom = client.from.bind(client);
+    const failing = { eq: () => failing, limit: () => failing, then: (ok: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { message: "synthetic outage" } }).then(ok) };
+    client.from = (t: string) => {
+      const q = realFrom(t);
+      if (t !== "files") return q;
+      const select = q.select.bind(q);
+      q.select = (c: string) => (c === "id" ? failing : select(c));
+      return q;
+    };
+    const res = await POST(post({ conversationId: first[0].conversationId, content: "And what about plants?" }));
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: "load_failed", tool: true });
+    expect(budget.reserve).not.toHaveBeenCalled(); expect(s.args).toHaveLength(0);
+    expect(s.fake!.db.messages).toHaveLength(before);
+  });
+
+  it("S3: the tool path uses the message box's limit (ORBIT.messageChars)", async () => {
+    const res = await POST(post({ content: "a".repeat(ORBIT.messageChars + 1), attachmentIds: [textDoc().id] }));
+    expect(res.status).toBe(413);
+    expect((await res.json()).error).toBe("context_too_large");
+    expect(budget.reserve).not.toHaveBeenCalled();
+  });
+});

@@ -399,9 +399,17 @@ async function filesPreview(request: Request, auth: AppUser): Promise<Response> 
   if (ids.length > ORBIT.maxAttachments || !ids.every(isUuid) || (conversationId !== null && !isUuid(conversationId))) return json({ error: "bad_request" }, 400);
   let saved: FileRow[] = [], readers: { label: string; company: string }[] = [];
   if (conversationId) {
-    const owned = await auth.supabase.from("conversations").select("id").eq("id", conversationId).eq("user_id", auth.user.id).eq("orbit_mode", true).maybeSingle();
+    const owned = await auth.supabase.from("conversations").select("id,mode").eq("id", conversationId).eq("user_id", auth.user.id).eq("orbit_mode", true).maybeSingle();
     if (owned.error) return dbError(owned.error, "load_failed");
     if (!owned.data) return json({ error: "not_found" }, 404);
+    if (owned.data.mode === "quiz") {
+      // Quiz chats keep the plain path (toolTurn returns null): text files go to the AIs that answer, and images or
+      // scans are refused (orbit_quiz_files). So no single AI is named here.
+      const fresh = await ownFiles(auth.supabase, auth.user.id, ids, conversationId);
+      if (fresh === "load_failed") return json({ error: "load_failed" }, 500);
+      if (fresh === null) return json({ error: "attachment_unavailable" }, 404);
+      return json({ files: null, pages: false, readers: [], quiz: true, quizRefused: fresh.some(f => f.kind === "image" || f.status === "needs_ocr") });
+    }
     const inChat = await chatFiles(auth.supabase, auth.user.id, conversationId);
     if (inChat === "load_failed") return json({ error: "load_failed" }, 500);
     saved = inChat;
@@ -444,7 +452,9 @@ async function toolTurn(request: Request, auth: AppUser, body: ToolBody, started
   if (body.web !== true && body.continueReply !== true && !newIds.length) {
     if (!isUuid(body.conversationId)) return null;
     const has = await supabase.from("files").select("id").eq("conversation_id", body.conversationId).eq("user_id", user.id).limit(1);
-    if (has.error || !(has.data ?? []).length) return null;
+    // A failed check must not drop the chat's files by falling back to the plain path: refuse, nothing saved or charged.
+    if (has.error) return json({ error: "load_failed", tool: true }, 500);
+    if (!(has.data ?? []).length) return null;
   }
   // "Continue" on a cut-off tool answer: a new question on the same tool path and the same AI (one AI per tool
   // question; the feature session's round-1 decision). It never goes to voting and never buys a new search.
@@ -453,11 +463,12 @@ async function toolTurn(request: Request, auth: AppUser, body: ToolBody, started
   if (body.continueReply !== undefined && (typeof body.continueReply !== "boolean" || !isUuid(body.conversationId) ||
       body.attachmentIds !== undefined || (continuing && content !== CONTINUE_MESSAGE))) return json({ error: "bad_request" }, 400);
   // Files with no question are allowed (the AI is asked to say what they contain); no files and no question is not.
-  if ((!content && !newIds.length) || content.length > 24_000 ||
+  if ((!content && !newIds.length) ||
       (body.thinkingLevel !== undefined && !isThinkingLevel(body.thinkingLevel)) || (body.web !== undefined && typeof body.web !== "boolean") ||
       (body.conversationId !== undefined && !isUuid(body.conversationId)) || (body.projectId !== undefined && !isUuid(body.projectId)) ||
       (body.attachmentIds !== undefined && (!Array.isArray(body.attachmentIds) || body.attachmentIds.length > ORBIT.maxAttachments || !body.attachmentIds.every(isUuid)))) return json({ error: "bad_request" }, 400);
-  if (estimateTokens(content) > 5_000) return json({ error: "context_too_large" }, 413);
+  // The same limit the message box has (config/orbit.ts), then the token check for text that counts heavier.
+  if (content.length > ORBIT.messageChars || estimateTokens(content) > 5_000) return json({ error: "context_too_large" }, 413);
   const thinkingLevel = body.thinkingLevel as ThinkingLevel | undefined;
   // Ownership before anything else: another student's chat, reply or course is refused with no paid call.
   let savedModelId: string | null = null;

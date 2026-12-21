@@ -174,6 +174,8 @@ export async function gatherMaterial(
   for(const id of opts.newAttachmentIds) {
     if((named.length && pages.length) || !byId.has(id) || picked.some(c=>c.file_id===id) || (named.length && !named.some(f=>f.id===id))) continue;
     const {data:chunks}=await supabase.from("file_chunks").select("file_id, page, chunk_index, content").eq("file_id",id).order("chunk_index").limit(6);
+    // A file with no text chunks (a scan) has no passages to leave out; its pages are reported as page images below.
+    if(!(chunks??[]).length) continue;
     for(const c of (chunks??[]) as ChunkRow[]) if(!take(c)) break;
     partial = true;
     notes.push(`${byId.get(id)!.name}: only the opening passages were included because the question had no indexed matches. Do not claim to have reviewed the entire file.`);

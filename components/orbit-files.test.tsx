@@ -9,6 +9,7 @@ import { OrbitTools } from "./orbit-tools";
 import {
   canSend, dragHasFiles, ERRORS_FOR_TEST, FILE_LIMIT_TEXT, FILES_TOO_BIG_TEXT, FilesPrivacyNote, filesPrivacyText, MEMORY_FILE_TEXT, NO_FILE_AI_TEXT, NO_PAGE_AI_TEXT,
   OrbitChat, orbitRequestBody, pageRanges, pagesReadText, pasteAction, readersText, TOO_LONG_TEXT, TOOL_NOTICE_TEXT, TOOL_TEXT, toolErrorText, DISCLOSURE,
+  blockFileDrop, fileDropHandlers, filesPreviewQuery, lostFileSendAction, MAYBE_SAVED_TEXT, newChatTitle, QUIZ_FILE_TEXT, SAVED_CHAT_OPENED_TEXT,
 } from "./orbit-chat";
 
 const grok = { label: "Grok 4.7", company: "xAI" }, claude = { label: "Claude Sonnet 5.5", company: "Anthropic" };
@@ -117,6 +118,8 @@ describe("what the answer says (C, E27, E28)", () => {
     ["orbit_files_unavailable", true, NO_PAGE_AI_TEXT],
     ["attachment_unavailable", true, ERRORS_FOR_TEST.attachment_unavailable],
     ["orbit_quiz_files", false, ERRORS_FOR_TEST.orbit_quiz_files],
+    ["orbit_tool_unavailable", true, NO_FILE_AI_TEXT],
+    ["orbit_tool_unavailable", false, TOOL_TEXT.unavailable],
   ] as const)("%s → plain words", (code, files, text) => expect(toolErrorText(code, files)).toBe(text));
   it("a search turn's budget refusal keeps its own words", () => expect(toolErrorText("orbit_turn_budget")).toContain("turn off Search the web"));
   it("the reply chip names the one AI that read the files", async () => {
@@ -124,5 +127,66 @@ describe("what the answer says (C, E27, E28)", () => {
     const html = renderToStaticMarkup(createElement(ToolChip, { details: { version: ORBIT_TOOLS.version, modelId: "anthropic-default", provider: "anthropic", demo: false, tools: [], status: "complete", rounds: 0, waiting: [], notices: [] }, status: "complete" }));
     expect(html).toContain("Answered by Claude Sonnet 5.5");
     expect(html).not.toContain("searched the web");
+  });
+});
+
+// #146 PR 7a review round 1 (updater fix round 1).
+describe("review round 1", () => {
+  it("defect 2: a saved chat is always named in the preview query, so the server can tell a quiz chat", () => {
+    expect(new URLSearchParams(filesPreviewQuery({ fileKey: "f1", active: "c1" })).get("conversationId")).toBe("c1");
+    expect(new URLSearchParams(filesPreviewQuery({ fileKey: "f1", active: null })).has("conversationId")).toBe(false);
+    expect(new URLSearchParams(filesPreviewQuery({ fileKey: "", active: "c1" })).has("ids")).toBe(false);
+  });
+  it("defect 2: in a quiz chat the line names no single AI, and an image or scan shows the quiz refusal before sending", () => {
+    const text = renderToStaticMarkup(createElement(FilesPrivacyNote, { ai: null, pages: false, readers: [grok, claude], memory: false, quiz: { refused: false } }));
+    expect(text).toContain(QUIZ_FILE_TEXT);
+    expect(text).not.toContain("One AI reads this");
+    expect(text).not.toContain("More than one AI");
+    expect(text).not.toContain(NO_FILE_AI_TEXT);
+    const refused = renderToStaticMarkup(createElement(FilesPrivacyNote, { ai: null, pages: false, readers: [], memory: false, quiz: { refused: true } }));
+    expect(refused).toContain(ERRORS_FOR_TEST.orbit_quiz_files.replace(/'/g, "&#x27;"));
+    expect(refused).not.toContain("One AI reads this");
+  });
+  it("defect 3: after Stop or a lost connection, the saved new chat is opened, or the chips are dropped, never left unsendable", () => {
+    const known = new Set(["old"]), title = newChatTitle("Stop test question kappa", [{ name: "study-notes.txt" }]);
+    const chats = [{ id: "new", title: "Stop test question kappa" }, { id: "old", title: "Stop test question kappa" }];
+    expect(lostFileSendAction({ chats, known, title, preview: 404 })).toEqual({ kind: "open", id: "new" });
+    // Not in the list yet, but the files are no longer free: drop the chips and say so.
+    expect(lostFileSendAction({ chats: [chats[1]], known, title, preview: 404 })).toEqual({ kind: "drop" });
+    expect(lostFileSendAction({ chats: null, known, title, preview: 404 })).toEqual({ kind: "drop" });
+    // Two matching new chats: don't guess which one.
+    expect(lostFileSendAction({ chats: [chats[0], { id: "new2", title }], known, title, preview: 200 })).toEqual({ kind: "drop" });
+    // Never reached the server (offline): the files are still free, so the chips come back as before.
+    expect(lostFileSendAction({ chats: [chats[1]], known, title, preview: 200 })).toEqual({ kind: "restore" });
+    expect(lostFileSendAction({ chats: null, known, title, preview: null })).toEqual({ kind: "restore" });
+    expect(newChatTitle("", [{ name: "graph.png" }])).toBe("graph.png");
+    expect(newChatTitle("x".repeat(80), [])).toHaveLength(60);
+    expect(MAYBE_SAVED_TEXT).toContain("Open it from your chat list");
+    expect(SAVED_CHAT_OPENED_TEXT).toContain("saved with its files");
+  });
+  it("defect 4: a file dropped on the message list attaches and is preventDefault'ed; text drags are left alone", () => {
+    const attach = vi.fn(), setDragging = vi.fn();
+    const h = fileDropHandlers({ enabled: () => true, setDragging, attach });
+    const file = { name: "notes.pdf" } as File;
+    const over = { dataTransfer: { types: ["Files"], files: [] as File[] }, preventDefault: vi.fn() };
+    h.onDragOver(over);
+    expect(over.preventDefault).toHaveBeenCalled(); expect(setDragging).toHaveBeenLastCalledWith(true);
+    const drop = { dataTransfer: { types: ["Files"], files: [file] }, preventDefault: vi.fn() };
+    h.onDrop(drop);
+    expect(drop.preventDefault).toHaveBeenCalled(); expect(attach).toHaveBeenCalledWith([file]); expect(setDragging).toHaveBeenLastCalledWith(false);
+    const textOver = { dataTransfer: { types: ["text/plain"], files: [] as File[] }, preventDefault: vi.fn() };
+    h.onDragOver(textOver); h.onDrop(textOver);
+    expect(textOver.preventDefault).not.toHaveBeenCalled(); expect(attach).toHaveBeenCalledTimes(1);
+    // While busy the drop area doesn't show (attach itself refuses while busy).
+    const busy = fileDropHandlers({ enabled: () => false, setDragging: vi.fn(), attach });
+    const busyOver = { dataTransfer: { types: ["Files"], files: [] as File[] }, preventDefault: vi.fn() };
+    busy.onDragOver(busyOver); expect(busyOver.preventDefault).toHaveBeenCalled();
+  });
+  it("defect 4: a file dropped elsewhere on the screen is preventDefault'ed so the browser never opens it", () => {
+    const fileDrop = { dataTransfer: { types: ["Files"], files: [] as File[] }, preventDefault: vi.fn() };
+    blockFileDrop(fileDrop); expect(fileDrop.preventDefault).toHaveBeenCalled();
+    const textDrop = { dataTransfer: { types: ["text/uri-list"], files: [] as File[] }, preventDefault: vi.fn() };
+    blockFileDrop(textDrop); expect(textDrop.preventDefault).not.toHaveBeenCalled();
+    blockFileDrop({ dataTransfer: null, preventDefault: vi.fn() });
   });
 });

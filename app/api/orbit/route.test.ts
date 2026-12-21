@@ -19,7 +19,7 @@ import { GET,POST } from "./route";
 import { updateSummary } from "@/lib/chat/summary";
 const req=(body:object)=>new Request("http://x/api/orbit",{method:"POST",body:JSON.stringify(body)});
 // #146 PR 7a: files on the plain (voting/adaptive) path now happen only in quiz chats; every other file question is a
-// tool turn (tools-files-route.test.ts). These attachment tests run in a legacy quiz chat so they keep checking that path.
+// tool turn (files-route.test.ts). These attachment tests run in a legacy quiz chat so they keep checking that path.
 const quizChat=()=>{const id=crypto.randomUUID();s.fake!.db.conversations.push({id,user_id:"u",orbit_mode:true,mode:"quiz",study_config:null,quiz_state:null,project_id:null,section_folder_id:null,section_unavailable:false,title:"Synthetic quiz",summary:null,summary_upto:null});return id;};
 
 describe("question attribution route",()=>{
