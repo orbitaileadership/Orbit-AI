@@ -98,3 +98,89 @@ All of these were seen in the browser unless marked otherwise.
 
 - `lib/chat/material-scan-partial.test.ts` (new; fails today, bug 1)
 - `app/api/orbit/files-route.test.ts` (one `describe` block added at the end; fails today, bug 2)
+
+## Round 2
+
+Tested commit `5b54750` (the updater's fix round 1), December 21, 2026. The setup was the same as round 1: port 3046 through the safe wrapper, LIVE_MODELS off, demo replies, local Supabase, accounts `student7a1@example.test` (A) and `student7a2@example.test` (B), and headless Chrome through Playwright at 375×812 (touch, mobile) and 1280×800, light and dark. One new synthetic file: a 10-page scanned PDF (`scan-ten.pdf`, images only). No paid or live calls were made. Harness scripts and screenshots are in the scratchpad folder `pr7a-r2/`, outside the repo and not committed. The dev server was stopped afterwards.
+
+**2 bugs found** (1 major, 1 minor). All four round 1 bugs are fixed.
+
+### Bug R2-1. Major: one tap on Stop after the answer has started sends the files again as an empty question
+
+- **Where:** Orbit composer, any chat (new or saved) with a file attached, both sizes (mouse click on desktop, tap on phone). `components/orbit-chat.tsx`. The Stop and Send buttons are the same `<button>` element in a ternary (lines 728–730), so React reuses the DOM node. When Stop aborts, the node becomes `type="submit"` / "Send", and the form submits with that same node as the submitter (confirmed in the browser: `e.submitter === <the Stop node>`, `type now submit`). The `!completed` branch of the catch (line 665) has just put the sent chips back with `setFiles(sentFiles)`. Since 7a allows a files-only send (`canSend` with files and no text), this stray submit now goes through. On `main`, the box is empty at that point, so `send()` returns and nothing is sent. That makes this new in 7a.
+- **Steps:**
+  1. Sign in as A, open a new Orbit chat, Tools → Add files → `extra.txt`.
+  2. Type "Stop after start" and press Send.
+  3. Once "Demo reply from Grok 4.7" appears (the answer has started), press Stop once.
+- **Expected:** the answer stops, is marked "This answer didn't finish.", and nothing else is sent.
+- **Actual:** a second `POST /api/orbit` goes out straight away with `{"content":"","attachmentIds":["<the same file>"],"conversationId":"<this chat>"}`. Here it was refused with 409 `orbit_busy` because the first turn was still running, and the screen says "Another Orbit turn is running on your account. Wait for it to finish." The student only pressed Stop. Reproduced 3 of 3 times: desktop new chat, phone (tap) new chat, and desktop saved chat with a follow-up file. If the first turn had already ended on the server, which is likely when Stop lands late in a real answer, the stray request would be a real files-only question, saved and charged to the allowance without the student asking.
+- **Also seen:** after Stop on a started answer, the restored chip is a file that is already saved on the stopped message. Sending again attaches it to a second message (accepted, 200), so the same file appears twice in the chat.
+- **Test:** none added. The repo's component tests render to static HTML in a `node` environment with no DOM, so a click-and-rerender race can't be shown there without a new dependency. Harnesses: `pr7a-r2/r3f.js` (repro at both sizes) and `pr7a-r2/r3g.js` (DOM node identity).
+
+### Bug R2-2. Minor: the box takes 15,000 characters, but the server refuses anything over 14,988
+
+- **Where:** `app/api/orbit/route.ts`, the plain path (line 90) and the tool path (line 471), both use `estimateTokens(content) > 5_000`. `estimateTokens` is `ceil(length / 3) + 4` (`lib/chat/context.ts`), so 15,000 characters gives 5,004 tokens. The box's `maxLength` is `ORBIT.messageChars` (15,000).
+- **Steps:**
+  1. As A, open a new Orbit chat and type or fill exactly 15,000 characters (a paste of 15,000 fits without the "too long" warning).
+  2. Press Send, with or without a file.
+- **Expected:** a message the box accepts is sent.
+- **Actual:** 413, with "This request is too large for Orbit's context limit. Split it into smaller parts." The text and chips are kept, so nothing is lost. By API: 14,988 characters → 200, 14,989 → 413, 15,000 → 413. Only a 12-character window is affected, but it breaks this PR's "the box's limit matches the server's check" promise. The existing test allows `≤ 5_004`, which hides this.
+- **Test:** `lib/chat/orbit-message-limit.test.ts` (new; it fails today: "expected 5004 to be less than or equal to 5000").
+
+### Round 1 items re-checked
+
+1. **Scan read in full:** passed (desktop light, phone dark). `scan-notes.pdf` (2 pages): the answer and the follow-up show no "Orbit read part of your files". The saved `orbit_details.notices` is `[]` on both replies, and the source card "scan-notes.pdf, p. 1" is shown. **Partly read scan still flagged:** `scan-ten.pdf` (10 pages) shows "Orbit read pages 1–8 of scan-ten.pdf, not pages 9–10. Ask about the others in another message."
+2. **Quiz chat:** passed (desktop light, phone dark). This was a saved chat set to `mode = quiz` locally. With a text file, the line reads "In a quiz chat, your files go to the AIs that answer." No single AI is named and no "More than one AI" line appears. Adding an image changes the line to "Quiz chats read text files only. Remove the image or scanned file, or ask about it in a new Orbit chat." before sending. Pressing Send anyway → 400 `orbit_quiz_files`, the same text as an alert, and the text and both chips are kept. Removing the image puts the quiz line back. Sending then takes the voting path ("Orbit demo — simulated votes"). The preview GET always includes `conversationId`.
+3. **Stop or lost connection before the reply, new chat with files:** passed (desktop and phone).
+   - Stop before the first event: the saved chat opens with the question, the chip and "This answer didn't finish." The typed text is back in the box and the note says "Your question was saved with its files in this chat. Check whether it was answered before you send it again." Sending again works (200) and the chat list has one chat with that title. The same happened with a two-line question and with a files-only send (title = file name).
+   - Connection dropped after the server got the request (Playwright fetched the response, then reset the connection): the saved chat opens with the full answer and the same note. The resend works.
+   - Offline before sending: "You're offline or the connection dropped. Your message wasn't sent. Try again." The chip and text are restored and the resend works once online.
+   - The "drop the chips" path ("Your question may have been saved…") was not reached in the browser. It needs the chat list to show no match or two matches while the files are taken. Unit-test evidence only.
+   - See bug R2-1 for Stop after the answer has started.
+4. **Drag and drop:** passed (dispatched events, desktop light/dark and phone).
+   - A file dropped on the greeting heading or on a message of a saved chat attaches. The typed draft is kept, and both `dragover` and `drop` are `defaultPrevented`.
+   - The dashed "Drop files to add them" area shows over the composer while dragging over the chat area and hides on `dragleave`.
+   - A file dropped on the sidebar or `body` is prevented and nothing attaches, so the URL stays `/`.
+   - Text and link drags are not prevented.
+   - One difference from the fix notes: a file dropped on the chat's top bar (the `header` inside `<main>`) attaches. It is not ignored. That seems harmless, so it isn't counted as a bug.
+
+### Extras re-checked
+
+- **No Copy under a files-only message:** passed (desktop and phone). The bubble has only the chip and no Copy button.
+- **Over 15,000 characters:** 15,001 characters → 413 `context_too_large` on the tool path (with a file, and in a chat with files). A paste is capped at 15,000 with "That's too long for one message (about 15,000 characters). Send it in parts." See bug R2-2 for the 14,989–15,000 range.
+- **"No AI" text:** a stubbed 503 `orbit_tool_unavailable` with a file attached → "No AI can read all of this right now. Remove it or try again later." The text and chip are kept, and the retry was answered.
+- **Files check failure:** a stubbed 500 `load_failed` → "Orbit couldn't load this chat right now. Your message was not sent; try again shortly." The text and chip are kept. The real query failure is route-test evidence only.
+
+### Main flow re-run (no regressions)
+
+- **Paste, drop and Add files (desktop light, phone dark):**
+  - A pasted screenshot attaches as `image.png`. A dropped `.txt` shows the drop area and attaches with an empty box.
+  - Picking 2 more files at 2 shows "Orbit takes up to 3 files per message. Send these first, then add more." and keeps 3 chips. Tools then says "3 files added, the most for one message". A 4th dropped file is refused with the same text.
+  - Chip × focus moves to the next remove button, then to "Message Orbit". Enter on × works.
+  - `.exe` → "That file type can't be read…".
+  - An 18,000-character paste stops at 15,000 with the warning.
+- **Privacy lines:** an image or text file → "One AI reads this: Grok 4.7 (xAI)." A scan → "One AI reads this: Claude Sonnet 5.5 (Anthropic)." Memory note shown. The always-visible line is unchanged.
+- **Follow-ups and sources:** a follow-up with no new file stays with the same AI and cites the file. The `[S#]` cards "study-notes.txt, part 1", "extra.txt, part 1" and "scan-notes.pdf, p. 1" are shown.
+- **Another student's data:** A uploaded a fresh image (still free) and made a chat. B, using A's IDs:
+  - GET preview of A's file → 404 `attachment_unavailable`.
+  - GET preview with A's chat, with or without the file → 404 `not_found`.
+  - POST with A's file (with text, or empty) → 404 `attachment_unavailable`.
+  - POST into A's chat, with or without the file → 404 `not_found`.
+  - GET A's chat → 404.
+  - B's conversations, messages and files were 0 before and after, and A's file is still unlinked (`conversation_id: null`).
+- **Plain Orbit question with no files:** voting path, "Simulated lead … · 1 of 4 simulated votes", 200.
+- **Signed out:** every `/api/orbit` GET and POST variant and `GET /api/conversations?provider=orbit` → 401 `not_signed_in` with no data. `/` shows the signed-out landing page.
+- **Contrast and layout:** chips, status and privacy lines are all 16px, measured at 5.87–17.4:1 (light) and 6.60–16.3:1 (dark), so all at least 4.5:1. The quiz line uses the same element and colour. `scrollWidth` equals the viewport width at 375 and 1280 in every run, so there is no sideways scroll. Shift+Tab from the box reaches each chip's remove (with a focus ring) and preview buttons.
+- **Unit and route tests** for the touched files pass (151 tests), including the two round 1 failing tests (`lib/chat/material-scan-partial.test.ts` and the quiz block in `app/api/orbit/files-route.test.ts`).
+
+### Not checked in round 2
+
+- Real drag and drop from the operating system (headless; events were dispatched).
+- The "Your question may have been saved…" drop-chips path in the browser (see item 3).
+- Whether the bug R2-1 stray request becomes a charged files-only question in practice. Demo turns are still running when it arrives, so it got 409. It needs live models (not allowed on #146) or a slower demo.
+- Live reading of images and scans, the $0.15 page cut, and Continue on a cut-off file answer: these need live models.
+- A real screen reader, and pressing back or refreshing during a save.
+
+### Tests added in round 2
+
+- `lib/chat/orbit-message-limit.test.ts` (new; fails today, bug R2-2)
