@@ -220,3 +220,54 @@ Unit tests: `components/orbit-tools.test.tsx`, `components/orbit-chat-screen.tes
 ### Test files added or changed in round 3
 
 None.
+
+## Round 4
+
+**1 bug found** (minor, pre-existing, not in PR 3's diff). Both round 3 bugs are fixed. Tested at commit `828964c` (includes the merge `b08741f` of `origin/main` `99deaa8` with PR 4a), December 21, 2026.
+
+Setup: `next dev -p 3003` started through the scratch `safe-env.sh` wrapper (`LIVE_MODELS=off`, `WAITLIST_MODE=off`, no provider keys, local Supabase `http://127.0.0.1:54321`). Accounts `orbitonly-a@example.test` and `orbitonly-b@example.test`, with the courses from round 3 (`Bio 101`, `Économie et société 🌍 — Introduction aux méthodes quantitatives débutants`, `Synthetic_Biochemistry_and_Molecular_Pathways_Section_Two_Winter_Term_LongName`, `Long Word Course`). Playwright Chromium (headless), touch on at phone sizes. Demo replies only, no live model calls. The flag-off server (3013) was not run this round. The server was stopped afterwards. Scripts and screenshots: `/tmp/claude-0/s/782726663303/scratchpad/pr3/r4/` and `/tmp/claude-0/s/782726663303/scratchpad/pr3/shots/r4/` (not committed).
+
+### Bugs
+
+#### R4-1. On a phone, keyboard Tab goes into the closed Orbit drawer (minor, pre-existing, not in PR 3's diff)
+
+- **Where:** 375×812 (any phone width below `md`). `components/orbit-chat.tsx:391`: the closed drawer is only moved off screen with `-translate-x-full`. It has no `inert` (or `hidden`), so its buttons stay in the tab order. The same line is on `origin/main` (line 371).
+- **Steps:**
+  1. At 375×812, sign in (Orbit opens) and leave the drawer closed.
+  2. Press Tab from the top of the page.
+- **Expected:** focus goes to ☰, the AI icons, the message box and Tools.
+- **Actual:** the first 14 Tab presses land on drawer controls you can't see: `Close menu` at x=-44, then `New chat`, `Archived chats`, `Courses`, `Bio 101` and the chat rows, all at x=-255 to -276. A keyboard or switch user sees no focus ring until they get past every course and chat in the list.
+- **Test:** none added (needs real layout). Also explains why Playwright's `isVisible()` reported `Close menu` as visible after a launch: it is in the off-screen drawer, not on screen (see check 3).
+
+### Retest list
+
+| # | Check | Result |
+| --- | --- | --- |
+| 1 | Tools at 375×600 and 375×667, light and dark, empty screen and in a chat, no course / `Économie…` / long course | **Pass (R3-1 fixed).** Every case: `scrollHeight` equals `clientHeight` (236 px with no course, 284 px with a course on the empty screen), nothing under the header (header bottom 56, menu top 95-145), `elementFromPoint` hits the top of Add files and the bottom edge of each of Auto/Low/Medium/High, opening puts focus on Add files, Escape closes and returns focus to Tools, `scrollTop` stays 0. For example 375×600 with the long course: menu y=111-397, thinking row bottom 386. In a chat the menu is 236 px (y=239-477 at 375×600, 306-544 at 375×667). |
+| 1b | Menu wording | **Pass.** The menu reads "Add files / Remove course / Thinking level…/ Auto / Low / Medium / High". The course name is not visible text in the menu; it is only in the item's label (`Remove course Économie et société 🌍 — …`). The item is one line, 48 px tall. The name still shows in the course line above the box (for example y=208 at 375×600). |
+| 1c | Remove, outside click, saved chat | **Pass** at 375×600, 375×667, 375×812 and 1280×800 with both courses. Outside click closes the menu. Remove course clears the course line, closes the menu and puts focus on Tools; reopening shows no course item. After sending, the saved chat's menu has no course item (236 px). |
+| 2 | 375×812 and 1280×800, light and dark | **Pass, unchanged apart from the shorter menu.** The 184×184 graphic shows. With the long course the menu is 284 px (375×812: y=317-603; 1280×800: y=269-555), with no inner scroll and every thinking button hit. Without a course: 236 px. |
+| 3 | Drawer: ☰ → Courses → `Long Word Course` → item → Chats → Start chat | **Pass (R3-2 fixed)** at 375×812 and 375×600. You land on the Orbit chat with the prompt filled in. The drawer is closed: its `Close menu` button is at x=-44 (drawer at x=-288), nothing covers the box, `elementFromPoint` at the box's centre hits the textarea and a tap focuses it (screenshot `lw-launched-375x812.png`). Sending works, `scrollWidth` 375, bubble 292 px. 1280×800 unchanged (no drawer, `scrollWidth` 1280, bubble 626 px). |
+| 4 | PR 4a: Courses and calendar from Orbit and back | **Pass** at 375×812 and 1280×800. ☰ → Courses opens the hub (on phone through "Open course navigation"), Calendar shows "Your calendar" with New event, Today, Day/Week/Month/Agenda, `scrollWidth` 375 / 1280. "Back to chat" returns to the Orbit box at `/`. No page errors. |
+
+### Quick regression
+
+| Check | Result |
+| --- | --- |
+| Orbit opens by default | Pass. A saved `openai` choice reloads to Orbit (saved back as `orbit`). Old ChatGPT chats are listed and open at 375 and 1280. |
+| First message sends once | Pass. One `POST /api/orbit` after a fresh load and after New chat, at 375×812 and 1280×800. The first ChatGPT message is one `POST /api/chat`. |
+| Offline restore | Pass. The offline line shows, the text (`Synthetic offline question é 🌍`) and the file chip are kept, and the retry sends once with `attachmentIds`. Busy: Tools and the box are disabled and Stop shows; after Stop the "Stopped locally…" line and the incomplete marker show. |
+| File error doesn't scroll page | Pass at 375×600 and 375×812. `scrollTop` stays 0 and the header stays at y=0-60 after the file message, the offline error and the retry. |
+| 16 px and contrast | Pass. No visible Orbit text under 16 px and nothing measured under 4.5:1, light and dark, at 375×812 and 1280×800 (empty, Tools open, course with Tools, error). The gradient greeting still reads 1.00 in the script, as before. Graphic 184×184. |
+| Signed out | Pass. `/chat` goes to `/login`. `POST /api/orbit`, `GET /api/orbit?conversationId=…` and `GET /api/conversations?provider=orbit` return 401 `not_signed_in`. |
+| B against A | Pass. With A's ids, B gets 404 `not_found` for GET and POST of A's chat, archive and delete, and 404 `course_unavailable` for A's course. A's chat is unchanged. After A signed out, localStorage held only `polar.app.v1=orbit`. |
+
+### Not checked in round 4
+
+- **Flag off (`ORBIT_MODE_ENABLED=off`):** not rerun; this round's code changes don't touch it.
+- **The on-screen keyboard, a real screen reader and real touch timing:** headless Chromium has none of them.
+- **Live model behaviour:** not allowed by the issue. All replies were demo replies.
+
+### Test files added or changed in round 4
+
+None.
