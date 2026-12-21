@@ -135,3 +135,57 @@ None expected. This PR should touch none of `lib/auth`, `proxy.ts`, `app/login`,
 ## Rounds
 
 <!-- Append one entry per round: date, commit SHA, verdict, problems, checks run. -->
+
+### Round 1 — 2026-12-21 — commit `308ce6a` (8bdf87b + round 2 fix), base `origin/main` `90f7de4`
+
+**Verdict: PASS**
+
+Checks (reviewer ran them, all with the provider, Supabase and `ORBIT_ADAPTIVE_ENABLED` variables unset and `LIVE_MODELS=off`):
+- `npm run lint`: exit 0.
+- `npm run typecheck`: exit 0.
+- `npm test`: 163 files passed; 1638 passed, 5 expected fail, 0 failed, 0 skipped. `it.fails` count: 8 on `origin/main`, 5 at HEAD (FILES-6, 7 and 11 flipped).
+- `npm run build`: exit 0, only the existing `Google Sans` font-override warning.
+- The tester's harness (`/tmp/claude-0/s/050387677479/scratchpad/tester-pr2/`, outside the repo) rebuilt against HEAD. Its round 2 repro `r2.mjs` was run in headed Chrome at 375×812 and 1280×800:
+  - closing the dialog during a slow failing upload now shows the page notice "History folder: essay-draft.pdf: …";
+  - reopening History shows no stale alert;
+  - History's failure while Biology's dialog is open does not appear in Biology's dialog;
+  - Biology's own offline remove still shows in Biology's dialog;
+  - a PDF 500 with no message reads "We couldn't process that PDF. Try again.";
+  - no page errors.
+
+Scope: all 23 changed files are the change, its tests, or the audit doc, handoff, review and tester files. There are no harnesses, screenshots, logs, new dependencies or `AGENTS.md` changes. `app/api/chat/route.ts` changes only its import of the limit constant; the billable path is untouched.
+
+Checklist:
+- 1–2 met: `lib/files/attachments.test.ts`; tester item 1 at both sizes, including two quick picks held by `pendingRef`.
+- 3 met: inspection; every picker calls `attachFiles`.
+- 4 met: the client sends at most 10 (tester saw 10 ids in the send body). `/api/chat` keeps its slice as a backstop. The limit is `MAX_MESSAGE_ATTACHMENTS` in `config/files.ts`, still 10.
+- 5–7 met: `lib/files/messages.test.ts`; tester item 2 covers both entry points (chat dialog and sidebar `FolderBrowser`), offline, 409 and success.
+- 8–10 met: `components/file-chip.test.tsx`; tester item 4 covers no clipping at 375 px, no horizontal scroll, a 24×24 x, unchanged ready and uploading chips, wide dialog chips, and 6.1:1 and 6.9:1 contrast.
+- 11–14 met: `previewProblem` and `downloadProblem` tests; tester item 5 covers offline, Try again, Download offline, 404 and 500, the keyboard cycle, Escape and focus return.
+- 15–16 met: the FILES-6 test is flipped with the early return removed, and a new DOCX case is added. 17–18 met: the FILES-7 test is flipped and asserts the stored object is removed and no row is added. 19 done: `checkFile` refuses empty files, with a unit test.
+- 20–21 met: `upload-client.test.ts`; `attachments.test.ts` covers the same-signature replace and a different file with the same name; tester item 6 covers this at both sizes.
+- 22 met: FILES-11 flipped; the hosted-host test still passes. 23: **awaiting staging**.
+- 24–25 met: `ProjectDialog` error test in `course-hub.test.tsx`; tester item 2 shows the error topmost in the dialog and still there at 7 s. The round 2 per-folder targeting was verified by the reviewer as above.
+- 26 met: `app/api/files/route.signed-out.test.ts` (401 signed out, 403 waitlisted, database never reached); `requireAppUser` is unchanged. A real signed-out browser is **awaiting staging**.
+- 27 met: the existing other-student test passes. The empty-file `reject` runs after the `<user.id>/<id>/` path check, so it only removes the caller's own object. Two real accounts under RLS: **awaiting staging**.
+- 28–29 met: the new texts use `role="alert"` or `role="status"`; Try again is a text button reachable by keyboard; colours use tokens (`text-danger`, `bg-danger-surface`, `border-line-strong`). There is no "registration", raw code or "Failed to fetch" in the new texts.
+- 30 met with one doc nit (S2 below). FILES-5 is still open. `docs/CURRENT_STATE.md` and `docs/DECISIONS.md` are not edited.
+- 31 met: see the checks above.
+- 32: the tester's report is for `8bdf87b` and has one open bug, which `308ce6a` fixes. The reviewer reproduced the fix with the tester's own script at HEAD. The tester's re-run on `308ce6a` should be added to the tester report before the PR opens. If it finds a new bug, this PASS no longer holds.
+
+Safeguards:
+- Secrets: none in client code. `NEXT_PUBLIC_SUPABASE_URL` is public.
+- Logs: no new log lines. The existing extract log is unchanged (id, mime, truncated library message).
+- Ownership and RLS: path check, `requireAppUser` and the delete owner check are unchanged.
+- Reserve → call → reconcile, model substitution, citations and payments: not touched.
+- Config: the limit is in `config/`; no limit value changed. Design tokens only.
+
+Problems (no blocking defects). Suggestions only:
+- S1. `app/chat/chat-app.tsx` `folderProblem`: when folder A's error arrives while folder B's dialog is open, it goes to the page notice. That notice is `fixed z-50`, under B's top-layer `<dialog>` backdrop, so it is dimmed and goes after 6 s (the FILES-12 pattern, in a rare edge case). The text is no longer lost or put in the wrong folder, which was the bug. A later PR could show it in B's dialog labelled with A's name, or keep it until dismissed.
+- S2. `docs/STUDENT_FEATURE_AUDIT.md` "Tests added" table: the Total row says 6 expected failures, but 5 remain at HEAD because PLUGINS-6 was fixed in PR 3 and its row still lists it. Changing the row to "none (fixed in PR 3)" and the total to 5 is a two-cell fix.
+- S3. The handoff's PR 2 entry still says "round 1 built; not yet reviewed". The updater should update it with this round and the final checks when writing the PR description.
+- Known and left out, agreed: folder upload stops at 20 files with no message; the sidebar `FolderBrowser` upload error doesn't name the file; picking an already-ready file again adds a duplicate chip (same on main); FILES-5.
+
+Human review: none required. The diff touches none of `lib/auth`, `proxy.ts`, `app/login`, `app/signup`, `lib/billing`, `config/economics.ts` or `supabase/migrations`. The new signed-out test only mocks `@/lib/auth/session` and does not change it. There are no live model calls. The PR is safe: auto-merge after the required checks (AGENTS.md "Agent loop" step 7).
+
+Awaiting staging: item 23 (real resumable upload over 6 MB); items 26–27 against a real server and a second real account; upload → ready → ask with real Storage.

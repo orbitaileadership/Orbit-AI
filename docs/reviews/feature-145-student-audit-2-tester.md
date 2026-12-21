@@ -113,3 +113,44 @@ Repro scripts: `/tmp/claude-0/s/050387677479/scratchpad/tester-pr2/folders2.mjs`
 ## Test files added
 
 - `app/api/files/route.signed-out.test.ts`
+
+## Round 2 (commit 308ce6a)
+
+Same harness and rules as round 1. The real `ChatApp` was rebuilt against 308ce6a and tested at 375×812 and 1280×800. No dev server, no database, no live calls.
+
+**Result: round 1's bug 1 is fixed. 1 new minor bug, in the page notice on phone.**
+
+1. **Closing the dialog during a slow failing upload: pass.**
+   - The page notice says "Synthetic folder: slow.pdf: We couldn't read this PDF. It may be damaged…" (History folder in `r2.mjs`).
+   - It goes away after about 6 s.
+   - Reopening the folder shows no stale alert.
+   - On phone the notice is hard to read; see bug 2.
+2. **History failing while Biology is open: pass.**
+   - Biology's dialog shows no alert, and its text never mentions `essay-draft.pdf`, during or after the upload.
+   - History's error appears in the page notice, named "History folder: essay-draft.pdf: …".
+   - History's own dialog still shows its uploading file, before and after reopening.
+   - Biology's own remove-offline error still shows in Biology's dialog.
+3. **Regression pass: pass at both sizes.**
+   - `.doc` in an open dialog stays in the dialog at 7 s, and clears on a good upload or on close.
+   - Remove offline and 409 show in the dialog, and the file stays. A successful remove works.
+   - 12-file limit: 10 chips and the toast; 8 pending + 4 adds 2; 6 + 6 gives 10; a red chip frees its slot when removed; the send body has 10 ids.
+4. **500 with no message: pass.**
+   - `Lecture.PDF` and `week3.pdf` say "We couldn't process that PDF. Try again."
+   - A `.docx` keeps "We couldn't process that file. Try again, or upload it as PDF."
+5. **Tests: pass.** `npx vitest run lib/files app/api/files components/file-chip components/course-hub`: 12 files, 112 tests.
+
+### Bug 2. A long folder notice is squeezed into a narrow oval on phone, and its edges are cut off (minor)
+
+Where: the page notice at 375 px. In `app/chat/chat-app.tsx`, the `notice` div uses `fixed left-1/2 -translate-x-1/2 rounded-full`. The style isn't new, but this PR now sends long folder errors there.
+
+Steps:
+1. At 375×812, open a folder's settings.
+2. Add a PDF whose save fails slowly.
+3. Close the dialog before it fails.
+
+- Expected: the whole message can be read for as long as it's shown.
+- Actual: the notice shrinks to 187 px wide and 208 px tall, because the centring trick limits it to half the screen. The `rounded-full` black oval cuts off the first and last letters of several lines (for example "H" of "History", "u" of "upload"). It also disappears after 6 s, which is short for about 25 words.
+- Desktop (640 px wide, two lines) is fine.
+- Screenshot: `/tmp/claude-0/s/050387677479/scratchpad/tester-pr2/r2-notice-375.png`.
+
+Harness scripts: `r2.mjs` and `r2up.mjs` in `/tmp/claude-0/s/050387677479/scratchpad/tester-pr2/`, outside the repo.
