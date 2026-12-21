@@ -180,6 +180,14 @@ export function searchForSend(i: { searchOn: boolean; searchOnce: boolean; quizS
 export function searchOnceAfterSend(searchOnce: boolean, send: { carriedWeb: boolean; accepted: boolean }): boolean {
   return searchOnce && !(send.carriedWeb && send.accepted);
 }
+/**
+ * Pure (tester R8-1): the one-message search belongs to the text it was accepted for. Cleared when the box is emptied
+ * (only whitespace left) or its text is replaced (a starter, Prepare retry, a course launch); kept while the student
+ * types more of the same message. A failed send restores the text without calling this, so Send still searches.
+ */
+export function searchOnceAfterEdit(searchOnce: boolean, edit: { text: string; replaced: boolean }): boolean {
+  return searchOnce && !edit.replaced && edit.text.trim() !== "";
+}
 /** Pure: the first status a send shows. A live send with search waits on the server's search before the answer. */
 export function startingPhase(i: { web: boolean; live: boolean | undefined }): "tool_searching" | "preparing" {
   return i.web && i.live ? "tool_searching" : "preparing";
@@ -412,7 +420,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
     setCourse({id:courseLaunch.folder?.id??courseLaunch.course.id,name:courseLaunch.folder?.name??courseLaunch.course.name});
     setFolderFilter({id:courseLaunch.course.id,name:courseLaunch.course.name});
     setDraftFolder(courseLaunch.folder??null);
-    setInput(courseLaunch.prompt+(courseLaunch.startQuiz?'':courseLaunch.item?`\n\nAssignment: ${courseLaunch.item.title}\nDue: ${courseLaunch.item.due??"unconfirmed"}\n${courseLaunch.item.details}`:""));
+    setInput(courseLaunch.prompt+(courseLaunch.startQuiz?'':courseLaunch.item?`\n\nAssignment: ${courseLaunch.item.title}\nDue: ${courseLaunch.item.due??"unconfirmed"}\n${courseLaunch.item.details}`:""));setSearchOnce(false); // a course launch replaces the text (searchOnceAfterEdit with replaced: true)
     if(courseLaunch.conversationId)setQuizReadyIds(previous=>{const next=new Set(previous);if(courseLaunch.startQuiz)next.add(courseLaunch.conversationId!);else next.delete(courseLaunch.conversationId!);return next;});
     if(courseLaunch.conversationId){void openChatRef.current(courseLaunch.conversationId,true);return;}
     view.current++;setActive(null);setMessages([]);setDecision(null);setDropped(false);setLoading(false);
@@ -487,7 +495,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
         }
         else if(ev.t==="done"){terminal=true;completed=true;patch({content:ev.content,status:"complete"});if(ev.warning)setError(orbitErrorText(ev.warning,"finish"));}
         else if(ev.t==="error"&&toolPath){terminal=true;patch({status:"partial",...(streamedToolDetails(ev)?{orbit_details:streamedToolDetails(ev)}:{})});setFiles(sentFiles);setError(toolErrorText(ev.code));}
-        else if(ev.t==="error"){terminal=true;patch({status:ev.code==="study_widget_invalid"?"error":"partial",...(ev.code==="study_widget_invalid"?{content:STUDY_WIDGET_ERROR_TEXT}:{})});if(ev.code==="study_widget_invalid")setInput("Regenerate the interactive study set.");setFiles(sentFiles);setError(orbitErrorText(ev.code,"finish"));}
+        else if(ev.t==="error"){terminal=true;patch({status:ev.code==="study_widget_invalid"?"error":"partial",...(ev.code==="study_widget_invalid"?{content:STUDY_WIDGET_ERROR_TEXT}:{})});if(ev.code==="study_widget_invalid"){setInput("Regenerate the interactive study set.");setSearchOnce(prev=>searchOnceAfterEdit(prev,{text:"Regenerate the interactive study set.",replaced:true}));}setFiles(sentFiles);setError(orbitErrorText(ev.code,"finish"));}
       };
       // One request (fix round 6): Orbit offers the AI no tools, so a reply never waits for a tool round.
       const res=await fetch("/api/orbit",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(orbitRequestBody({content,thinkingLevel,startQuiz:firstQuizTurn,attachmentIds,conversationId:active,projectId:course?.id,web,continueReply})),signal:abort.signal});
@@ -550,7 +558,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
           {uploading&&<FileChip name="Uploading" state="uploading"/>}
         </div>}
         <textarea ref={messageBox} aria-label="Message Orbit" placeholder={empty?"Ask Orbit anything":"Reply to Orbit…"} maxLength={24000} rows={empty?2:1} value={input} disabled={busy||loading}
-          onChange={e=>setInput(e.target.value)} onInput={e=>{const t=e.currentTarget;t.style.height="auto";t.style.height=`${Math.min(t.scrollHeight,200)}px`;}}
+          onChange={e=>{const text=e.target.value;setInput(text);setSearchOnce(prev=>searchOnceAfterEdit(prev,{text,replaced:false}));}} onInput={e=>{const t=e.currentTarget;t.style.height="auto";t.style.height=`${Math.min(t.scrollHeight,200)}px`;}}
           onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();void send();}}}
           className="max-h-52 w-full resize-none bg-transparent py-1.5 text-base text-ink outline-none placeholder:text-ink-subtle disabled:opacity-60"/>
         <div className="mt-1 flex items-center gap-1.5">
@@ -630,7 +638,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
         <p className="mb-7 mt-2 max-w-md text-center text-sm leading-6 text-ink-muted [@media(max-height:44rem)]:mb-4">{SUBTITLE}</p>
         {composer}
         {!input.trim()&&<div className="no-scrollbar -mx-4 mt-5 flex min-w-0 max-w-[100vw] gap-2 self-stretch overflow-x-auto px-4 sm:mx-0 sm:flex-wrap sm:justify-center sm:overflow-visible sm:px-0">
-          {STARTERS.map(st=><button key={st.label} type="button" onClick={()=>{setInput(st.text);requestAnimationFrame(()=>{const el=document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message Orbit"]');el?.focus();el?.setSelectionRange(st.text.length,st.text.length);});}}
+          {STARTERS.map(st=><button key={st.label} type="button" onClick={()=>{setInput(st.text);setSearchOnce(prev=>searchOnceAfterEdit(prev,{text:st.text,replaced:true}));requestAnimationFrame(()=>{const el=document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message Orbit"]');el?.focus();el?.setSelectionRange(st.text.length,st.text.length);});}}
             className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full border border-line px-3.5 py-2 text-sm text-ink-muted transition hover:border-line-strong hover:bg-surface-100 hover:text-ink">
             <span aria-hidden className="text-[16px] leading-none">{st.icon}</span>{st.label}</button>)}
         </div>}
@@ -644,7 +652,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
               : <article key={m.displayKey??m.id} className="msg-in mb-8">
                 {m.orbit_details&&<LeadChip decision={m.orbit_details} status={m.status} content={m.content}/>}
                 {m.status==="error"&&m.content===STUDY_WIDGET_ERROR_TEXT
-                  ? <div className="rounded-xl border border-warning/30 bg-surface-100 p-4 text-sm text-ink" role="alert">{STUDY_WIDGET_ERROR_TEXT} <button type="button" onClick={()=>setInput("Regenerate the interactive study set.")} className="font-semibold text-brand underline underline-offset-4">Prepare retry</button></div>
+                  ? <div className="rounded-xl border border-warning/30 bg-surface-100 p-4 text-sm text-ink" role="alert">{STUDY_WIDGET_ERROR_TEXT} <button type="button" onClick={()=>{setInput("Regenerate the interactive study set.");setSearchOnce(prev=>searchOnceAfterEdit(prev,{text:"Regenerate the interactive study set.",replaced:true}));}} className="font-semibold text-brand underline underline-offset-4">Prepare retry</button></div>
                   : m.status==="streaming"&&!m.content&&phase.startsWith("tool_")
                   ? <p role="status" aria-live="polite" className="orbit-shimmer py-2 text-[16px] font-medium">{PHASES[phase]}</p>
                   : m.status==="streaming"&&!m.content

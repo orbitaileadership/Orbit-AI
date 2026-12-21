@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_THINKING_LEVEL } from "@/config/thinking";
 import { ORBIT_TOOLS } from "@/config/orbit";
 import { OrbitTools, SEARCH_HINT_OFF, SEARCH_HINT_ON } from "./orbit-tools";
-import { acceptSearchSuggestion, CONTINUE_TEXT, SEARCH_ONCE_TEXT, SearchChip, searchForSend, searchOnceAfterSend, startingPhase, LeadChip, toolFinishReason, orbitRequestBody, SEARCH_STATE_TEXT, SEARCH_SUGGESTION_TEXT, SearchPrivacyNote, SearchSuggestion, suggestSearch, searchPrivacyText, spokenAnswer, streamedToolDetails, TOOL_NOTICE_TEXT, TOOL_TEXT, ToolChip, toolErrorText, ToolPartialNote, turnOffSearch } from "./orbit-chat";
+import { acceptSearchSuggestion, CONTINUE_TEXT, SEARCH_ONCE_TEXT, SearchChip, searchForSend, searchOnceAfterSend, searchOnceAfterEdit, startingPhase, LeadChip, toolFinishReason, orbitRequestBody, SEARCH_STATE_TEXT, SEARCH_SUGGESTION_TEXT, SearchPrivacyNote, SearchSuggestion, suggestSearch, searchPrivacyText, spokenAnswer, streamedToolDetails, TOOL_NOTICE_TEXT, TOOL_TEXT, ToolChip, toolErrorText, ToolPartialNote, turnOffSearch } from "./orbit-chat";
 import { OrbitVotePanel } from "./orbit-vote-panel";
 import type { ToolTurnDetails } from "@/lib/orbit/details";
 
@@ -189,5 +189,27 @@ describe("review round 4: an accepted suggestion searches one message; the searc
     expect(startingPhase({ web: true, live: false })).toBe("preparing"); // demo: no search runs
     expect(startingPhase({ web: false, live: true })).toBe("preparing"); // plain, Continue or quiz start
     expect(startingPhase({ web: true, live: undefined })).toBe("preparing"); // usage not loaded yet
+  });
+});
+
+describe("tester R8-1: the one-message search belongs to the text it was accepted for", () => {
+  const off = { searchOn: false, searchOnce: false, quizStart: false, continueReply: false };
+  it("emptying the box clears it, so the next unrelated text isn't searched", () => {
+    expect(searchOnceAfterEdit(true, { text: "", replaced: false })).toBe(false);
+    expect(searchOnceAfterEdit(true, { text: "  \n\t", replaced: false })).toBe(false);
+    const once = searchOnceAfterEdit(searchOnceAfterEdit(true, { text: "", replaced: false }), { text: "Synthetic essay draft", replaced: false });
+    expect(once).toBe(false);
+    expect(searchForSend({ ...off, searchOnce: once })).toBe(false);
+  });
+  it("a starter (or any programmatic replace) clears it", () => {
+    expect(searchOnceAfterEdit(true, { text: "Make me a study plan", replaced: true })).toBe(false);
+  });
+  it("typing more of the same message keeps it", () => {
+    expect(searchOnceAfterEdit(true, { text: "Latest news on synthetic topic, and more", replaced: false })).toBe(true);
+    expect(searchForSend({ ...off, searchOnce: searchOnceAfterEdit(true, { text: "x", replaced: false }) })).toBe(true);
+  });
+  it("never turns it on, and a failed send still keeps it", () => {
+    expect(searchOnceAfterEdit(false, { text: "anything", replaced: false })).toBe(false);
+    expect(searchOnceAfterSend(true, { carriedWeb: true, accepted: false })).toBe(true);
   });
 });
