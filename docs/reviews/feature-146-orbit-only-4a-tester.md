@@ -128,3 +128,51 @@ I briefly set `syllabus_id` on `a-375` in the local database to reach "Upload re
 
 ### Test files added or changed in round 2
 None. Bug R2-1 needs a DOM test environment, which the repo doesn't have.
+
+## Round 3
+
+No bugs found in 4a. Bug R2-1 is fixed. One minor issue noted below; it was already there before 4a.
+
+Tested commit `f06e10c` (round 2 fix, plus the merge `fd5a261` of `origin/main` `13efd4d`) in `/home/user/Orbit-AI-4a`. Dev server on port 3044, started through `safe-env.sh` (`LIVE_MODELS=off`, `WAITLIST_MODE=off`, provider keys and remote Supabase variables removed), using local Supabase. Demo replies only, no paid calls. No redirect went to port 3000. Accounts: `orbitonly4a-a@example.test` and `orbitonly4a-b@example.test`. Playwright Chromium at 375×812 (mobile, touch) and 1280×800. Harnesses, screenshots and logs are in `/tmp/claude-0/s/782726663303/scratchpad/pr4a/r3/`, outside the repo. The server was stopped at the end.
+
+### Bug R2-1 retest
+
+| Check | 375×812 | 1280×800 |
+|---|---|---|
+| New course (manual, name `CHEM 1302 — Chimie organique 🧪 …`, office hours `Jeu. 10h ✏️`), browser offline, Confirm course | Pass. The alert reads "You’re offline, so nothing was saved. Reconnect, then try again." It was sampled 8 times over 3.2 seconds and never changed, even though the follow-up `GET /api/courses` failed too. The dialog stays open and the name, accents and emoji are kept. | Pass. The same. The first sample was blank only because the request was still running. |
+| Reconnect, Confirm once | Pass. Exactly 1 `POST /api/courses`, course count +1, one course with that name, dialog closes, alert clears. | Pass, the same. |
+| Edit course → Save changes offline | Pass. "You’re offline, so nothing was saved. …" stays put while the `PATCH` and both reloads (`GET /api/courses`, `GET /api/courses/:id`) fail. The edited office hours (`Ven. 9h–11h 🎓 édité …`) are kept. | Pass, the same. |
+| Reconnect, Save once | Pass. Exactly 1 `PATCH`, the value is saved, dialog closes, no alert. | Pass, the same. |
+| First load fails on its own (signed in, network off, then open Courses) | Pass. "You’re offline. Reconnect, then try again." with Reload and Dismiss. Reconnect → Reload loads all 14 courses and the alert goes. No sideways scroll. | Pass, the same. |
+
+My first run reported one Edit save at 375 as "not saved". The cause was my script: earlier rounds had left three courses with the same name, and it looked up the wrong one. A rerun with unique names saved correctly at both sizes.
+
+### Quick regression
+
+| Check | Result |
+|---|---|
+| Event save and delete offline | Pass at both sizes. "You’re offline, so nothing was saved. …" and "You’re offline, so nothing was deleted. …", and the editor keeps the title (`Révision 📚 groupe …`). After reconnecting, one POST makes 1 event and one DELETE removes it. |
+| One New course | Pass. Exactly 1 visible at 375 and 1280. |
+| Tabs at 375 | Pass. scrollWidth 343 = clientWidth 343. Overview, Assignments, Quiz and Details sit inside 16–359, at 16px. No sideways scroll. |
+| Phone month day list | Pass. December 30 lists its 7 events with the course name or "Personal event" and times. Titles wrap. "Add event on this day" prefills 2026-12-30. December 24 shows "No events on this day.". Open day view works. Day, Week and Agenda have no sideways scroll. "Connect or export" is closed, .ics downloads, and both Connect buttons are disabled. No page errors. |
+| B can't see A's course | Pass. The same results as round 2. As B with A's ids: GET, archive, quiz, source, conversation and DELETE return 404. Course PATCH returns 409 `course_changed`. Event PATCH returns 404, and event DELETE and POST with A's id return 409. B's calendar is empty, B's hub doesn't show A's course, and A's course is unchanged. |
+| Signed out | Pass. GET and POST `/api/courses`, GET, PATCH and DELETE `/api/courses/:id`, GET, POST and DELETE `/api/course-calendar`, and `/api/courses/source` all return 401 `not_signed_in`. |
+| Landing page from PR 5 at `/`, signed out | Pass at both sizes. It shows "Four leading AIs. One $30 plan." with Pricing, Log In, Get Started and Start free trial. There is no hub, no sideways scroll and no page errors. |
+
+### Noted, not caused by 4a: an offline first load shows the "first course" empty state
+- **Severity:** minor. It was already like this on `main`: the same branch shows "Your semester starts here" with "Create your first course". 4a only reworded it.
+- **Where:** Courses → Dashboard at 375 and 1280 (`components/course-hub.tsx`, the `HubEmpty` "Your semester starts here" branch). It shows whenever the course list failed to load and `courses` is still empty.
+- **Steps:** 1. Sign in as a user who has courses (A has 14). 2. Turn the network off. 3. Open Courses.
+- **Actual:** under the correct offline alert, the page says "Your semester starts here. Use New course to add your first one…". A student could think their courses are gone, or make duplicates. Reconnect → Reload restores everything. Screenshot: `/tmp/claude-0/s/782726663303/scratchpad/pr4a/r3/shots/firstload-offline-375.png`.
+- **Expected:** while the list couldn't load, a "Courses couldn’t load" state (like the one the Quiz tab already uses) instead of the first-course invitation.
+
+### Not checked in round 3, and why
+- Syllabus extraction, revision comparison and real quiz cards need live models, which this feature doesn't allow.
+- Google and Outlook connect are not configured here.
+- Real iOS Safari and Android: only Chromium emulation was used.
+
+### Test data I changed
+More synthetic "CHEM 1302 … offline-*-r3-*" courses for A in local Supabase. The test calendar events were deleted again.
+
+### Test files added or changed in round 3
+None. The fix's helper is covered by `lib/courses/network.test.ts`. The repo has no DOM test environment for the effect itself.
