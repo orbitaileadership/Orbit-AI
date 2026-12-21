@@ -128,3 +128,64 @@ The client removes the failed reply and keeps one prompt bubble, so the live scr
 ## Test files added or changed
 
 None. The bugs above are UI behaviour in the browser, and the repo's vitest setup has no DOM library. Evidence is the harness output and screenshots listed above.
+
+## Round 2: re-check at `435cc2c` (2026-12-21)
+
+**No bugs found.** All four round-1 bugs are fixed.
+
+**Setup.** I rebuilt the harness from the worktree at `435cc2c`, with the same rules and environment prefix as round 1. The harness is in `/tmp/claude-0/s/050387677479/scratchpad/tester-pr5c/` (`r2header.mjs`, `r2misc.mjs`, plus re-runs of `voice.mjs` and `voicebase.mjs`). I checked these widths:
+- 375×812
+- 640, 700 and 767 (all ×812)
+- 1280×800
+
+### Round-1 bugs
+
+| Bug | Result |
+|---|---|
+| 1. Phone Export menu off screen | **Fixed.** Below 640 px, Export is a 32×32 icon button (`aria-label="Export"`, keyboard focusable). Its menu opens rightwards at x = 151…359 at 375, so it is fully on screen. From 640 to 1280 the labelled button is kept, and its menu stays on screen: 240…448 at 640, 300…508 at 700, 367…575 at 767, 1056…1264 at 1280. The Markdown download worked at every width. |
+| 2. Folder chip icon only | **Fixed.** The chip is 93 px at 375 and shows "Che…" for "Chem 101" in all four themes. From 640 up, "Chem 101" shows in full (118 px). A long name truncates at 301 / 361 / 428 px (640 / 700 / 767) and shows in full at 1280. |
+| 3. StrictMode false "blocked" | **Fixed.** Under StrictMode, voice opens to "Listening…": 2 `getUserMedia` calls, 1 live stream, the first stream released. Without StrictMode: 1 call. In both, End or Escape leaves 0 live tracks. |
+| 4. Resume drops focus to `<body>` | **Fixed.** After a double Resume plus a circle tap during a 400 ms mic prompt, focus stays on the voice screen's Pause/Resume button (`aria-disabled` while starting). There is 1 new mic request. Tab and Shift+Tab never leave the screen. |
+
+### Phone header in other themes (Claude, Gemini, Grok, plus ChatGPT)
+
+- **Layout.** At 375, 640, 700 and 767, with a short and a long folder name, the header never overflows and the page never scrolls sideways.
+- **Controls.** Tapping another app in the switcher worked (`aria-pressed=true`), and the menu button opened the drawer.
+- **Contrast at 375** (same value for the chip text and the compact Export icon):
+
+  | Theme | Light | Dark |
+  |---|---|---|
+  | ChatGPT | 6.58 | 7.77 |
+  | Claude | 6.26 | 8.31 |
+  | Gemini | 8.94 | 10.9 |
+  | Grok | 6.52 | 7.24 |
+
+- **Screenshot:** `/tmp/claude-0/s/050387677479/scratchpad/tester-pr5c/r2-hdr-short-375-all.png`.
+
+**Is "Che…" readable enough?**
+- It is not a bug against the checklist: the name truncates and doesn't vanish, it's tappable, and the full name is in folder settings and in the accessible name.
+- It is weak on a 375 phone. Three letters can't tell "Chem 101" from "Chem 102". The app switcher's 168 px is what squeezes it.
+- I'd accept it for this PR. If it should improve later, give the chip `flex-1` to take the space between the menu button and Export (about 100 px, roughly "Chem 1…"), or show the name as a line under the header. Either is #146 header work, not a 5c blocker.
+
+### Image `save_failed` text
+
+At both sizes, with and without a `conversationId` in the body, the text is: "The image couldn't be saved, so it may not show in this chat. Reopen the chat to check, or try again."
+- It is `role=alert`, with Try again and no spinner, at 6.04:1 contrast.
+- It no longer claims the chat or image was saved, and doesn't say nothing was charged.
+- Small nit, not a bug: when the conversation itself couldn't be created, there is no chat to "reopen". And if the upload failed after `settle`, Try again pays for a second image. The text doesn't warn about that, but the checklist doesn't require it.
+
+### Short regression pass (375 and 1280)
+
+- **Images, offline then one Try again.** The offline text showed with no "Creating image…" left. One click sent 1 more POST (2 in total), the demo image appeared, the error cleared and the composer was enabled.
+- **Memory, double-click Add** (400 ms server): 1 POST, 1 row.
+- **Voice, reject then Resume:** "Microphone access was blocked…" → "Listening…" with 1 live stream, and 0 after End. Reject, then the circle (blocked again), then the circle again reaches Listening. Focus starts on the circle. Escape reached no other handler (0 document-level events) and focus returned to the Voice button. 0 `/api/transcribe` calls.
+- **vitest subset:** 11 files, 137 tests passed.
+- **Page errors:** none in any run.
+
+### Still awaiting staging
+
+Same list as round 1: real RLS with two accounts, a real server, and real mic permission on iOS Safari and Android Chrome.
+
+### Test files
+
+None added or changed.

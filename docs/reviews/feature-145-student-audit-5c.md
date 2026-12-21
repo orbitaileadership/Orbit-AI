@@ -143,3 +143,70 @@ Checklist written; no code yet. Baseline `npm test` (vitest, variables unset, `L
 ### Round 0 addendum — 2026-12-21, `b14eb5a`
 
 Feature session moved the `POST /api/chat` "another student's folder gives 500" bug into 5c with TOOLS-10. Added items 15a–15c and the chat route lines in signed-out, other-student, safeguards and human-review sections. No checks re-run.
+
+### Round 1 — 2026-12-21, `435cc2c` (updater rounds `d394996` and `435cc2c`)
+
+**Verdict: PASS**, provided the student-tester's re-check of `435cc2c` (running in parallel) finds no open bugs. If it finds any, this round counts as CHANGES_REQUESTED for those bugs. No HUMAN REVIEW REQUIRED: the diff doesn't touch `lib/auth`, `proxy.ts`, `app/login`, `app/signup`, `lib/billing`, `config/economics.ts` or `supabase/migrations`, and no live paid calls were made.
+
+**Scope** (`git diff --stat origin/main...HEAD`, 18 files): the fixes in `app/api/{chat,images,conversations/[id],memories/[id]}/route.ts`, `app/chat/chat-app.tsx`, `components/{project-dialog,settings-dialog,voice-mode}.tsx` and `lib/import/history.ts`; the tests `app/api/chat/route.ownership.test.ts`, `app/api/images/route.ownership.test.ts`, `app/api/conversations/[id]/route.test.ts`, `app/api/memories/[id]/route.tools-audit.test.ts`, `components/project-dialog.test.tsx` and `lib/import/history.tools-audit.test.ts`; this review, the tester report and the #145 handoff section. There are no harness files, screenshots, logs, dependencies, `CURRENT_STATE.md` or `DECISIONS.md` edits.
+
+**Billing lines, checked one by one:**
+- `app/api/images/route.ts`: one hunk at lines 34–49, inside the new-conversation `else` block, above the conversation insert. Nothing at or after `reserve(` changed.
+- `app/api/chat/route.ts`: one hunk at lines 103–118, inside the new-conversation block. No reserve, settle, retry or budget line changed (the search reserve at line 280 and the model reserve at 459/465 are untouched).
+
+**Checklist:**
+- **Items 1–5 (TOOLS-2): met.**
+  - `sendImage` catches a rejected fetch (`offline_image`) and any throw (`unknown`), so no "Creating image…" is left behind.
+  - The `save_failed` wording doesn't claim the image was saved.
+  - Try again appears on the last failed image only. `runRef` is set synchronously, so one click sends one request, and nothing is sent automatically.
+  - The tester saw the error in 85–94 ms, and 1, 2 and 3 POSTs for 1, 2 and 3 clicks.
+  - The route is unchanged.
+- **Item 6 (TOOLS-3): met.** There is a ref guard, plus "Adding…" and `aria-busy`. The tester saw 1 POST for a double click and for three Enters.
+- **Item 7 (TOOLS-5): met in code at `435cc2c`.** On phones the Export button is the compact one and the folder chip is `min-w-16`. The tester found the menu 25 px off screen at `d394996`, which round 2 fixed; awaiting the tester's re-check.
+- **Item 8 (TOOLS-8): met.** No code change was needed (PR 2). The tester saw both offline texts, and "Failed to fetch" never appeared.
+- **Items 9–10 (TOOLS-6): met.**
+  - The route filters on `.eq("user_id", auth.user.id)` and returns the deleted row, `.select("id").maybeSingle()`. With no row it answers 404.
+  - The `it.fails` was flipped.
+  - Settings treats a 404 as already gone. The tester checked this, and checked that 500 and offline restore the row.
+- **Item 11 (TOOLS-7): met.** Both the `loadAsync` and the `entry.async` failures give plain text, and the `it.fails` was flipped. A zip without `conversations.json` and a good zip still behave as before.
+- **Item 12 (TOOLS-9): met.**
+  - `save(..., "memory_enabled")` merges only that field into the draft.
+  - The PUT sends the saved profile with only the toggle changed (the tester checked the PUT body).
+  - A failed toggle reverts the checkbox and keeps the edit.
+- **Items 13–15c (TOOLS-10): met.**
+  - The owned-project lookup filters on `user_id` and answers 404 before any insert or reserve, in images, chat and conversation PATCH.
+  - The route tests assert 0 conversations and 0 messages written, and no `reserve`, adapter or stream call.
+  - Own folder, own course, `null` and no `projectId` still work. An existing `conversationId` path is unchanged. Signed out gets 401.
+  - 15c (merge with 5b): not yet applicable.
+- **Items 16–17 (TOOLS-11): met.**
+  - `openMic` allows one request per listener. Resume and the circle reopen the microphone after a block.
+  - The tester saw one `getUserMedia` call for a double Resume plus a tap, one live stream, its track stopped on close, and 0 `/api/transcribe` calls.
+  - Round 2 fixed the StrictMode false "blocked"; awaiting the tester's re-check. Real iOS and Android prompts: awaiting staging.
+- **Items 18–20 (TOOLS-12): met.**
+  - Focus starts on the circle, and Tab and Shift+Tab stay inside the screen.
+  - Escape is caught in the capture phase and acts as End; 0 Escape events reached the document.
+  - Focus returns to the Voice button, or to the composer when that button is disabled.
+- **Item 21 (TOOLS-13): met.** `useId` ids, a `renderToStaticMarkup` test, and the tester saw 3 dialogs mounted with unique ids.
+- **Item 22: met at `d394996`, except bug 1**, which is fixed in `435cc2c` and awaiting the re-check. The new text contrast is at least 4.87:1.
+- **Items 23–24: met (vitest).** Real server, real RLS and two accounts: awaiting staging.
+- **Items 25–26: met.** Checks below; scope above.
+
+**Safeguards:**
+- No keys or provider URLs in client code.
+- No new logging.
+- The ownership filters are server-side, with RLS kept as the backstop.
+- Reserve → call → settle is unchanged and there is no automatic retry.
+- No model substitution. Payments are untouched. No new config values.
+- Existing tokens only.
+
+**Suggestions and follow-ups (not blocking):**
+- Image Try again after a `save_failed` or a lost response re-sends a prompt the server may already have saved, so a duplicate prompt bubble can appear after a reload (tester known limit). A clean fix needs `/api/images` to accept a retry, which is a separate PR and touches a billing route.
+- The Export menu hint (`text-ink-subtle` on `bg-composer`) measures 3.23:1 in the ChatGPT light theme. This is older than this PR, but the hint now also shows on phones. List it for #146 PR 4b.
+- `errorText("not_found")` now also applies to text chat errors, which is more accurate than the old default. 5b edits the same function and the same chat areas, so whichever PR merges second must merge `main`, re-run the four checks, and keep the reserve and settle lines in `app/api/chat/route.ts` untouched (item 15c).
+- On a database error the ownership lookup answers `dbError(..., "load_failed")` in chat and conversation PATCH but a plain 500 `load_failed` in images. This is harmless.
+
+**Checks run** by the reviewer at `435cc2c`, with provider and Supabase variables and `ORBIT_ADAPTIVE_ENABLED` unset and `LIVE_MODELS=off`:
+- `npm run lint`: exit 0.
+- `npm run typecheck`: exit 0.
+- `npx vitest run` (same as `npm test`): 176 files, 1765 passed, 1 expected failure (`components/sidebar-section.chat-audit.test.tsx`, which belongs to 5b), 0 failed.
+- `npm run build`: exit 0, with only the known `Google Sans` font override warning. The proxy refused www.google.com during the build.

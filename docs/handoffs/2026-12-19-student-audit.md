@@ -129,6 +129,9 @@ One handoff for the whole feature, updated with each PR.
     - Image Try again removes the failed reply and resends without adding a second prompt bubble. If the server had already saved the first prompt, a reload shows the prompt twice (the server has no image retry flag, and the image route stays unchanged).
     - Try again is offered only on the last message of the chat, like the text retry, which always resends the last question.
     - A folder lookup database error answers 500 `load_failed` (chat and PATCH through `dbError`).
+    - The chat error box is `role="alert"`, so text-reply errors are announced too.
+    - `errorText` gained `not_found` ("That chat or folder isn't available anymore…"), which also covers text chat errors, not only images.
+    - Export on phones is the existing icon-only (`compact`) menu, opening to the right; wider screens keep the labelled button.
   - Checks (local, `LIVE_MODELS=off`, provider, Supabase and `ORBIT_ADAPTIVE_ENABLED` variables unset): `npm run lint` exit 0; `npm run typecheck` exit 0; `npm test`: 176 files, 1765 passed, 1 expected failure (TOOLS-6 and TOOLS-7 flipped), 0 failed; `npm run build` passed (round 1 in a scratch copy, because Turbopack refused the worktree's `node_modules` symlink; round 2 in the worktree).
   - Awaiting: the student-tester's phone and desktop checks; on staging, two real accounts against real RLS, and real iOS Safari and Android Chrome microphone prompts.
   - Round 2 (tester report `docs/reviews/feature-145-student-audit-5c-tester.md`, 4 minor bugs on `d394996`):
@@ -140,7 +143,9 @@ One handoff for the whole feature, updated with each PR.
     - Checks in the worktree (real `node_modules` now): `npm run lint` exit 0; `npm run typecheck` exit 0; `npm test`: 176 files, 1765 passed, 1 expected failure, 0 failed; `npm run build` exit 0 (the usual `Google Sans` font warning).
   - Known limits (not fixed):
     - After a reload, the prompt can show twice when Try again resent a prompt the server had already saved. The clean fix needs a retry flag in `/api/images`, which needs human review. The tester judged it acceptable.
-    - The existing Export menu hint text is 3.23:1 on the ChatGPT theme's `--ink-subtle`, which is older than this PR.
+    - The existing Export menu hint text is 3.23:1 on the ChatGPT theme's `--ink-subtle`, which is older than this PR. For #146 PR 4b or later theme work.
+    - On a 375 px phone the folder chip shows only a few letters ("Che…"). Suggestion for #146 header work: give the chip `flex-1` so it takes all the free space.
+    - The `save_failed` image text says "Reopen the chat to check", but if the chat was never created there is nothing to reopen. And when the image was made and paid for but storage failed, Try again pays for a new image.
   - Merge note (15c): PR 5b also edits `app/api/chat/route.ts`. Whichever PR merges second merges `main` first and re-runs the four checks.
   - Database: no migration. Release: not deployed.
   - Rollback: revert the squash commit. No data or schema changes.
