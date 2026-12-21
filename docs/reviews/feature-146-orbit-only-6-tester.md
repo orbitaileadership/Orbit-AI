@@ -135,3 +135,47 @@ Setup: dev server on port 3046, started through the safe-env wrapper (live keys,
 ### Test files changed
 
 - `lib/orbit/tool-route-student.test.ts` (round 2 block added: 7 failing plain cases for R2-1, 7 passing search cases)
+
+## Round 3
+
+**1 bug found** (major, cost and privacy). Tested at HEAD `c3a0b79`, 2026-12-21.
+
+Setup: dev server on port 3046, started through the safe-env wrapper (live keys, `TAVILY_API_KEY` and remote Supabase variables removed, `LIVE_MODELS=off`), local Supabase `http://127.0.0.1:54321`. Synthetic accounts `orbitonly6-a@example.test` and `orbitonly6-b@example.test`, plus synthetic folders and courses for each, made in local Supabase ("A synthetic folder r3", "A synthetic course r3", "B synthetic folder r3", "B synthetic course r3"). Headless Playwright (Chromium) at 375×812 (touch) and 1280×800, light and dark. Demo replies only: no live model call, no Tavily call. Scripts, screenshots and logs are in `/tmp/claude-0/s/782726663303/scratchpad/pr6r3/` (not committed). No redirect went to port 3000. The server was stopped afterwards.
+
+### R3-1. Asking Orbit to search "the slides", "my essay", "my course outline" and similar still goes down the web search path (major, cost and privacy)
+
+- **Where:** `lib/orbit/tool-route.ts`: `OWN_THING` (line 33) has no essay, PDF, outline, study guide, lab manual or midterm; `OWN_MATERIAL` (lines 34–38) needs "my/our" or "uploaded/attached", so "the slides", "the lecture notes", "the textbook" don't count; `RECENT_DATE` with `FACTUAL_QUESTION` (lines 59–60, 67) fires on any year or date, including the student's own midterm or lecture; the `latest … version` branch of `WORLD` (line 48) fires on "the latest version of the syllabus". Seen in the composer's privacy line and `POST /api/orbit`, both sizes.
+- **Steps:**
+  1. Sign in as `orbitonly6-a@example.test` and open Orbit.
+  2. Type "Can you search my essay for run-on sentences?" (do not send yet).
+  3. The line "Search words go to Tavily. The results and your question go to Grok 4.7 (xAI)." appears.
+  4. Send it. The meta event has `replyId` and `modelId:"xai-default"` (one-AI tool turn), not `path:"legacy"`.
+  5. Try "Could you search the slides for the formula for kinetic energy?", "Can you look up the due date in my course outline?", "Could you search my PDF for the word osmosis?", "What was on my 2025 midterm?", "What's the latest version of the syllabus?".
+- **Expected:** round 2's fix says a search or look-up aimed at the student's own material stays plain unless the message says web/online/internet. A first-year says "the slides" and "my essay" as often as "my slides" and "my notes", and none of these is a web ask.
+- **Actual:** all six show the Tavily privacy line (1280 light, 375 dark, same result), and the sent one took the tool path. Live, words about the student's essay or course would go to Tavily and the turn would cost the 2.6–3.2× tool estimate and skip voting. The round 2 wording ("Can you search my notes…", "look up … in my notes", "latest lecture slides", "stressed right now", "news article", "news value") now stays plain.
+- **Test:** `lib/orbit/tool-route-student.test.ts`, block "round 3": 11 plain cases fail now (also "Can you look up the Krebs cycle in the lecture notes?", "Can you search the textbook for Newton's third law?", "Can you look up the answer in my study guide?", "Can you search my lab manual for the titration steps?", "What did we learn in the March 3, 2026 lecture?"). The same block's 8 search cases pass.
+
+### Notes (not counted)
+
+- The rule misses some real web asks, which the code comment accepts ("Search the web" forces it): "search up the population of Canada", "google the population of Toronto", "what is the exchange rate today", "What's the weather in London Ontario today?", "Who won the game last night?" and "Search my notes online for more examples of the chain rule" stay plain. "can you search up …" does search.
+- "Who's in my study group right now?" and "What's the latest on my assignment grades?" search. Orbit can't answer either from the web, so this is the same kind of misfire as R3-1, but less common.
+- A folder deleted while it's open: Orbit says "This course is no longer available. Choose a current course and try again." and keeps the text in the box. ChatGPT and Claude say "That chat or folder isn't available anymore. Start a new chat and try again." with the message shown in the thread and Try again (the box is emptied). Both are 404 and no chat is made. The four chats' wording comes from #161, not this PR.
+
+### What passed
+
+- **Search rule (item 1):** all round 2 plain cases stay plain with no privacy line, and "I'm so stressed right now, help me study for my midterm" was sent and took `path:"legacy"` (1280 light, 375 dark). Still search: "Find sources for my essay on climate policy", "Can you search my notes and also online for more on mitosis?", "Who is the prime minister of Canada right now?", "What's in the news today?", "whats the news today", "any news on the TTC strike?", "What's the current price of bitcoin?", "Look online for practice problems on integrals", "What are the latest studies on caffeine and sleep?". New plain variants that work: "Look up mitosis in my bio notes", "Can you search through my lecture for the part about enzymes?", "Can you look up this word in my reading: hegemony", "Is it ok that I'm working on my essay right now?".
+- **Length note after reload (item 2):** I marked a saved tool reply in local Supabase as `status:"partial"` with `orbit_details.finishReason:"length"` (demo replies can't hit the limit). Opening the chat, reloading, and opening another chat and coming back all showed "This answer reached its length limit." with Continue (84×44), never "This answer didn't finish." (1280 light, 375 dark). The other chat showed no note.
+- **Continue (item 3):** pressing Continue sent `{content:"Continue", …, continueReply:true}`; the bubble read "Continue" during the stream, after it and after a reload, and the instruction text never showed. The reply came from `xai-default` on the one-AI tool path with no decision or ballots. The saved student message is "Continue". `continueReply:true` with "Please keep going", "continue" or "Continue please" got 400 `bad_request`; "Continue " with a trailing space is accepted and saved as "Continue". Continue on a voting chat got 400; on a non-Orbit chat, 404.
+- **Folder ownership from #161 (item 4):** `POST /api/chat` for each of ChatGPT, Claude, Gemini and Grok with B's folder, B's course or a missing id: 404 `not_found` and no new conversation row. With A's own folder or course: 200 and one new row. `POST /api/orbit` (plain and `web:true`) with B's folder, B's course or a missing id: 404 `course_unavailable`, no new row; own folder or course: 200. In the UI, opening "A synthetic folder r3" and sending from Orbit, and from a new ChatGPT chat (1280 and 375), saved the chat with that folder's `project_id`.
+- **Regression (item 5):** ChatGPT, Claude, Gemini and Grok each sent, regenerated and edited with 200 demo replies at 1280 and 375. Orbit plain questions take the legacy voting path. Signed out: `GET /api/orbit?tools=search`, `GET /api/orbit?conversationId=…`, `POST /api/orbit` (plain, continueReply, run), `GET` and `DELETE /api/conversations/<id>` all 401 `not_signed_in`; `/` shows the public landing page. B with A's Orbit chat and reply IDs: `GET /api/orbit`, Continue, a search question, a plain question, `web:true`, and `GET`/`PATCH`/`DELETE /api/conversations/<id>` all 404 `not_found` (`run` with no steps 400 before lookup); `/?chat=<A's id>` as B shows none of A's text. A connection drop after the first event shows "This answer didn't finish." and "The connection ended before Orbit finished. Refresh to check the saved answer before continuing." Offline at 1280 light/dark and 375 light/dark: "You're offline or the connection dropped. Your message wasn't sent. Try again." with the text kept; Send once back online worked. No horizontal scrolling and no text under 4.5:1 in the Orbit chat in any of the four.
+- **Tests:** `safe-env.sh npx vitest run lib/orbit app/api/orbit lib/chat components/orbit-search.test.tsx app/api/chat`: 38 files, 699 passed, 11 failed (the round 3 cases, bug R3-1).
+
+### Not checked in round 3
+
+- Anything with real search results, AI-requested search rounds, cost limits, or "Orbit answered without searching the web." on screen: needs live models and Tavily, not allowed.
+- A real length-limit cut: demo replies never hit it. The saved reply was edited in local Supabase to look like one.
+- "Searching the web…" status: demo replies start too fast to see it.
+
+### Test files changed
+
+- `lib/orbit/tool-route-student.test.ts` (round 3 block added: 11 failing plain cases for R3-1, 8 passing search cases)
