@@ -45,7 +45,7 @@ export const FILE_STILL_READING_TEXT = "A file is still being read. Send once it
 // #146 PR 7a: files and images in Orbit (one AI reads them). What students read.
 export const FILE_LIMIT_TEXT = `Orbit takes up to ${ORBIT.maxAttachments} files per message. Send these first, then add more.`;
 export const FILE_FAILED_TEXT = "Orbit couldn't read this file. Try a PDF, Word file or image.";
-export const TOO_LONG_TEXT = "That's too long for one message (about 15,000 characters). Send it in parts.";
+export const TOO_LONG_TEXT = `That's too long for one message (about ${ORBIT.messageChars.toLocaleString("en-US")} characters). Send it in parts.`;
 export const MEMORY_FILE_TEXT = "Orbit may remember facts from this file and use them in other chats.";
 export const FILES_TOO_BIG_TEXT = "This is too much to read in one question. Ask about fewer pages or files.";
 export const NO_FILE_AI_TEXT = "No AI can read all of this right now. Remove it or try again later.";
@@ -650,6 +650,8 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
     const web=searchForSend({searchOn,searchOnce:searchOnce!==null,quizStart:firstQuizTurn,continueReply,related});let toolPath=false;
     setPhase(startingPhase({web,live:usage?.live}));
     // Once the server accepts the turn, an accepted suggestion has been used: the next message is plain again.
+    // Tester round 3 (S5): like Stop, an error after Orbit confirmed the turn leaves the files on the saved question.
+    const restoreAfter=()=>{const back=chipsToRestore({accepted,sent:sentFiles});if(back.length)setFiles(back);};
     const acceptTurn=()=>{accepted=true;setSearchOnce(prev=>searchOnceAfterSend(prev,{carriedWeb:web&&!related,accepted:true}));};
     try {
       let text="";
@@ -672,8 +674,8 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
             notices:Array.isArray(ev.notices)?ev.notices:undefined,search:typeof ev.search==="string"?ev.search:undefined,...(streamedToolDetails(ev)?{orbit_details:streamedToolDetails(ev)}:{})});
         }
         else if(ev.t==="done"){terminal=true;completed=true;patch({content:ev.content,status:"complete"});if(ev.warning)setError(orbitErrorText(ev.warning,"finish"));}
-        else if(ev.t==="error"&&toolPath){terminal=true;patch({status:"partial",...(streamedToolDetails(ev)?{orbit_details:streamedToolDetails(ev)}:{})});setFiles(sentFiles);setError(toolErrorText(ev.code,withFiles));}
-        else if(ev.t==="error"){terminal=true;patch({status:ev.code==="study_widget_invalid"?"error":"partial",...(ev.code==="study_widget_invalid"?{content:STUDY_WIDGET_ERROR_TEXT}:{})});if(ev.code==="study_widget_invalid"){setInput("Regenerate the interactive study set.");setSearchOnce(prev=>searchOnceAfterEdit(prev,{text:"Regenerate the interactive study set.",replaced:true}));}setFiles(sentFiles);setError(orbitErrorText(ev.code,"finish"));}
+        else if(ev.t==="error"&&toolPath){terminal=true;patch({status:"partial",...(streamedToolDetails(ev)?{orbit_details:streamedToolDetails(ev)}:{})});restoreAfter();setError(toolErrorText(ev.code,withFiles));}
+        else if(ev.t==="error"){terminal=true;patch({status:ev.code==="study_widget_invalid"?"error":"partial",...(ev.code==="study_widget_invalid"?{content:STUDY_WIDGET_ERROR_TEXT}:{})});if(ev.code==="study_widget_invalid"){setInput("Regenerate the interactive study set.");setSearchOnce(prev=>searchOnceAfterEdit(prev,{text:"Regenerate the interactive study set.",replaced:true}));}restoreAfter();setError(orbitErrorText(ev.code,"finish"));}
       };
       // One request (fix round 6): Orbit offers the AI no tools, so a reply never waits for a tool round.
       const res=await fetch("/api/orbit",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(orbitRequestBody({content,thinkingLevel,startQuiz:firstQuizTurn,attachmentIds,conversationId:active,projectId:course?.id,web,continueReply})),signal:abort.signal});

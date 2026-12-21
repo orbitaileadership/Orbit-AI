@@ -2,7 +2,7 @@ Part of #146
 
 ## What students can now do
 
-In Orbit, students can add a photo, a pasted screenshot, a scanned PDF or a full document (up to 3 files), by the attach button, by pasting, or by dragging them onto the chat, with or without typing a question. One AI reads them and answers, with numbered source cards for the pages it used. Before sending, the line by the files says which AI will read them ("One AI reads this: Grok 4.7 (xAI)."). Later questions in that chat keep going to one AI, which still sees the files. If a file is too big to read in one question, Orbit reads fewer pages and says which ("Orbit read pages 1–5 of scan.pdf, not pages 6–8."). The old message "For images or scanned pages, use ChatGPT, Claude, Gemini or Grok" is gone.
+In Orbit, students can add a photo, a pasted screenshot, a scanned PDF or a full document (up to 3 files), by the attach button, by pasting, or by dragging them onto the chat, with or without typing a question. One AI reads them and answers, with numbered source cards for the pages it used. Before sending, the line by the files says which AI will read them ("One AI reads this: Grok 4.7 (xAI)."). Later questions in that chat keep going to one AI, which still sees the files. If a chat has more than 4 images, the AI is shown the newest 4 and told which older ones it can't see, and the reply says "Orbit read part of your files, not all of it." If a file is too big to read in one question, Orbit reads fewer pages and says which ("Orbit read pages 1–5 of scan.pdf, not pages 6–8."). The old message "For images or scanned pages, use ChatGPT, Claude, Gemini or Grok" is gone.
 
 ## What changed
 
@@ -10,11 +10,12 @@ In Orbit, students can add a photo, a pasted screenshot, a scanned PDF or a full
 - `app/api/orbit/route.ts`: a question with files, or in a chat with files, is a tool turn (one AI through `runChatTurn`), with adaptive Orbit on or off. Files are checked against the signed-in student before any write, lease or reservation: another student's, already used elsewhere, in a course, failed, still processing or missing → 404 `attachment_unavailable`; 4 files or bad IDs → 400. Empty text is allowed when files are attached (the chat is titled with the first file's name). No AI that can read everything → 503 (`orbit_files_unavailable` for scanned pages), nothing saved or charged. Quiz chats keep today's path; images and scans there are refused (`orbit_quiz_files`). New `GET /api/orbit?tools=files` names the AI and every AI company that has read files in the chat (owner only, no paid call).
 - `lib/orbit/tool-route.ts`, `config/orbit.ts`: AI choice by what the files need: scanned or picture PDFs → Claude Sonnet 5.5, then GPT-6.1 Sol (`ORBIT_TOOLS.pageModels`, new, existing IDs); everything else → Grok 4.7, then Claude, then Sol. Chosen once before any paid call; never swapped. `ORBIT.messageChars` (15,000) added. No price, allowance, limit or model ID changed.
 - `lib/chat/turn.ts` (Orbit policy only; the four chats are unchanged): refuses a file used elsewhere since the route's check (never drops it silently); follow-ups and Continue re-read the chat's latest files; if the question and its pages don't fit the turn's $0.15 or the AI's context, reads fewer pages from the end before anything is reserved and tells the AI which; a scan with no page left is refused (402) with no charge; saves which pages were read and a partial-read notice with the reply.
-- `lib/chat/material.ts`: an optional page cap (default unchanged) and a record of the pages sent and left out.
+- `lib/chat/material.ts`: an optional page cap (default unchanged) and a record of the pages sent and left out. `loadImages` also returns the names of images it didn't send (beyond the newest 4), and `lib/chat/turn.ts` tells the AI which ones (in the four chats too, which had the same silent drop); in Orbit the reply saves the partial-read notice.
 - `lib/orbit/details.ts`: optional `pagesRead` and a `files_partial` notice in `orbit-tools-v1` (older records still parse).
 
 **Screen**
 - `components/orbit-chat.tsx`: images and scanned PDFs attach; paste a screenshot; drop files on the chat (desktop; the attach button covers phones); send files with no text; the box stops at 15,000 characters with a plain note for a too-long paste; the privacy lines and the memory note by the files; file source cards and `[S#]` chips (the four chats' components); the pages-read and partial-read notes; plain words for each refusal.
+- After merging PR 9a (Create image): files-only sends and Create image mode both work in the same composer; a paste or drop while Create image is on says "Turn off Create image to add files." A connection error after Orbit has taken the question no longer brings the files back as chips, so a resend can't attach them twice.
 - `components/file-chip.tsx`: an optional 44px remove button (Orbit only); focus moves to the next chip or the box after removing one.
 
 ## Cost per question (estimates from docs/ORBIT_TOOLS_PLAN.md section 7; no live calls)
@@ -37,11 +38,15 @@ File questions no longer buy a planner or four votes (about $0.0005 saved) but s
 - Student-tester round 1 (phone 375×812 and desktop 1280×800, light and dark, demo replies): 4 bugs, all addressed in fix round 1 with the reviewer's 5 defects: a scan read in full was called "read part of your files" (now not, in Orbit and in the AI's note, only for files with no text); the quiz-chat privacy line named one AI (now "In a quiz chat, your files go to the AIs that answer.", or the quiz refusal for an image or scan); Stop before the reply started left a chip that couldn't be sent (the screen now opens the saved chat or drops the chips and says to open it from the chat list); a file dropped outside the message box opened in the browser (now the whole chat area takes drops, and drops elsewhere are blocked). Also: a failed "does this chat have files?" check now refuses (500) instead of answering without the files, no Copy button under a files-only message, and the tool path's length limit matches the box (15,000 characters).
 - After fix round 1: lint passed; typecheck passed; `npm test` 198 files, 2,312 passed, 0 failing (the tester's two failing tests pass); build passed.
 - Student-tester round 2: all four round 1 bugs fixed; 2 new bugs, both fixed in fix round 2. Pressing Stop once after the answer had started sent the files again as an empty question (the Stop button turned into Send under the pointer); now Stop and Send are separate buttons, a submit from the Stop click is ignored, and the files stay on the stopped message instead of coming back as chips. The box took 15,000 characters but the server refused anything over 14,988; both Orbit paths now use the box's limit (15,000 accepted, 15,001 refused).
-- After fix round 2: lint passed; typecheck passed; `npm test` 199 files, 2,319 passed, 0 failing; build passed. Tester round 3 pending.
+- After fix round 2: lint passed; typecheck passed; `npm test` 199 files, 2,319 passed, 0 failing; build passed.
+- Student-tester round 3 (at `7558b11`, both sizes): no bugs; both round 2 bugs confirmed fixed. Two observations: an error after the answer started brought the files back as chips, so a resend attached them twice (fixed in fix round 3), and a message with a lone surrogate character can make the API return 500 (API-only, left as a follow-up).
+- Second-model review of the paid-call routing and accounting: one defect found, fixed in fix round 3: with more than 4 images in a chat, the older ones were dropped silently (no note for the AI, nothing on screen). Re-check of the fix pending.
+- Merged `origin/main` `b545079` (PR 9a Create image, #145 PR 5d); conflicts in the Orbit route, the Orbit screen and `docs/ORBIT_MODE.md` resolved keeping both PRs. PR 9a's `components/orbit-image.test.tsx` now expects PR 7a's Add files hint.
+- After the merge and fix round 3: lint passed; typecheck passed; `npm test` 205 files, 2,393 passed, 0 failing (new: 6 images across 2 messages → 4 sent, the note names the 2 left out, the notice is saved; 3 images → no note; an error after meta restores no chips); build passed. No test in `app/api/chat` or `lib/chat/*.test.ts` changed.
 
 ## Reviewer verdict
 
-Pending. Review file: `docs/reviews/feature-146-orbit-only-7a.md`.
+Round 1 CHANGES_REQUESTED; round 2 PASS at `7558b11` on condition of tester round 3 (no bugs). Round 3 on the merge and fix round 3 pending. Review file: `docs/reviews/feature-146-orbit-only-7a.md`.
 
 ## HUMAN REVIEW REQUIRED
 
@@ -50,11 +55,11 @@ Pending. Review file: `docs/reviews/feature-146-orbit-only-7a.md`.
 - `lib/orbit/tool-route.ts` and `config/orbit.ts` (which paid AI reads files)
 - `lib/chat/material.ts` (page counts that feed the reservation)
 
-A second-model review of the paid-call routing and accounting is needed before merge.
+The second-model review of the paid-call routing and accounting found one defect (silent image drop), fixed; its re-check is needed before merge.
 
 ## Not verified yet
 
-Browser checks at both sizes; the fewer-pages path in a live session (demo mode skips the $0.15 check, so it is unit-test evidence only); real image and scanned-PDF reading and real costs; staging and production. Before merge, Noah checks one real question per kind in production: a pasted screenshot with no text, a scanned PDF page question, and two questions about a text PDF.
+A browser retest of the merged composer and the left-out-images notice (unit tests only so far); the fewer-pages path in a live session (demo mode skips the $0.15 check, so it is unit-test evidence only); real image and scanned-PDF reading and real costs; staging and production. Before merge, Noah checks one real question per kind in production: a pasted screenshot with no text, a scanned PDF page question, and two questions about a text PDF.
 
 ## Rollback
 

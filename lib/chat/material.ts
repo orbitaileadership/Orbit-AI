@@ -368,24 +368,40 @@ async function courseImages(
 
 const STOP = new Set(["the", "and", "for", "what", "this", "that", "with", "from", "are", "how", "why", "can", "you", "does", "about", "explain", "please", "image", "picture", "png", "jpg"]);
 
-/** Images attached to the most recent user messages (newest MAX_IMAGES), as base64 for vision models. */
+/**
+ * Images attached to the most recent user messages (newest MAX_IMAGES), as base64 for vision models. `leftOut` names
+ * the chat's other images (older than the newest MAX_IMAGES, or not downloadable), so the AI is told they weren't sent
+ * and never claims to have seen them (#146 PR 7a, second-model review).
+ */
 export async function loadImages(supabase: SupabaseClient, attachmentIdsByMessage: { messageIndex: number; ids: string[] }[]) {
   const wanted = attachmentIdsByMessage.flatMap((m) => m.ids.map((id) => ({ messageIndex: m.messageIndex, id }))).reverse();
-  if (!wanted.length) return new Map<number, TurnImage[]>();
-  const { data } = await supabase.from("files").select("id, storage_path, mime, kind").in("id", wanted.map((w) => w.id)).eq("kind", "image");
-  const rows = new Map(((data ?? []) as Pick<FileRow, "id" | "storage_path" | "mime">[]).map((r) => [r.id, r]));
   const out = new Map<number, TurnImage[]>();
+  if (!wanted.length) return { images: out, leftOut: [] as string[] };
+  const { data } = await supabase.from("files").select("id, name, storage_path, mime, kind").in("id", wanted.map((w) => w.id)).eq("kind", "image");
+  const rows = new Map(((data ?? []) as Pick<FileRow, "id" | "name" | "storage_path" | "mime">[]).map((r) => [r.id, r]));
+  const sent = new Set<string>(), missed: string[] = [];
   let count = 0;
   for (const w of wanted) {
     const row = rows.get(w.id);
-    if (!row || count >= MAX_IMAGES) continue;
+    if (!row) continue;
+    if (count >= MAX_IMAGES) { missed.push(w.id); continue; }
     const { data: blob } = await supabase.storage.from("uploads").download(row.storage_path);
-    if (!blob) continue;
+    if (!blob) { missed.push(w.id); continue; }
     const img = { mime: row.mime, data: Buffer.from(await blob.arrayBuffer()).toString("base64") };
     out.set(w.messageIndex, [img, ...(out.get(w.messageIndex) ?? [])]);
+    sent.add(w.id);
     count++;
   }
-  return out;
+  // Oldest first; an image also sent from a newer message isn't left out.
+  const leftOut = [...new Set(missed.filter((id) => !sent.has(id)))].reverse().map((id) => rows.get(id)!.name || "image");
+  return { images: out, leftOut };
+}
+
+/** The note for the AI when some of the chat's images weren't sent with this question (empty: no note). */
+export function imagesLeftOutNote(leftOut: readonly string[]) {
+  if (!leftOut.length) return "";
+  const names = leftOut.slice(0, 15).join(", ") + (leftOut.length > 15 ? "…" : "");
+  return `Only the newest ${MAX_IMAGES} images in this chat were sent with this question. ${leftOut.length === 1 ? "This image was" : `These ${leftOut.length} images were`} not sent, so you can't see ${leftOut.length === 1 ? "it" : "them"}: ${names}. Don't describe ${leftOut.length === 1 ? "it" : "them"} or say you read all of the student's images; if the student asks about ${leftOut.length === 1 ? "it" : "them"}, ask them to attach ${leftOut.length === 1 ? "it" : "them"} again.`;
 }
 
 /** Which [S#] markers the answer actually cites — only those are shown as references. */

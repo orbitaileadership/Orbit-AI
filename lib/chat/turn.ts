@@ -17,7 +17,7 @@ import { dbError, isUuid, json, type requireAppUser } from "@/lib/api";
 import { youtubeLinks } from "@/lib/connectors/youtube";
 import { isProviderDisabled, overRateLimit, reserve, settle } from "@/lib/billing/budget";
 import { buildEconomicContext, economicInputBudget, costMicros, estimateTokens, maxOutputFor, reservationMicros, STUDY_MODES, systemPrompt, type StudyMode } from "@/lib/chat/context";
-import { citedSources, gatherMaterial, grounding, IMAGE_TOKENS, loadImages, MAX_IMAGES, PAGE_TOKENS, stripInventedCitations, type Source } from "@/lib/chat/material";
+import { citedSources, gatherMaterial, grounding, IMAGE_TOKENS, imagesLeftOutNote, loadImages, MAX_IMAGES, PAGE_TOKENS, stripInventedCitations, type Source } from "@/lib/chat/material";
 import { SUMMARY_TOKENS, updateSummary } from "@/lib/chat/summary";
 import { SEARCH_TOOLS, SEARCH_PROMPT, requestedSearch } from "@/lib/search/tools";
 import { WEB_SEARCH } from "@/config/search";
@@ -518,7 +518,9 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
 
   // ---- images on the kept turns go to the vision model
   const keptRows = rows.slice(rows.length - ctx.turns.length);
-  const images = await loadImages(supabase, keptRows.map((r, i) => ({ messageIndex: i, ids: r.attachment_ids ?? [] })).filter((m) => m.ids.length));
+  const { images, leftOut: imagesLeftOut } = await loadImages(supabase, keptRows.map((r, i) => ({ messageIndex: i, ids: r.attachment_ids ?? [] })).filter((m) => m.ids.length));
+  // Images beyond the newest MAX_IMAGES aren't sent: the AI is told which, so it never claims to have seen them.
+  if (imagesLeftOut.length) promptBase.notes.push(imagesLeftOutNote(imagesLeftOut));
   // PDF pages to read visually and matching course images go with the question (the newest student message).
   const questionAt = ctx.turns.map((t) => t.role).lastIndexOf("user");
   const turns: ChatTurn[] = [
@@ -605,7 +607,8 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
   // #146 PR 7a: which attached files were only partly read, saved with the reply so a reload shows the same note.
   const fileTurn = rows.some((r) => r.attachment_ids?.length);
   const pagesRead: PagesRead[] = fileTurn ? material.visualPages.filter((v) => v.skipped.length).map((v) => ({ file: v.fileName.slice(0, 200), read: v.pages, skipped: v.skipped })) : [];
-  if (orbit && fileTurn && material.partial && !pagesRead.length) orbitNotices.push("files_partial");
+  // An image left out (above) is said too: the pages note covers PDF pages only.
+  if (orbit && fileTurn && ((material.partial && !pagesRead.length) || imagesLeftOut.length)) orbitNotices.push("files_partial");
   const orbitDetails = (status: ToolTurnDetails["status"], waiting: ToolCall[] = [], finishReason?: ToolFinishReason): ToolTurnDetails => ({
     version: ORBIT_TOOLS.version, modelId: model.id, provider: model.provider, demo: !live, tools: tools || searchCall || wantsWeb || web ? ["web_search"] : [],
     status, rounds: waiting.length ? round : round - 1, waiting: waiting.map((c) => ({ id: c.id, name: "web_search" as const, argsHash: callHash(c) })),

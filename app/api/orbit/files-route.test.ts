@@ -143,6 +143,22 @@ describe("A. files and images on one AI", () => {
     expect((chat[5] as { inputEstimate: number }).inputEstimate).toBeGreaterThanOrEqual(IMAGE_TOKENS);
   });
 
+  // Second-model review (round 3): only the newest MAX_IMAGES images are sent; the rest are never silently dropped.
+  it("6 images across 2 messages: the 2 oldest aren't sent, the AI is told which, and the reply saves files_partial", async () => {
+    const first = [1, 2, 3].map(n => image({ name: `synthetic-${n}.png` }));
+    const ev = await events(await POST(post({ content: "What do these show?", attachmentIds: first.map(f => f.id) })));
+    expect(s.args[0].system).not.toContain("not sent, so you can't see");
+    expect((reply().orbit_details as { notices: string[] }).notices ?? []).not.toContain("files_partial");
+    const second = [4, 5, 6].map(n => image({ name: `synthetic-${n}.png` }));
+    s.args = [];
+    await events(await POST(post({ content: "And these?", conversationId: ev[0].conversationId, attachmentIds: second.map(f => f.id) })));
+    const sent = s.args[0].history as unknown as { images?: unknown[] }[];
+    expect(sent.flatMap(t => t.images ?? [])).toHaveLength(4);
+    expect(s.args[0].system).toContain("These 2 images were not sent, so you can't see them: synthetic-1.png, synthetic-2.png.");
+    expect(s.args[0].system).not.toMatch(/synthetic-[3-6]\.png/);
+    expect((reply().orbit_details as { notices: string[] }).notices).toContain("files_partial");
+  });
+
   it("a scanned PDF goes to Claude Sonnet 5.5 with its pages as a PDF, counted as page tokens", async () => {
     const f = await scan(2);
     const ev = await events(await POST(post({ content: "What is on page 2?", attachmentIds: [f.id] })));

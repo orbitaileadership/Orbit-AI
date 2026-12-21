@@ -199,6 +199,11 @@ describe("Stop after the answer started (round 2, R2-1)", () => {
     expect(chipsToRestore({ accepted: true, sent })).toEqual([]); // saved on the stopped message
     expect(chipsToRestore({ accepted: false, sent: [] })).toEqual([]);
   });
+  it("tester round 3 (S5): an error event after meta brings no chips back, so a resend can't attach them twice", () => {
+    // Both stream-error branches (tool and plain path) run after meta, when accepted is true.
+    expect(chipsToRestore({ accepted: true, sent })).toEqual([]);
+  });
+  it("the too-long line reads the limit from config", () => expect(TOO_LONG_TEXT).toContain(ORBIT.messageChars.toLocaleString("en-US")));
   it("ignores a submit from the Stop click or from a button that isn't Send", () => {
     expect(acceptSubmit({ stopping: false, submitter: "send" })).toBe(true);
     expect(acceptSubmit({ stopping: true, submitter: "send" })).toBe(false); // the pressed Stop node, reused
