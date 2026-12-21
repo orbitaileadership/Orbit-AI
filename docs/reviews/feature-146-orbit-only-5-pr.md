@@ -28,27 +28,29 @@ A student who opens Orbit's home page without signing in now sees what Orbit is 
 
 ## How it was tested
 
-_To be finalized after the reviewer's final round._
-- `npm run lint`: 
-- `npm run typecheck`: 
-- `npm test`: 
-- `npm run build`: 
-- Phone (375×812) and desktop (1280×800), light and dark, reduced motion, JavaScript off: see `docs/reviews/feature-146-orbit-only-5-tester.md`. Round 1 found two bugs (small footer and logo touch targets; hero hidden at first with Settings → Motion "Reduced"); both are fixed in this PR.
+Run locally on December 21, 2026, after merging the latest main, with live models off (no paid calls):
+- `npm run lint`: passed
+- `npm run typecheck`: passed
+- `npm test`: 161 test files passed; 1,620 tests passed, 8 expected failures
+- `npm run build`: passed
+- Student-tester, phone (375×812) and desktop (1280×800), light and dark, both sign-up email modes, reduced motion (system setting and Settings → Motion), JavaScript off, keyboard-only, and a sweep for text under 16px: see `docs/reviews/feature-146-orbit-only-5-tester.md`.
+  - Round 1 found two minor bugs: the home logo and footer links were under 44px tall on phones, and with Settings → Motion "Reduced" the hero started hidden. Both are fixed in this PR (44px touch targets; the shared reduced-motion rule now also clears animation delays).
+  - Round 2 found no bugs.
 
 ## Reviewer verdict
 
-_To be finalized._ Review file: `docs/reviews/feature-146-orbit-only-5.md`.
+PASS in round 2 (round 1 asked for 7 changes, all made: touch targets, reduced motion, a truthful sign-up email line in both modes, no repeated "For students" badge, clearer currency and usage wording, handoff updates). Review file: `docs/reviews/feature-146-orbit-only-5.md`.
 
 ## HUMAN REVIEW REQUIRED
 
-None expected: no auth, sign-up, billing, migration or paid-call file changes. The landing page only imports `schoolEmailsOnly()` from `lib/auth/eligibility.ts`. The public wording and prices framing are a product sign-off for Noah and Jake (issue comment of December 20).
+None: no auth, sign-up, billing, migration or paid-call file changes. The landing page only imports `schoolEmailsOnly()` from `lib/auth/eligibility.ts`. The public wording and prices framing are a product sign-off for Noah and Jake (issue comment of December 20).
 
 ## Not verified yet
 
-- Staging and signed-in checks on Vercel after merge.
+- Real phones (checks used browser viewports), a screen reader, and the page on production after the Vercel deploy.
 - Orbit answering in the app wasn't shown locally (Orbit mode off in the test setup); the page's claims were checked against the code.
 - Open product question for Jake: who qualifies for the Student plan versus Regular. The page doesn't say.
-- `components/auth-ui.tsx` and the waitlist page still carry the old pitch; they're left for PR 11 (login and sign-up, needs a human).
+- `components/auth-ui.tsx` and the waitlist page still carry the old pitch, and with school-only sign-up on, the sign-up page's "Other school" option doesn't say a school email is needed until the student is refused. Both are left for PR 11 (login and sign-up, needs a human).
 
 ## Rollback
 

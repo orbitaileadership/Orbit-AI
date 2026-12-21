@@ -66,10 +66,12 @@ PR 1, run locally on December 19, 2026:
 
 ## PR 5: new home page
 
-- Branch `feature/146-orbit-only-5`, from main at `8f471f2`. Checklist: [feature-146-orbit-only-5.md](../reviews/feature-146-orbit-only-5.md). Status: tester round 1 done (2 bugs), reviewer round 1 CHANGES_REQUESTED (items 1–7), fix round 1 built; awaiting tester retest and reviewer round 2
+- Branch `feature/146-orbit-only-5`, from main at `8f471f2`. Checklist: [feature-146-orbit-only-5.md](../reviews/feature-146-orbit-only-5.md). Status: reviewer PASS in round 2 (commit `3c6cc59`); merged with `origin/main` `90f7de4`; PR opened into main with auto-merge on (safe change, no `needs-human`)
 - What changed: `components/landing-page.tsx` (headline "Four leading AIs. One $30 plan." from `ECONOMICS`, student-plan/CAD/not-open line, Orbit graphic, Orbit chat preview, three benefits limited to what Orbit does today, provider non-affiliation line), `components/pricing.tsx` (wording only; trial length from config; monthly usage stated), `docs/PUBLIC_LANDING.md` (dated note), new `components/landing-page.test.tsx`
 - Decisions (feature session; Noah or Jake can overrule): the provider logo row under the hero is dropped, because the Orbit graphic already shows the four logos; providers are named in the sub-line and the disclaimer. The hero small print adds "Access is subject to availability" so it doesn't promise instant access
-- Checks, run locally on December 21, 2026, live models off: lint, typecheck, build passed; `npm test` 159 files, 1,590 passed, 9 expected failures from #145
+- Checks, run locally on December 21, 2026 after merging `origin/main` `90f7de4`, live models off (`safe-env.sh`): lint, typecheck, build passed; `npm test` 161 files, 1,620 passed, 8 expected failures
+- Tester ([report](../reviews/feature-146-orbit-only-5-tester.md)): round 1 at `d3a5e05` found 2 minor bugs (phone tap targets under 44px on the logo and footer links; hero hidden at first with Settings → Motion "Reduced"), both fixed in fix round 1; round 2 at `636daac` found no bugs. Phone 375×812 and desktop 1280×800, light and dark, both email modes, reduced motion (system and Settings), JavaScript off, keyboard pass, 16px text sweep
+- Reviewer ([review](../reviews/feature-146-orbit-only-5.md)): round 1 CHANGES_REQUESTED (items 1–7, all fixed), round 2 PASS. No human review required: no auth, sign-up, billing, migration or paid-call file changed; the import from `lib/auth/eligibility.ts` is read-only
 - Fix round 1 (reviewer round 1 items 1–7, feature-session decisions; Noah or Jake can overrule):
   - Home logo and footer links are at least 44px tall on phones (`inline-flex min-h-11 items-center`)
   - Settings → Motion "Reduced" now also sets `animation-delay: 0s` in the shared `:root[data-motion="reduced"]` rule in `app/globals.css`, so the hero no longer starts hidden. One-rule change outside the landing CSS, matching what the system setting already does
@@ -77,7 +79,7 @@ PR 1, run locally on December 19, 2026:
   - The Student card's repeated "For students" badge is dropped (no new claim about who qualifies)
   - Pricing intro says prices are in Canadian dollars and AI usage is measured in US dollars; the trial line reads "US$3 of AI usage in total" (from `ECONOMICS.trialAllowanceUsdMicros`)
   - The exchange-rate jargon is replaced by "Your monthly usage is CAD $20 converted to US dollars at the current exchange rate" (amount from config); "Access is subject to availability" now appears once, in the hero
-- Left for PR 11 (risky: login and sign-up): `components/auth-ui.tsx` and the waitlist page still carry the old pitch
-- Not yet verified: phone and desktop browser checks, both colour modes, reduced motion, JS disabled (student-tester)
+- Left for PR 11 (risky: login and sign-up): `components/auth-ui.tsx` and the waitlist page still carry the old pitch; with `SCHOOL_EMAILS_ONLY=on`, `/signup` → Other school doesn't say a school email is needed until the student is refused (`app/signup/registration-form.tsx`, tester round 2 note)
+- Not yet verified: real phones (checks used browser viewports), a screen reader, staging and production after deploy; Orbit answering in the app (Orbit mode off locally; claims checked against code)
 - Database: no migration. Release: not deployed. Rollback: revert the PR
-- Next action: tester retest and reviewer round 2, then PR with auto-merge (safe: no auth, billing, migration or paid-call files). Product question for Jake: who qualifies for the Student plan versus Regular; the page doesn't say, and must not invent an answer until Jake decides
+- Next action (feature session): confirm the PR merges once required checks pass, tick PR 5 in #146, check the home page on the Vercel deploy at phone and desktop size, then continue with the next PR. PR 11 owner: pick up the auth-ui/waitlist pitch and the Other-school hint above. Product question for Jake: who qualifies for the Student plan versus Regular; the page doesn't say, and must not invent an answer until Jake decides
