@@ -125,10 +125,11 @@ export class AdaptiveDirectSession {
   }
   get model() { if (!this.#answer) throw new OrbitError("orbit_invalid_plan"); return this.#answer.model; }
   get path() { return this.#path; }
-  async answer(o: { browserSignal: AbortSignal; delta: (text: string) => void }) {
+  /** #146 PR 8c: `onReserved` runs once the answer is reserved, before it is sent (in demo, before the demo text). */
+  async answer(o: { browserSignal: AbortSignal; delta: (text: string) => void; onReserved?: () => Promise<void> }) {
     if (!this.#context || !this.#answer) throw new OrbitError("orbit_invalid_plan");
     if (o.browserSignal.aborted) throw new OrbitError("orbit_cancelled");
-    if (!this.live) { o.delta("(Adaptive Orbit demo — no provider calls or API cost) This is a simulated direct answer. Live adaptive mode plans once, then answers directly or coordinates a bounded task plan."); return; }
+    if (!this.live) { await o.onReserved?.(); o.delta("(Adaptive Orbit demo — no provider calls or API cost) This is a simulated direct answer. Live adaptive mode plans once, then answers directly or coordinates a bounded task plan."); return; }
     const lifetime = new AbortController();
     const abort = () => lifetime.abort(o.browserSignal.reason);
     o.browserSignal.addEventListener("abort", abort, { once: true });
@@ -137,7 +138,7 @@ export class AdaptiveDirectSession {
     try {
       await orbitCall({ ...this.admission.identity, model: selection.model, operation: this.#execution ? "orbit_synthesis" : "orbit_adaptive_answer", adaptive: { admission: this.admission, stage: this.#execution ? "synthesis" : "answer" },
         thinkingLevel: selection.thinkingLevel ?? undefined, system: this.#execution?.system ?? directAnswerSystem(selection.model.label, context.quiz, this.#missing), history: this.#execution?.history ?? contextTurns(context),
-        maxOutput: selection.maxOutputTokens, signal: lifetime.signal, delta: o.delta,
+        maxOutput: selection.maxOutputTokens, signal: lifetime.signal, delta: o.delta, ...(o.onReserved ? { onReserved: o.onReserved } : {}),
         lifecycle: event => {
           // Until the accounted dispatch handoff, an abort still stops/release a pending reservation.
           if (event.status === "running" && event.dispatched) o.browserSignal.removeEventListener("abort", abort);

@@ -1612,7 +1612,7 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
   return (
     <>
     {(orbitMode || orbitLoaded) && <div hidden={!orbitMode}>
-      <OrbitChat onUsage={() => setSettingsOpen("usage")} visible={orbitMode} dots={railDots} onActivity={setOrbitDot} userId={userId} onCourses={onCourses} courseLaunch={courseLaunch?.provider === "orbit" ? courseLaunch : null}
+      <OrbitChat onUsage={() => setSettingsOpen("usage")} onMemory={(open) => { setMemoryVersion((v) => v + 1); if (open) setSettingsOpen("memory"); }} visible={orbitMode} dots={railDots} onActivity={setOrbitDot} userId={userId} onCourses={onCourses} courseLaunch={courseLaunch?.provider === "orbit" ? courseLaunch : null}
         account={(compact) => <AccountMenu compact={compact} isAdmin={isAdmin} email={email} onSettings={() => setSettingsOpen("general")} signOut={signOut} />}
         onSelectProvider={(p) => { setOrbitMode(false); pickProvider(p); }} />
     </div>}

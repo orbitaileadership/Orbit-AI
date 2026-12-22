@@ -4,6 +4,8 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent
 import { THINKING_LEVELS, type ThinkingLevel } from "@/config/thinking";
 import { ClipIcon } from "./tools-menu";
 import { IMAGE_TEXT, ImageIcon } from "./orbit-image";
+import { StudyModeGroup } from "./orbit-study-mode";
+import type { StudyMode } from "@/lib/chat/context";
 
 export type OrbitThinking = ThinkingLevel | "auto";
 
@@ -103,6 +105,8 @@ export function OrbitTools(p: {
   onPython?: (on: boolean) => void;
   folder?: string | null; // the chosen folder's name while the folder chip shows (#146 PR 8a)
   onFolder?: () => void; // opens the folder picker and settings; omitted where not offered (quiz chats)
+  // #146 PR 8c: Study mode (after Folder); omitted where the mode can't change (a course quiz chat).
+  study?: { mode: StudyMode; onMode: (mode: StudyMode) => void; quizBlocked: string | null };
   disabled?: boolean;
   defaultOpen?: boolean; // tests render the open menu without a browser
 }) {
@@ -245,6 +249,9 @@ export function OrbitTools(p: {
               {p.folder && <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden className="shrink-0 text-brand"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>}
             </button>
           )}
+
+          {p.study && <StudyModeGroup mode={p.study.mode} quizBlocked={p.study.quizBlocked} itemClass={item}
+            onMode={(mode) => { const set = p.study!.onMode; close(true); set(mode); }} />}
 
           {/* The course name is already shown in the course line above the message box, so the menu only offers to clear it. */}
           {p.course && p.onClearCourse && (
