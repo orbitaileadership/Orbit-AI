@@ -352,3 +352,137 @@ Whichever merges second merges `main` in, keeps both sides, re-runs the full che
 | Round | Date | Commit | Verdict | Problems | Checks run |
 |---|---|---|---|---|---|
 | 0 | 2026-12-22 | (this commit) | Checklist written; no code yet | — | None (documentation only); line references checked against `6ad0dc6` |
+| 1 | 2026-12-22 | `62838f4` (build `71620cd`, tester `62838f4`) | CHANGES_REQUESTED, HUMAN REVIEW REQUIRED | 9 to fix (1–9 below), 6 suggestions | lint pass; typecheck pass; test 2 failed / 2,844 passed (231 files, the 2 tester tests); build pass |
+
+### Round 1 — December 22, 2026, `62838f4`
+
+**Verdict: CHANGES_REQUESTED.** HUMAN REVIEW REQUIRED as well (see the end of this round).
+
+Reviewed `git diff origin/main...HEAD` (24 files, +2,317 / −85), the updater's handoff and PR description, and the tester's round 1 report (`docs/reviews/feature-146-orbit-only-8c-tester.md`, 7 bugs).
+
+**Checks I ran** in `/home/user/Orbit-AI-8c` through the safe env wrapper (`LIVE_MODELS=off`, provider keys unset, no paid call):
+- `npm run lint`: pass, exit 0.
+- `npm run typecheck`: pass, exit 0.
+- `npm test`: **fail**, exit 1. 231 files, 2,846 tests. 2 failed, 2,844 passed. Both failures are the tester's tests in `components/orbit-study-tester.test.tsx` ("bug 1", "bug 2"), which fail on purpose.
+- `npm run build`: pass, exit 0.
+
+**Scope.** Every file is the change, a test for it, or a review, tester, handoff or PR description file:
+- `config/orbit.ts` adds only `historyRows`;
+- `app/chat/chat-app.tsx` changes only the `onMemory` prop line;
+- there is no migration, no new dependency, no new `console.*` or `eslint-disable`, and no raw colour;
+- `lib/auth`, `lib/billing`, `proxy.ts`, `config/economics.ts`, `config/context.ts` and `lib/chat/retrieval.ts` are untouched;
+- `git diff --diff-filter=M origin/main...HEAD -- '*.test.ts' '*.test.tsx'` is empty, so no existing test was edited.
+
+**The engine's history read (`lib/chat/turn.ts:264-266`).**
+- **Decision:** the four chats are unchanged.
+  - Both new reads (history and saved search) are behind `orbit ?`. The four chats' branch is the same query as on `main` (`.order("seq")`, no limit).
+  - The four chats' retry and delete (`:235-241`, `:743`) keep `main`'s behaviour.
+- **In scope, and deliberate, for Orbit tool turns.** Item 60 needs it. Without it, a tool turn in a chat over 1,000 rows reads the oldest 1,000 and never sees the newest question.
+- **It is a context-transfer change.** It needs human review either way, and it has a defect (problem 1).
+
+#### Problems to fix (most serious first)
+
+1. `lib/chat/turn.ts:265` with `:578-601` and `:626-631`. **Major: context integrity.**
+   - **What is wrong:** once the read is capped at the newest `ORBIT_TOOLS.historyRows` rows, `updateSummary` folds in only the dropped rows inside that window. If the chat's `summary_upto` is older than the window's first row, the rows between are never summarized, but the checkpoint still moves past them.
+     - After that, `summaryIncomplete` reads false, and `summarized: true` tells the student and the AI that older messages are summarized. The rows in the gap are dropped without anyone being told.
+     - This is likely for a long chat that was mostly plain questions, because the plain path doesn't summarize when its window is full (`canSummarize`, `route.ts:260`).
+     - `docs/ORBIT_MODE.md` says the summarizer "does not pretend a legacy backlog beyond that window is complete".
+   - **Done looks like:**
+     - When the Orbit read comes back full and the window doesn't reach `summary_upto + 1`, the tool turn doesn't move the summary past the gap (mirror the plain path's `canSummarize`), and it discloses it: `summaryIncomplete` true, and no "summarized" claim for the gap.
+     - A route test with a row cap and an old `summary_upto` proves it: the checkpoint doesn't move, the turn is disclosed as incomplete, and the newest question is still answered.
+2. `components/orbit-chat.tsx:1594-1595`. **Major: tester bug 1.**
+   - **What is wrong:** `<EditQuestion>` sits inside the Copy row, which is `opacity-0 … group-hover:opacity-100`. On a computer, the open edit box (with the student's words, Cancel and Save and send) turns invisible when the pointer leaves, but still takes clicks and Tab.
+   - **Done looks like:** the open edit box renders outside the hover-only row, or forces `opacity-100` while editing. `components/orbit-study-tester.test.tsx` "bug 1" passes unedited.
+3. `components/orbit-study-mode.tsx:63-71`. **Blocking: tester bug 2, accessibility.**
+   - **What is wrong:**
+     - The reason Quiz me is unavailable sits inside the disabled button. Through `disabled:opacity-50` it measures 2.42:1 in light and 3.15:1 in dark, below the 4.5:1 rule.
+     - The disabled item is also skipped by the arrow keys, so a keyboard or screen-reader user never reaches the reason.
+   - **Done looks like:**
+     - The reason is readable text outside the disabled control, at 4.5:1 or better in both themes.
+     - Quiz me is either reachable and announces itself as unavailable (`aria-disabled` with the reason as its description), or the reason is in the group's description.
+     - "bug 2" passes unedited.
+4. `lib/orbit/call.ts:147-150`. **Blocking: reserve, then delete, then refused with nothing sent.**
+   - **What is wrong:** in `adaptiveCall`, `onReserved` (which deletes the old reply and rewrites an edited question) runs **before** the second `gate()`. If that gate refuses, the old reply is already gone. A gate refusal can be the provider being paused or disabled, the key missing, or the student pressing Stop or the call timing out before dispatch. The reservation is released and nothing is sent, so the student gets an empty partial reply in place of a good answer. The legacy `orbitCall` has no check between the swap and the stream, so it doesn't have this problem.
+   - **Done looks like:**
+     - `onReserved` runs after the second `gate()`, immediately before `permit.dispatch()`.
+     - A live-mode adaptive route test with mocked providers proves it: a gate refusal after the reservation keeps the old reply and question byte-for-byte, with the reservation released.
+5. Proofs the checklist requires for the risky paths are missing. **Blocking, because items 25, 26, 28, 30 and 36 name these route tests.** Add them to `app/api/orbit/retry-route.test.ts` and `app/api/orbit/study-memory-route.test.ts` (mocked providers):
+   - **Adaptive, live (item 36).** The only adaptive test is demo mode with no reservation, so the new `onReserved` hook in `adaptiveCall` is untested. Add these cases:
+     - the swap happens after the adaptive answer's reservation;
+     - a lead `budget` refusal keeps the old reply and question byte-for-byte;
+     - a delete failure releases the adaptive reservation.
+   - **Folder chat (items 25 and 26):**
+     - retry and edit stay on the tool path with the same AI and no voter call;
+     - a retry with memory on and a `[[remember:]]` line saves nothing and sends no `remembered`.
+   - **Lookup (item 28):**
+     - a turn near $0.15 skips the lookup and still completes with one answer reservation (today only the 8-call skip is tested);
+     - a two-round Python turn makes one embedding in the whole turn;
+     - a later turn in a chat that has used the folder, sent **without** `folder`, makes no embedding (`orbit.folderChat`; today's test sends the folder on the message).
+   - **Logs (item 30):** a route test that spies on `console.error` during a failed retry and a failed lookup, and finds no question, edit, memory or excerpt text.
+6. `components/orbit-study-mode.tsx:84-95`. **Minor: tester bug 3, phone layout.**
+   - **What is wrong:** at 375px the "To review" span (`min-w-0 flex-1`, no basis) shrinks to a column about 70px wide, and the panel is about 400px tall.
+   - **Done looks like:** the score, the list and the button wrap onto full-width lines on a phone (for example `basis-full` below `sm`), and the tester re-checks at 375×812 in both themes.
+7. `components/orbit-chat.tsx:1462` with `components/orbit-tools.tsx`. **Minor: tester bug 5. Item 34 "shows as on until changed" is not met.**
+   - **What is wrong:** once the menu is closed, nothing shows which study mode is on. Choosing Quiz me also hides Regenerate and Edit with no visible reason.
+   - **Done looks like:** a mode chip or label beside Tools for any mode other than Chat, like Search, Python and the folder chips, with a way to turn it off. The tester re-checks both sizes.
+8. `components/orbit-chat.tsx:1118`. **Minor: tester bug 4.**
+   - **What is wrong:** a retry swaps the old reply for the streaming placeholder at click time. On a slow vote the student sees no answer for seconds, although the server keeps the old reply until `replaced`.
+   - **Done looks like:** the old reply stays on screen (it may be marked "Trying again…") until `replaced`, or the tool path's `meta`, arrives. Only then is it replaced by the placeholder, and the placeholder and the old reply never both read as the answer.
+9. `npm test` is red. **Blocking.** Problems 2 and 3 make the two tester tests pass. Then `npm test` must pass with `components/orbit-study-tester.test.tsx` unedited.
+
+#### Suggestions (not blocking; the second-model review should look at 1 and 2)
+
+1. `lib/orbit/retry-target.ts:76-77`. If the delete fails and putting an edited question back also fails, the saved question keeps the new words above the old reply, and the error isn't checked. Check that write and log a code-only line, or refuse with a code that tells the screen to reload.
+2. `app/api/orbit/route.ts:107` (`checkStudyMode`). Quiz me's file and folder refusal is checked before the lease. A folder turn from another tab that finishes in between would let a Quiz me turn send folder content to four AIs. This is the same pattern as 8a's sticky gate in `toolTurn`. Consider re-checking `usedFolder` under the lease for `mode: "quiz"`.
+3. `lib/orbit/retry-target.ts:719-722`. A `questionId` retry of a turn that saved no reply can't know that Python or the folder was chosen, so it is sent without them and may go to voting. Say so on the screen, or send the student's current Python and folder choice.
+4. `lib/chat/turn.ts:614`. The lookup's pre-check prices the answer at `contextTarget + heldToolTokens()`, not at the final `inputTokens`, so a large file turn could still be refused at the answer after paying for the lookup. This matches 8a's summary pre-check, so it is acceptable for now.
+5. Tester bug 7 (Search offered in quiz chats, then dropped without a word, `components/orbit-chat.tsx:1139`). It isn't new in 8c, but 8c now drops `web` on the screen. Not offering Search when `quizHere` is a one-line fix, or it can be a follow-up.
+6. Tester bug 6 (no Open Usage link on a refused plain retry or send). It isn't new in 8c. Follow-up task.
+
+#### Checklist status at `62838f4`
+
+- **Met, with evidence:**
+  - 24 (no privacy line changed);
+  - 27 on the plain path (`study-memory-route.test.ts:221-231`) and the component test;
+  - 31 and 43: ownership is a 404 before any write. `prepareRetry` and `checkStudyMode` read the owned chat first, every read and write in `retry-target.ts` is filtered by chat and student, and `GET` filters by `user_id`. Proven by `retry-route.test.ts:252` and `study-memory-route.test.ts:136`, `:207`, and by the tester's checks as a second student and signed out;
+  - 34 except "shows as on";
+  - 35 except the phone layout;
+  - 38;
+  - 41;
+  - 44 (four chats unchanged, existing tests unedited);
+  - 45 (`plainModePrompt("chat")` is empty and the adaptive constraints are filtered);
+  - 48, 49, 50, 51;
+  - 58 (`retry-route.test.ts:315`);
+  - 59;
+  - 60 on both paths (with a row cap);
+  - 61, 62, 63, 64 and 65 (route tests named in the file).
+- **Quiz progress counted twice:** it isn't. Retry is refused in quiz chats on the server (`prepareRetry`, 409 `orbit_retry_quiz`) and not offered on the screen. The panel shows only the server's `quiz_state` (`done.quiz` or `GET`), and the plain path applies results once, from the `quiz_state` read under the lease.
+- **Memory rule:** the plain path's memory save is still unreachable from folder chats, because Quiz me is refused there and retries stay on the tool path through `retryTool` or the sticky gate. There is no route test for the folder case yet (problem 5).
+- **Reserve before delete:**
+  - **Tool path:** met. The swap runs after the answer reservation (`turn.ts:727-736`), the delete error is checked, the reservation is released on failure, and only `target.replyIds` are deleted.
+  - **Legacy voting:** met. `onReserved` releases the reservation if it throws (`call.ts:59-62`).
+  - **Adaptive:** not met (problem 4).
+  - **Two retries at once:** the lease, plus `retryStale` under the lease. A retry against a waiting reply's round is covered by item 58.
+  - **Lease:** I found no leak. Every early return after the claim releases it.
+- **The lookup's paid call:**
+  - reserve, call, reconcile and `parentRequestId = replyId` come from `retrieveRelevant`/`embed`, which is one embedding request;
+  - the bound (`lookupBoundMicros`) matches `embed()`'s own estimate for 1 + `indexBatch` inputs of `sourceChars`;
+  - it runs in round 1 only;
+  - it is skipped, not refused, when it doesn't fit, and an unreadable ledger gives 503;
+  - tests are missing (problem 5).
+- **Not met:** 26 and 28 proofs, 30 proof and 36 proofs (problem 5); 34 "shows as on" (problem 7); 42 (problem 3); 47 (`npm test` red); 67 (open tester bugs).
+- **Not verifiable here:**
+  - "Memory updated" and the lookup with live models (demo saves none; live tests are not allowed on #146);
+  - staging;
+  - 68, the second-model review, which is separate.
+
+**HUMAN REVIEW REQUIRED.** These files make or gate paid model calls, delete or rewrite saved messages, or change context transfer:
+- `app/api/orbit/route.ts`
+- `lib/chat/turn.ts`
+- `lib/orbit/call.ts`
+- `lib/orbit/direct.ts`
+- `lib/orbit/retry-target.ts`
+- `lib/orbit/tool-budget.ts`
+- `config/orbit.ts`
+
+A PASS in a later round won't replace Noah's or Jake's review, or the second-model review (item 68). The PR ends with `needs-human`, never auto-merge.
