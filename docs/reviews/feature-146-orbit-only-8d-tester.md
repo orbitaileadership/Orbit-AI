@@ -85,3 +85,58 @@ Part of #146. Tested December 21, 2026 at `9cba619`. Dev server on port 3048 wit
 ## Test files added
 
 - `components/course-chat-tree-rename.test.tsx`: fails on `9cba619` because of bug 3. `npm run typecheck` and eslint on the file pass.
+
+# Round 2 (retest after fix round 1)
+
+Part of #146. Tested December 21–22, 2026 at `788958a` (fix round 1, after merging main). Same setup as round 1: dev server on port 3048, local Supabase, `LIVE_MODELS=off`, demo replies only, no paid or live calls, the same synthetic accounts (`student8da@example.test`, `student8db@example.test`). New synthetic data: a ChatGPT chat "CG tree chat" moved into "BIOL 1001 Test", an Orbit import "R2 import: Meiosis" (and its Café twin), and two "R2 delete me" chats. Headless Chrome via Playwright. Harnesses, screenshots and exports are in `/tmp/claude-0/s/782726663303/scratchpad/pr8d-r2/` and are not committed.
+
+**1 bug found** (minor). Round 1's three bugs are fixed.
+
+## Bugs
+
+### 1. 320px-wide phone: an open Orbit chat still scrolls sideways (minor)
+
+- **Where:** open Orbit chat header at 320×640 (iPhone SE first generation, small Android phones). `components/orbit-chat.tsx`, header actions row (around lines 1257–1273).
+- **Steps:**
+  1. Set the window to 320 wide, sign in, open the menu (☰) and open any chat with an answer ("Long revision chat (kb)" or "Imported: Café essay ✍️").
+  2. Look at the top right.
+- **Expected:** no sideways scrolling, every app icon visible.
+- **Actual:** `scrollWidth` is 352 against 320. The Grok icon sits at x = 320..352, fully off screen (`shots/hdr-320.png`). A new chat is 320/320. At 375 everything fits (below). On `main` the same open-chat header would already end at about x = 338 (16 + 26 + 8 + text Archive + 4 + 36 + 4 + 168), so this was over 320 before this PR as well. The Export button adds about 14px more.
+- **Test:** none (layout only).
+
+## Round 1 bugs, re-checked
+
+| Round 1 bug | Result | Evidence |
+|---|---|---|
+| 1. Phone Export menu off the left edge | **fixed** | 375×812 light and dark: menu x = 57..265 inside 375. Labels read "Whole chat as Markdown / Questions, answers, equations and sources", "Whole chat as text", "Whole chat as Word (.docx)", no clipping (each item scrollWidth = clientWidth). Same at 375×600 and with a 120-character title and a course chat ("Week 1 lab", dark). At 320 the menu is at 46..254, also on screen. `shots/exp-*.png` |
+| 2. Phone open chat scrolls sideways, Grok cut | **fixed at 375** | 375×812 light and dark, 375×600, long title, course chat: `scrollWidth` 375/375, also with the Export menu open. Grok at 331..363. Export, Archive and Delete each 44×44. Archive is an icon with accessible name and tooltip "Archive chat". Still over at 320 (bug 1 above) |
+| 3. Course-tree rename: Escape didn't cancel | **fixed** | Orbit and ChatGPT, 1280×800 and 375×812: Escape closes the box, the old name stays, no PATCH sent, a later click saves nothing, and after a reload the old name is still there. Escape on an untouched box sends nothing. Focus goes to the row (Orbit: the row's "Options for …" button; ChatGPT: the chat's own button). Enter saves (accents and emoji kept) and click-away saves. The box is 16px in both apps. `components/course-chat-tree-rename.test.tsx` passes |
+
+## Other fix-round items
+
+| Item | Result | Notes |
+|---|---|---|
+| Desktop header | pass | 1280×800 light and dark: `scrollWidth` 1280. Export 92×44, Archive shows the text "Archive chat" (114×44), Delete 44×44. The Export menu opens right-aligned (menu right edge 1098 = button right edge 1098) |
+| Search skips chats in an archived course | pass | Moved "Imported: Mitosis basics" into CHEM 1301 Test and archived the course: desktop and phone search for "mitosis" say "No chats match “mitosis”."; "week" still lists the active course's chats. After restoring the course the chat is found again |
+| Offline save to course | pass | "Couldn't save some files. Check your connection and try again." A retry online says "Saved to BIOL 1001 Test. Every chat in this course can use it." and the error is gone |
+| Export error clears | pass | The offline "Couldn't make that file. Try again." goes away after a later successful export, after renaming another chat, and after moving another chat. A send error ("You’re offline or the connection dropped. Your message wasn’t sent. Try again.") stays after a later successful rename, as intended |
+
+## Round 1 passes, quick regression
+
+All still pass: rename in Chats (Enter saves "R2 Meiosis renamé 🧬", focus back on the row, Escape keeps the name); move into "BIOL 1001 Test · Week 1" and back out with "Remove from folder" (targets: BIOL, BIOL · Week 1, CHEM, Study notes); Ctrl+K opens one dialog, typing and Enter opens the chat and closes it; export of the 130-message chat in Markdown, text and Word (128 `MSG-` lines, "[Image]", "Incomplete answer", no URL, focus back on Export); row Archive keeps the open chat and the chat is in the archived list; header Archive of the open chat; header Delete (Cancel keeps it, OK deletes) and row Delete, both with "Delete “R2 delete me”? Its messages are deleted too. This can’t be undone."; import into Orbit ("Imported 2 chats into Orbit. They're in its chat list.", opens, a demo send continues, re-import says "Imported 0 chats into Orbit (2 already imported, skipped)."); cookies cleared in the open tab: export, rename (old name comes back) and header Archive say "Please sign in again."; signed out `/chat` redirects to `/login` and no chat data shows; student B with A's IDs gets 404 `not_found` on GET, rename, move, archive, DELETE and `/api/orbit?conversationId=`, B moving its own chat into A's course is 404, a spoofed `user_id` import is 400, and every signed-out API call is 401 `not_signed_in`. `npx vitest run components/course-chat-tree-rename.test.tsx components/orbit-chat-manage.test.tsx`: 27 pass.
+
+## Observations (not counted)
+
+- **ChatGPT course-tree rename with Enter leaves focus on `<body>`** (Orbit puts it on the row's options button). Escape now returns focus in both apps. The four chats' Enter path isn't changed by this PR, so this predates it.
+- The phone import harness from round 1 could not reach the account menu at 375 (a harness problem, not checked further). Import was re-checked on desktop only.
+
+## Not checked, and why
+
+- Real phone hardware and iOS Safari zoom (headless Chrome only; the 16px box was measured, not tried on iOS).
+- Keyboard-only pass beyond Escape, Enter and focus return (round 1's full pass wasn't repeated).
+- Screen reader output (labels read from the accessibility tree only).
+- Live models (not allowed; demo replies only).
+
+## Test files added or changed in round 2
+
+None.
