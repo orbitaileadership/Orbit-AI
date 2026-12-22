@@ -140,3 +140,41 @@ All still pass: rename in Chats (Enter saves "R2 Meiosis renamé 🧬", focus ba
 ## Test files added or changed in round 2
 
 None.
+
+# Round 3 (retest after fix round 2)
+
+Part of #146. Tested December 22, 2026 at `e082b20` (fix round 2). Same setup: dev server on port 3048, local Supabase, `LIVE_MODELS=off`, demo replies only, no paid or live calls, synthetic accounts `student8da@example.test` and `student8db@example.test`. New synthetic data: "R3 import: Meiosis", "R3 delete me", "R3 phone delete" (seeded through `/api/import`), an import file with "R3 file import: Osmosis", and small `r3-*.txt` files in "Cell biology – week 2". Headless Chrome via Playwright. Harnesses, screenshots and exports are in `/tmp/claude-0/s/782726663303/scratchpad/pr8d-r3/` and are not committed.
+
+**No bugs found.** Round 2's bug (320px sideways scroll) is fixed.
+
+## Round 2 bug and fix round 2, re-checked
+
+| Check | Result | Evidence |
+|---|---|---|
+| 320×640, open chat, light and dark | **pass** | `scrollWidth` 320/320 for "Long revision chat (kb)", a 120-character title and the course chat "Week 1 lab". Header 100px tall: Export 172..216, Archive 218..262, Delete 264..308 (each 44×44) on line 1; the five app icons on line 2, right-aligned, Orbit 140..172 to Grok 276..308 (32×32). Every button's centre hit-tests to itself. Tapping ChatGPT and Grok on line 2 switches app. `shots/hdr-*-320x640-*.png` |
+| 320 Export menu | **pass** | Menu 8..216 (inside 320), opens downward over the icon line. Items read "Whole chat as Markdown / Questions, answers, equations and sources", "Whole chat as text", "Whole chat as Word (.docx)", no clipping (scrollWidth = clientWidth), dark text on light and light on dark. `scrollWidth` stays 320 with it open. Escape closes it and focus is on Export; choosing "as text" downloads the file and focus is on Export. Same for the long title and course chat |
+| 359×640, light and dark | **pass** | Wrapped like 320: `scrollWidth` 359/359, Export 211..255, Grok 315..347 on line 2, menu 47..255; Escape and a choice both return focus to Export. Long title and course chat the same |
+| 360 and 375 | **pass** | One row as in round 2: 360×640 `scrollWidth` 360, header 64px, Export 46..90, Grok 320..352, menu 46..254. 375×812 `scrollWidth` 375, Export 57..101, Grok 331..363, menu 57..265; also for "Week 1 lab". Focus returns to Export |
+| 1280×800, light and dark | **pass, unchanged** | `scrollWidth` 1280, header 64px; Export 92×44, "Archive chat" text button 114×44, Delete 44×44; the menu opens right-aligned 890..1098 |
+| New chat at 320 | **pass** | 56px header on one row, `scrollWidth` 320 |
+| Upload error, then save to course | **pass** | 1280×800 and 375×812: an upload that fails (POST `/api/files` answered 500) shows "We couldn't process that file. Try again, or upload it as PDF."; a later successful "Save file to BIOL 1001 Test" says "Saved to BIOL 1001 Test. Every chat in this course can use it." and the upload error stays (the Save button count dropped, so the save really happened) |
+| Offline save, then online save | **pass** | 1280×800 and 375×812: offline "Couldn't save some files. Check your connection and try again."; the same Save online shows the saved note and the error is gone |
+
+## Quick regression
+
+All pass. Rename in Chats (Enter saves "R3 Meiosis renamé 🧬", focus back on the row; Escape keeps the name and a later click saves nothing); move into "BIOL 1001 Test · Week 1" and back out (four targets listed); Ctrl+K opens one dialog, "meiosis" finds the chat, Enter opens it and closes the dialog; search at 320 ("lab" finds "Week 1 lab", no sideways scroll); export of the 130-message chat as Markdown, text and Word (128 `MSG-` lines, "[Image]", "Incomplete answer", no URL, focus back on Export); row Archive (open chat kept, chat in the archived list) and header Archive at 320 (in the archived list, no sideways scroll); header Delete at 1280 (Cancel keeps it, OK deletes) and at 320 (confirm text "Delete “R3 phone delete”? Its messages are deleted too. This can’t be undone.", gone from the list); import of a ChatGPT file into Orbit ("Imported 2 chats into Orbit. They're in its chat list.", shown without a reload, opens and takes a demo reply; a second import says "Imported 0 chats into Orbit (2 already imported, skipped)."). Account B with A's chat and course ids: GET, rename, move, archive, delete, Orbit open and moving B's own chat into A's course all 404 `not_found`; a spoofed `user_id` on import 400. Signed out: GET, PATCH, DELETE, list, import and files PATCH all 401 `not_signed_in`; `/chat` redirects to `/login`; `/` shows the public page with no chat titles. `components/orbit-chat-manage.test.tsx` and `components/course-chat-tree-rename.test.tsx` pass (28 tests).
+
+## Observations (not counted)
+
+- **The ChatGPT app's open-chat header scrolls sideways at 320** (`scrollWidth` 330, the Grok icon partly off screen, `shots/tap-ChatGPT.png`). That header is in the four chats, which this PR doesn't change; seen while checking that the Orbit header's app icons are tappable.
+- A file named `r3-bad.exe` (text content, `application/x-msdownload`) was accepted and showed "Ready". Upload type checks are outside this PR (7a); I used a forced 500 for the failing-upload check instead.
+
+## Not checked, and why
+
+- Real phone hardware and iOS Safari (headless Chrome only).
+- Screen reader output (labels from the accessibility tree only).
+- Live models (not allowed; demo replies only).
+
+## Test files added or changed in round 3
+
+None.
