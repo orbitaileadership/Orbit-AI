@@ -47,6 +47,12 @@ Part of #146
 **Fix round 2** (tester round 2, bug R2-1)
 - `components/orbit-chat.tsx`: on a phone the email card's Send and Don't send were cut off at the bottom until the student scrolled. The message box grew (its "One AI reads this" and memory lines) just after Orbit had scrolled to the card. Orbit's transcript now keeps its end in view when its box gets shorter, but only if the student was already at the end. Someone who scrolled up stays where they are. The four chats are unchanged.
 
+**Fix round 3** (reviewer round 3 finding 1, tester round 3 bug R3-1)
+- `app/api/orbit/route.ts` (`usedApps`): a chat counts as a plugin or app chat as soon as any saved reply's details list `plugin` or `app` in their tools, without the strict check that the reply's details still make sense today. Before, a reply that no longer passed that check (for example one that names a plugin since removed from the list, like Wolfram) counted as "not used", so voice, the one-AI rule and the no-memory rule switched off for that chat. Now they stay on. If the check can't be read, the turn is still refused.
+- **The same change to 8a's folder check** (`usedFolder` in `app/api/orbit/route.ts`): a chat whose saved replies list the folder stays a folder chat even if a reply no longer passes the strict check. A failed read is still refused, as before.
+- `components/orbit-chat.tsx` (`usedApps` on the screen): the same rule, so the screen agrees with the server.
+- `components/folder-activity.tsx` (the email card): Send now says who it goes to, for example "Send to prof@example.test", and updates as the student edits To. On a short phone screen a long email card can push its heading and To line above the visible area; now the recipient is always on the button the student taps. A long address wraps inside the button. A reply with no address yet still says "Send", and Save draft is unchanged. **This card is shared, so the four chats show "Send to …" too.**
+
 **Wolfram removal**
 - `lib/plugins/catalog.ts`: removed the entry, the `"wolfram"` PluginId, the `"server"` auth kind and the label.
 - `lib/plugins/public.ts` and `public-tools.ts`: removed the paid call, its reservation and settle, `serverPluginsReady`, and `wolfram_query` from `PUBLIC_TOOLS`. `runPublicTool` also refuses any tool that isn't listed.
@@ -67,7 +73,7 @@ Wolfram lines that remain (`git grep -n -i wolfram`):
 
 - `npm run lint`: clean, with no new `eslint-disable`.
 - `npm run typecheck`: passes.
-- `npm test`: 232 files and 2,877 tests pass (fix round 2).
+- `npm test`: 233 files and 2,882 tests pass (fix round 3).
 - `npm run build`: passes.
 - All of this ran locally with mocked providers and synthetic data, with LIVE_MODELS off and no live calls.
 
@@ -106,9 +112,16 @@ Fix round 1 tests (new cases only):
 
 Fix round 2 test: `components/orbit-scroll-r2.test.tsx` (new): when the transcript gets shorter, it scrolls to the end only if the student was there, using the tester's 375×812 numbers.
 
+Fix round 3 tests:
+- `app/api/orbit/plugins-route.test.ts` (two new cases): a saved reply that names the removed `wolfram` plugin still makes a plugin chat (voice gets 409 `voice_tools`, the next question goes to one AI, no memory is saved, GET says `usedApps: true`); a folder reply saved without the `demo` field still makes a folder chat (one AI, no memory, voice refused, GET says `usedFolder: true`). Both fail on the round 2 code.
+- `components/orbit-email-r3.test.tsx` (new): Send's text with the recipient, a long address wrapping, 44px buttons, and the reply and draft cases.
+- `components/orbit-plugins.test.tsx`: new cases for the screen's raw check. `components/orbit-plugins-r1.test.tsx` (this PR's own file) now expects "Send to prof@example.test".
+- Browser check by the updater (stubbed email step, demo replies): at 375×667 and at 375×812 with a 9-line body, light and dark, Send shows the full recipient and is fully visible, Don't send is 44px, the buttons don't overlap, and nothing scrolls sideways. A short address keeps Send a single 44px pill; at 1280×800 it is one line.
+
 Phone and desktop checks (`docs/reviews/feature-146-orbit-only-8b-tester.md`):
 - Round 1: 8 bugs (1 blocker, 7 minor), all fixed in fix round 1. Nothing leaked between students, and no Wolfram call was possible.
 - Round 2: bugs 1–8 confirmed fixed at 375×812 and 1280×800, light and dark. One minor bug, R2-1 (the write card cut off by 11px on a phone), fixed in fix round 2. The updater checked it in a browser with a stubbed email step: the whole card shows at 375×812, 375×667 and 1280×800, and a student who has scrolled up isn't moved. The tester still has to re-check it.
+- Round 3: R2-1 confirmed fixed at 375×812 and 1280×800. One minor bug, R3-1 (at 375×667, or with a long email at 375×812, the card is taller than the space above the message box, so its heading and To line were off the top while Send showed), fixed in fix round 3 by naming the recipient on Send. The tester still has to re-check it.
 - Round 2 also noted a "hi" reply from Claude Haiku 5.5 in a seeded chat. Investigated: it was a voice turn sent during round 1's API checks. Haiku is first in Orbit's voice order. The hand-written seed reply lacked a field the server always writes, so the chat wasn't recognised as a plugin chat and voice wasn't refused. Reproduced and confirmed: with the field present, voice gets 409 `voice_tools`. This is not a provider swap and not an 8b bug.
 
 ## Cost per question (estimates from plan section 7, no live call)
@@ -126,7 +139,7 @@ Every turn stays under $0.15 and 8 calls. Plugins run only when chosen, so a pla
 
 ## Reviewer verdict
 
-Round 1: CHANGES_REQUESTED, with HUMAN REVIEW REQUIRED. Findings 1–15 were addressed in fix round 1. Round 2 found no code defects and waited for the tester's round 2, whose one bug is fixed in fix round 2. The review file is `docs/reviews/feature-146-orbit-only-8b.md`.
+Round 1: CHANGES_REQUESTED, with HUMAN REVIEW REQUIRED. Findings 1–15 were addressed in fix round 1. Round 2 found no code defects and waited for the tester's round 2, whose one bug is fixed in fix round 2. Round 3: CHANGES_REQUESTED for one defect (the plugin and app check failed open on replies that no longer pass the strict check), fixed in fix round 3 together with 8a's folder check. The review file is `docs/reviews/feature-146-orbit-only-8b.md`.
 
 ## Kept as designed, and follow-ups
 
@@ -140,12 +153,12 @@ Round 1: CHANGES_REQUESTED, with HUMAN REVIEW REQUIRED. Findings 1–15 were add
 - `config/economics.ts`: `wolframRequestMicros` deleted, nothing else changed.
 - Wolfram removed from a paid route: `lib/plugins/public.ts`, `lib/plugins/public-tools.ts`, `app/api/plugins/public/route.ts`.
 - The test deletions and the audit-test edit listed above.
-- Privacy of plugins and apps: the sticky path, the memory rule (D5), and `lib/plugins/state.ts` and `lib/plugins/connect.ts` (Wolfram lines only).
+- Privacy of plugins and apps: the sticky path (including fix round 3's change to 8a's `usedFolder`), the memory rule (D5), and `lib/plugins/state.ts` and `lib/plugins/connect.ts` (Wolfram lines only).
 - A second-model review is needed before merge.
 
 ## Not verified yet
 
-- The tester's re-check of the fix round 2 scroll change at 375×812 and 375×667.
+- The tester's re-check of fix round 3's Send text (R3-1) at 375×667 and 375×812 with a long email, and in the four chats.
 - Real connector sign-ins (Google, Microsoft, Notion); these need test accounts.
 - Live answer quality and costs with plugins; live tests aren't allowed on #146.
 - Staging.

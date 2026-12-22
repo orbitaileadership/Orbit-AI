@@ -444,3 +444,48 @@ describe("fix round 1: saved steps, shortened results and the allowance on plugi
     expect(reply().status).not.toBe("complete");
   });
 });
+
+describe("review round 3, finding 1: a saved tool reply that no longer parses still counts (fails closed)", () => {
+  const getChat = async (chat: string) => (await GET(new Request(`http://x/api/orbit?conversationId=${chat}`))).json();
+  it("a plugin reply naming an unlisted plugin (wolfram): voice 409, one AI on the tool path, no memory, GET usedApps", async () => {
+    s.memory = true;
+    const chat = await pluginChat();
+    const saved = reply();
+    saved.orbit_details = { ...(saved.orbit_details as object), plugins: ["wolfram"] };
+    expect(parseToolDetails(saved.orbit_details)).toBeNull(); // the strict parse rejects it
+    vi.mocked(budget.reserve).mockClear(); s.args = [];
+    const voice = await POST(post({ content: "What is osmosis?", voice: true, conversationId: chat }));
+    expect(voice.status).toBe(409);
+    expect(await voice.json()).toEqual({ error: "voice_tools", tool: true });
+    noCharge(0);
+    s.rounds = [answer("Sure. [[remember: Synthetic student studies biology]]")];
+    const ev = await events(await POST(post({ content: "Thanks, and what is osmosis?", conversationId: chat })));
+    expect(ev[0]).toMatchObject({ t: "meta", orbit: true });
+    expect(s.args).toHaveLength(1); // one AI, never four votes
+    expect(names(0)).toEqual([]);
+    expect(personal.saveMemories).not.toHaveBeenCalled();
+    expect((await getChat(chat)).usedApps).toBe(true);
+  });
+  it("a folder reply saved without demo is still a folder chat: tool path, voice 409, no memory, GET usedFolder", async () => {
+    s.memory = true;
+    s.rounds = [answer()];
+    await events(await POST(post({ content: "List my synthetic notes", folder: { name: "Synthetic notes" } })));
+    const chat = reply().conversation_id as string;
+    const { demo: _demo, ...rest } = reply().orbit_details as Record<string, unknown>;
+    expect(_demo).toBeTypeOf("boolean");
+    reply().orbit_details = rest;
+    expect(parseToolDetails(rest)).toBeNull();
+    s.args = [];
+    s.rounds = [answer("Sure. [[remember: Synthetic student studies biology]]")];
+    const ev = await events(await POST(post({ content: "Thanks, and what is osmosis?", conversationId: chat })));
+    expect(ev[0]).toMatchObject({ t: "meta", orbit: true });
+    expect(s.args).toHaveLength(1);
+    expect(personal.saveMemories).not.toHaveBeenCalled();
+    const voice = await POST(post({ content: "What is osmosis?", voice: true, conversationId: chat }));
+    expect(voice.status).toBe(409);
+    expect(await voice.json()).toEqual({ error: "voice_tools", tool: true });
+    const got = await getChat(chat);
+    expect(got.usedFolder).toBe(true);
+    expect(got.usedApps).toBe(false);
+  });
+});

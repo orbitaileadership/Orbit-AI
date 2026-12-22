@@ -97,9 +97,17 @@ export const usedFolder = (messages: readonly { role: string; orbit_details?: un
  */
 export const folderChatFromLoad = (data: { messages: readonly { role: string; orbit_details?: unknown }[]; usedFolder?: unknown }) =>
   data.usedFolder === true || usedFolder(data.messages);
-/** #146 PR 8b: whether a chat has used a plugin or files from Add from apps (saved replies say so): like a folder chat. */
+/**
+ * #146 PR 8b: whether a chat has used a plugin or files from Add from apps (saved replies say so): like a folder chat.
+ * Review round 3: a reply's raw `tools` naming "plugin" or "app" is enough, as on the server, so a reply that no longer
+ * parses (a plugin removed from the catalog) still counts.
+ */
 export const usedApps = (messages: readonly { role: string; orbit_details?: unknown }[]) =>
-  messages.some(m => { if (m.role !== "assistant") return false; const d = readOrbitDetails(m.orbit_details); return Boolean(d && isToolDetails(d) && (d.tools.includes("plugin") || d.tools.includes("app"))); });
+  messages.some(m => {
+    if (m.role !== "assistant" || !m.orbit_details || typeof m.orbit_details !== "object") return false;
+    const tools = (m.orbit_details as { tools?: unknown }).tools;
+    return Array.isArray(tools) && (tools.includes("plugin") || tools.includes("app"));
+  });
 /** Pure (#146 PR 8b): an opened chat is a plugin or app chat when the server says so (usedApps) or its rows do. */
 export const appsChatFromLoad = (data: { messages: readonly { role: string; orbit_details?: unknown }[]; usedApps?: unknown }) =>
   data.usedApps === true || usedApps(data.messages);

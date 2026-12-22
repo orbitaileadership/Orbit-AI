@@ -110,7 +110,7 @@ describe("finding 7: the write card's buttons are 44px (item 42; shared with the
   it("Send and Don't send, and an action card's confirm and Cancel, are at least 44px", () => {
     const email: Activity = { id: "e1", name: "gmail_send", label: "Send an email", status: "waiting", email: { to: "prof@example.test", cc: "", subject: "Extension", body: "Synthetic body." } };
     const html = renderToStaticMarkup(createElement(FolderActivity, { items: [email], onDecide: noop }));
-    for (const label of ["Send", "Don&#x27;t send"]) expect(html).toMatch(new RegExp(`<button[^>]*class="min-h-11 [^"]*"[^>]*>${label}</button>`));
+    for (const label of ["Send to prof@example.test", "Don&#x27;t send"]) expect(html).toMatch(new RegExp(`<button[^>]*class="min-h-11 [^"]*"[^>]*>${label}</button>`));
     const action: Activity = { id: "a1", name: "google_drive_rename", label: "Rename", status: "waiting", action: { title: "Rename this file?", confirm: "Rename", fields: [{ key: "name", label: "Name", value: "notes.md" }] } as never };
     const card = renderToStaticMarkup(createElement(FolderActivity, { items: [action], onDecide: noop }));
     for (const label of ["Rename", "Cancel"]) expect(card).toMatch(new RegExp(`<button[^>]*class="min-h-11 [^"]*"[^>]*>${label}</button>`));

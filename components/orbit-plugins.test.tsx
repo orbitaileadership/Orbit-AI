@@ -114,6 +114,10 @@ describe("plugin and app chats on the screen (items 25, 26, 40, 41, 61)", () => 
     expect(usedApps([{ role: "assistant", orbit_details: details(["plugin"]) }])).toBe(true);
     expect(usedApps([{ role: "assistant", orbit_details: details(["app"]) }])).toBe(true);
     expect(usedApps([{ role: "assistant", orbit_details: details(["web_search"]) }])).toBe(false);
+    // Review round 3: a reply that no longer parses (an unlisted plugin, no demo) still counts; a user row never does.
+    expect(usedApps([{ role: "assistant", orbit_details: { ...details(["plugin"]), plugins: ["wolfram"] } }])).toBe(true);
+    expect(usedApps([{ role: "assistant", orbit_details: { tools: ["app"] } }])).toBe(true);
+    expect(usedApps([{ role: "user", orbit_details: { tools: ["plugin"] } }, { role: "assistant", orbit_details: null }, { role: "assistant", orbit_details: { tools: "plugin" } }])).toBe(false);
     expect(appsChatFromLoad({ messages: [], usedApps: true })).toBe(true);
     expect(appsChatFromLoad({ messages: [] })).toBe(false);
   });

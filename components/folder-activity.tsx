@@ -201,6 +201,17 @@ function StepsSummary({ items }: { items: Activity[] }) {
   );
 }
 
+/**
+ * Pure (#146 PR 8b fix round 3, R3-1): the write card's confirm text. Send names the recipient, so on a short phone
+ * screen, where a long card's To line can be above the visible area, the student never sees Send without seeing who
+ * it goes to. Shared by Orbit and the four chats.
+ */
+export function emailConfirmText(to: string, draftOnly: boolean): string {
+  if (draftOnly) return "Save draft";
+  const who = to.trim();
+  return who ? `Send to ${who}` : "Send";
+}
+
 /** An email the AI wrote, waiting for the student: they can edit any field, then Send or not. */
 function EmailDraftCard({ a, onDecide }: { a: Activity & { email: EmailFields }; onDecide: Decide }) {
   const [f, setF] = useState<EmailFields>(a.email);
@@ -230,7 +241,7 @@ function EmailDraftCard({ a, onDecide }: { a: Activity & { email: EmailFields };
       {/* #146 PR 8b fix round 1: Send / Don't send (and the action card's buttons below) are 44px, in Orbit and the four chats. */}
       <div className="flex flex-wrap items-center gap-2 border-t border-line px-3 py-2.5">
         <button type="button" disabled={(!draftOnly && !replying && !f.to.trim()) || !f.body.trim()} onClick={() => onDecide(a.id, true, edited ? { ...f } : undefined)}
-          className="min-h-11 rounded-full bg-brand px-4 py-1.5 text-sm font-medium text-on-brand disabled:opacity-50">{draftOnly ? "Save draft" : "Send"}</button>
+          className="min-h-11 min-w-0 max-w-full wrap-anywhere rounded-3xl bg-brand px-4 py-1.5 text-left text-sm font-medium text-on-brand disabled:opacity-50">{emailConfirmText(f.to, draftOnly)}</button>
         <button type="button" onClick={() => onDecide(a.id, false)} className="min-h-11 rounded-full border border-line-strong px-4 py-1.5 text-sm font-medium hover:bg-surface-300">{draftOnly ? "Cancel" : "Don't send"}</button>
       </div>
     </li>

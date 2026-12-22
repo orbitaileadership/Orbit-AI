@@ -411,11 +411,12 @@ async function toolModel(live: boolean, thinkingLevel?: ThinkingLevel, files: re
  */
 async function usedFolder(supabase: AppUser["supabase"], userId: string, conversationId: string): Promise<boolean | "load_failed"> {
   // Second-model review, finding 4: only replies whose saved details name the folder (jsonb containment), so the row cap
-  // on a long chat can't leave the folder reply out. The parse below still decides.
-  const found = await supabase.from("messages").select("orbit_details").eq("conversation_id", conversationId).eq("user_id", userId).eq("role", "assistant")
-    .contains("orbit_details", { tools: ["folder"] });
+  // on a long chat can't leave the folder reply out. #146 PR 8b review round 3: any such row counts, without the strict
+  // parse, so a reply that no longer parses (a retired tool, a version change) keeps the chat a folder chat (fails closed).
+  const found = await supabase.from("messages").select("id").eq("conversation_id", conversationId).eq("user_id", userId).eq("role", "assistant")
+    .contains("orbit_details", { tools: ["folder"] }).limit(1);
   if (found.error) return "load_failed";
-  return (found.data ?? []).some(r => { const d = readOrbitDetails(r.orbit_details); return Boolean(d && isToolDetails(d) && d.tools.includes("folder")); });
+  return (found.data ?? []).length > 0;
 }
 
 /**
@@ -423,11 +424,13 @@ async function usedFolder(supabase: AppUser["supabase"], userId: string, convers
  * "plugin" or "app"), never from the browser. Such a chat stays on one AI, offers no voice and saves no memories.
  */
 async function usedApps(supabase: AppUser["supabase"], userId: string, conversationId: string): Promise<boolean | "load_failed"> {
-  const query = (kind: "plugin" | "app") => supabase.from("messages").select("orbit_details").eq("conversation_id", conversationId).eq("user_id", userId).eq("role", "assistant")
+  // Review round 3: any row whose saved tools name "plugin" or "app" counts, without the strict parse, so a reply that no
+  // longer parses (a plugin removed from the catalog, a version change, a lower call cap) fails closed.
+  const query = (kind: "plugin" | "app") => supabase.from("messages").select("id").eq("conversation_id", conversationId).eq("user_id", userId).eq("role", "assistant")
     .contains("orbit_details", { tools: [kind] }).limit(1);
   const found = await Promise.all([query("plugin"), query("app")]);
   if (found.some(r => r.error)) return "load_failed";
-  return found.some(r => (r.data ?? []).some(row => { const d = readOrbitDetails(row.orbit_details); return Boolean(d && isToolDetails(d) && (d.tools.includes("plugin") || d.tools.includes("app"))); }));
+  return found.some(r => (r.data ?? []).length > 0);
 }
 
 /** #146 PR 8a: the folder the screen chose: a name only (never a path or file list), or null. undefined = malformed. */
