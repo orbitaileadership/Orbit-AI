@@ -549,3 +549,70 @@ The question underneath is still open: what does the gate do with a reply it can
 - Items that depend on the plugin and app gates (voice refused, one AI, no memories) are met for parseable replies but **not met** for unparseable ones until finding 1 is fixed.
 
 HUMAN REVIEW REQUIRED (unchanged from round 2): `config/economics.ts`, `app/api/orbit/route.ts`, `lib/chat/turn.ts`, `lib/orbit/details.ts`, `lib/orbit/plugins.ts`, `lib/plugins/public.ts`, `lib/plugins/public-tools.ts`, `app/api/plugins/public/route.ts`, `lib/plugins/state.ts`, `lib/plugins/connect.ts`, the Wolfram test deletions in `lib/plugins/public.test.ts`, and the audit-test edit in `components/plugins-page.plugins-audit.test.tsx`. Noah or Jake on the needs-human PR, plus a second-model review before merge.
+
+---
+
+### Round 4: 2026-12-22, commit 21d8c95
+
+**Verdict: HUMAN REVIEW REQUIRED.** No code changes are requested. The code is clean. PASS is held back only until the student-tester's round 4 re-checks R3-1 (and item 42) in a browser.
+
+Reviewed `git diff 3cf6671..21d8c95`: tester round 3 (be8c6a3) and fix round 3 (21d8c95).
+
+**Checks run by the reviewer** (through the session's safe-env wrapper, LIVE_MODELS off, no paid call):
+- `npm run lint`: clean.
+- `npm run typecheck`: pass.
+- `npm test`: 233 files, 2,882 tests pass.
+- `npm run build`: pass. It ran in a temporary detached worktree at 21d8c95 outside the repo, with a hard-linked copy of `node_modules`, because Turbopack rejects a symlinked one. The worktree was removed afterwards.
+- Fail-without-fix: in that worktree I restored `app/api/orbit/route.ts` and `components/orbit-chat.tsx` from 3cf6671. Both new route cases and the extended screen case in `components/orbit-plugins.test.tsx` then fail (3 failed, 59 passed). With the fix they pass.
+
+**Scope.** `git diff --stat 3cf6671..21d8c95` has 10 files:
+- `app/api/orbit/route.ts`, `components/folder-activity.tsx` and `components/orbit-chat.tsx`;
+- the tests `app/api/orbit/plugins-route.test.ts`, the new `components/orbit-email-r3.test.tsx`, `components/orbit-plugins.test.tsx` and `components/orbit-plugins-r1.test.tsx`;
+- the handoff, the PR description and the tester report.
+
+`components/orbit-plugins-r1.test.tsx` is not on `main` (`git cat-file -e main:…` fails). It was added in this PR by 4f105a6, so no test from `main` was edited. There are no harnesses, screenshots, logs, dependencies or migrations. Met.
+
+**Finding 1 (round 3), `usedApps` and `usedFolder` fail closed** (`app/api/orbit/route.ts:412-434`): **met.**
+- Both `contains` queries now `select("id")` with `.limit(1)`, and return true when any row comes back. There is no strict parse any more. `usedFolder` previously had no limit.
+- A failed read still returns `"load_failed"`. The existing test "refuses the turn when the plugin check can't be read" (`plugins-route.test.ts:278-284`) still gives 500 `load_failed`.
+- The callers are unchanged and all still use both results:
+  - GET at `:70-74` (500 on failure, then `usedFolder`/`usedApps` in the JSON at `:82`);
+  - the sticky one-AI path at `:688-697`;
+  - the turn's `folderChat`, the memory rule and voice 409 at `:730-735`;
+  - rounds at `:894-895`.
+- No change for valid rows. The `.eq("role","assistant")` and `contains({tools:[kind]})` filters already meant that `tools` names the kind. Any row the old parse accepted is still found. The only rows that now change result are rows that contain the kind but don't parse, and those are meant to change (fail closed). The writers that could add a `tools` array are tool records, written by the server (`lib/chat/turn.ts`). Adaptive records don't name `folder`, `plugin` or `app`. If a stray row ever matched, the chat would only get stricter (one AI, no voice, no memory).
+- The reader-list query at `:581-600` is unchanged and still parses for its own purpose. That is correct.
+- The new tests cover voice 409, one AI on the tool path, no memory and the GET flag. Their inputs are an unlisted `wolfram` plugin and a folder row without `demo`. They fail without the fix (above).
+
+**The screen's `usedApps`** (`components/orbit-chat.tsx:100-110`): met. It checks the raw `tools` array on assistant rows only and ignores null or non-array `tools`. Tests cover the unlisted plugin, `tools:["app"]` only, a user row, null details and a string `tools`. The GET returns `orbit_details` through `readOrbitDetails` (`route.ts:78`), so a reopened chat's unparseable row arrives as null. The server's `usedApps` flag covers that case through `appsChatFromLoad`. The screen's `usedFolder` (8a, `:92-93`) still parses, but `folderChatFromLoad` uses the server flag the same way. That is acceptable.
+
+**R3-1, "Send to <recipient>"** (`components/folder-activity.tsx:204-213, 243-244`):
+- *Recipient shown = recipient sent:* met. The label comes from the live `f.to`. Confirm sends `{...f}` whenever any field differs from `a.email`, and otherwise sends `a.email`, which then equals `f`. So after editing To, or after editing it back, the button names exactly the To value that is sent. Gmail (`lib/connectors/mail-calendar.ts` `prepareEmail`) and Outlook (`lib/connectors/microsoft-actions.ts` `recipients`) both parse that same string. A display-name form like `Prof <a@x>` is shown in full and sent to `a@x`, which is the same recipient. An invalid address is refused with an error and never sent somewhere else. When a reply has an empty To, the button says plain "Send":
+  - Outlook then replies to the original sender;
+  - Gmail refuses ("Who should it go to?").
+  
+  Neither case names a wrong address.
+- *44px:* `min-h-11` is kept. The test asserts it, and Don't send is unchanged.
+- *Wrapping:* `min-w-0 max-w-full wrap-anywhere` (the Tailwind 4 utility already used by `USER_BUBBLE_CLASS`) with `rounded-3xl text-left`. A long address breaks inside the button instead of widening the card. The updater's browser note says a 51-character address takes 3 lines (84px) at 375px. The tester hasn't confirmed that yet.
+- *Contrast:* unchanged tokens (`bg-brand`, `text-on-brand`, the existing `disabled:opacity-50`). No raw colours.
+- *Four chats:* the same shared card, so they also show "Send to …". No test from `main` asserts the old text (the full suite passes), and the PR description and handoff say so.
+
+**Suggestions (not blocking):**
+- `components/folder-activity.tsx:210-212`: the button names only To. When Cc is filled in, those people get the email too, but the Cc row can also be off screen on a short phone. Consider "Send to X (+N cc)" or similar in a later round. This is not required for R3-1, which was about To.
+- `components/orbit-scroll-r2.test.tsx:26-30` is still a source-text test (carried over).
+
+**Student tester:** round 3 found one minor bug, R3-1. It is fixed in code at 21d8c95 but not yet re-checked in a browser. The tester's "noticed, not counted" note about streaming scrolling the transcript back to the end comes from an older `[messages,phase]` effect, not this PR. No other open bugs.
+
+**Checklist status after round 4:**
+- The plugin and app gates (voice refused, one AI, no memories) are now **met** for unparseable replies too.
+- Item 42 (the write card at 375px, 44px targets, contrast) is **awaiting tester round 4**: R3-1 at 375×667 and at 375×812 with a long body, light and dark, and the four chats' card.
+- Everything else is unchanged from round 3.
+
+**Next action:** student-tester round 4 on 21d8c95. If it finds no open bugs, the reviewer can give PASS (with HUMAN REVIEW REQUIRED kept).
+
+HUMAN REVIEW REQUIRED (unchanged, plus this round's gate change):
+- `config/economics.ts`, `app/api/orbit/route.ts` (including fix round 3's change to 8a's `usedFolder`), `lib/chat/turn.ts`, `lib/orbit/details.ts`, `lib/orbit/plugins.ts`;
+- `lib/plugins/public.ts`, `lib/plugins/public-tools.ts`, `app/api/plugins/public/route.ts`, `lib/plugins/state.ts`, `lib/plugins/connect.ts`;
+- the Wolfram test deletions in `lib/plugins/public.test.ts`, and the audit-test edit in `components/plugins-page.plugins-audit.test.tsx`.
+
+Noah or Jake reviews it on the needs-human PR, and a second-model review is needed before merge.
