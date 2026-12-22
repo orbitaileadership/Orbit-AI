@@ -133,3 +133,69 @@ Both sizes, light and dark, with no sideways scroll on any screen checked (`scro
 ## Test files
 
 - Added `components/orbit-plugins-tester.test.tsx`. It fails now (bug 1).
+
+---
+
+# Round 2
+
+Tested December 22, 2026 on `feature/146-orbit-only-8b` at `4f105a6`, same worktree, accounts and seeds as round 1, with `next dev -p 3048` (stopped afterwards). `LIVE_MODELS` off, demo replies only, no paid or live model call. Headless Chrome through Playwright at 375×812 and 1280×800, light and dark. For the write card only, the dev process got a fake `NEXT_PUBLIC_GOOGLE_CLIENT_ID` in its own environment (`.env.local` unchanged). Tool rounds and the `gmail_send` call were stubbed as in round 1.
+
+**1 bug found (minor).** Round 1's bugs 1 to 7 are fixed. Bug 8 is fixed for button size, but on a phone the card still sits partly under the composer when it first appears.
+
+## Bug
+
+### R2-1. On a phone, the Orbit write card stops short of the bottom, so Send and Don't send are cut off until the student scrolls (minor; what's left of round 1 bug 8)
+
+- **Where:** the Orbit transcript at 375×812 (also 375×667), light and dark. The auto-scroll effect in `components/orbit-chat.tsx:924-930` (`bottom.current?.scrollIntoView` on `[messages,phase]`) doesn't bring the card fully into view. When the card appears, focus is on `<body>` and no activity disclosure is open, so the effect's early return isn't the cause. The four chats (ChatGPT) and Orbit at 1280×800 show the whole card.
+- **Steps (stubbed `gmail_send`, as in round 1):**
+  1. Sign in at 375×812. Orbit opens.
+  2. Tools → Plugins, tick Gmail, then Done.
+  3. Type "Email my prof asking for an extension" and send. The AI asks for `gmail_send`.
+- **Expected:** the whole card is visible above the composer, with Send and Don't send clear of it.
+- **Actual:** the transcript stays at `scrollTop` 138 of 216. The buttons are at y 462–506 and the transcript ends at y 495, so the bottom 11px of both buttons and the bottom of the card are hidden. The composer, which carries "Plugin: Gmail", "One AI reads this…" and the memory line, starts at y 499. The buttons can still be tapped (their centres hit-test), and scrolling the transcript shows the whole card clear of the composer. Button sizes are right: Send 71×44, Don't send 114×44, with no overlap between them.
+- **Screenshots:** `shots/write-card-orbit-375-dark.png` (on arrival), `shots/write-card-scrolled-375x812.png` (after scrolling).
+- **Test:** none. It's scroll position in a real layout, which jsdom can't show.
+
+## Round 1 bugs re-checked
+
+1. **Add from apps (was a blocker): fixed.** GitHub with `octocat/Hello-World` and Enter, at both sizes in light and dark: no page reload (0 `load` events), the typed "Explain this repo to me 🙂 é" is kept, and README is listed and added (chip "octocat-Hello-W… Ready"). No nested-form console error.
+   - The composer shows "One AI reads this: Grok 4.7 (xAI)." and "Orbit doesn't save memories from chats that use your folder or apps." Removing the chip removes both lines.
+   - The send carries `appFiles` equal to `attachmentIds`, and it goes as one file turn to one AI: one POST, meta `modelId: xai-default`, no tool rounds. The saved reply's `orbit_details.tools` is `["app"]`.
+   - Afterwards the chat counts as an app chat, in the live chat and after reopening it from the sidebar. Voice gives "Voice isn't available while a plugin is chosen, or in a chat that has used plugins or apps." (`POST` with `voice` gets 409 `voice_tools`), the memory line shows, and follow-ups stay on `xai-default`.
+   - Memory: `memories` has 0 rows for those chats, with `memory_enabled = true`. But Orbit's demo replies never save memories (`lib/chat/turn.ts:836` needs `live`), so this check can't tell the app rule apart from demo mode. Confirming it needs live models.
+   - Zotero with Enter (fake key): no reload, the message is kept, and the dialog says "A Zotero key is 24 letters and numbers."
+   - GitHub unreachable: the dialog says "Couldn't reach GitHub. Check your connection.", and Open works once back online. Sending with an app file while offline gives "You're offline or the connection dropped. Your message wasn't sent. Try again." and keeps the text and the file. The retry sends `appFiles`.
+2. **Voice reason: fixed.** The plugin reason shows with an @mention chip, in the seeded plugin chat and in app chats.
+3. **Plugins page closes: fixed.** Picking a chat in the sidebar, New chat (focus on New chat), and opening the course "CHEM 1301 Synthetic" all close it, at both sizes.
+4. **Settings → Plugins & skills: fixed.** At 375 the drawer is closed. At both sizes focus lands on "‹ Back to chat".
+5. **Orbit copy: fixed.** In Orbit, Wikipedia and GitHub say "Orbit is suggest-only: it uses this plugin only when you choose it in Tools → Plugins, @mention it, or accept a suggestion." YouTube has no Try asking (its "Works in Gemini chats" note stays). In the ChatGPT chat the wording is unchanged ("The AI uses it when it helps…"), and YouTube keeps Try asking.
+6. **Step label: fixed.** With GitHub and Wikipedia in one round (each call slowed to 2.5 s), the label follows the running call in both orders: "Using GitHub…" changes to "Using Wikipedia…" when Wikipedia's request starts, and the other way round.
+7. **Write card: size fixed.** The buttons are 44px tall with no overlap, at both sizes, light and dark, in Orbit and in a ChatGPT chat. The phone scroll issue is R2-1 above.
+8. **Reopened chats: fixed.** "Orbit GitHub saved activity" shows "Used GitHub · 1 step", "Opened octocat/Hello-World · Done". "Old Orbit Wolfram chat" shows "Used tools", `Computed "integrate x^2"`. There's no Run again, Retry, Connect, Send or Allow control, and no "Waiting for your OK". "Old Orbit waiting Wolfram" opens as incomplete, with no card waiting.
+
+## Other checks
+
+- **Course-only:** in a course-only chat, Tools has no Plugins, `@` opens no list, and the "Use Wikipedia for this?" suggestion doesn't show. In a course chat with an @Wikipedia chip and GitHub chosen, turning on Only my course material removes both chips and shows "Plugins are off while Only my course material is on." The send then carries no `plugins` or `mentions`. Add from apps is still offered in course-only. The server accepts app files there as attachments, which matches decision 5, since that decision covers plugins only.
+- **@ list:** `aria-activedescendant` moves GitHub → Wikipedia → arXiv → Wikipedia with ArrowDown, ArrowDown, ArrowUp. It points at a `role=option` with `aria-selected=true`, `aria-controls` names the list, and Escape clears all of it. Same in Orbit and ChatGPT. The box still has no `aria-expanded` (noted in round 1, not counted).
+- **Isolation (curl as B with A's IDs):** GET, POST with plugins, voice preview, `?tools=files` and DELETE on A's app chat give 404. A's app file as B's `attachmentIds`/`appFiles` gives 404 `attachment_unavailable`, and `GET /api/files/<A's file>` gives 404. A round on A's reply gives 400.
+- **Wolfram:** `POST /api/plugins/public` with `wolfram_query` gives 400, or 401 when signed out. `PUT /api/extensions` with wolfram gives 400. `POST /api/orbit` with `plugins:["wolfram"]` or `["youtube"]` gives 400, and a round with `wolfram_query` gives 400.
+- **Signed out:** GET and POST on `/api/orbit`, `?tools=files`, `/api/extensions`, `GET /api/plugins/public` and `/api/conversations/<id>` give 401. `/chat` returns 307 to `/login`.
+- **Other bad requests:** `appFiles` not in `attachmentIds`, and Continue with `appFiles`, give 400.
+- **Four chats:** @GitHub sends every installed plugin with `mentions:["github"]`. Add from apps lists YouTube, and GitHub's Open lists the files with no reload.
+- No sideways scroll on any screen checked.
+- Unit tests: `components/orbit-plugins-tester.test.tsx` (it failed in round 1), `components/orbit-plugins-r1.test.tsx`, `components/orbit-plugins.test.tsx` and `app/api/orbit/plugins-route.test.ts` pass (77 tests).
+
+## Noticed, not counted
+
+- The seeded chat "Orbit GitHub saved activity" has a "hi" reply from Claude Haiku 5.5 after its GitHub reply. It was written at 05:42 during round 1, and its source isn't known. Now every follow-up in that chat and in new app chats goes to Grok 4.7, and the composer honestly says "More than one AI has read files or apps in this chat: Grok 4.7 (xAI), Claude Haiku 5.5 (Anthropic)."
+
+## Not checked, and why
+
+- **That app chats save no memories in a live reply:** needs live models (demo Orbit never saves memories).
+- **Real Zotero, Google Drive, OneDrive, Notion and mail pickers:** need real accounts or OAuth clients.
+
+Harness scripts, screenshots and logs are in `/tmp/claude-0/s/782726663303/scratchpad/pr8b-r2/` (not in the repository).
+
+## Test files
+
+None added or changed in round 2.
