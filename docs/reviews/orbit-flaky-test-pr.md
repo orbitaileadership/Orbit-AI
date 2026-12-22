@@ -23,7 +23,7 @@ All local, synthetic data, `LIVE_MODELS` off, no provider keys, no paid calls.
 - No phone or desktop checks: test-only change.
 
 ## Review
-Reviewer verdict: pending. Review file: `docs/reviews/orbit-flaky-test.md`.
+Reviewer verdict: PASS (round 1; no human review needed for a test-only change). Review file: `docs/reviews/orbit-flaky-test.md`.
 
 ## Human review
 None required: no auth, billing, migrations or paid calls. No app code changed.
