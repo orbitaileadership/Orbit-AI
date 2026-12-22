@@ -152,6 +152,7 @@ None block building. The decisions above are the feature session's call and can 
 | 2026-12-22 | `dc399cd` (updater `911d298`) | CHANGES_REQUESTED | 5 must-fix (below) | lint pass, typecheck pass, test 1 failed / 3,180 passed (256 files), build pass |
 | 2026-12-22 | `715ff92` (updater `952c232`) | CHANGES_REQUESTED | 4 must-fix (round 2 below) | lint pass, typecheck pass, test 3,191 passed (256 files), build pass |
 | 2026-12-22 | `f3c1a9e` (updater `790df3f`) | CHANGES_REQUESTED | 2 must-fix (round 3 below) | lint pass, typecheck pass, test 3,196 passed (256 files), build pass |
+| 2026-12-22 | `1b8a152` (updater `5c351ba`) | PASS (HUMAN REVIEW REQUIRED) | none blocking | lint pass, typecheck pass, test 3,198 passed (256 files), build pass |
 
 ### Round 1 — 2026-12-22, `dc399cd`
 
@@ -289,3 +290,83 @@ Switch on is still unchanged: `onOlderChanged` fires only for rows in `older` (e
 Unchanged from round 2: off-screen Tab stops on Orbit's own phone home screen (older than this PR), the Load more double-click read, bug 6 (Search and Archived don't name the AI), the stale-tab course quiz reload, the hidden ChatApp's wasted reads, and metered Read aloud. Update the handoff's Status and checks lines after this round.
 
 **HUMAN REVIEW REQUIRED:** unchanged. The whole PR removes student-facing features; `docs/PRODUCT_SPEC.md` (Jake); `vitest.config.mts` (`test.env` line); the `docs/ORBIT_TOOLS_PLAN.md` section 13 production checks. No file under `lib/auth`, `proxy.ts`, `app/login`, `app/signup`, `lib/billing`, `config/economics.ts`, reserve/settle code or `supabase/migrations` is touched; no live paid call. `needs-human`, no auto-merge, second-model review. Approver note stands: merging with `SINGLE_AI_CHATS_ENABLED` unset in Vercel removes the four chats in production at once.
+
+### Round 4 — 2026-12-22, `1b8a152`
+
+**Verdict: PASS.** HUMAN REVIEW REQUIRED (listed at the end): this PASS does not replace Noah's or Jake's review. The PR gets `needs-human` and no auto-merge.
+
+Reviewed `git diff 310bfd1..1b8a152` (updater fix round 3 `5c351ba`, tester round 4 `1b8a152`, which found no bugs) and did a last full pass of `git diff origin/main...HEAD` against every checklist item and `docs/code_review.md`.
+
+#### Checks run by the reviewer
+
+Through `safe-env.sh` (provider keys unset, `LIVE_MODELS` off, no paid call): `npm run lint` pass; `npm run typecheck` pass; `npm test` pass, 256 files, 3,198 tests, 0 failing; `npm run build` pass (43/43 pages). `git status` clean afterwards.
+
+#### Round 3 must-fix items
+
+1. R3-1 focus after archiving or deleting the open old chat: **met**. `components/orbit-chat.tsx` focus effect on `[boxFocus, loading, busy]` waits for `loading` to end and handles each request once (`boxFocused` ref). Tester saw focus stay on the title while the archive loaded, then move to "Message Orbit", at 768 and 1280 in light and dark.
+   - **The updater's deviation is accepted.** A request made while a turn is running is dropped, not held. The tester confirmed the rows and their menus are disabled during a turn, so the case can't be reached. Dropping it also means focus never jumps when a long turn ends, which is the safer behaviour.
+2. R3-2 folder chip: **met**. `app/chat/chat-app.tsx` `openOlder` reads `/api/projects?provider=<app>` once per app when that app's list was never loaded (owner-filtered `GET`, no model call, no retry on failure). Tester: Claude, Gemini and Grok chats in "My folder" each show the chip, with one read per app; a failed read leaves the chat open with no chip, no retry and no console error.
+
+#### Final pass
+
+- **Scope (items 33, code_review "Blocking"):** every file in `git diff --stat origin/main...HEAD` is one of these: the change, its tests (6 new test files), `.env.example`, the one `vitest.config.mts` line, the four docs, the handoff, this review or the tester report. No harness, script, screenshot, log or temporary config. `package.json` and `package-lock.json` are unchanged. No added `eslint-disable`, `console.*` or `NEXT_PUBLIC_` switch. The size fits a feature removal with a read-only history view.
+- **Main tests:** none edited. `git diff --name-status origin/main...HEAD -- '*.test.ts' '*.test.tsx'` lists only added files. Main's suite runs with the switch on through `vitest.config.mts` `test.env`.
+- **A1–A4:** met (round 1). The switch is server-only, default off when unset, and reaches the browser only as the `singleAI` boolean prop from `app/page.tsx`.
+- **B5–B8:** met (round 1, routes unchanged since).
+  - The refusal comes after sign-in and before any read, write, rate-limit count, reservation or provider call on `/api/chat`, `/api/images` (non-Orbit), `/api/import` (non-Orbit), the course quiz (non-Orbit) and `PATCH` with `modelId`.
+  - No other route takes a separate-AI choice. Orbit's routes all filter on `orbit_mode = true`.
+  - `provider=older|all` is owner-filtered and keeps the archived filter.
+  - Nothing is logged.
+- **C9–C14:** met.
+  - Older chats, Load more (257 rows reached) and Search cover every old chat.
+  - Old chats open read-only with full content, the AI named, Orbit's neutral tokens and 4.5:1 contrast.
+  - Rename, move, archive, restore, delete, export and save-to-course all work.
+  - A lasting load error with Try again.
+  - Stale-tab refusals show their own text, never a resend.
+  - Item 12 as built: "Back to Orbit" returns to Orbit exactly as it was, and Orbit's sidebar keeps New chat. This replaces "New chat in Orbit" (round 1 must-fix 2) and is better: it never discards a draft or files.
+- **D15–D18, E19–E21:** met (round 1; render tests; tester).
+- **F22–F24:** met.
+- **G25–G27:** met.
+  - No hidden tab stops: the phone sidebar is `max-md:invisible` behind an old chat, Orbit's `<main>` is `hidden`, and rail, switcher and pickers are not rendered.
+  - Focus goes to the title on open and to the message box on return.
+  - New controls are 44px with accessible names.
+- **H28–H29:** met. No added WOLFRAM line except the handoff and checklist notes.
+- **I30–I31:** met. The docs are dated and honest: `PRODUCT_SPEC.md` marks the change as Jake's and awaiting approval, and `ORBIT_TOOLS_PLAN.md` explains each place the build differs. `CURRENT_STATE.md` and `DECISIONS.md` are untouched.
+- **I32:** to be written at the PR step: `docs/reviews/feature-146-orbit-only-10-pr.md`. It must have no closing keyword, section 13 as checkboxes, the rollback, `needs-human`, and auto-merge off.
+- **Before opening the PR, the updater also updates the handoff's PR 10 Status line** (it still says "awaiting tester round 4 and reviewer round 4") and its final checks line (3,198 tests).
+- **Safeguards:** all met.
+  - Secrets stay server-side; the browser gets a boolean only.
+  - No student content is logged.
+  - Ownership and RLS are unchanged and tested.
+  - Reserve → call → reconcile: refusals come before any reserve, and the Orbit paid paths, `lib/billing` and `config/economics.ts` are untouched.
+  - No silent substitution: old chats are never continued in Orbit, and launches without a chat open as new Orbit chats openly.
+  - No dropped history.
+  - Citations and incomplete markers render as on main.
+  - Payments stay disabled.
+  - The switch lives in `config/orbit.ts`.
+  - Design tokens only.
+  - No migration.
+  - The tester used synthetic data with `LIVE_MODELS` off.
+- **Student-tester:** rounds 1–4 at 375×812, 768×800 and 1280×800, in light and dark, with the switch off and on. Round 4 found no open bugs.
+  - **Limit, stated plainly:** the tester ran a harness with stubbed `fetch`, not a real server or database, because local Supabase couldn't start. The real routes, RLS and signed-out pages were checked through route tests only.
+  - The approver should do the `docs/ORBIT_TOOLS_PLAN.md` section 13 checks in production or staging before relying on this.
+
+#### Follow-ups (not blocking; for the handoff)
+
+- Off-screen Tab stops on Orbit's own phone home screen (older than this PR).
+- Search and Archived chats don't name an old chat's AI (tester bug 6).
+- A stale-tab course quiz reloads `/` on the 403.
+- The hidden `ChatApp` still makes wasted list reads with the switch off.
+- Read aloud in old chats is metered through `/api/speak`.
+- A double click on Load more reads the same page twice; duplicates are dropped.
+- The "Indexing…" file-chip label.
+- Delete the hidden four-chat code after Noah confirms the result in production.
+
+#### HUMAN REVIEW REQUIRED
+
+- **HUMAN REVIEW REQUIRED:** the whole PR removes student-facing features (the four separate chats and every AI picker). `needs-human`, no auto-merge, second-model review before merge.
+- **HUMAN REVIEW REQUIRED:** `docs/PRODUCT_SPEC.md`, a product-promise change Jake owns (same-chat model switching no longer applies with the switch off).
+- **HUMAN REVIEW REQUIRED:** `vitest.config.mts`, the `test.env: { SINGLE_AI_CHATS_ENABLED: "on" }` line that keeps main's tests unedited and running with the switch on.
+- **HUMAN REVIEW REQUIRED:** the approver ticks `docs/ORBIT_TOOLS_PLAN.md` section 13 in production. After merge, Noah confirms the switch-off result in production before any hidden code is deleted.
+- **HUMAN REVIEW REQUIRED, deploy timing:** the switch defaults to off when unset. Merging with `SINGLE_AI_CHATS_ENABLED` unset in Vercel removes the four chats in production at once. Rollback: set it to `on` and redeploy, or revert. No data changes either way.
+- No file under `lib/auth`, `proxy.ts`, `app/login`, `app/signup`, `lib/billing`, `config/economics.ts`, reserve/settle code or `supabase/migrations` is touched. No migration, and no live paid model call was made.
