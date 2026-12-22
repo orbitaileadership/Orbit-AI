@@ -1,6 +1,6 @@
 import { isProvider, type ProviderId } from "@/config/models";
 import { ADAPTIVE_ORBIT, ORBIT_TOOLS } from "@/config/orbit";
-import { isThinkingLevel } from "@/config/thinking";
+import { isThinkingLevel, type ThinkingLevel } from "@/config/thinking";
 import { parseAdaptiveRun, type AdaptiveRun } from "./adaptive-contracts";
 import type { Decision } from "./voting";
 
@@ -35,6 +35,9 @@ export type ToolTurnDetails = Readonly<{
   notices: readonly ToolNotice[]; search?: SearchState; finishReason?: ToolFinishReason;
   pagesRead?: readonly PagesRead[]; // optional: older records still parse
   steps?: string; // #146 PR 8a: a waiting reply's hash of the tool rounds already checked (lib/chat/turn.ts stepsHash)
+  // #146 PR 8a (review round 1): a waiting reply's hash of the text its latest round streamed (lib/chat/turn.ts
+  // roundTextHash), and the thinking level its rounds keep. Optional: older records still parse.
+  textHash?: string; thinkingLevel?: ThinkingLevel;
 }>;
 export type OrbitDetails = Decision | AdaptiveRun | ToolTurnDetails;
 export const isAdaptiveDetails = (details: OrbitDetails): details is AdaptiveRun => details.version === ADAPTIVE_ORBIT.version;
@@ -55,6 +58,7 @@ export function parseToolDetails(value: unknown): ToolTurnDetails | null {
     !Array.isArray(r.tools) || r.tools.length > TOOL_KINDS.length || new Set(r.tools).size !== r.tools.length || !r.tools.every(t => (TOOL_KINDS as readonly unknown[]).includes(t)) ||
     !Array.isArray(r.waiting) || r.waiting.length > 8 || !r.waiting.every(w => w && typeof w === "object" && shortId(w.id) && (WAITING_NAMES as readonly unknown[]).includes(w.name) && typeof w.argsHash === "string" && HASH.test(w.argsHash)) ||
     (r.steps !== undefined && (typeof r.steps !== "string" || !HASH.test(r.steps))) ||
+    (r.textHash !== undefined && (typeof r.textHash !== "string" || !HASH.test(r.textHash))) || (r.thinkingLevel !== undefined && !isThinkingLevel(r.thinkingLevel)) ||
     !Array.isArray(r.notices) || r.notices.length > TOOL_NOTICES.length || !r.notices.every(n => (TOOL_NOTICES as readonly unknown[]).includes(n)) ||
     (r.search !== undefined && !(SEARCH_STATES as readonly unknown[]).includes(r.search)) ||
     (r.finishReason !== undefined && !(TOOL_FINISH_REASONS as readonly unknown[]).includes(r.finishReason)) ||
@@ -65,6 +69,7 @@ export function parseToolDetails(value: unknown): ToolTurnDetails | null {
     notices: Object.freeze([...r.notices]) as readonly ToolNotice[], ...(r.search !== undefined ? { search: r.search as SearchState } : {}),
     ...(r.finishReason !== undefined ? { finishReason: r.finishReason as ToolFinishReason } : {}),
     ...(r.steps !== undefined ? { steps: r.steps as string } : {}),
+    ...(r.textHash !== undefined ? { textHash: r.textHash as string } : {}), ...(r.thinkingLevel !== undefined ? { thinkingLevel: r.thinkingLevel as ThinkingLevel } : {}),
     ...(r.pagesRead !== undefined ? { pagesRead: Object.freeze((r.pagesRead as PagesRead[]).map(e => Object.freeze({ file: e.file, read: Object.freeze([...e.read]), skipped: Object.freeze([...e.skipped]) }))) } : {}) });
 }
 

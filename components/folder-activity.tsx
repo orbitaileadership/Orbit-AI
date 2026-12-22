@@ -78,7 +78,7 @@ function PythonRun({ a, onRun }: { a: Activity; onRun?: RerunPython }) {
     }
   }
 
-  const btn = "rounded-full border border-line-strong px-3 py-1 font-medium text-ink hover:bg-surface-300 disabled:opacity-60";
+  const btn = "min-h-11 rounded-full border border-line-strong px-3 py-1 font-medium text-ink hover:bg-surface-300 disabled:opacity-60";
   return (
     <li className="rounded-2xl border border-line bg-surface-100 p-3 text-xs">
       <div className="flex items-center gap-2 text-ink-muted">
@@ -101,7 +101,7 @@ function PythonRun({ a, onRun }: { a: Activity; onRun?: RerunPython }) {
             className="w-full resize-y rounded-xl border border-line bg-surface-000 px-3 py-2 font-mono text-xs text-ink outline-none focus:border-brand"
           />
           <div className="mt-1.5 flex items-center gap-2">
-            <button type="button" onClick={run} disabled={running || !draft.trim()} className="rounded-full bg-brand px-3 py-1 font-medium text-on-brand disabled:opacity-60">{running ? "Running…" : "Run"}</button>
+            <button type="button" onClick={run} disabled={running || !draft.trim()} className="min-h-11 rounded-full bg-brand px-3 py-1 font-medium text-on-brand disabled:opacity-60">{running ? "Running…" : "Run"}</button>
             <button type="button" onClick={() => setEditing(false)} disabled={running} className={btn}>Cancel</button>
             <span className="text-ink-subtle">Ctrl+Enter to run</span>
           </div>
@@ -152,7 +152,7 @@ function StepsSummary({ items }: { items: Activity[] }) {
   return (
     <li>
       <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={shown}
-        className="flex items-center gap-2 rounded-full py-0.5 text-sm text-ink-muted transition hover:text-ink">
+        className="flex min-h-11 items-center gap-2 rounded-full py-0.5 text-sm text-ink-muted transition hover:text-ink">
         <span className="flex -space-x-1">{apps.slice(0, 3).map((id) => <span key={id} className="rounded-[5px] ring-2 ring-surface-000"><AppLogo id={id} size={18} /></span>)}</span>
         <span className={running ? "orbit-shimmer" : ""}>{running ? `Working with ${list}…` : `Used ${list}`}</span>
         <span className="text-ink-subtle">· {items.length} step{items.length === 1 ? "" : "s"}{failed ? ` · ${failed} failed` : ""}</span>
@@ -277,8 +277,8 @@ export function FolderActivity({ items, onDecide, onRun }: { items: Activity[]; 
               <pre className="mt-1.5 max-h-60 overflow-auto whitespace-pre-wrap rounded-xl bg-surface-000 px-3 py-2 text-xs"><span className="sr-only">New text: </span>{a.preview.next || "(empty)"}</pre>
             )}
             <div className="mt-3 flex gap-2">
-              <button type="button" onClick={() => onDecide(a.id, true)} className="rounded-full bg-brand px-4 py-1.5 text-sm font-medium text-on-brand">Apply</button>
-              <button type="button" onClick={() => onDecide(a.id, false)} className="rounded-full border border-line-strong px-4 py-1.5 text-sm font-medium hover:bg-surface-300">Skip</button>
+              <button type="button" onClick={() => onDecide(a.id, true)} className="min-h-11 rounded-full bg-brand px-4 py-1.5 text-sm font-medium text-on-brand">Apply</button>
+              <button type="button" onClick={() => onDecide(a.id, false)} className="min-h-11 rounded-full border border-line-strong px-4 py-1.5 text-sm font-medium hover:bg-surface-300">Skip</button>
             </div>
           </li>
         ) : (

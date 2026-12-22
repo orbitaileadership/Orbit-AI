@@ -234,7 +234,9 @@ export function OrbitTools(p: {
 
           {p.onFolder && (
             <button type="button" role="menuitem" data-tools-item className={item} aria-haspopup="dialog"
-              onClick={() => { const open = p.onFolder!; close(false); open(); }}>
+              // Tester round 1 (bug 1): Tools takes focus before the dialog opens, so closing the dialog (Escape, or
+              // after Choose folder) returns focus there, not to the page.
+              onClick={() => { const open = p.onFolder!; close(true); open(); }}>
               <span className={icon}><FolderIcon /></span>
               <span className="min-w-0 flex-1">
                 <span className="block text-sm font-medium text-ink">{FOLDER_TEXT.item}</span>

@@ -6,8 +6,9 @@ import { describe, expect, it } from "vitest";
 import {
   callsAllowed, composerSuggestion, exclusiveCourseTools, FilesPrivacyNote, FOLDER_MEMORY_TEXT, hasDataFile, MEMORY_FILE_TEXT, orbitRequestBody,
   orbitRunBody, PythonSuggestion, pythonForSend, readersText, searchOnceAfterEdit, searchOnceAfterSend, suggestPython, TOOL_TEXT, toolErrorText,
-  TOOLS_COURSE_TEXT, toolStepPhase, usedFolder, voiceButtonState, VOICE_TOOLS_TEXT,
+  TOOLS_COURSE_TEXT, toolStepPhase, usedFolder, voiceButtonState, VOICE_TOOLS_TEXT, ReplyEndNote, ToolChip, noRoomText, talkButtonMode,
 } from "./orbit-chat";
+import { FolderActivity } from "./folder-activity";
 import { PYTHON_TEXT } from "./orbit-tools";
 import { ORBIT_TOOLS } from "@/config/orbit";
 
@@ -137,5 +138,51 @@ describe("the folder belongs to one student (item 29)", async () => {
     expect(await loadOrbitFolder("student-b")).toMatchObject({ approvalMode: "edits", link: { name: "Synthetic notes" }, online: true });
     expect(order).toEqual(["claim:student-b", "approval", "folder", "permission:false"]);
     vi.doUnmock("@/lib/browser-data"); vi.doUnmock("@/lib/folder/browser-fs");
+  });
+});
+
+describe("review and tester round 1 (items 8, 42; tester bugs 2-5)", () => {
+  const waiting = { version: ORBIT_TOOLS.version, modelId: "xai-default", provider: "xai" as const, demo: false, tools: ["run_python" as const], status: "waiting" as const, rounds: 1,
+    waiting: [{ id: "call_py_1", name: "run_python" as const, argsHash: "a".repeat(64) }], notices: [] };
+  const note = (m: Parameters<typeof ReplyEndNote>[0]["message"]) => renderToStaticMarkup(createElement(ReplyEndNote, { message: m, last: true, disabled: false, onContinue: () => {} })).replace(/&#x27;/g, "'");
+  it("a reloaded waiting reply (closed tab mid-round) shows \"This answer didn't finish.\" with no Continue", () => {
+    const html = note({ status: "partial", content: "Let me check.", orbit_details: waiting });
+    expect(html).toContain(TOOL_TEXT.notFinished);
+    expect(html).not.toContain("Continue");
+  });
+  it("a tool reply saved as an error with its text kept (a failed or timed-out round) also says it didn't finish", () => {
+    expect(note({ status: "error", content: "Let me check.", orbit_details: { ...waiting, status: "failed", waiting: [] } })).toContain(TOOL_TEXT.notFinished);
+    expect(note({ status: "complete", content: "The mean is 4.", orbit_details: { ...waiting, status: "complete", waiting: [] } })).toBe("");
+    expect(note({ status: "partial", content: "Plain", orbit_details: null })).toContain("[Incomplete answer]");
+  });
+  it("the chip says Answering only while the reply is being written", () => {
+    const chip = (status: string) => renderToStaticMarkup(createElement(ToolChip, { details: waiting, status }));
+    expect(chip("streaming")).toContain("Answering: Grok 4.7");
+    expect(chip("partial")).toContain("Partly answered by Grok 4.7");
+    expect(chip("error")).toContain("Partly answered by Grok 4.7");
+    expect(chip("complete")).toContain("Answered by Grok 4.7");
+  });
+  it("the no-room advice names only the tools that were on", () => {
+    expect(noRoomText({ search: false, python: true, folder: false })).toBe(`${TOOL_TEXT.noRoom} Try a shorter question, or turn off Run Python.`);
+    expect(noRoomText({ search: false, python: true, folder: true })).toBe(`${TOOL_TEXT.noRoom} Try a shorter question, or turn off Run Python or Folder.`);
+    expect(noRoomText({ search: true, python: false, folder: true })).toBe(`${TOOL_TEXT.noRoom} Try a shorter question, or turn off Search the web or Folder.`);
+    expect(noRoomText({ search: false, python: false, folder: false })).toBe(`${TOOL_TEXT.noRoom} Try a shorter question.`);
+    for (const code of ["orbit_turn_budget", "orbit_call_limit"]) expect(toolErrorText(code, false, { search: false, python: true, folder: false })).not.toContain("Search the web");
+  });
+  it("Talk with Orbit, off for a reason, stays tappable so the reason can show; while busy it is plainly disabled", () => {
+    const off = voiceButtonState({ supported: true, busy: false, loading: false, quiz: false, dictation: "idle", tools: true });
+    expect(talkButtonMode(off, { busy: false, loading: false, dictating: false })).toEqual({ disabled: false, ariaDisabled: true });
+    const busy = voiceButtonState({ supported: true, busy: true, loading: false, quiz: false, dictation: "idle", tools: true });
+    expect(talkButtonMode(busy, { busy: true, loading: false, dictating: false })).toEqual({ disabled: true, ariaDisabled: false });
+    const on = voiceButtonState({ supported: true, busy: false, loading: false, quiz: false, dictation: "idle" });
+    expect(talkButtonMode(on, { busy: false, loading: false, dictating: false })).toEqual({ disabled: false, ariaDisabled: false });
+  });
+  it("a folder change card's Apply and Skip, and the steps toggle, are 44px targets", () => {
+    const html = renderToStaticMarkup(createElement(FolderActivity, { onDecide: () => {}, items: [
+      { id: "a1", name: "list_files", label: "Listed your folder", status: "ok" },
+      { id: "a2", name: "write_file", label: "Write notes.md", status: "waiting", detail: "Creates notes.md" },
+    ] }));
+    for (const label of ["Apply", "Skip"]) expect(html).toMatch(new RegExp(`<button[^>]*class="[^"]*min-h-11[^"]*"[^>]*>${label}</button>`));
+    expect(html).toMatch(/<button[^>]*aria-expanded="false"[^>]*class="[^"]*min-h-11/);
   });
 });

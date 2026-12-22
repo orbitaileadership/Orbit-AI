@@ -35,7 +35,7 @@ import { toolLog, type Step } from "@/lib/folder/run";
 import type { ThinkingLevel } from "@/config/thinking";
 import { ORBIT_TOOLS } from "@/config/orbit";
 import { type PagesRead, type SearchState, type ToolFinishReason, type ToolKind, type ToolNotice, type ToolTurnDetails, type WaitingName } from "@/lib/orbit/details";
-import { checkCall, largestInput, readTurnSpend, SEARCH_MICROS, TOOL_TURN_MAX_CALLS, SEARCH_RESULT_TOKENS, summaryBoundMicros, ToolBudgetError, type TurnSpend } from "@/lib/orbit/tool-budget";
+import { answerFits, checkCall, largestInput, readTurnSpend, SEARCH_MICROS, TOOL_TURN_MAX_CALLS, SEARCH_RESULT_TOKENS, summaryBoundMicros, ToolBudgetError, type TurnSpend } from "@/lib/orbit/tool-budget";
 
 import type { ModelOption, ProviderId } from "@/config/models";
 
@@ -100,7 +100,15 @@ export const callHash = (call: Pick<ToolCall, "name" | "args">) => createHash("s
  * Orbit reply saves it, so the next round's earlier steps must be exactly what the server already accepted.
  */
 export const stepsHash = (steps: readonly Step[]) => createHash("sha256").update(JSON.stringify(steps.map((s) => [s.text,
-  s.calls.map((c) => [c.id, c.name, c.args ?? {}]), s.results.map((r) => [r.id, r.name, r.output, r.status])]))).digest("hex");
+  s.calls.map((c) => [c.id, c.name, c.args ?? {}, callMeta(c)]), s.results.map((r) => [r.id, r.name, r.output, r.status])]))).digest("hex");
+/** A call's provider data as lib/folder/run.ts parseSteps reads it back from the browser (the same cut and shape). */
+const callMeta = (c: Pick<ToolCall, "meta">) => c.meta ? [typeof c.meta.thoughtSignature === "string" ? c.meta.thoughtSignature.slice(0, 20_000) : null, c.meta.providerId === true] : null;
+/**
+ * #146 PR 8a (review round 1, problem 1): a hash of what a round streamed with its tool_calls event: its text (exactly as
+ * sent, `text`) and its calls' provider data. A waiting reply saves it (textHash), and the next round's latest step must
+ * match it, so the browser can't change what the AI said (or its length) before it goes back to the AI.
+ */
+export const roundTextHash = (text: string, calls: readonly Pick<ToolCall, "meta">[]) => createHash("sha256").update(JSON.stringify([text, calls.map(callMeta)])).digest("hex");
 
 export async function runChatTurn({ user, supabase, request, input, policy }: {
   user: AppUser["user"]; supabase: AppUser["supabase"]; request: Request; input: ChatTurnInput; policy: ChatTurnPolicy;
@@ -593,9 +601,23 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
   if (videos.length) turns[questionAt] = { ...turns[questionAt], videos };
 
   // #146 PR 7b (D5): with course-only on, images sent with this question are not "nothing matched" (all chats).
-  const system = [systemPrompt({ ...promptBase, summary, retrieved:retrieval.block, imagesShown: imagesSent > 0 || material.images.length > 0 }), activeStudyInstructions?.prompt, folderText, orbit?.systemNote].filter(Boolean).join("\n\n");
+  const systemFor = () => [systemPrompt({ ...promptBase, summary, retrieved:retrieval.block, imagesShown: imagesSent > 0 || material.images.length > 0 }), activeStudyInstructions?.prompt, folderText, orbit?.systemNote].filter(Boolean).join("\n\n");
+  let system = systemFor();
   // Tool definitions count as input too (~1.5k tokens for all of them).
-  let inputTokens = ctx.tokens + runTokens + offeredToolAllowanceTokens + estimateTokens(system) + [...images.values()].flat().length * IMAGE_TOKENS + material.visualTokens;
+  const inputFor = () => ctx.tokens + runTokens + offeredToolAllowanceTokens + estimateTokens(system) + [...images.values()].flat().length * IMAGE_TOKENS + material.visualTokens;
+  let inputTokens = inputFor();
+  // #146 PR 8a (review round 1): the request as built (summary, history, tool results) must still leave room for a final
+  // answer after a tools round. If it doesn't, no tools are offered, so this answer is the last and still finishes.
+  if (orbit && live && tools) {
+    let spend: TurnSpend;
+    try { spend = await turnSpend(); }
+    catch { return json({ error: "reserve_failed", conversationId: conversation.id }, 503); }
+    if (!answerFits(spend, model, inputTokens, orbitMaxOutput, toolHeadroom)) {
+      withholdTools();
+      if (orbitChosen.length) { orbitNotices.push("tools_withheld"); if (!promptBase.notes.includes(WITHHELD_NOTE)) promptBase.notes.push(WITHHELD_NOTE); }
+      system = systemFor(); inputTokens = inputFor();
+    }
+  }
   // Video duration cannot be inferred from a URL. Count the complete request before paid generation;
   // fail closed on unavailable/malformed counts rather than fall back to a fixed-duration estimate.
   if (videos.length && live && apiKey) {
@@ -672,10 +694,11 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
   if (orbit && fileTurn && ((material.partial && !pagesRead.length) || imagesLeftOut.length)) orbitNotices.push("files_partial");
   // #146 PR 8a: what the student chose for this turn (search, Python, folder). The folder kind marks a folder chat.
   const orbitKinds: ToolKind[] = [...(searchCall || wantsWeb || web ? ["web_search" as const] : []), ...(orbitChosen.length && codeOn ? ["run_python" as const] : []), ...(orbitChosen.length && folderName ? ["folder" as const] : [])];
-  const orbitDetails = (status: ToolTurnDetails["status"], waiting: ToolCall[] = [], finishReason?: ToolFinishReason): ToolTurnDetails => ({
+  // A waiting reply also seals the text the round streams (latestText) and the thinking level its rounds must keep.
+  const orbitDetails = (status: ToolTurnDetails["status"], waiting: ToolCall[] = [], finishReason?: ToolFinishReason, latestText = ""): ToolTurnDetails => ({
     version: ORBIT_TOOLS.version, modelId: model.id, provider: model.provider, demo: !live, tools: orbitKinds,
     status, rounds: waiting.length ? round : round - 1, waiting: waiting.map((c) => ({ id: c.id, name: c.name as WaitingName, argsHash: callHash(c) })),
-    ...(waiting.length ? { steps: stepsHash(run?.steps ?? []) } : {}),
+    ...(waiting.length ? { steps: stepsHash(run?.steps ?? []), textHash: roundTextHash(latestText, waiting), ...(orbit?.thinkingLevel && !voice ? { thinkingLevel: orbit.thinkingLevel } : {}) } : {}),
     notices: [...new Set<ToolNotice>([...orbitNotices, ...(toolContextCompacted ? ["results_shortened" as const] : [])])], ...(searchState ? { search: searchState } : {}),
     ...(finishReason ? { finishReason } : {}), ...(pagesRead.length ? { pagesRead } : {}),
   });
@@ -771,7 +794,8 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
       // The same details are saved and streamed, so the live reply matches the reloaded one (chip, "didn't finish").
       // A cut-off reply keeps why it stopped, so a reload shows "reached its length limit" and Continue (review round 2).
       const savedFinish: ToolFinishReason | undefined = !failure && !stopped && status === "partial" && (finish === "length" || finish === "unknown") ? finish : undefined;
-      const savedDetails = orbit ? orbitDetails(failure ? "failed" : wantsTools ? "waiting" : status === "complete" ? "complete" : "partial", wantsTools ? calls : [], savedFinish) : null;
+      const roundText = text.slice(priorText.length).trim(); // what the tool_calls event below sends
+      const savedDetails = orbit ? orbitDetails(failure ? "failed" : wantsTools ? "waiting" : status === "complete" ? "complete" : "partial", wantsTools ? calls : [], savedFinish, roundText) : null;
       await supabase.from("messages").update({ content: savedText, status, ...(study?.cards.length && status==="complete" ? {study_cards:study.cards}:{}), sources: ground === "none" ? null : sources,
         ...(savedDetails ? { orbit_details: savedDetails } : {}) }).eq("id", replyId);
       if (orbit && status === "complete") await supabase.from("conversations").update({ model_id: model.id }).eq("id", conversation.id);
@@ -800,7 +824,7 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
       }
       const streamedDetails = savedDetails ? { details: savedDetails } : {};
       if (failure) send({ t: "error", code: failure.code, ...streamedDetails });
-      else if (wantsTools) send({ t: "tool_calls", replyId, text: text.slice(priorText.length).trim(), calls, ...streamedDetails });
+      else if (wantsTools) send({ t: "tool_calls", replyId, text: roundText, calls, ...streamedDetails });
       else send({ t: "done", status, finishReason:finish, sources, grounding: ground, content: savedText, ...(orbit ? { notices: orbitDetails("complete").notices, ...(searchState ? { search: searchState } : {}), ...streamedDetails } : {}), ...(status==="error"?{error:STUDY_WIDGET_ERROR_TEXT}:{}), ...(conversation.mode === "quiz" ? { quiz: quizState } : {}), ...(remembered.length ? { remembered } : {}) });
       try {
         controller.close();

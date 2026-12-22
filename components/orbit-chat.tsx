@@ -345,10 +345,18 @@ export const SEARCH_STATE_TEXT: Record<string, string> = {
 export function searchPrivacyText(ai: { label: string; company: string } | null) {
   return `Search words go to Tavily. The results and your question go to ${ai ? `${ai.label} (${ai.company})` : "the one AI that answers"}.`;
 }
-/** Pure: a tool turn's refusal or failure, in plain words. `files`: the question had files (#146 PR 7a). */
-export function toolErrorText(code: unknown, files = false) {
+/** Pure: the "no room" advice names only the tools the student turned on (tester round 1, bug 5). */
+export function noRoomText(on: { search: boolean; python: boolean; folder: boolean }) {
+  const off = [on.search ? "Search the web" : "", on.python ? "Run Python" : "", on.folder ? "Folder" : ""].filter(Boolean);
+  return `${TOOL_TEXT.noRoom} Try a shorter question${off.length ? `, or turn off ${off.length > 1 ? `${off.slice(0, -1).join(", ")} or ${off.at(-1)}` : off[0]}` : ""}.`;
+}
+/**
+ * Pure: a tool turn's refusal or failure, in plain words. `files`: the question had files (#146 PR 7a). `on`: the tools
+ * this send used (#146 PR 8a); without it, a search turn as before.
+ */
+export function toolErrorText(code: unknown, files = false, on: { search: boolean; python: boolean; folder: boolean } = { search: true, python: false, folder: false }) {
   if (files && (code === "orbit_turn_budget" || code === "orbit_call_limit" || code === "context_too_large")) return FILES_TOO_BIG_TEXT;
-  if (code === "budget" || code === "orbit_turn_budget" || code === "orbit_call_limit") return code === "budget" ? TOOL_TEXT.allowance : `${TOOL_TEXT.noRoom} Try a shorter question, or turn off Search the web.`;
+  if (code === "budget" || code === "orbit_turn_budget" || code === "orbit_call_limit") return code === "budget" ? TOOL_TEXT.allowance : noRoomText(on);
   if (code === "not_signed_in") return TOOL_TEXT.signIn;
   if (files && code === "orbit_tool_unavailable") return NO_FILE_AI_TEXT; // the student picked no tool; no AI can read the files
   if (code === "orbit_tool_unavailable" || code === "not_configured" || code === "provider_disabled") return TOOL_TEXT.unavailable;
@@ -474,6 +482,15 @@ export const showListen = (m: { status?: string; content: string }) => m.status 
 export function voiceButtonState(i: { supported: boolean; busy: boolean; loading: boolean; quiz: boolean; dictation: "idle" | "recording" | "working"; tools?: boolean }): { show: boolean; disabled: boolean; reason: string | null } {
   // #146 PR 8a: also disabled while Run Python or the folder is on, or in a chat that has used the folder.
   return { show: i.supported && i.dictation === "idle", disabled: i.busy || i.loading || i.quiz || Boolean(i.tools) || i.dictation !== "idle", reason: i.quiz ? VOICE_TEXT.quiz : i.tools ? VOICE_TOOLS_TEXT : null };
+}
+/**
+ * Pure (#146 PR 8a, tester round 1 bug 3): a Talk with Orbit button that is off for a reason (a quiz chat, Run Python or
+ * the folder) stays focusable and tappable (aria-disabled), so a tap can show the reason on screen; a phone has no
+ * hover for the tooltip. While busy, loading or dictating it is plainly disabled, as before.
+ */
+export function talkButtonMode(t: { disabled: boolean; reason: string | null }, i: { busy: boolean; loading: boolean; dictating: boolean }) {
+  const explain = t.disabled && Boolean(t.reason) && !i.busy && !i.loading && !i.dictating;
+  return { disabled: t.disabled && !explain, ariaDisabled: explain };
 }
 /** Pure (fix round 1): a transcript is added only in the chat its dictation started in (view numbers; null = unknown). */
 export const dictationLands = (startedIn: number | null, now: number) => startedIn === null || startedIn === now;
@@ -629,11 +646,24 @@ export function ToolPartialNote({ finishReason, last, disabled, onContinue }: { 
   return <p className="mt-2 text-sm text-ink-muted">{finishReason==="length"?"This answer reached its length limit.":TOOL_TEXT.notFinished}{last&&finishReason==="length"&&<>{" "}<button type="button" disabled={disabled} onClick={onContinue} className="inline-flex min-h-11 min-w-11 items-center justify-center px-2 font-medium text-brand underline underline-offset-4 disabled:opacity-40">Continue</button></>}</p>;
 }
 
+/**
+ * Under a reply that didn't finish. A tool reply (a round left waiting after a closed tab, Stop, or a failed round, saved
+ * as partial or as an error with its text kept) says "This answer didn't finish.", with Continue only after the length
+ * limit; never Continue into a waiting round (#146 PR 8a, item 8). Other partial replies keep "[Incomplete answer]".
+ */
+export function ReplyEndNote({ message: m, last, disabled, onContinue }: { message: { status?: string; content: string; finishReason?: string; orbit_details?: OrbitDetails | null }; last: boolean; disabled: boolean; onContinue: () => void }) {
+  const tool = Boolean(m.orbit_details && isToolDetails(m.orbit_details));
+  if (m.status === "partial") return tool ? <ToolPartialNote finishReason={toolFinishReason(m)} last={last} disabled={disabled} onContinue={onContinue}/> : <p className="mt-2 text-xs text-ink-subtle">[Incomplete answer]</p>;
+  if (m.status === "error" && tool && m.content.trim() && m.content !== STUDY_WIDGET_ERROR_TEXT) return <ToolPartialNote last={last} disabled={disabled} onContinue={onContinue}/>;
+  return null;
+}
 /** A tool turn's answer: which AI wrote it and whether it searched. No votes; one AI answered. */
 export function ToolChip({ details, status }: { details: ToolTurnDetails; status?: string }) {
   const label = getModel(details.modelId)?.label ?? "One AI";
   const searched = details.search === "ok" || details.search === "empty";
-  const who = details.demo ? `Demo reply from ${label}` : status === "complete" ? `Answered by ${label}` : `Answering: ${label}`;
+  // Tester round 1 (bug 4): only a reply still being written says "Answering:". One that stopped (a round left waiting
+  // after a closed tab, Stop, a failed round) says it was only partly answered.
+  const who = details.demo ? `Demo reply from ${label}` : status === "complete" ? `Answered by ${label}` : status === undefined || status === "streaming" ? `Answering: ${label}` : `Partly answered by ${label}`;
   return <p className="mb-3 inline-flex max-w-full items-center gap-2 rounded-full border border-line bg-surface-100 py-1 pl-1 pr-3 text-sm text-ink-muted">
     <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-surface-200"><ProviderLogo provider={details.provider} size={13} /></span>
     <span className="min-w-0 truncate"><span className="font-medium text-ink">{who}</span>{searched ? " · searched the web" : ""}</span>
@@ -753,6 +783,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
   const [voicePreview,setVoicePreview]=useState<{chat:string|null;voice:VoiceAI|null;quiz:boolean}|null>(null);
   const [voiceBaseline,setVoiceBaseline]=useState<string|null>(null); // the newest reply when the voice screen opened
   const talkButton=useRef<HTMLButtonElement>(null);
+  const [talkWhy,setTalkWhy]=useState<string|null>(null); // the reason shown after a tap on a Talk with Orbit that is off
   // #146 PR 8a: Run Python (this chat, screen state only) or an accepted "Run Python for this?" (the text it was accepted
   // for); the computer folder (remembered by the browser for this student) and whether this chat uses it (the chip).
   const [pythonSupported,setPythonSupported]=useState(false), [pythonOn,setPythonOn]=useState(false), [pythonOnce,setPythonOnce]=useState<string|null>(null);
@@ -984,6 +1015,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
     const related=asked!==undefined; // a Related question (or Continue) is not the typed text a one-message search belongs to
     // #146 PR 7b: never with Only my course material (they are kept apart on the screen; the server refuses both).
     const web=!courseOnly&&searchForSend({searchOn,searchOnce:searchOnce!==null,quizStart:firstQuizTurn,continueReply,related});let toolPath=false;
+    const toolsOn={search:web,python:code,folder:Boolean(link)};
     const voiceRefusal=(code:unknown)=>{if(voice){voiceText=voiceErrorText(code,{searchOn:web});composerText=voiceComposerText(code,{searchOn:web});}};
     const offered=courseOnlyOffered({course:Boolean(course),on:courseOnly,quiz:quizChat||firstQuizTurn});setToolNote("");
     setPhase(startingPhase({web,live:usage?.live}));
@@ -1012,7 +1044,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
             notices:Array.isArray(ev.notices)?ev.notices:undefined,search:typeof ev.search==="string"?ev.search:undefined,...(streamedToolDetails(ev)?{orbit_details:streamedToolDetails(ev)}:{})});
         }
         else if(ev.t==="done"){terminal=true;completed=true;patch({content:ev.content,status:"complete"});if(ev.warning)showError(orbitErrorText(ev.warning,"finish"));}
-        else if(ev.t==="error"&&toolPath){terminal=true;patch({status:"partial",...(streamedToolDetails(ev)?{orbit_details:streamedToolDetails(ev)}:{})});restoreAfter();voiceRefusal(ev.code);showError(toolErrorText(ev.code,withFiles||courseOnly));}
+        else if(ev.t==="error"&&toolPath){terminal=true;patch({status:"partial",...(streamedToolDetails(ev)?{orbit_details:streamedToolDetails(ev)}:{})});restoreAfter();voiceRefusal(ev.code);showError(toolErrorText(ev.code,withFiles||courseOnly,toolsOn));}
         else if(ev.t==="error"){terminal=true;patch({status:ev.code==="study_widget_invalid"?"error":"partial",...(ev.code==="study_widget_invalid"?{content:STUDY_WIDGET_ERROR_TEXT}:{})});if(ev.code==="study_widget_invalid"){setInput("Regenerate the interactive study set.");setSearchOnce(prev=>searchOnceAfterEdit(prev,{text:"Regenerate the interactive study set.",replaced:true}));setPythonOnce(null);}restoreAfter();showError(orbitErrorText(ev.code,"finish"));}
       };
       // #146 PR 8a: one request per round. When the AI asks to run Python or use the folder (only when chosen), the calls
@@ -1031,7 +1063,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
           voiceRefusal(d.error);
           // A refused file turn in a new chat may already have saved the chat with the files in it: resend there.
           if(d.tool&&!active&&sentFiles.length&&typeof d.conversationId==="string")setActive(d.conversationId);
-          throw new OrbitSendError(d.tool||res.status===401?toolErrorText(d.error,withFiles||courseOnly):orbitErrorText(d.error,accepted?"finish":"start"));
+          throw new OrbitSendError(d.tool||res.status===401?toolErrorText(d.error,withFiles||courseOnly,toolsOn):orbitErrorText(d.error,accepted?"finish":"start"));
         }
         if(!res.body)throw new OrbitSendError("The response connection could not be opened.");
         const turn=await readTurn(res.body,(ev:TurnEvent)=>event(ev));
@@ -1162,6 +1194,8 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
   // A quiz chat (the voice preview's answer, a quiz ready to start, or the chat's saved mode from #146 PR 7b): no voice.
   const voiceQuiz=quizChat||Boolean(active&&((voicePreview?.chat===active&&voicePreview.quiz)||quizReadyIds.has(active)));
   const talk=voiceButtonState({supported:voiceSupported,busy,loading,quiz:voiceQuiz,dictation,tools:pythonOn||folderOn||folderChat});
+  const talkMode=talkButtonMode(talk,{busy,loading,dictating:dictation!=="idle"});
+  if(talkWhy!==null&&talkWhy!==talk.reason)setTalkWhy(null); // the reason went away or changed: hide it until the next tap
   const previewAI=voicePreview?.voice??null;
   const answeredAI=newestReply&&newestReply.id!==voiceBaseline&&newestReply.status!=="streaming"?replyAI(newestReply.model_id):null;
   const empty=!messages.length&&!loading;
@@ -1258,9 +1292,9 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
           {/* #146 PR 9b: dictation and Talk with Orbit sit beside Send, not inside Tools. Both 44px. */}
           <VoiceButton size="large" label={VOICE_TEXT.dictate} describedBy="orbit-dictation-note" disabled={busy||loading} hint={course?.name} active={visible}
             onError={dictationFailed} onText={heard=>dictated.current(heard)} onState={dictationState}/>
-          {talk.show&&<button ref={talkButton} type="button" onClick={openVoice} disabled={talk.disabled} aria-label={VOICE_TEXT.talk} title={talk.reason??VOICE_TEXT.talk}
+          {talk.show&&<button ref={talkButton} type="button" onClick={talkMode.ariaDisabled?()=>setTalkWhy(talk.reason):openVoice} disabled={talkMode.disabled} aria-disabled={talkMode.ariaDisabled||undefined} aria-label={VOICE_TEXT.talk} title={talk.reason??VOICE_TEXT.talk}
             aria-describedby={talk.reason?"orbit-voice-reason":undefined}
-            className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-ink-muted transition hover:bg-surface-300 hover:text-ink disabled:opacity-40">
+            className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-ink-muted transition hover:bg-surface-300 hover:text-ink disabled:opacity-40 aria-disabled:opacity-40">
             <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden><path d="M3 9v2M6.5 6.5v7M10 4v12M13.5 6.5v7M17 9v2" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"/></svg>
           </button>}
           <span id="orbit-dictation-note" className="sr-only">{VOICE_TEXT.dictationPrivacy}</span>
@@ -1270,6 +1304,8 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
             : <ComposerAction busy={busy} sendable={canSend({input,files:files.length,loading,uploading})} onStop={stop} label={imageMode?IMAGE_TEXT.mode:"Send"}/>}
         </div>
       </div>
+      {/* Shown after a tap on Talk with Orbit while it is off, until the reason changes (tester round 1, bug 3). */}
+      <p role="status" aria-live="polite" className={talkWhy?"mx-auto mt-2 max-w-3xl text-center text-sm text-ink-muted":"sr-only"}>{talkWhy??""}</p>
       {dictation!=="idle"&&<p role="status" aria-live="polite" className="mx-auto mt-2 max-w-3xl text-center text-xs text-ink-muted">{dictation==="working"?`${VOICE_TEXT.transcribing} `:""}{VOICE_TEXT.dictationPrivacy}</p>}
       <SearchPrivacyNote on={searching} ai={searchAI}/>
       {imageMode&&<p className="mx-auto mt-2 max-w-3xl text-center text-xs text-ink-muted">{IMAGE_TEXT.privacy}</p>}
@@ -1364,9 +1400,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
                 {/* #146 PR 8a: Python runs and folder actions (the four chats' component), with Apply / Skip and Run again. */}
                 {m.activity?.length?<FolderActivity items={m.activity} onDecide={(id,ok)=>approvals.current.get(id)?.(ok)} onRun={pythonSupported?rerunPython:undefined}/>:null}
                 {m.status==="streaming"&&m.content&&(phase==="tool_python"||phase==="tool_folder"||phase==="tool_waiting")&&<p role="status" aria-live="polite" className="orbit-shimmer py-2 text-[16px] font-medium">{PHASES[phase]}</p>}
-                {m.status==="partial"&&(m.orbit_details&&isToolDetails(m.orbit_details)
-                  ? <ToolPartialNote finishReason={toolFinishReason(m)} last={idx===messages.length-1} disabled={busy||loading} onContinue={()=>void send(CONTINUE_TEXT,{continueReply:true})}/>
-                  : <p className="mt-2 text-xs text-ink-subtle">[Incomplete answer]</p>)}
+                <ReplyEndNote message={m} last={idx===messages.length-1} disabled={busy||loading} onContinue={()=>void send(CONTINUE_TEXT,{continueReply:true})}/>
                 {m.status!=="streaming"&&m.sources&&m.sources.length>0&&<SourceList sources={m.sources}/>}
                 {m.status!=="streaming"&&(()=>{const lines=[...(m.notices??(m.orbit_details&&isToolDetails(m.orbit_details)?m.orbit_details.notices:[])).map(n=>TOOL_NOTICE_TEXT[n]),SEARCH_STATE_TEXT[m.search??(m.orbit_details&&isToolDetails(m.orbit_details)?m.orbit_details.search??"":"")],...(m.orbit_details&&isToolDetails(m.orbit_details)?m.orbit_details.pagesRead??[]:[]).map(pagesReadText)].filter(Boolean);
                   return lines.length?<ul role="status" className="mt-2 space-y-1 text-sm text-ink-muted">{[...new Set(lines)].map(line=><li key={line}>{line}</li>)}</ul>:null;})()}

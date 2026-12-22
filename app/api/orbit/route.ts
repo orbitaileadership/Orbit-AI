@@ -25,7 +25,7 @@ import type { AdaptiveAvailability } from "@/lib/orbit/adaptive-policy";
 import { isToolDetails, readOrbitDetails } from "@/lib/orbit/details";
 import { ORBIT_TOOLS } from "@/config/orbit";
 import { adaptiveDispatchGate } from "@/lib/billing/budget";
-import { callHash, runChatTurn, stepsHash, VOICE_MAX_OUTPUT, type ChatTurnInput } from "@/lib/chat/turn";
+import { callHash, roundTextHash, runChatTurn, stepsHash, VOICE_MAX_OUTPUT, type ChatTurnInput } from "@/lib/chat/turn";
 import { parseSteps } from "@/lib/folder/run";
 import { FOLLOW_UP_LOOKBACK, isFollowUp, referencedFiles } from "@/lib/chat/material";
 import { chooseToolModel, COMPANY, CONTINUE_INSTRUCTION, CONTINUE_MESSAGE, needsPageReader, type FileFacts } from "@/lib/orbit/tool-route";
@@ -513,7 +513,7 @@ async function filesPreview(request: Request, auth: AppUser): Promise<Response> 
   const conversationId = params.get("conversationId");
   // #146 PR 7b: courseOnly=1 also counts the course files a course-only turn would read (a draft names its course).
   const courseOnly = params.get("courseOnly") === "1", projectId = params.get("projectId");
-  // #146 PR 8a: tools=1 while the folder chip shows or Run Python is on with a data file: the AI must take tool calls.
+  // #146 PR 8a: tools_on=1 while the folder chip shows or Run Python is on with a data file: the AI must take tool calls.
   const tools = params.get("tools_on") === "1";
   if (ids.length > ORBIT.maxAttachments || !ids.every(isUuid) || (conversationId !== null && !isUuid(conversationId)) || (projectId !== null && !isUuid(projectId))) return json({ error: "bad_request" }, 400);
   let saved: FileRow[] = [], readers: { label: string; company: string }[] = [];
@@ -795,14 +795,21 @@ async function toolRound(request: Request, auth: AppUser, body: RoundBody, start
   const latest = steps.at(-1)!;
   if (latest.calls.length !== details.waiting.length || new Set(latest.calls.map(c => c.id)).size !== latest.calls.length ||
     !latest.calls.every((c, i) => c.id === details.waiting[i].id && c.name === details.waiting[i].name && callHash(c) === details.waiting[i].argsHash)) return bad();
+  // Review round 1, problem 1: the latest round's text (and its calls' provider data) must be exactly what the server
+  // streamed, so the browser can't put other words, or more of them, in the AI's mouth. A record without the hash is refused.
+  if (!details.textHash || roundTextHash(latest.text, latest.calls) !== details.textHash) return bad();
+  // The thinking level stays the one the turn started with (saved), never changed between rounds.
+  if (body.thinkingLevel !== details.thinkingLevel) return bad();
   // The tools come from what the turn chose (saved), not the browser: the folder's name must be there exactly when the
   // turn used the folder, and Python only when it chose Python.
   const codeOn = details.tools.includes("run_python"), folderOn = details.tools.includes("folder");
   if (folderOn !== (folderName !== null) || (body.code === true && !codeOn)) return bad();
   // The same AI, rechecked; if it is gone the round is refused with nothing charged and no other AI called.
   const model = getModel(details.modelId);
-  const thinkingLevel = body.thinkingLevel as ThinkingLevel | undefined;
-  if (!model?.enabled || !(await strictlyAvailable(isLive(), true)(model)) || (thinkingLevel && !supportsThinkingLevel(model.apiModel))) return json({ error: "orbit_tool_unavailable", tool: true }, 503);
+  const thinkingLevel = details.thinkingLevel;
+  // An unsupported thinking level is a malformed round (400), not an unavailable AI.
+  if (thinkingLevel && model && !supportsThinkingLevel(model.apiModel)) return bad();
+  if (!model?.enabled || !(await strictlyAvailable(isLive(), true)(model))) return json({ error: "orbit_tool_unavailable", tool: true }, 503);
   const folderUsed = await usedFolder(supabase, user.id, body.conversationId);
   if (folderUsed === "load_failed") return json({ error: "load_failed", tool: true }, 500);
   if (await overRateLimit(user.id)) return json({ error: "rate_limited", tool: true }, 429);

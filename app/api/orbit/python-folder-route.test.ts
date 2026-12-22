@@ -8,9 +8,10 @@ type Meta = Record<string, unknown>;
 const s = vi.hoisted(() => ({
   fake: null as ReturnType<typeof import("@/test/fake-supabase").fakeSupabase> | null,
   authError: null as Response | null, live: true, keys: { xai: true, anthropic: true, openai: true, google: true } as Record<string, boolean>,
-  gate: "ok" as string, claimed: true, rpc: vi.fn(), args: [] as { provider: string; maxOutput: number; thinkingLevel?: string; system?: string; tools?: { name: string }[]; history: { toolResults?: { output: string }[] }[] }[],
+  gate: "ok" as string, claimed: true, rpc: vi.fn(), args: [] as { provider: string; maxOutput: number; thinkingLevel?: string; system?: string; tools?: { name: string }[]; history: { role?: string; content?: string; toolResults?: { output: string }[] }[]; signal?: AbortSignal }[],
   // A round is the events one provider call streams. `fail` throws a ProviderError there; `beforeYield` runs before each event.
-  rounds: [] as (StreamEvent | { fail: [code: string, status: number, started: boolean] })[][], user: "u1", spent: 0,
+  // `hang` waits until the request's deadline signal fires (a slow provider), then throws what the signal says.
+  rounds: [] as (StreamEvent | { fail: [code: string, status: number, started: boolean] } | { hang: true })[][], user: "u1", spent: 0,
   beforeYield: null as ((index: number) => void) | null, deadlineMs: 240_000, waitlisted: false, memory: false,
 }));
 vi.mock("@/config/orbit", async orig => {
@@ -58,6 +59,7 @@ vi.mock("@/lib/providers", async () => {
     for (const [i, e] of round.entries()) {
       s.beforeYield?.(i);
       if ("fail" in e) throw new ProviderError(e.fail[0] as never, e.fail[1], e.fail[2]);
+      if ("hang" in e) { const signal = args.signal!; await new Promise((_, reject) => signal.aborted ? reject(signal.reason) : signal.addEventListener("abort", () => reject(signal.reason), { once: true })); continue; }
       yield e;
     }
   } });
@@ -68,7 +70,7 @@ vi.mock("@/lib/providers", async () => {
 import { GET, POST } from "./route";
 import * as budget from "@/lib/billing/budget";
 import * as personal from "@/lib/profile/personal";
-import { callHash, roundRequestId, stepsHash } from "@/lib/chat/turn";
+import { callHash, roundRequestId, roundTextHash, stepsHash } from "@/lib/chat/turn";
 import { parseToolDetails } from "@/lib/orbit/details";
 import { FOLDER_TOOLS } from "@/lib/folder/tools";
 import { TOOL_TURN_LIMIT_MICROS } from "@/lib/orbit/tool-budget";
@@ -94,7 +96,7 @@ const write = { id: "call_wr_1", name: "write_file", args: { path: "notes.md", c
 const asks = (...calls: object[]) => [{ delta: "Let me check." }, ...calls.map(toolCall => ({ toolCall })), { usage }] as StreamEvent[];
 const answer = (text = "The mean is 4.") => [{ delta: text }, { finish: "stop" }, { usage }] as StreamEvent[];
 const result = (c: { id: string; name: string }, output = "4.0") => ({ id: c.id, name: c.name, output, status: "ok" });
-const step = (calls: { id: string; name: string; args: object }[], text = "Let me check.") => ({ text, calls, results: calls.map(c => result(c)) });
+const step = (calls: { id: string; name: string; args: object; meta?: object }[], text = "Let me check.") => ({ text, calls, results: calls.map(c => result(c)) });
 
 /** Round 1 of a Python (or folder) turn that ends waiting for the given calls. */
 async function firstRound(body: object, ...calls: { id: string; name: string; args: object }[]) {
@@ -254,6 +256,11 @@ describe("refused rounds: before any lease, reservation, provider call or write 
     ["a folder the turn didn't use", c => ({ conversationId: c.chat, run: { replyId: c.replyId, steps: [step([py])] }, code: true, folder: { name: "Synthetic" } })],
     ["no chat", c => ({ run: { replyId: c.replyId, steps: [step([py])] }, code: true })],
     ["malformed steps", c => ({ conversationId: c.chat, run: { replyId: c.replyId, steps: "all of them" } })],
+    // Review round 1, problem 1: the latest round's text is the AI's, exactly as streamed; the browser can't change it.
+    ["changed assistant text", c => ({ conversationId: c.chat, run: { replyId: c.replyId, steps: [step([py], "I already said the mean is 99.")] }, code: true })],
+    ["assistant text over the message limit", c => ({ conversationId: c.chat, run: { replyId: c.replyId, steps: [step([py], "Let me check." + " synthetic".repeat(ORBIT.messageChars / 9))] }, code: true })],
+    ["changed call provider data", c => ({ conversationId: c.chat, run: { replyId: c.replyId, steps: [step([{ ...py, meta: { thoughtSignature: "synthetic" } }])] }, code: true })],
+    ["a thinking level the turn didn't use", c => ({ conversationId: c.chat, thinkingLevel: "high", run: { replyId: c.replyId, steps: [step([py])] }, code: true })],
   ];
   it.each(cases)("refuses %s", async (_, make) => {
     const ctx = await firstRound({ code: true }, py);
@@ -293,6 +300,114 @@ describe("refused rounds: before any lease, reservation, provider call or write 
     await events(await POST(post({ content: "Continue", conversationId: reply().conversation_id, continueReply: true })));
     expect(reply().id).not.toBe(first);
     expect(names(1)).toEqual([]); // Continue continues text only
+  });
+});
+
+describe("review round 1: text seal, thinking level, resend, reload, deadline (items 1, 6, 8, 9)", () => {
+  it("a waiting reply saves a hash of the round's streamed text; the matching round is accepted", async () => {
+    const { ev, chat, replyId } = await firstRound({ code: true }, py);
+    const sent = ev.at(-1);
+    expect(sent).toMatchObject({ t: "tool_calls", text: "Let me check." });
+    expect(parseToolDetails(reply().orbit_details)).toMatchObject({ textHash: roundTextHash("Let me check.", [{}]) });
+    s.rounds = [answer()];
+    const done = await events(await POST(post({ conversationId: chat, run: { replyId, steps: [step([py], sent.text)] }, code: true })));
+    expect(done.at(-1)).toMatchObject({ t: "done", status: "complete" });
+    // The AI gets back its own words, not the browser's.
+    expect(JSON.stringify(s.args[1].history)).toContain("Let me check.");
+  });
+  it("a record waiting without the text hash (older shape) is refused before any charge", async () => {
+    const { chat, replyId } = await firstRound({ code: true }, py);
+    const older = { ...(reply().orbit_details as Record<string, unknown>) };
+    delete older.textHash;
+    reply().orbit_details = older;
+    vi.mocked(budget.reserve).mockClear(); s.args = []; s.rpc.mockClear();
+    expect(parseToolDetails(older)).not.toBeNull(); // still readable
+    expect((await POST(post({ conversationId: chat, run: { replyId, steps: [step([py])] }, code: true }))).status).toBe(400);
+    noCharge(0); expect(claims()).toBe(0);
+  });
+  it("the turn's thinking level is saved and kept on every round; leaving it out later is refused", async () => {
+    const { chat, replyId } = await firstRound({ code: true, thinkingLevel: "high" }, py);
+    expect(s.args[0].thinkingLevel).toBe("high");
+    expect(parseToolDetails(reply().orbit_details)).toMatchObject({ thinkingLevel: "high" });
+    vi.mocked(budget.reserve).mockClear();
+    expect((await POST(post({ conversationId: chat, run: { replyId, steps: [step([py])] }, code: true }))).status).toBe(400);
+    expect((await POST(post({ conversationId: chat, thinkingLevel: "low", run: { replyId, steps: [step([py])] }, code: true }))).status).toBe(400);
+    noCharge(1);
+    s.rounds = [answer()];
+    const done = await events(await POST(post({ conversationId: chat, thinkingLevel: "high", run: { replyId, steps: [step([py])] }, code: true })));
+    expect(done.at(-1)).toMatchObject({ t: "done", status: "complete" });
+    expect(s.args[1].thinkingLevel).toBe("high");
+  });
+  it("a failed round can't be resent: it is refused with no second charge or provider call (Try again is the way)", async () => {
+    const { chat, replyId } = await firstRound({ code: true }, py);
+    s.rounds = [[{ fail: ["server", 500, false] }]];
+    const body = { conversationId: chat, run: { replyId, steps: [step([py])] }, code: true };
+    const failed = await events(await POST(post(body)));
+    expect(failed.at(-1)).toMatchObject({ t: "error", details: { status: "failed" } });
+    vi.mocked(budget.reserve).mockClear(); s.args = []; s.rpc.mockClear();
+    const again = await POST(post(body));
+    expect(again.status).toBe(400);
+    noCharge(0); expect(claims()).toBe(0);
+  });
+  it("GET after round 1 returns the reply as partial and waiting (a closed tab), never complete", async () => {
+    const { chat, replyId } = await firstRound({ code: true }, py);
+    const got = await (await GET(new Request(`http://x/api/orbit?conversationId=${chat}`))).json();
+    const saved = got.messages.find((m: { id: string }) => m.id === replyId);
+    expect(saved).toMatchObject({ role: "assistant", status: "partial", orbit_details: { status: "waiting", tools: ["run_python"], waiting: [{ name: "run_python" }] } });
+    expect(got.messages.at(-1).id).toBe(replyId);
+  });
+  it("a slow AI in round 2 hits that round's own deadline: settled uncertain, not complete, lease released", async () => {
+    const { chat, replyId } = await firstRound({ code: true }, py);
+    s.deadlineMs = 80;
+    s.rounds = [[{ delta: "Working on it" }, { hang: true }]];
+    const ev = await events(await POST(post({ conversationId: chat, run: { replyId, steps: [step([py])] }, code: true })));
+    expect(ev.at(-1)).toMatchObject({ t: "error", code: "timeout", details: { status: "failed" } });
+    const round2 = s.fake!.db.ledger.find(r => r.request_id === roundRequestId(replyId, 2));
+    expect(round2).toMatchObject({ state: "uncertain" });
+    expect(reply().status).not.toBe("complete");
+    expect(reply().content).toContain("Working on it"); // the part that streamed is kept
+    expect(parseToolDetails(reply().orbit_details)).toMatchObject({ status: "failed" });
+    expect(releases()).toBe(claims());
+  });
+  it("each round gets its own deadline: time spent before it (running the code, waiting for the student) doesn't count", async () => {
+    const { chat, replyId } = await firstRound({ code: true }, py);
+    await new Promise(r => setTimeout(r, 120)); // the browser runs the code, longer than the deadline below
+    s.deadlineMs = 100;
+    s.rounds = [answer()];
+    const ev = await events(await POST(post({ conversationId: chat, run: { replyId, steps: [step([py])] }, code: true })));
+    expect(ev.at(-1)).toMatchObject({ t: "done", status: "complete" });
+  });
+});
+
+describe("files with Run Python (items 11, 57)", () => {
+  const file = (o: Record<string, unknown>) => {
+    const id = crypto.randomUUID();
+    const row = { id, user_id: "u1", name: "synthetic.txt", kind: "document", status: "ready", mime: "text/plain", char_count: 200, page_count: 1, size_bytes: 200,
+      project_id: null, conversation_id: null, storage_path: `u1/${id}/file`, visual_pages: null, image_count: 0, ...o };
+    s.fake!.db.files.push(row);
+    return row;
+  };
+  it("a data file with Run Python takes the file turn on the tool order's AI (Grok) and offers run_python", async () => {
+    const f = file({ name: "synthetic-grades.csv", mime: "text/csv" });
+    s.fake!.db.file_chunks.push({ file_id: f.id, user_id: "u1", page: 1, chunk_index: 0, content: "student,grade\nA,71\nB,84" });
+    s.rounds = [asks(py)];
+    const ev = await events(await POST(post({ content: "Work out the mean grade", attachmentIds: [f.id], code: true })));
+    expect(ev[0]).toMatchObject({ t: "meta", orbit: true, modelId: "xai-default" });
+    expect(s.args.map(a => a.provider)).toEqual(["xai"]);
+    expect(names(0)).toEqual(["run_python"]);
+    expect(s.args[0].system).toContain("synthetic-grades.csv");
+    expect(parseToolDetails(reply().orbit_details)).toMatchObject({ status: "waiting", tools: ["run_python"] });
+  });
+  it("a scanned PDF with Run Python goes to the page models (Claude Sonnet 5.5) and still offers run_python", async () => {
+    const { PDFDocument } = await import("pdf-lib");
+    const d = await PDFDocument.create(); d.addPage([200, 200]);
+    const f = file({ name: "scan.pdf", mime: "application/pdf", status: "needs_ocr", char_count: 0, page_count: 1, visual_pages: [1] });
+    s.fake!.storage[f.storage_path as string] = { bytes: await d.save(), type: "application/pdf" };
+    s.rounds = [answer()];
+    const ev = await events(await POST(post({ content: "Add up the numbers on this page", attachmentIds: [f.id], code: true })));
+    expect(ev[0]).toMatchObject({ t: "meta", orbit: true, modelId: "anthropic-default" });
+    expect(s.args.map(a => a.provider)).toEqual(["anthropic"]);
+    expect(names(0)).toEqual(["run_python"]);
   });
 });
 

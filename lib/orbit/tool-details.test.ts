@@ -61,3 +61,16 @@ describe("tool turn details with Python and the folder (#146 PR 8a)", () => {
     ["a steps hash that isn't text", { ...python, steps: 7 }],
   ])("refuses %s", (_, value) => expect(parseToolDetails(value)).toBeNull());
 });
+
+describe("the round text seal and thinking level (#146 PR 8a, review round 1)", () => {
+  const python = { ...good, tools: ["run_python"], waiting: [{ id: "call_py_1", name: "run_python", argsHash: "b".repeat(64) }], steps: "c".repeat(64), notices: [] };
+  it("reads a waiting record with the text hash and thinking level, and one without them", () => {
+    const sealed = { ...python, textHash: "f".repeat(64), thinkingLevel: "high" };
+    expect(parseToolDetails(sealed)).toEqual(sealed);
+    expect(parseToolDetails(python)).not.toHaveProperty("textHash");
+  });
+  it.each([
+    ["a bad text hash", { ...python, textHash: "short" }],
+    ["an unknown thinking level", { ...python, thinkingLevel: "max" }],
+  ])("refuses %s", (_, value) => expect(parseToolDetails(value)).toBeNull());
+});
