@@ -293,9 +293,12 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
   // Review round 2 (suggestion 2): Orbit's read also names the owner, on top of RLS ("own messages": user_id = auth.uid()).
   const { data: historyRows, error: historyError } = orbit
     ? await supabase.from("messages").select(historyColumns).eq("conversation_id", conversation.id).eq("user_id", user.id).order("seq", { ascending: false }).limit(ORBIT_TOOLS.historyRows)
-    // The conversation is owner-checked above and RLS keeps rows to the student's own; no extra user_id filter, as
-    // this read was before paging.
-    : await readAllMessages<Row>(supabase, conversation.id, null, historyColumns);
+    // The conversation is owner-checked above and RLS keeps rows to the student's own. No user_id query filter, as
+    // this read was before paging (test fixtures from main seed rows without user_id); instead a row saved under
+    // another student's id is dropped here (tester round 1, bug 3). In production user_id is NOT NULL and equals the
+    // owner, so nothing changes there.
+    : await readAllMessages<Row & { user_id?: string | null }>(supabase, conversation.id, null, `${historyColumns}, user_id`).then((r) =>
+      r.error ? r : { data: r.data.filter((m) => m.user_id == null || m.user_id === user.id), error: null });
   // Review round 3 (suggestion 2): a turn whose history can't be read is refused, never sent with no or partial history.
   // This is before any reservation or provider call; nothing is deleted (a retry keeps its old reply), and
   // runChatTurn gives the lease back.

@@ -21,9 +21,11 @@ export async function GET(_: Request, ctx: RouteContext<"/api/conversations/[id]
   // Every saved message, page by page and owner-filtered (lib/chat/history-pages.ts): a plain read stops at the
   // database's 1,000-row reply, and reopen and export must show the whole chat. A failed page fails the whole load.
   const load = (extra: string) => readAllMessages<Record<string, unknown> & { seq: number }>(auth.supabase, id, auth.user.id, cols + extra);
-  // tool_log arrives with migration 0004; chats still load if it hasn't been run yet.
+  // tool_log arrives with migration 0004; chats still load if it hasn't been run yet. Only a missing-column error
+  // (Postgres 42703, PostgREST PGRST204, as app/api/files/route.ts checks) reads again without it: any other failure
+  // (a timeout on one page) is load_failed, never a 200 with every reply's activity silently dropped.
   let { data: rows, error } = await load(", tool_log");
-  if (error) ({ data: rows, error } = await load(""));
+  if (error?.code === "42703" || error?.code === "PGRST204") ({ data: rows, error } = await load(""));
   if (error) return dbError(error, "load_failed");
 
   const paths = (rows ?? []).filter((m) => m.image_path).map((m) => m.image_path as string);

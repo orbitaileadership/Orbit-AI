@@ -52,9 +52,20 @@ export function lostConnectionText(state: { accepted: boolean; streamStarted: bo
   return "You’re offline or the connection dropped. Your message wasn’t sent.";
 }
 
+/** history_unavailable (lib/chat/turn.ts): the chat's saved messages couldn't be read, so the server refused this
+ * request before reserving or calling a model. Before `meta` (a new send, Try again or Edit) nothing was started or
+ * charged. After it (a later round of a folder-tool reply, a Continue), the reply already started: part of it is saved
+ * and its earlier rounds may use allowance; only this step didn't run. */
+export function historyUnavailableText(accepted: boolean): string {
+  return accepted
+    ? "Couldn't read this chat's earlier messages, so the next step of this answer didn't run and wasn't charged. Part of the answer is saved, and its earlier steps may use allowance. Reopen the chat before trying again."
+    : "Couldn't read this chat's earlier messages, so this answer wasn't started and nothing was charged for it. Your chat is saved; try again shortly.";
+}
+
 /** The error for a refused /api/chat response. A coded refusal keeps its own text (`coded`). One with no code (an
  * HTML 500, a proxy error) before `meta` makes no "saved" claim either way. */
 export function refusalText(code: string | undefined, state: { accepted: boolean; conversationId?: string | null }, coded: (code: string) => string): string {
+  if (code === "history_unavailable") return historyUnavailableText(state.accepted);
   if (code) return coded(code);
   if (state.accepted) return coded("unknown");
   return maybeSavedText("Something went wrong before the reply started.", state.conversationId);

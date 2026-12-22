@@ -6,7 +6,7 @@ import { FOLDER_ACCESS, IMAGE_MODELS, MENU_MAIN, PROVIDERS, defaultModelFor, get
 import { THEMES } from "@/config/themes";
 import { CHAT_TITLE_MAX_CHARS } from "@/config/context";
 import { missedConcepts, type QuizState } from "@/lib/chat/quiz";
-import { lostConnectionText, refusalText, retryPlan, savedQuestionPlan, type RetryPlan } from "@/lib/chat/resend";
+import { historyUnavailableText, lostConnectionText, refusalText, retryPlan, savedQuestionPlan, type RetryPlan } from "@/lib/chat/resend";
 import { STUDY_WIDGET_ERROR_TEXT } from "@/lib/courses/quiz-output";
 import { claimQuizSubmit, consumeQuizSubmit, quizLaunchBlocksSend } from "@/lib/courses/quiz-launch";
 import { answersLeft, answersText, isLow, timesCheaper, typicalAnswerMicros } from "@/lib/billing/estimate";
@@ -128,7 +128,7 @@ function errorText(code: string, label: string, appName: string): string {
     case "auth": return `${appName} rejected the API key. It may have expired or been revoked.`;
     case "rate_limit": return `${appName} is rate-limiting us or the API account is out of credit. Try again shortly.`;
     case "search_in_progress": return "A search for this question is already running or was already attempted. Wait for it to finish; if the reply cannot continue, send a new message.";
-    case "history_unavailable": return "Couldn't read this chat's earlier messages, so this answer wasn't started and nothing was charged for it. Your chat is saved; try again shortly.";
+    case "history_unavailable": return historyUnavailableText(false); // a refusal picks its text by round (lib/chat/resend.ts refusalText)
     case "search_save_failed": return "The search finished, but its results could not be saved. Send a new message to try again.";
     case "reserve_failed": return "Couldn't check your budget. Make sure the database migrations have been run.";
     case "db_setup": return "The database isn't fully set up yet. Run every file in supabase/migrations in order in the Supabase SQL Editor.";

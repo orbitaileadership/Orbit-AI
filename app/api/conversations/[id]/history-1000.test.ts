@@ -118,3 +118,20 @@ describe("Orbit whole-chat export past 1,000 messages", () => {
     expect(saved[0]).toContain("Synthetic 1500");
   });
 });
+
+// Review round 1 (S2): a generated image's signed URL comes back for a row past 1,000, like an attachment chip.
+describe("GET /api/conversations/:id image URLs past 1,000 messages", () => {
+  it("returns the signed image URL for a message on row 1,800", async () => {
+    const saved: Record<string, unknown>[] = rows(2_200);
+    saved[1_801].image_path = "student/synthetic-diagram.png";
+    seed(saved);
+    const storageFrom = state.db!.client.storage.from;
+    state.db!.client.storage.from = (() => ({
+      ...storageFrom(),
+      createSignedUrls: async (paths: string[]) => ({ data: paths.map((path) => ({ path, signedUrl: `https://example.invalid/${encodeURIComponent(path)}` })), error: null }),
+    })) as typeof storageFrom;
+    const messages = (await (await get()).json()).messages as { imageUrl?: string | null }[];
+    expect(messages).toHaveLength(2_200);
+    expect(messages[1_801].imageUrl).toBe("https://example.invalid/student%2Fsynthetic-diagram.png");
+  });
+});
