@@ -956,3 +956,51 @@ HUMAN REVIEW REQUIRED:
 - unchanged from round 9: `config/economics.ts`, `app/api/orbit/route.ts`, `lib/orbit/details.ts`, `lib/orbit/plugins.ts`, `lib/orbit/retry-target.ts`, `lib/plugins/public.ts`, `lib/plugins/public-tools.ts`, `app/api/plugins/public/route.ts`, `lib/plugins/state.ts`, `lib/plugins/connect.ts`, the Wolfram test deletions in `lib/plugins/public.test.ts`, and the audit-test edit in `components/plugins-page.plugins-audit.test.tsx`.
 
 Noah or Jake reviews it on the needs-human PR, and a second-model check of this round's `turn.ts` change is advised before merge. Commits pushed after the Slack post need a person to merge on GitHub.
+
+### Round 11 — 2026-12-22 — commit 9b2d947 — PASS (HUMAN REVIEW REQUIRED kept)
+
+Scope: `git diff 47a38c0..9b2d947`, the second-model fix round. One commit, 4 files: `lib/chat/turn.ts` (+7/-1), `app/api/orbit/plugins-route.test.ts` (+74, a new describe appended), the handoff and the PR description. No new files, dependencies, harnesses, screenshots or logs. No test from `main` edited in this delta. The only edited pre-existing tests in the whole PR are still the Wolfram removals in `lib/plugins/public.test.ts` and `components/plugins-page.plugins-audit.test.tsx`, which earlier rounds already accepted. No new `eslint-disable`.
+
+**1. Study-mode save (`lib/chat/turn.ts:872`): met.**
+- The `conversations.update({ mode })` call moved from before the placeholder insert (old `:810`) to after the insert-refusal branch (`:845-851`) and the retry-replace block (`:853-869`). It is still filtered by `.eq("id", conversation.id).eq("user_id", user.id)`.
+- Between the old and new positions there are only two early returns: the insert refusal and the retry-replace refusal. Both now return before the mode is written. Refusals earlier in `chatTurn` already returned before the old position.
+- First turn: the chat is inserted without a mode (`:176`). `orbitModeToSave` only changes the in-memory `conversation.mode` (`:205`), so a refused first turn can't save a mode either. This closes round 10's suggestion 1. No dedicated first-turn test, but it follows from the code and isn't blocking.
+- Success: the control test "the same Hints turn, saved normally, does save the study mode" passes, and the saved mode is `hints`.
+- Mutation check: with only the save moved back to its old place, "finding 1 … leaves the chat's saved study mode as it was" fails (`expected 'hints' to be 'chat'`).
+
+**2. Insert error branch (`lib/chat/turn.ts:845-851`): met.**
+- On `placeholder.error || !placeholder.data` (Orbit only), the branch deletes `replyId` filtered by `id`, `conversation_id` and `user_id`. It then releases the reservation (`settle(..., "released", 0, ..., "save_failed")` when live) and returns 503 `save_failed`. The provider isn't called, because the stream starts after `:872`.
+- If the delete fails, it logs `console.error("[orbit] unsaved reply not removed", { conversationId, replyId, code })`, which holds IDs and the error code only. The test checks the payload exactly and checks that the question text isn't in any logged call.
+- If the insert didn't commit, the delete is a harmless no-op. The four chats (non-Orbit) are unchanged.
+
+**3. Tests fail without the fix: met.** Checked in a scratch git worktree outside the repository (`/tmp/.../rev8b-r11/wt`, now removed):
+- `lib/chat/turn.ts` restored to `47a38c0`: the 3 refusal cases fail and the control passes.
+- Only the new delete removed: both finding-2 cases fail.
+- Only the mode save moved back: only the finding-1 refusal case fails.
+
+**4. Follow-ups: met.** Both are recorded in the handoff (`docs/handoffs/2026-12-19-orbit-only.md`, Next action) and in the PR description (follow-ups list):
+- the retry-replace delete that commits but reports an error, losing the old reply (predates this round);
+- round 10's suggestion 2, the `save_failed` wording.
+
+**5. Safeguards:** no content logged, ownership filters on every new write, reserve → release on both refusal paths, no model substitution, payments untouched. `config/economics.ts` and `lib/billing` aren't touched in this delta.
+
+**Problems.** No defects.
+
+Suggestions (not blocking):
+1. `lib/chat/turn.ts:201-202`: the comment still says the Orbit mode is "saved only once the answer is reserved (below)". It's now saved once the reply row is committed. Update the wording at the next touch.
+2. Pre-existing on `origin/main` (from 8c), not from this PR: the legacy plain Orbit path saves a changed mode (`app/api/orbit/route.ts:257-260`) before the question insert (`:264`). If that insert fails, the refused turn keeps the new mode for an existing chat. This is the same class as finding 1, on the non-adaptive path. Worth adding to the follow-up list.
+
+**Checks run** (in place at 9b2d947, through `safe-env.sh`, `LIVE_MODELS=off`, no paid calls):
+- `npm run lint`: exit 0.
+- `npm run typecheck`: exit 0.
+- `npm test`: exit 0, 242 files, 3,048 tests passed.
+- `npm run build`: exit 0 (the existing Google Sans font warning).
+- Mutation runs as in item 3.
+
+**Student tester:** not run for this delta (local Supabase still unavailable). The change is server-only and covered by route tests that fail without it. The post-merge browser check is still recorded under "Not verified yet" in the PR description, and must stay there until the tester runs.
+
+HUMAN REVIEW REQUIRED:
+- `lib/chat/turn.ts` (this round: the study-mode save moved after the reply is committed, and the removal of a reply row whose insert reported an error; plus round 10's retry save-then-delete order and the release on failure);
+- unchanged from round 10: `config/economics.ts`, `app/api/orbit/route.ts`, `lib/orbit/details.ts`, `lib/orbit/plugins.ts`, `lib/orbit/retry-target.ts`, `lib/plugins/public.ts`, `lib/plugins/public-tools.ts`, `app/api/plugins/public/route.ts`, `lib/plugins/state.ts`, `lib/plugins/connect.ts`, the Wolfram test deletions in `lib/plugins/public.test.ts`, and the audit-test edit in `components/plugins-page.plugins-audit.test.tsx`.
+
+The PR stays `needs-human`. Commits pushed after the Slack post need a person to merge on GitHub.
