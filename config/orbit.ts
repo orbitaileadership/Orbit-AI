@@ -25,6 +25,19 @@ export const ORBIT = {
   enabled: () => process.env.ORBIT_MODE_ENABLED === "on",
 };
 
+/**
+ * #146 PR 10: the removal switch for the four separate AI chats (ChatGPT, Claude, Gemini and Grok). Server only: never
+ * a NEXT_PUBLIC_ variable; app/page.tsx passes the result to the browser as a prop. Unset (or anything but "on") means
+ * off: Orbit is the only chat, old chats are read-only history and the server refuses new separate-AI requests.
+ * Roll back by setting SINGLE_AI_CHATS_ENABLED=on in Vercel and redeploying, or by reverting the PR.
+ */
+export const SINGLE_AI_CHATS = { enabled: () => process.env.SINGLE_AI_CHATS_ENABLED === "on" };
+/**
+ * Whether students can use the four separate chats: the switch is on, or Orbit itself is off (ORBIT_MODE_ENABLED), so a
+ * misconfigured deploy never leaves students with no AI. Every route and app/page.tsx use this one rule.
+ */
+export const singleAIChatsAvailable = () => SINGLE_AI_CHATS.enabled() || !ORBIT.enabled();
+
 /** The server's message length check (#146 PR 7a round 2): the same limit as the Orbit message box. */
 export const orbitMessageTooLong = (content: string) => content.length > ORBIT.messageChars;
 

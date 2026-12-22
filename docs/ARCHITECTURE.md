@@ -52,6 +52,10 @@ Walk history from newest to oldest and keep messages until we hit `min(model.con
 
 Store money as integer micro-cents (or numeric) to avoid float rounding.
 
+## One chat: the removal switch (December 22, 2026, #146 PR 10)
+
+`config/orbit.ts` exports `SINGLE_AI_CHATS` (`SINGLE_AI_CHATS_ENABLED === "on"`, server only) and `singleAIChatsAvailable()` (the switch is on, or `ORBIT_MODE_ENABLED` is off). `app/page.tsx` passes the result as the `singleAI` prop to `StudentApp`, which passes it to `ChatApp`, `OrbitChat`, the course workspace and Settings. Off: the separate chats' screen only shows an old chat read-only (no rail, chat list, composer or sending control, no per-AI `data-theme`), and Orbit lists old chats from `GET /api/conversations?provider=older` (and every archived chat from `?provider=all`); both return each chat's `app`. `lib/single-ai.ts` gives the routes one refusal, HTTP 403 `single_ai_chats_off`, returned right after `requireAppUser` and before any database read or write, rate-limit count, reservation or provider call: `/api/chat` (all bodies), `/api/images` without `orbit: true`, `/api/import` other than `"orbit"`, the course quiz POST other than `"orbit"`, and `PATCH /api/conversations/[id]` with `modelId`. The request flow below still applies to Orbit and, with the switch on, to the four chats. No schema change; `provider` and `orbit_mode` on existing rows are unchanged.
+
 ## Request flow (server only)
 1. Auth: valid session, email verified, and the domain is a school (lib/auth/eligibility.ts).
 2. Ownership: the conversation belongs to the user.

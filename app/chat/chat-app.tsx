@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { FOLDER_ACCESS, IMAGE_MODELS, MENU_MAIN, PROVIDERS, defaultModelFor, getModel, modelsFor, type ProviderId } from "@/config/models";
-import { THEMES } from "@/config/themes";
+import { THEMES, type ProviderTheme } from "@/config/themes";
 import { CHAT_TITLE_MAX_CHARS } from "@/config/context";
 import { missedConcepts, type QuizState } from "@/lib/chat/quiz";
 import { historyUnavailableText, lostConnectionText, refusalText, retryPlan, savedQuestionPlan, type RetryPlan } from "@/lib/chat/resend";
@@ -19,6 +19,7 @@ import { UsageShortcut } from "@/components/usage-meter";
 import { ChatRowMenu } from "@/components/chat-row-menu";
 import { ToolsMenu, type ConnectedApp, type StudyMode } from "@/components/tools-menu";
 import { startApp } from "./start-app";
+import { NEW_ORBIT_CHAT_TEXT, olderChatText, singleAIRefusalText } from "@/lib/chat/single-ai-text";
 import { FolderBrowser } from "@/components/folder-browser";
 import { ProjectDialog } from "@/components/project-dialog";
 import { FileChip } from "@/components/file-chip";
@@ -103,6 +104,9 @@ const NEW_FOLDER = "new"; // folder id used for the create dialog's errors
 const SIDEBAR_KEY = "orbit.sidebar.collapsed";
 const DRAFT = "draft"; // messages key for a chat that hasn't been saved yet
 const tmpId = () => `tmp-${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`;
+// #146 PR 10: with the four separate chats switched off, an old chat opens read-only in Orbit's neutral tokens (no
+// data-theme), with plain layout classes. Its own AI is still named in the read-only line and on each model label.
+const OLDER_CHAT_THEME: ProviderTheme = { ...THEMES.openai, appName: "Orbit", disclaimer: "" };
 const perProvider = <T,>(v: () => T) => Object.fromEntries(PROVIDERS.map((p) => [p, v()])) as Record<ProviderId, T>;
 
 function errorText(code: string, label: string, appName: string): string {
@@ -135,6 +139,7 @@ function errorText(code: string, label: string, appName: string): string {
     case "bad_request": return `${label} couldn't handle that request.`;
     case "not_found": return "That chat or folder isn't available anymore. Start a new chat and try again.";
     case "offline_image": return "Couldn't reach Orbit, so the image may not have been made. Check your connection and try again.";
+    case "single_ai_chats_off": return singleAIRefusalText(code)!; // #146 PR 10: never a resend to Orbit
     default: return `${label} didn't respond. Your chat is saved.`;
   }
 }
@@ -148,7 +153,12 @@ const STARTERS: { label: string; icon: string; text: string; mode?: StudyMode; u
   { label: "Plan my week", icon: "🗓️", text: "Help me plan my study week. My deadlines and exams are: " },
 ];
 
-export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunch }: { email: string; isAdmin?: boolean; userId: string; onCourses?: () => void; courseLaunch?: (import("@/lib/courses/types").CourseLaunch & {key:number}) | null }) {
+/**
+ * singleAI (#146 PR 10, decided on the server by app/page.tsx): whether the four separate chats are on. Off: Orbit is the
+ * only chat. This screen then only shows an old chat, opened from Orbit, read-only: no app rail or switcher, no chat list,
+ * no composer and no control that sends. Defaults to on (everything as before).
+ */
+export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunch, singleAI = true }: { email: string; isAdmin?: boolean; userId: string; onCourses?: () => void; courseLaunch?: (import("@/lib/courses/types").CourseLaunch & {key:number}) | null; singleAI?: boolean }) {
   const router = useRouter();
   const [provider, setProvider] = useState<ProviderId>("openai");
   const [previewFileId, setPreviewFileId] = useState<string | null>(null);
@@ -227,6 +237,9 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
   // @-mentions: "@GitHub" in the message box makes the AI use that plugin for this message (like the apps).
   const [mentions, setMentions] = useState<PluginId[]>([]);
   const [orbitPlugins, setOrbitPlugins] = useState<{ tab: "plugins" | "skills"; n: number } | null>(null); // #146 PR 8b
+  // #146 PR 10: a request to Orbit (a new chat with focus in its message box, or Search chats), from an old chat.
+  const [orbitRequest, setOrbitRequest] = useState<{ kind: "new" | "search"; n: number } | null>(null);
+  const readOnly = !singleAI;
   const [mention, setMention] = useState<{ query: string; at: number; index: number } | null>(null);
   const [isMac, setIsMac] = useState(false);
   // Shortcuts the apps share: ⌘/Ctrl+K search chats, ⌘/Ctrl+Shift+O new chat.
@@ -235,12 +248,14 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
     const onKey = (e: KeyboardEvent) => {
       // #146 PR 8d: nothing while Orbit is shown; Orbit handles both shortcuts itself (its own search, a new Orbit chat).
       const action = chatShortcut(e, !orbitModeRef.current);
+      // #146 PR 10: from an old (read-only) chat both shortcuts go to Orbit: its Search chats, or a new Orbit chat.
+      if (action && !singleAI) { e.preventDefault(); setOrbitMode(true); setOrbitRequest((r) => ({ kind: action, n: (r?.n ?? 0) + 1 })); return; }
       if (action === "search") { e.preventDefault(); setSearchOpen((o) => !o); }
       if (action === "new") { e.preventDefault(); newChatRef.current(); }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [singleAI]);
   const newChatRef = useRef<() => void>(() => {});
   const orbitModeRef = useRef(orbitMode);
   useEffect(() => { orbitModeRef.current = orbitMode; }, [orbitMode]);
@@ -274,7 +289,7 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
   const abortRef = useRef<AbortController | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
 
-  const theme = THEMES[provider];
+  const theme = singleAI ? THEMES[provider] : OLDER_CHAT_THEME;
   const appConvs = convs[provider];
   const filter = projectFilter[provider];
   const groupProjectId = (id: string | null) => projects[provider].find(p => p.id === id)?.parent_course_id ?? id;
@@ -584,6 +599,7 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
   const savingModelRef = useRef(false);
   const [savingModel, setSavingModel] = useState(false);
   async function setModel(id: string) {
+    if (readOnly) return; // #146 PR 10: no model change in an old chat (the server refuses it too)
     cancelLaunch();
     if (!getModel(id)?.enabled || savingModelRef.current) return;
     if (active) {
@@ -610,6 +626,24 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
     setSidebarOpen(false);
   }
 
+  /** #146 PR 10: "New chat in Orbit" from an old chat: Orbit opens a new chat with focus in its message box. */
+  function newOrbitChat() {
+    cancelLaunch();
+    setOrbitMode(true);
+    setOrbitRequest((r) => ({ kind: "new", n: (r?.n ?? 0) + 1 }));
+  }
+  /** #146 PR 10: an old chat picked in Orbit's Older chats, Search chats or a course: shown here read-only. */
+  function openOlder(c: { id: string; app: string; title: string; modelId: string; projectId: string | null; sectionFolderId?: string | null; updatedAt: string }) {
+    if (!PROVIDERS.includes(c.app as ProviderId)) return;
+    const p = c.app as ProviderId;
+    cancelLaunch();
+    const summary: ConvSummary = { id: c.id, title: c.title, modelId: c.modelId, projectId: c.projectId, sectionFolderId: c.sectionFolderId ?? null, updatedAt: c.updatedAt };
+    setConvs((prev) => ({ ...prev, [p]: [summary, ...(prev[p] ?? []).filter((x) => x.id !== c.id)] }));
+    setProjectFilter((prev) => ({ ...prev, [p]: null }));
+    setActiveIds((prev) => ({ ...prev, [p]: c.id }));
+    setProvider(p); setPage("chat"); setInput(""); setImageMode(false); setPending([]); setEditing(null); setSidebarOpen(false);
+    setOrbitMode(false);
+  }
   newChatRef.current = () => newChat();
   function newChat() {
     cancelLaunch();
@@ -862,6 +896,7 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
   async function send(text: string, retry = false, opts: { voice?: boolean; edit?: boolean; related?: boolean; fromComposer?: boolean; resend?: { attachments: NonNullable<Message["attachments"]>; mentions: PluginId[]; replaces: string[] } } = {}) {
     // A clicked "Related" question is sent as text on its own: the composer draft, pending files, @mentions and image
     // mode are left exactly as the student set them. So is a question sent again after a lost connection (`resend`).
+    if (readOnly) return; // #146 PR 10: an old chat never sends (no control offers it; the server refuses it too)
     const resend = retry ? undefined : opts.resend;
     const related = Boolean(opts.related && !retry);
     const image = imageMode && !related && !resend;
@@ -965,6 +1000,11 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
           body: JSON.stringify(body),
           signal: controller.signal,
         });
+        // #146 PR 10: the four chats were switched off after this page loaded (a stale tab): say so, never resend.
+        if (res.status === 403) {
+          const refused = singleAIRefusalText(((await res.clone().json().catch(() => null)) as { error?: string } | null)?.error);
+          if (refused) { patchReply((m) => ({ ...m, status: "error", error: refused, retryPlan: "unknown" })); return; }
+        }
         if (handleAuth(res)) return;
         if (!res.ok || !res.body) {
           const err = (await res.json().catch(() => ({}))) as { error?: string; conversationId?: string };
@@ -1271,6 +1311,7 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
         body: JSON.stringify({ provider, prompt, conversationId: active?.id, projectId: active ? undefined : filter }),
       }).catch(() => null);
       if (!res) return fail("offline_image");
+      if (res.status === 403 && singleAIRefusalText(((await res.clone().json().catch(() => null)) as { error?: string } | null)?.error)) return fail("single_ai_chats_off");
       if (handleAuth(res)) return;
       const out = (await res.json().catch(() => ({}))) as { conversationId?: string; title?: string; error?: string; message?: Message };
       if (out.conversationId && !active) {
@@ -1295,6 +1336,7 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
   // Try again on a failed image: one click sends the same prompt once more, in the chat the first answer created.
   // runRef is set synchronously by startRun, so a double click sends one request.
   function retryImage(failed: Message) {
+    if (readOnly) return;
     if (runRef.current || archiveRef.current || !failed.content.trim()) return;
     const key = msgKey;
     patchMessages(key, (list) => list.filter((x) => x.id !== failed.id));
@@ -1505,6 +1547,17 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
     </form>
   );
 
+  // #146 PR 10: in place of the composer in an old chat: one plain line naming its AI, and one way back to Orbit.
+  const olderPanel = (
+    <div className="chat-column mx-auto flex w-full max-w-3xl flex-col items-center gap-3 rounded-3xl border border-line bg-surface-100 px-4 py-3 text-center sm:flex-row sm:justify-between sm:text-left">
+      <p className="text-[16px] text-ink">{olderChatText(THEMES[provider]?.appName)}</p>
+      <button type="button" data-new-orbit-chat onClick={newOrbitChat}
+        className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-full bg-brand px-5 py-2 text-[16px] font-medium text-on-brand transition hover:bg-brand-strong">
+        {NEW_ORBIT_CHAT_TEXT}
+      </button>
+    </div>
+  );
+
   const sidebarIcon = (
     <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden><rect x="2.75" y="3.75" width="14.5" height="12.5" rx="2.25" fill="none" stroke="currentColor" strokeWidth="1.5" /><path d="M7.75 4v12" stroke="currentColor" strokeWidth="1.5" /></svg>
   );
@@ -1516,12 +1569,14 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
       onClose={() => setSettingsOpen(null)}
       email={email}
       appName={theme.appName}
+      singleAI={singleAI}
       courses={projects[provider]}
       memoryVersion={memoryVersion}
       isAdmin={isAdmin}
       signOut={signOut}
       // #146 PR 8b: from Orbit, the Plugins page opens inside Orbit (Back returns to the same Orbit chat).
-      onPlugins={() => { if (orbitMode) setOrbitPlugins((r) => ({ tab: "plugins", n: (r?.n ?? 0) + 1 })); else openPlugins(); }}
+      // #146 PR 10: with the four chats off, always there (this screen has no Plugins page then).
+      onPlugins={() => { if (orbitMode || readOnly) { setOrbitMode(true); setOrbitPlugins((r) => ({ tab: "plugins", n: (r?.n ?? 0) + 1 })); } else openPlugins(); }}
       // null = reload that app's chat list (now with the imported chats); Orbit reloads its own list (#146 PR 8d)
       onImported={(p) => { if (p === "orbit") window.dispatchEvent(new Event(ORBIT_IMPORTED_EVENT)); else setConvs((prev) => ({ ...prev, [p]: null })); }}
       onOpenCourse={(id) => {
@@ -1544,15 +1599,15 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
         extensions={{ ext: extensions.ext, skills: activeSkills(extensions.ext),
           page: ({ tab, onTry }) => <PluginsPage key={tab} ext={extensions} appName="Orbit" orbit initialTab={tab} isAdmin={isAdmin} onTry={onTry} /> }} visible={orbitMode} dots={railDots} onActivity={setOrbitDot} userId={userId} onCourses={onCourses} courseLaunch={courseLaunch?.provider === "orbit" ? courseLaunch : null}
         account={(compact) => <AccountMenu compact={compact} isAdmin={isAdmin} email={email} onSettings={() => setSettingsOpen("general")} signOut={signOut} />}
-        onSelectProvider={(p) => { setOrbitMode(false); pickProvider(p); }} />
+        onSelectProvider={(p) => { setOrbitMode(false); pickProvider(p); }} singleAI={singleAI} onOpenOlder={openOlder} request={orbitRequest} />
     </div>}
-    <div data-theme={provider} hidden={orbitMode} className="flex h-dvh bg-surface-000 font-ui text-ink">
-      {/* App rail */}
-      <AppRail active={provider} dots={railDots} onOrbit={() => { cancelLaunch(); setOrbitMode(true); }} onProvider={pickProvider}
-        account={<AccountMenu compact isAdmin={isAdmin} email={email} onSettings={() => setSettingsOpen("general")} signOut={signOut} />} />
+    <div data-theme={singleAI ? provider : undefined} hidden={orbitMode} className="flex h-dvh bg-surface-000 font-ui text-ink">
+      {/* App rail (#146 PR 10: not rendered with the four chats off) */}
+      {singleAI && <AppRail active={provider} dots={railDots} onOrbit={() => { cancelLaunch(); setOrbitMode(true); }} onProvider={pickProvider}
+        account={<AccountMenu compact isAdmin={isAdmin} email={email} onSettings={() => setSettingsOpen("general")} signOut={signOut} />} />}
 
-      {/* This app's projects + chats */}
-      <aside className={`fixed inset-y-0 left-0 z-30 flex w-72 flex-col bg-surface-100 transition-transform md:static md:translate-x-0 ${sidebarOpen ? "translate-x-0" : "-translate-x-full"} ${collapsed ? "md:hidden" : ""}`}>
+      {/* This app's projects + chats (#146 PR 10: not rendered with the four chats off; Orbit lists old chats) */}
+      {singleAI && <aside className={`fixed inset-y-0 left-0 z-30 flex w-72 flex-col bg-surface-100 transition-transform md:static md:translate-x-0 ${sidebarOpen ? "translate-x-0" : "-translate-x-full"} ${collapsed ? "md:hidden" : ""}`}>
         <div className="flex items-center gap-2.5 px-5 pb-3 pt-5">
           <ProviderLogo provider={provider} size={22} />
           <span className={theme.sidebarTitleClass}>{theme.appName}</span>
@@ -1641,8 +1696,8 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
         <div className="border-t border-line px-3 py-2 md:hidden">
           <AccountMenu isAdmin={isAdmin} email={email} onSettings={() => { setSidebarOpen(false); setSettingsOpen("general"); }} signOut={signOut} />
         </div>
-      </aside>
-      {sidebarOpen && <div className="fixed inset-0 z-20 bg-black/50 md:hidden" onClick={() => setSidebarOpen(false)} />}
+      </aside>}
+      {singleAI && sidebarOpen && <div className="fixed inset-0 z-20 bg-black/50 md:hidden" onClick={() => setSidebarOpen(false)} />}
 
       {/* Main */}
       <main className="relative flex min-w-0 flex-1 flex-col">
@@ -1663,7 +1718,7 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
           </>
         ) : (<>
         <header className="flex min-h-14 items-center gap-2 px-4 py-2.5">
-          {collapsed && (
+          {singleAI && collapsed && (
             <div className="hidden items-center gap-1 md:flex">
               <button onClick={() => toggleSidebar(false)} className="rounded-lg p-1.5 text-ink-muted hover:bg-surface-200 hover:text-ink" aria-label="Open sidebar" title="Open sidebar">
                 {sidebarIcon}
@@ -1673,9 +1728,10 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
               </button>
             </div>
           )}
-          <button onClick={() => setSidebarOpen(true)} className="rounded-md p-1 text-ink-muted hover:text-ink md:hidden" aria-label="Open menu">
+          {singleAI && <button onClick={() => setSidebarOpen(true)} className="rounded-md p-1 text-ink-muted hover:text-ink md:hidden" aria-label="Open menu">
             <svg viewBox="0 0 16 16" width="18" height="18" aria-hidden><path d="M2.5 4h11M2.5 8h11M2.5 12h11" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" /></svg>
-          </button>
+          </button>}
+          {readOnly && <h1 className="min-w-0 truncate text-[16px] font-medium">{active?.title || "Untitled"}</h1>}
           {activeProject && (
             <button onClick={() => openCourse(activeProject)} title={activeProjectIsFolder ? "Folder settings and files" : "Course workspace"}
               className="flex min-w-16 items-center gap-2 rounded-full px-2 py-1.5 text-sm text-ink-muted hover:bg-surface-200 hover:text-ink sm:min-w-0 sm:px-3">
@@ -1691,9 +1747,9 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
               <div className="hidden sm:block"><ExportMenu label="Export" options={chatOptions()} align="right" /></div>
             </div>
           )}
-          <div className={`${canExport ? "" : "ml-auto "}shrink-0 md:hidden`}>
+          {singleAI && <div className={`${canExport ? "" : "ml-auto "}shrink-0 md:hidden`}>
             <AppSwitcher active={provider} dots={railDots} onOrbit={() => { cancelLaunch(); setOrbitMode(true); }} onProvider={pickProvider} />
-          </div>
+          </div>}
         </header>
 
         {empty ? (
@@ -1718,6 +1774,7 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
                 )}
               </div>
             )}
+            {readOnly ? olderPanel : <>
             <h1 className={`mb-8 flex items-center justify-center gap-3 text-center ${theme.greetingClass}`}>
               {theme.greetingLogo && !imageMode && chatSettings.mode === "chat" && <span className="shrink-0"><ProviderLogo provider={provider} size={32} /></span>}
               <span>{imageMode ? "What should I create?" : chatSettings.mode === "quiz" ? "What should I quiz you on?" : chatSettings.mode === "hints" ? "What are you working on?" : chatSettings.mode === "explain" ? "What should I explain?" : firstName && theme.greetingFor ? theme.greetingFor(firstName, new Date().getHours()) : theme.greeting}</span>
@@ -1743,6 +1800,7 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
                 ))}
               </div>
             )}
+            </>}
           </div>
         ) : (
           <>
@@ -1793,7 +1851,7 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
                               <div className={`max-w-[80%] whitespace-pre-wrap leading-relaxed ${theme.userBubbleClass}`}>{m.content}</div>
                               <div className="-mt-1 flex gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 max-md:opacity-100">
                                 <CopyAnswer text={m.content} />
-                                {idx === thread.map((x) => x.role).lastIndexOf("user") && active && !busy && m.kind === "text" && (
+                                {!readOnly && idx === thread.map((x) => x.role).lastIndexOf("user") && active && !busy && m.kind === "text" && (
                                   <button type="button" onClick={() => setEditing({ id: m.id, text: m.content })} aria-label="Edit message" title="Edit message"
                                     className="grid h-8 w-8 place-items-center rounded-lg text-ink-muted transition hover:bg-surface-200 hover:text-ink">
                                     <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden><path d="M10.8 2.7l2.5 2.5L6 12.5l-3.2.7.7-3.2zM9.5 4l2.5 2.5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" /></svg>
@@ -1820,7 +1878,7 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
                           <div className="mb-1.5 text-xs font-medium text-ink-subtle">{imageModel?.label ?? "Image"}</div>
                         )}
                         {m.activity && m.activity.length > 0 && (
-                          <FolderActivity items={m.activity} onDecide={(id, ok, edits) => { if (edits) draftEdits.current.set(id, edits); approvals.current.get(id)?.(ok); }} onRun={codeOk ? rerunPython : undefined} />
+                          <FolderActivity items={m.activity} onDecide={(id, ok, edits) => { if (edits) draftEdits.current.set(id, edits); approvals.current.get(id)?.(ok); }} onRun={codeOk && !readOnly ? rerunPython : undefined} />
                         )}
                         {m.kind === "image" ? (
                           m.status === "streaming" ? (
@@ -1847,7 +1905,7 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
                           </div>
                           </>
                         )}
-                        {m.kind==="text" && m.status==="partial" && m.finishReason==="length" && idx===thread.length-1 && (
+                        {!readOnly && m.kind==="text" && m.status==="partial" && m.finishReason==="length" && idx===thread.length-1 && (
                           <button onClick={()=>send("Continue your previous reply from where it stopped, without repeating the completed parts.")} disabled={busy} className="mt-2 text-sm font-medium text-ink-muted underline underline-offset-[3px]">Continue reply</button>
                         )}
                         {m.kind === "text" && m.sources && m.sources.length > 0 && (
@@ -1867,7 +1925,7 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
                             <CopyAnswer text={normalizeMath(cleanAnswer(m.content, m.sources)).replace(/\s?\[[SW]\d+\]/g, "")} />
                             <SpeakButton compact id={m.id} text={cleanAnswer(m.content, m.sources)} />
                             <ExportMenu compact options={answerOptions(m, idx)} />
-                            {idx === thread.length - 1 && m.status === "complete" && (
+                            {!readOnly && idx === thread.length - 1 && m.status === "complete" && (
                               <button type="button" onClick={() => send("", true)} disabled={busy} aria-label="Regenerate" title="Regenerate"
                                 className="grid h-8 w-8 place-items-center rounded-lg text-ink-muted transition hover:bg-surface-200 hover:text-ink disabled:opacity-40">
                                 <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden><path d="M13 8a5 5 0 1 1-1.5-3.55M13 2.5v2.8h-2.8" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" /></svg>
@@ -1880,17 +1938,17 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
                         ) : m.kind === "text" && m.status === "complete" && m.sources && m.sources.length === 0 ? (
                           <p className="mt-3 text-xs text-ink-subtle">Not from your files: this answer didn&apos;t use any passage from them.</p>
                         ) : null}
-                        <RelatedQuestions questions={relatedFor(m)} disabled={run !== null || archiving !== null} onAsk={(q) => void send(q, false, { related: true })} />
+                        <RelatedQuestions questions={readOnly ? [] : relatedFor(m)} disabled={run !== null || archiving !== null} onAsk={(q) => void send(q, false, { related: true })} />
                         {m.status === "error" && (
                           <div role="alert" className="mt-2 rounded-xl border border-danger/30 bg-danger-surface p-3 text-sm text-danger">
                             {m.error ?? (m.content === STUDY_WIDGET_ERROR_TEXT ? STUDY_WIDGET_ERROR_TEXT : `${model?.label ?? "The model"} didn't respond. Your chat is saved.`)}{" "}
-                            {m.kind === "text" && m.error?.includes("budget left") && offerCheaper && (
+                            {!readOnly && m.kind === "text" && m.error?.includes("budget left") && offerCheaper && (
                               <button onClick={() => setModel(cheapest.id)} disabled={busy} className="mr-3 font-medium underline underline-offset-[3px]">
                                 Switch to {cheapest.short}
                               </button>
                             )}
-                            {m.kind === "text" && m.retryPlan !== "unknown" && <button onClick={() => void tryAgain(m)} disabled={busy || retrying} className="font-medium underline underline-offset-[3px]">Try again</button>}
-                            {m.kind === "image" && idx === thread.length - 1 && <button onClick={() => retryImage(m)} disabled={busy} className="font-medium underline underline-offset-[3px]">Try again</button>}
+                            {!readOnly && m.kind === "text" && m.retryPlan !== "unknown" && <button onClick={() => void tryAgain(m)} disabled={busy || retrying} className="font-medium underline underline-offset-[3px]">Try again</button>}
+                            {!readOnly && m.kind === "image" && idx === thread.length - 1 && <button onClick={() => retryImage(m)} disabled={busy} className="font-medium underline underline-offset-[3px]">Try again</button>}
                           </div>
                         )}
                       </li>
@@ -1907,14 +1965,14 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
                   <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden><path d="M8 3v10m0 0-4-4m4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
                 </button>
               )}
-              {composer}
+              {readOnly ? olderPanel : composer}
             </div>
           </>
         )}
-        <p className="px-4 pb-3 pt-2 text-center text-xs text-ink-muted">
+        {singleAI ? <p className="px-4 pb-3 pt-2 text-center text-xs text-ink-muted">
           {theme.disclaimer}
           {usage && !usage.liveProviders?.includes(generationProvider) && <span className="text-ink-subtle"> Demo mode: {currentModel?.providerLabel} replies are fake until its API key is added.</span>}
-        </p>
+        </p> : <div className="pb-3" />}
         </>)}
       </main>
 

@@ -27,8 +27,9 @@ export async function sectionApi(path: string, method = 'GET') {
  * see the course files the AI also reads, and start or reopen this assignment's chats in Orbit or any of the four AIs.
  * The folder is created on first upload or chat, never by just looking.
  */
-export function AssignmentWorkspace({ course, item, userId, ai, onAi, openFile, onLaunch, onCourse, active = true }: {
+export function AssignmentWorkspace({ course, item, userId, ai, onAi, openFile, onLaunch, onCourse, active = true, singleAI = true }: {
   active?: boolean;
+  /** #146 PR 10: false = the four separate chats are off: no AI picker, and every new chat starts in Orbit. */ singleAI?: boolean;
   course: Course; item: CourseItem; userId: string; ai: string; onAi: (ai: string) => void;
   openFile: (id: string) => void; onLaunch: (launch: CourseLaunch) => void; onCourse: (course: Course) => void;
 }) {
@@ -110,7 +111,7 @@ export function AssignmentWorkspace({ course, item, userId, ai, onAi, openFile, 
     try {
       const f = await ensure();
       const hasFiles = files.length > 0;
-      onLaunch({ course, item, folder: f, provider: ai, prompt: hasFiles ? `Help me get started on ${item.title}. Use the section resources and the course syllabus.` : `Help me get started on ${item.title}.` });
+      onLaunch({ course, item, folder: f, provider: singleAI ? ai : 'orbit', prompt: hasFiles ? `Help me get started on ${item.title}. Use the section resources and the course syllabus.` : `Help me get started on ${item.title}.` });
     } catch (e) { setError(e instanceof Error ? e.message : 'Please try again.'); }
     finally { working.current = false; setBusy(false); }
   }
@@ -133,9 +134,9 @@ export function AssignmentWorkspace({ course, item, userId, ai, onAi, openFile, 
       <section hidden={sectionTab !== 'chats'}>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h3 className="text-lg font-medium">Section chats</h3>
-          <div className="section-ai-choices" role="group" aria-label="Choose an AI for this section">
+          {singleAI && <div className="section-ai-choices" role="group" aria-label="Choose an AI for this section">
             {(['orbit', ...PROVIDERS] as const).map(choice => <button key={choice} type="button" aria-label={choice === 'orbit' ? 'Orbit' : THEMES[choice].appName} title={choice === 'orbit' ? 'Orbit' : THEMES[choice].appName} aria-pressed={ai === choice} onClick={() => onAi(choice)} className="section-ai-choice">{choice === 'orbit' ? <OrbitGlyph size={20} /> : <ProviderLogo provider={choice} size={21} />}</button>)}
-          </div>
+          </div>}
           <button disabled={busy || loading} onClick={startChat} className="orbit-send flex items-center gap-2 rounded-full px-4 py-2 text-sm font-medium text-white transition hover:brightness-110 disabled:opacity-50">
             Start chat
           </button>
