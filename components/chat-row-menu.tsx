@@ -26,8 +26,12 @@ function visibleArea(el: HTMLElement): Edge {
   return { top, bottom };
 }
 
-/** The "⋯" menu on a chat in the sidebar, as in ChatGPT and Claude: rename, move to a folder, delete. */
-export function ChatRowMenu({ title, folders, folderId, onRename, onMove, onDelete, onArchive }: {
+/**
+ * The "⋯" menu on a chat in the sidebar, as in ChatGPT and Claude: rename, move to a folder, delete.
+ * Optional (#146 PR 8d, Orbit): `touch` gives 44px targets and puts focus back on the button when the menu closes;
+ * `disabled` turns the button off (a turn is running); `moveLabel` names the move item. Without them nothing changes.
+ */
+export function ChatRowMenu({ title, folders, folderId, onRename, onMove, onDelete, onArchive, touch = false, disabled = false, moveLabel = "Move to folder" }: {
   title: string;
   folders: Folder[];
   folderId: string | null;
@@ -35,12 +39,18 @@ export function ChatRowMenu({ title, folders, folderId, onRename, onMove, onDele
   onMove: (folderId: string | null) => void;
   onDelete: () => void;
   onArchive?: () => void;
+  touch?: boolean;
+  disabled?: boolean;
+  moveLabel?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [moving, setMoving] = useState(false);
   const [up, setUp] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const menu = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  // With `touch`, a closed menu gives focus back to its button (not after Rename: the name box takes it).
+  const refocus = () => { if (touch) requestAnimationFrame(() => trigger.current?.focus()); };
 
   // Measure before paint; again when "Move to folder" changes the menu's height.
   useLayoutEffect(() => {
@@ -52,19 +62,19 @@ export function ChatRowMenu({ title, folders, folderId, onRename, onMove, onDele
   useEffect(() => {
     if (!open) return;
     const onDown = (e: PointerEvent) => { if (!root.current?.contains(e.target as Node)) setOpen(false); };
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { setOpen(false); if (touch) requestAnimationFrame(() => trigger.current?.focus()); } };
     document.addEventListener("pointerdown", onDown);
     document.addEventListener("keydown", onKey);
     return () => { document.removeEventListener("pointerdown", onDown); document.removeEventListener("keydown", onKey); };
-  }, [open]);
+  }, [open, touch]);
 
-  const close = () => { setOpen(false); setMoving(false); };
-  const row = "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm text-ink transition-colors hover:bg-surface-200";
+  const close = (focusBack = true) => { setOpen(false); setMoving(false); if (focusBack) refocus(); };
+  const row = `flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm text-ink transition-colors hover:bg-surface-200${touch ? " min-h-11" : ""}`;
 
   return (
     <div ref={root} className="relative">
-      <button type="button" onClick={() => { setOpen((o) => !o); setMoving(false); }} aria-haspopup="menu" aria-expanded={open} aria-label={`Options for ${title}`} title="More"
-        className={`grid h-7 w-7 place-items-center rounded-md text-ink-subtle transition hover:text-ink focus-visible:opacity-100 md:group-hover:opacity-100 ${open ? "text-ink md:opacity-100" : "md:opacity-0"}`}>
+      <button ref={trigger} type="button" disabled={disabled} onClick={() => { setOpen((o) => !o); setMoving(false); }} aria-haspopup="menu" aria-expanded={open} aria-label={`Options for ${title}`} title="More"
+        className={`grid ${touch ? "h-11 w-11 disabled:opacity-40" : "h-7 w-7"} place-items-center rounded-md text-ink-subtle transition hover:text-ink focus-visible:opacity-100 md:group-hover:opacity-100 ${open ? "text-ink md:opacity-100" : "md:opacity-0"}`}>
         <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden><circle cx="3.5" cy="8" r="1.2" fill="currentColor" /><circle cx="8" cy="8" r="1.2" fill="currentColor" /><circle cx="12.5" cy="8" r="1.2" fill="currentColor" /></svg>
       </button>
       {open && (
@@ -73,7 +83,7 @@ export function ChatRowMenu({ title, folders, folderId, onRename, onMove, onDele
             <>
               <button type="button" role="menuitem" onClick={() => setMoving(false)} className={`${row} text-ink-muted`}>
                 <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden><path d="M10 4L6 8l4 4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
-                Move to folder
+                {moveLabel}
               </button>
               <div className="my-1 border-t border-line" />
               <div className="max-h-56 overflow-y-auto">
@@ -88,14 +98,14 @@ export function ChatRowMenu({ title, folders, folderId, onRename, onMove, onDele
             </>
           ) : (
             <>
-              <button type="button" role="menuitem" onClick={() => { onRename(); close(); }} className={row}>
+              <button type="button" role="menuitem" onClick={() => { onRename(); close(false); }} className={row}>
                 <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden><path d="M10.5 2.5l3 3L6 13H3v-3z" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" /></svg>
                 Rename
               </button>
               {folders.length > 0 && (
                 <button type="button" role="menuitem" aria-haspopup="menu" onClick={() => setMoving(true)} className={row}>
                   <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h3l1.5 1.5h4.5A1.5 1.5 0 0 1 14 6v5.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z" fill="none" stroke="currentColor" strokeWidth="1.3" /></svg>
-                  <span className="flex-1">Move to folder</span>
+                  <span className="flex-1">{moveLabel}</span>
                   <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden className="text-ink-subtle"><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
                 </button>
               )}

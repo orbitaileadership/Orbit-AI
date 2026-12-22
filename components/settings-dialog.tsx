@@ -1,9 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { ProviderId } from "@/config/models";
 import { ImportContext } from "./import-context";
-import { ImportHistory } from "./import-history";
+import { ImportHistory, type ImportTarget } from "./import-history";
 import { emptyProfile, LENGTHS, LIMITS, STYLES, type Memory, type Profile } from "@/lib/profile/personal";
 import { ECONOMICS } from "@/config/economics";
 import { moneyFor, UsageMeter, type UsageData } from "./usage-meter";
@@ -108,7 +107,7 @@ export function SettingsDialog({ open, tab: initialTab, onClose, email, appName,
   appName: string;
   courses: { id: string; name: string; instructions: string }[];
   onOpenCourse: (id: string) => void;
-  onImported?: (provider: ProviderId) => void; // chats were imported into this app: reload its list
+  onImported?: (provider: ImportTarget) => void; // chats were imported into this app (or Orbit): reload its list
   memoryVersion?: number; // bumps when the AI saves a memory, so an open list reloads
   isAdmin?: boolean;      // server-decided; /admin/analytics re-checks on the server
   signOut?: () => Promise<void> | void;

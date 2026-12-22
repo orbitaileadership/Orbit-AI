@@ -12,7 +12,8 @@ export async function GET(_: Request, ctx: RouteContext<"/api/conversations/[id]
   const { id } = await ctx.params;
   if (!isUuid(id)) return json({ error: "not_found" }, 404);
 
-  const { data: conv } = await auth.supabase.from("conversations").select("id, mode, course_only, summary, summary_upto, study_config").eq("id", id).maybeSingle();
+  // The owner filter backs up RLS, as PATCH and DELETE do (#146 PR 8d: Orbit's whole-chat export loads through here).
+  const { data: conv } = await auth.supabase.from("conversations").select("id, mode, course_only, summary, summary_upto, study_config").eq("id", id).eq("user_id", auth.user.id).maybeSingle();
   if (!conv) return json({ error: "not_found" }, 404);
   const { data: q } = await auth.supabase.from("conversations").select("quiz_state").eq("id", id).maybeSingle(); // migration 0006
   const cols = "id, role, kind, content, image_path, model_id, status, attachment_ids, sources";

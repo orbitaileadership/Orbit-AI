@@ -2,7 +2,7 @@
 
 import { SidebarSection, FolderIcon } from './sidebar-section';
 import { CHAT_TITLE_MAX_CHARS } from '@/config/context';
-import type { ReactNode } from 'react';
+import type { KeyboardEvent, ReactNode } from 'react';
 
 export type TreeChat = { id: string; title: string; projectId: string | null; sectionFolderId?: string | null };
 export type TreeFolder = { id: string; name: string; parent_course_id?: string | null };
@@ -15,8 +15,19 @@ export function CourseChatTree({ courses, folders, chats, activeId, disabled, on
   renderChatAction?: (chat: TreeChat) => ReactNode; renamingId?: string | null; onRenameCommit?: (id: string, title: string) => void;
 }) {
   const courseIds = new Set(courses.map(c => c.id));
+  // Enter saves. Escape cancels (#146 PR 8d): the old name goes back first, so the blur that ends the rename saves no
+  // change, then focus returns to the chat's row. The box is 16px so iOS doesn't zoom in on focus.
+  const renameKey = (e: KeyboardEvent<HTMLInputElement>, old: string) => {
+    if (e.key === 'Enter') e.currentTarget.blur();
+    if (e.key !== 'Escape') return;
+    e.preventDefault();
+    const box = e.currentTarget, row = box.parentElement;
+    box.value = old;
+    box.blur();
+    if (row) requestAnimationFrame(() => { if (!document.activeElement || document.activeElement === document.body) row.querySelector<HTMLElement>('button')?.focus(); });
+  };
   const chatRow = (chat: TreeChat) => <div key={chat.id} className="group flex min-w-0 items-center rounded-lg hover:bg-surface-200 aria-[current=page]:bg-surface-300">
-    {renamingId === chat.id && onRenameCommit ? <input autoFocus defaultValue={chat.title} aria-label="Chat name" maxLength={CHAT_TITLE_MAX_CHARS} className="min-w-0 flex-1 rounded-lg bg-surface-000 px-2 py-1.5 text-xs outline-none ring-1 ring-brand" onBlur={e => onRenameCommit(chat.id, e.target.value)} onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }} /> :
+    {renamingId === chat.id && onRenameCommit ? <input autoFocus defaultValue={chat.title} aria-label="Chat name" maxLength={CHAT_TITLE_MAX_CHARS} className="min-w-0 flex-1 rounded-lg bg-surface-000 px-2 py-1.5 text-[16px] outline-none ring-1 ring-brand" onBlur={e => onRenameCommit(chat.id, e.target.value)} onKeyDown={e => renameKey(e, chat.title)} /> :
       <button disabled={disabled} type="button" aria-current={activeId === chat.id ? 'page' : undefined} onClick={() => onChat(chat)} title={chat.title} className="min-w-0 flex-1 truncate rounded-lg px-2 py-1.5 text-left text-xs aria-[current=page]:bg-surface-300">{chat.title || 'Untitled chat'}</button>}
     {renderChatAction?.(chat)}
   </div>;
