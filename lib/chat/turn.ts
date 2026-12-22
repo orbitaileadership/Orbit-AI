@@ -200,19 +200,27 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
 
   // ---- attachments: only the student's own, not-yet-used uploads; they now belong to this chat
   let linked: string[] = [];
+  // #146 PR 8b fix round 4 (and round 6): files from Add from apps aren't left in the chat by a turn refused before its
+  // question (which saves their app marker) is saved, so a later turn can't read them as a plain chat's files. Only the
+  // files this request linked are unlinked; if that fails, the refusal is still returned.
+  let justLinked: string[] = [];
+  const unlinkAppFiles = async () => {
+    if (!orbit?.appFiles || !justLinked.length) return;
+    try { await supabase.from("files").update({ conversation_id: null }).in("id", justLinked).eq("conversation_id", conversation.id).eq("user_id", user.id); }
+    catch { /* the refusal below is returned either way */ }
+  };
   if (attachmentIds.length && !retry && !run) {
     const { data } = await supabase.from("files").select("id").in("id", attachmentIds).is("project_id", null).is("conversation_id", null);
     linked = (data ?? []).map((f) => f.id as string);
     if (linked.length) await supabase.from("files").update({ conversation_id: conversation.id }).in("id", linked);
+    justLinked = linked;
     if (orbit) {
       // #146 PR 7a: Orbit never drops a file silently. app/api/orbit/route.ts already refused anything that isn't the
       // student's own unused (or this chat's) upload, before any write; this catches a file used elsewhere since then.
       const mine = await supabase.from("files").select("id").in("id", attachmentIds).eq("conversation_id", conversation.id).eq("user_id", user.id);
-      if (mine.error) return dbError(mine.error, "load_failed");
+      if (mine.error) { await unlinkAppFiles(); return dbError(mine.error, "load_failed"); }
       if ((mine.data ?? []).length !== new Set(attachmentIds).size) {
-        // #146 PR 8b fix round 4: files from Add from apps aren't left in the chat by a refused turn (no question saves
-        // their app marker), so a later turn can't read them as a plain chat's files.
-        if (orbit.appFiles && linked.length) await supabase.from("files").update({ conversation_id: null }).in("id", linked).eq("conversation_id", conversation.id).eq("user_id", user.id);
+        await unlinkAppFiles();
         return json({ error: "attachment_unavailable", conversationId: conversation.id }, 404);
       }
       linked = [...new Set(attachmentIds)];
@@ -253,7 +261,7 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
       .insert({ conversation_id: conversation.id, user_id: user.id, role: "user", content, attachment_ids: linked, ...(orbit?.appFiles ? { orbit_details: APP_FILES_MARKER } : {}) })
       .select("id")
       .single();
-    if (error || !data) return dbError(error, "save_failed");
+    if (error || !data) { await unlinkAppFiles(); return dbError(error, "save_failed"); }
     userMessageId = data.id;
     await trackEvent(user.id,"message_sent",{modelId:model.id,provider,mode:conversation.mode,live:liveFor(provider)},conversation.id,`message:${data.id}`);
   }

@@ -680,3 +680,75 @@ describe("fix round 4: app chats stay private through rounds and refusals; skill
     }
   });
 });
+
+describe("fix round 6: refusals after app files are linked unlink them; quiz chats refuse app files", () => {
+  const csv = (id: string) => ({ id, user_id: "u1", name: "synthetic.csv", kind: "document", status: "ready", mime: "text/csv", char_count: 40, page_count: 1, size_bytes: 40,
+    conversation_id: null, project_id: null, storage_path: `u1/${id}`, text_content: "a,b\n1,2", created_at: new Date().toISOString() });
+  /** Wraps the fake client: `after` runs on each files/messages query once the engine has linked files to a chat. */
+  function afterLinking(hook: (table: string, q: Record<string, unknown>) => void) {
+    const from = s.fake!.client.from;
+    const state = { linked: false };
+    s.fake!.client.from = (t: string) => {
+      const q = from(t) as unknown as Record<string, unknown>;
+      if (state.linked) hook(t, q);
+      if (t === "files") {
+        const update = (q.update as (p: Record<string, unknown>) => unknown).bind(q);
+        q.update = (p: Record<string, unknown>) => { if (typeof p.conversation_id === "string") state.linked = true; return update(p); };
+      }
+      return q as never;
+    };
+    return state;
+  }
+  const failing = { data: null, error: { message: "synthetic outage" }, count: null };
+
+  it.each([false, true])("the ownership re-read fails after linking: the app files are unlinked, refused with load_failed (unlink fails too: %s)", async unlinkFails => {
+    const a = crypto.randomUUID(), b = crypto.randomUUID();
+    s.fake!.db.files.push(csv(a), csv(b));
+    let reads = 0;
+    const state = afterLinking((t, q) => {
+      if (t !== "files") return;
+      const update = (q.update as (p: Record<string, unknown>) => unknown).bind(q);
+      // The first files read after linking is the engine's ownership re-read.
+      if (++reads === 1) q.then = (ok?: (v: unknown) => unknown, bad?: (e: unknown) => unknown) => Promise.resolve(failing).then(ok, bad);
+      if (unlinkFails) q.update = (p: Record<string, unknown>) => { if (p.conversation_id === null) throw new Error("synthetic unlink outage"); return update(p); };
+    });
+    const res = await POST(post({ content: "Summarize these", attachmentIds: [a, b], appFiles: [a, b] }));
+    expect(state.linked).toBe(true);
+    expect(res.status).toBe(500);
+    expect(await res.json()).toMatchObject({ error: "load_failed" });
+    for (const id of [a, b]) expect(s.fake!.db.files.find(f => f.id === id)!.conversation_id).toEqual(unlinkFails ? expect.any(String) : null);
+    expect(s.fake!.db.messages).toHaveLength(0);
+    noCharge(0);
+  });
+
+  it("the question insert fails after linking: only the app files this request linked are unlinked, refused with save_failed", async () => {
+    // An existing chat with an earlier file (c) the student attaches again, plus two new app files (a, b).
+    const chat = crypto.randomUUID(), a = crypto.randomUUID(), b = crypto.randomUUID(), c = crypto.randomUUID();
+    s.fake!.db.conversations.push({ id: chat, user_id: "u1", orbit_mode: true, provider: "openai", mode: "chat", title: "Synthetic", summary: null, summary_upto: null, project_id: null });
+    s.fake!.db.files.push(csv(a), csv(b), { ...csv(c), conversation_id: chat });
+    afterLinking((t, q) => {
+      if (t !== "messages") return;
+      const insert = (q.insert as (p: Record<string, unknown>) => unknown).bind(q);
+      q.insert = (p: Record<string, unknown>) => { insert(p); if (p.role === "user") q.single = async () => ({ data: null, error: { message: "synthetic outage" } }); return q; };
+    });
+    const res = await POST(post({ conversationId: chat, content: "Summarize these", attachmentIds: [a, b, c], appFiles: [a, b] }));
+    expect(res.status).toBe(500);
+    expect(await res.json()).toMatchObject({ error: "save_failed" });
+    for (const id of [a, b]) expect(s.fake!.db.files.find(f => f.id === id)!.conversation_id).toBeNull();
+    expect(s.fake!.db.files.find(f => f.id === c)!.conversation_id).toBe(chat); // not linked by this request: kept
+    noCharge(0);
+  });
+
+  it("app files in an existing quiz chat are refused with tools_quiz_chat before any lease, reservation or write", async () => {
+    const quiz = crypto.randomUUID(), a = crypto.randomUUID();
+    s.fake!.db.files.push(csv(a));
+    s.fake!.db.conversations.push({ id: quiz, user_id: "u1", orbit_mode: true, provider: "openai", mode: "quiz", title: "Synthetic quiz", summary: null, summary_upto: null, project_id: null });
+    const res = await POST(post({ content: "Next question", conversationId: quiz, attachmentIds: [a], appFiles: [a] }));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "tools_quiz_chat", tool: true });
+    expect(claims()).toBe(0);
+    expect(s.fake!.db.messages).toHaveLength(0);
+    expect(s.fake!.db.files.find(f => f.id === a)!.conversation_id).toBeNull();
+    noCharge(0);
+  });
+});

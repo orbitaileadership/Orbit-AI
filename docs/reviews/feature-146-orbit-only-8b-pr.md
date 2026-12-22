@@ -63,6 +63,10 @@ Part of #146
 - A refused first message no longer leaves an empty chat in the sidebar. When the request created the chat and is then refused before the question is saved (skills too long, a quiz that can't start, a section that went away, a database error), the chat is deleted again (`refuse` in `app/api/orbit/route.ts`; only the student's own chat, and only one this request created; nothing else points to it yet).
 - After a send with files from Add from apps is refused once its question was saved (for example out of allowance), the screen now treats the chat as an app chat right away, so voice is off with the plugins-and-apps reason, as the server already does (`appsChatAfterRefusal` in `components/orbit-chat.tsx`). The one refusal before the question is saved (a file went away, `attachment_unavailable`) doesn't count, because the server unlinks the files there. If the server refuses voice in such a chat, the voice screen now names plugins and apps instead of Run Python and Folder.
 
+**Fix round 6** (second-model re-check: two small gaps)
+- If saving the turn fails after files from Add from apps were added to the chat (the server can't re-read the files, or can't save the question), the app files are now taken out of the chat again, as they already were when a file went away. Before, they stayed in the chat with no app mark, so a later question could save memories or allow voice. Only the files this request added are taken out; a file the chat already had stays. If taking them out fails too, the student still gets the error (`lib/chat/turn.ts`, `unlinkAppFiles`).
+- A hand-made request with files from Add from apps in an existing quiz chat is now refused (400 `tools_quiz_chat`) before anything is reserved or saved, the same as plugins there. Before, it fell to the quiz chat's plain path, which ignores the app mark. The screen doesn't offer Add from apps in quiz chats, so students won't see this (`app/api/orbit/route.ts`).
+
 **Wolfram removal**
 - `lib/plugins/catalog.ts`: removed the entry, the `"wolfram"` PluginId, the `"server"` auth kind and the label.
 - `lib/plugins/public.ts` and `public-tools.ts`: removed the paid call, its reservation and settle, `serverPluginsReady`, and `wolfram_query` from `PUBLIC_TOOLS`. `runPublicTool` also refuses any tool that isn't listed.
@@ -83,7 +87,7 @@ Wolfram lines that remain (`git grep -n -i wolfram`):
 
 - `npm run lint`: clean, with no new `eslint-disable`.
 - `npm run typecheck`: passes.
-- `npm test`: 235 files and 2,897 tests pass (fix round 5).
+- `npm test`: 235 files and 2,902 tests pass (fix round 6).
 - `npm run build`: passes.
 - All of this ran locally with mocked providers and synthetic data, with LIVE_MODELS off and no live calls.
 
@@ -138,10 +142,16 @@ Fix round 5 tests:
 - `components/orbit-plugins-r5.test.tsx` (new): which refusals make the chat an app chat on the screen, and the voice reason in that chat.
 - No browser check in fix round 5.
 
+Fix round 6 tests:
+- `app/api/orbit/plugins-route.test.ts` (four new cases): the files re-read fails after app files were added, so they are taken out and the turn is refused with `load_failed` (and, when taking them out fails too, the refusal still comes back); saving the question fails, so the new app files are taken out, a file the chat already had stays, and the turn is refused with `save_failed`; app files in an existing quiz chat get 400 `tools_quiz_chat` with no lease, reservation, saved message or linked file. With the fixes taken out, the three cases that check them fail.
+- No browser check in fix round 6 (server-only change, covered by route tests).
+
 Phone and desktop checks (`docs/reviews/feature-146-orbit-only-8b-tester.md`):
 - Round 1: 8 bugs (1 blocker, 7 minor), all fixed in fix round 1. Nothing leaked between students, and no Wolfram call was possible.
 - Round 2: bugs 1–8 confirmed fixed at 375×812 and 1280×800, light and dark. One minor bug, R2-1 (the write card cut off by 11px on a phone), fixed in fix round 2. The updater checked it in a browser with a stubbed email step: the whole card shows at 375×812, 375×667 and 1280×800, and a student who has scrolled up isn't moved. The tester still has to re-check it.
 - Round 3: R2-1 confirmed fixed at 375×812 and 1280×800. One minor bug, R3-1 (at 375×667, or with a long email at 375×812, the card is taller than the space above the message box, so its heading and To line were off the top while Send showed), fixed in fix round 3 by naming the recipient on Send. The tester still has to re-check it.
+- Rounds 4 and 5: covered in the tester report; their bugs were fixed in fix rounds 4 and 5.
+- Round 6 (at `1046b73`): **no bugs found.** R5-1 (a refused long first message left an empty chat) and R5-2 (voice right after a refused app-file send) confirmed fixed at 375×812 and 1280×800, light and dark. The quick regression (a new chat, voice in a plain chat, another student's IDs, signed out, the four chats with long skills) passed. Seen in passing, not from this PR: at 375×812 Escape doesn't close the open sidebar drawer (the × does).
 - Round 2 also noted a "hi" reply from Claude Haiku 5.5 in a seeded chat. Investigated: it was a voice turn sent during round 1's API checks. Haiku is first in Orbit's voice order. The hand-written seed reply lacked a field the server always writes, so the chat wasn't recognised as a plugin chat and voice wasn't refused. Reproduced and confirmed: with the field present, voice gets 409 `voice_tools`. This is not a provider swap and not an 8b bug.
 
 ## Cost per question (estimates from plan section 7, no live call)
@@ -159,7 +169,7 @@ Every turn stays under $0.15 and 8 calls. Plugins run only when chosen, so a pla
 
 ## Reviewer verdict
 
-Round 1: CHANGES_REQUESTED, with HUMAN REVIEW REQUIRED. Findings 1–15 were addressed in fix round 1. Round 2 found no code defects and waited for the tester's round 2, whose one bug is fixed in fix round 2. Round 3: CHANGES_REQUESTED for one defect (the plugin and app check failed open on replies that no longer pass the strict check), fixed in fix round 3 together with 8a's folder check. Round 4 found no code defects and waited for the tester's round 4, which confirmed R3-1 fixed. Round 5: PASS, with HUMAN REVIEW REQUIRED, on `011e9d8`. The second-model review then found the three problems fixed in fix round 4. Round 6 found one defect (R6-1, the skills check refusing questions that fit in a new chat), fixed in fix round 5 with the tester's round 5 bugs; this needs the reviewer's next round. The review file is `docs/reviews/feature-146-orbit-only-8b.md`.
+Round 1: CHANGES_REQUESTED, with HUMAN REVIEW REQUIRED. Findings 1–15 were addressed in fix round 1. Round 2 found no code defects and waited for the tester's round 2, whose one bug is fixed in fix round 2. Round 3: CHANGES_REQUESTED for one defect (the plugin and app check failed open on replies that no longer pass the strict check), fixed in fix round 3 together with 8a's folder check. Round 4 found no code defects and waited for the tester's round 4, which confirmed R3-1 fixed. Round 5: PASS, with HUMAN REVIEW REQUIRED, on `011e9d8`. The second-model review then found the three problems fixed in fix round 4. Round 6 found one defect (R6-1, the skills check refusing questions that fit in a new chat), fixed in fix round 5 with the tester's round 5 bugs. Round 7: PASS, with HUMAN REVIEW REQUIRED, on `1046b73`. The second-model re-check then passed, and flagged two small gaps (app files left in the chat when saving fails after they were added; app files in an existing quiz chat not refused), both fixed in fix round 6. The review file is `docs/reviews/feature-146-orbit-only-8b.md`.
 
 ## Kept as designed, and follow-ups
 
@@ -172,6 +182,7 @@ Round 1: CHANGES_REQUESTED, with HUMAN REVIEW REQUIRED. Findings 1–15 were add
   3. A reply whose saved details no longer pass the strict check reaches the screen with no details on reopen (`app/api/orbit/route.ts:78`). The server's checks keep the privacy rules on, but that reply's saved details aren't shown.
   4. The four chats' history read failure isn't mentioned in the review, tester report or handoff, so no follow-up is recorded for it from this PR.
   5. Carried over: `components/orbit-scroll-r2.test.tsx:26-30` is a source-text test.
+- Follow-up, already on `main` (tester round 6): at 375×812 Escape doesn't close the open sidebar drawer; the × button does. The drawer isn't changed in this PR.
 - Possible follow-up from fix round 4: a column on `files` saying a file came from Add from apps (a migration, so needs-human) would let the server recognise app files without the question's mark.
 
 ## HUMAN REVIEW REQUIRED
@@ -181,7 +192,8 @@ Round 1: CHANGES_REQUESTED, with HUMAN REVIEW REQUIRED. Findings 1–15 were add
 - Wolfram removed from a paid route: `lib/plugins/public.ts`, `lib/plugins/public-tools.ts`, `app/api/plugins/public/route.ts`.
 - The test deletions and the audit-test edit listed above.
 - Privacy of plugins and apps: the sticky path (including fix round 3's change to 8a's `usedFolder`, and fix round 4's privacy marks kept through rounds and saved on app-file questions), the memory rule (D5), the plain path's new `skills_too_long` refusal, fix round 5's deletion of a just-created chat on early refusals, and `lib/plugins/state.ts` and `lib/plugins/connect.ts` (Wolfram lines only).
-- A second-model review is needed before merge.
+- Fix round 6's unlinking of app files on the two failed saves, and the quiz-chat refusal of app files.
+- The second-model re-check passed; its two gaps are fixed in fix round 6, which the human reviewer should look at.
 
 ## Not verified yet
 

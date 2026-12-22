@@ -748,7 +748,9 @@ async function toolTurn(request: Request, auth: AppUser, body: ToolBody, started
     // Quiz chats keep the plain path. Voice (#146 PR 9b) and course-only (D2) aren't offered there: refused, never sent
     // to voting.
     if (owned.data.mode === "quiz") return voice ? json({ error: "voice_quiz_chat", tool: true }, 409) : body.courseOnly === true ? json({ error: "course_only_quiz", tool: true }, 400)
-      : chosenTools ? json({ error: "tools_quiz_chat", tool: true }, 400) : null; // #146 PR 8a: not offered in quiz chats
+      // #146 PR 8a: tools aren't offered in quiz chats. 8b fix round 6: nor are files from Add from apps (the plain path
+      // would ignore their marker), refused like plugins before any lease, reservation or write.
+      : chosenTools || appFiles.length ? json({ error: "tools_quiz_chat", tool: true }, 400) : null;
     const [folderUsed, appsUsed] = await Promise.all([usedFolder(supabase, user.id, body.conversationId), usedApps(supabase, user.id, body.conversationId)]);
     if (folderUsed === "load_failed" || appsUsed === "load_failed") return json({ error: "load_failed", tool: true }, 500);
     folderChat = folderUsed || appsUsed;
