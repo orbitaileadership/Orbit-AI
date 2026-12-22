@@ -8,7 +8,8 @@ Part of #146
 - **Try again** an answer that didn't finish, **Regenerate** a finished one, or **Edit** their last question and send it again. Only the newest turn, never in quiz chats or on images. If Orbit can't take the new try (for example, out of allowance), the old question and answer stay exactly as they were.
 - See which study mode is on from a chip by the message box, and turn it off there.
 - If Orbit can't read a chat's earlier messages, it says so and answers nothing, instead of answering without them. Nothing is charged and nothing is removed.
-- If a Regenerate, Edit or message is refused after they've opened another chat, they see why when they come back, with their edit (or message) still there to send again.
+- If an Edit is refused (for example, out of allowance, offline, or Stop), the edit box opens again with what they typed, so they can send it again without retyping.
+- While Orbit is answering, other chats in the sidebar look dimmed as well as being unavailable.
 - In long chats, Orbit's tool answers (search, files, Python, folder) can now look up **older messages** when the student has memory turned on and the server allows it.
 
 ## What changed
@@ -44,6 +45,12 @@ Part of #146
 - `lib/chat/turn.ts` (Orbit only): if the history read fails, the turn is refused with 503 `history_unavailable` before any reservation, search or model call; the lease is given back, and a retry or edit keeps the old question, answer and search exactly. The four chats' read is unchanged (follow-up in the handoff). Screen text in `components/orbit-chat.tsx`.
 - Screen (`components/orbit-chat.tsx`, `lib/orbit/retry.ts`, `components/orbit-study-mode.tsx`): a refusal that arrives after the student opened another chat leaves that chat's screen alone, and is shown in the chat it was sent from when it's open again ("While you were in another chat, your last request here didn't go through." and the reason), with Open Usage if it applies, the edit box reopened with the typed words, or a refused message's words back in the message box.
 
+**Fix round 4 (reviewer round 4 and tester round 4)**
+- Removed fix round 3's chat-switch handling (`lib/orbit/retry.ts`, `components/orbit-chat.tsx`, `components/orbit-away-refusal.test.tsx`). Tester round 4 found that case can't happen: while a request is pending, every chat row, New chat, Search chats, Archived chats and the course tree are disabled. Round 3's report came from a test script clicking a disabled row. The extra handling caused two bugs: an old edit box reopening after Cancel, and a late reply event taking over the open chat. The history-read refusal from round 3 stays.
+- A refused Edit in the open chat reopens the edit box with the typed words, after a stream error before the old answer is replaced, or a 402, 409, 503, lost connection or Stop (`components/orbit-chat.tsx`). The words are used once: they are cleared when the box takes them, on Cancel, when any send, retry or Create image starts, and when another chat opens (`components/orbit-study-mode.tsx` `onRestoreUsed`).
+- The history-read refusal on a later Run Python or folder round (after round 1 was charged) now says the reply may be partly saved, that finished calls may have used allowance, and to reopen the chat (`orbitErrorText` in `components/orbit-chat.tsx`).
+- Disabled chat rows are dimmed like New chat (`components/orbit-chat.tsx`, `components/course-chat-tree.tsx`; the tree is shared, so the four chats' disabled tree rows dim too).
+
 **Docs**: `docs/ORBIT_MODE.md` dated note; `docs/ORBIT_TOOLS_PLAN.md` "Where PR 8 differs" line; handoff PR 8c section.
 
 ## Cost per question (estimates from plan section 7, no live call)
@@ -58,14 +65,16 @@ Part of #146
 - New tests: `app/api/orbit/retry-route.test.ts` (tool, voting and adaptive paths: reserve before delete, one reply after the question, refused retries byte-for-byte, delete failure releases, edit search, thinking level, other student 404, stale, busy, quiz chats, waiting-reply round, long chats with a row cap), `app/api/orbit/study-memory-route.test.ts` (modes, Quiz me refusals, locked mode, GET fields, Memory updated, lookup), `lib/orbit/retry.test.ts`, `components/orbit-study-retry.test.tsx`. No test from `main` edited.
 - Fix round 1 added 21 tests: adaptive retries with mocked live providers (swap after the reservation, allowance refusal and a late dispatch refusal keep the old turn byte-for-byte, a failed delete releases the reservation), folder-chat retry and edit (tool path, same AI, no voting, no memory saved), the lookup near $0.15, across two Python rounds and in folder chats, logs during failed retries and lookups (no student text), the summary checkpoint with a row cap, and Quiz me under the lease. Each server test was checked to fail with its fix reverted.
 - Fix round 2: `npm run lint`: pass. `npm run typecheck`: pass. `npm test`: 231 files, 2,874 tests pass. `npm run build`: pass. Added route tests for a failed older-message check (disclosed as missing history), the skip when the summary is current, and a capped short read that still checks; each fails with its fix reverted.
-- Fix round 3: `npm run lint`: pass. `npm run typecheck`: pass. `npm test`: 232 files, 2,884 tests pass. `npm run build`: pass. Added route tests for a failed history read on a send, a retry and an edit (refused, nothing reserved, sent or removed, lease released) and for another student's row in the same chat (kept out of the history), and `components/orbit-away-refusal.test.tsx` for the kept refusal and the reopened edit box. Each fails with its fix reverted.
+- Fix round 3: `npm run lint`: pass. `npm run typecheck`: pass. `npm test`: 232 files, 2,884 tests pass. `npm run build`: pass. Added route tests for a failed history read on a send, a retry and an edit (refused, nothing reserved, sent or removed, lease released) and for another student's row in the same chat (kept out of the history). Each fails with its fix reverted.
+- Fix round 4: `npm run lint`: pass. `npm run typecheck`: pass. `npm test`: 232 files, 2,888 tests pass. `npm run build`: pass. Removed `components/orbit-away-refusal.test.tsx` with the code it tested. Added `components/orbit-edit-restore.test.tsx` (8: the reopened edit box and its wiring, used once and cleared on Cancel, send and Create image, closed after clearing, both `history_unavailable` texts, and chat rows, New chat, Search chats and the course tree disabled while busy) and a route test for a Run Python round with a failed history read (503, no new reservation or AI call, lease released, saved rows unchanged; fails with the guard removed).
 - Student-tester round 1 (375×812 and 1280×800, light and dark): 7 bugs (1 major: the Edit box faded out; 6 minor), all fixed in fix round 1. Signed-out use, another student's chat, offline, stale tabs and long chats passed.
 - Student-tester round 2: every round 1 fix passed; 3 minor bugs (old question shown while an Edit waited, the no-tools note staying, no Open Usage for an in-stream allowance refusal), all fixed in fix round 2.
-- Student-tester round 3: every round 2 fix passed; 1 minor bug, not new in 8c (a refusal that arrived after switching chats was never shown and the typed edit was lost), fixed in fix round 3.
+- Student-tester round 3: every round 2 fix passed; 1 minor bug reported (R3-1: a refusal that arrived after switching chats was never shown), handled in fix round 3.
+- Student-tester round 4: R3-1 is **not reachable; rows are disabled while busy** (the round 3 script clicked a disabled row). 3 minor bugs: a late reply event taking over the open chat (only with a forced switch; gone with the removed handling), a refused Edit losing the typed words in the same chat, and disabled rows looking enabled (older than 8c). All three addressed in fix round 4. The history-read refusal was checked in the browser at 1280 light and dark and 375 dark: 503, the right text, saved rows unchanged.
 
 ## Reviewer verdict
 
-Round 1: CHANGES_REQUESTED, HUMAN REVIEW REQUIRED (9 problems, all fixed in fix round 1). Round 2: tester re-check outstanding, 4 suggestions (3 done in fix round 2; render tests not added, as the repository has no DOM test setup). Round 3: tester re-check outstanding, 2 suggestions (both done in fix round 3: the history-read refusal and the owner-filter test). Round 4: pending. Review file: `docs/reviews/feature-146-orbit-only-8c.md`.
+Round 1: CHANGES_REQUESTED, HUMAN REVIEW REQUIRED (9 problems, all fixed in fix round 1). Round 2: tester re-check outstanding, 4 suggestions (3 done in fix round 2; render tests not added, as the repository has no DOM test setup). Round 3: tester re-check outstanding, 2 suggestions (both done in fix round 3: the history-read refusal and the owner-filter test). Round 4: CHANGES_REQUESTED (2 problems: the history-read text on a later tool round, and a restored edit box reopening after use or Cancel; both fixed in fix round 4) and tester round 4 outstanding (done). Round 5: pending. Review file: `docs/reviews/feature-146-orbit-only-8c.md`.
 
 ## HUMAN REVIEW REQUIRED
 
@@ -73,7 +82,14 @@ Round 1: CHANGES_REQUESTED, HUMAN REVIEW REQUIRED (9 problems, all fixed in fix 
 
 ## Not verified yet
 
-- Fix round 3's chat-switch refusal in a browser at 375×812 and 1280×800; staging; signed-in checks; real costs; "Memory updated" and the lookup with live models.
+- Fix round 4 in a browser at 375×812 and 1280×800 (the reopened edit box after each kind of refusal; the box staying closed after Cancel then Regenerate or a new message; the later-round history text; dimmed rows); staging; signed-in checks; real costs; "Memory updated" and the lookup with live models.
+
+## Follow-ups (not in this PR)
+
+- Reviewer round 4 suggestion 1: a plain send with files refused after a chat switch would lose its file chips. Only reachable if chat rows are ever enabled while a request is pending.
+- Reviewer round 4 suggestion 2: a turn that was accepted and then fails after a chat switch shows its alert on the other chat. Older than 8c, same reachability.
+- Reviewer round 4 suggestion 3: a refused plain send (`history_unavailable`, like `reserve_failed`) leaves its saved question without a reply; sending again makes a second copy. Older than 8c.
+- The four chats' history read still ignores a read error.
 
 ## Rollback
 

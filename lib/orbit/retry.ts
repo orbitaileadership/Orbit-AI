@@ -91,23 +91,4 @@ export const RETRY_TEXT = {
   trying: "Trying again…",
   // Try again on a turn that saved no reply: the screen can't tell which tools it used, so it is asked again without them.
   noTools: "Trying again without Run Python or the folder. Turn them on in Tools and send again if you need them.",
-  // Tester round 3 (R3-1): starts a refusal that arrived while the student was in another chat.
-  away: "While you were in another chat, your last request here didn't go through.",
 } as const;
-
-/**
- * Tester round 3 (R3-1): a request refused after the student opened another chat. Nothing on the other chat's screen
- * changes; the refusal (and the typed edit, or the typed message) is kept for the chat it was sent in and shown as
- * that chat's alert when it is open again. `edit`: the words to put back in the edit box; `draft`: in the message box.
- */
-export type AwayRefusal = Readonly<{ text: string; usage: boolean; edit?: string; draft?: string }>;
-/** Pure: the refusal kept for a chat, with a line saying it came while the student was in another chat. */
-export function awayRefusal(i: { text: string; usage: boolean; edit?: string; draft?: string }): AwayRefusal {
-  return { text: `${RETRY_TEXT.away} ${i.text}`, usage: i.usage, ...(i.edit !== undefined ? { edit: i.edit } : {}), ...(i.draft !== undefined ? { draft: i.draft } : {}) };
-}
-/** Takes (and forgets) the refusal kept for a chat, so it is shown once. */
-export function takeAwayRefusal(kept: Map<string, AwayRefusal>, chat: string): AwayRefusal | null {
-  const found = kept.get(chat) ?? null;
-  kept.delete(chat);
-  return found;
-}
