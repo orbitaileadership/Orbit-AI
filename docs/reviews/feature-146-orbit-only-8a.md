@@ -333,6 +333,7 @@ Every browser check is at **375×812 and 1280×800**, in light and dark, with no
 |---|---|---|---|---|---|
 | 0 | 2026-12-21 | (this commit) | Checklist written; no code yet | — | None (documentation only) |
 | 1 | 2026-12-21 | 16e5a95 | CHANGES_REQUESTED (HUMAN REVIEW REQUIRED regardless) | 1 blocking defect, 3 missing proofs, tester report outstanding | lint, typecheck, test (217 files / 2,660 tests), build: all pass |
+| 2 | 2026-12-22 | bc525f1 | CHANGES_REQUESTED (HUMAN REVIEW REQUIRED regardless) | No code defect; 1 missing test (new room check), tester round 2 confirmation outstanding | lint, typecheck, test (218 files / 2,703 tests), build: all pass |
 
 ## Round 1 — 2026-12-21, commit 16e5a95
 
@@ -441,3 +442,109 @@ Reviewed `git diff 824c0d8...HEAD` (2 commits: this checklist `1d5e845` and `16e
 - **HUMAN REVIEW REQUIRED:** AI-requested paid tool rounds and cost accounting in `app/api/orbit/route.ts`, `lib/chat/turn.ts`, `lib/orbit/tool-budget.ts`, `lib/orbit/tool-route.ts` and `lib/orbit/details.ts`. These make paid live provider calls under `docs/code_review.md`.
 - **HUMAN REVIEW REQUIRED:** folder privacy (the memory rule and the sticky one-AI path) in `app/api/orbit/route.ts`, `lib/chat/turn.ts` and `components/orbit-chat.tsx`. `lib/browser-data.ts` and `lib/folder/*` are unchanged.
 - A second-model review is required before merge (`docs/DECISIONS.md`, October 19). This PR ends with `needs-human` and Slack approval, never auto-merge. A PASS from this reviewer would not replace either.
+
+## Round 2 — 2026-12-22, commit bc525f1
+
+**Verdict: CHANGES_REQUESTED.** No code defect found. One missing test and the tester's confirmation of the round 1 fixes block PASS. HUMAN REVIEW REQUIRED applies regardless (see the end of this round).
+
+Reviewed `git diff 7a74692..HEAD`: tester round 1 (`798010d`), the merge of `origin/main` `15b037c` (`2565831`) and fix round 1 (`bc525f1`). Checked against the round 1 list, this checklist, `docs/code_review.md` and the AGENTS.md safeguards.
+
+### Checks run by the reviewer (this worktree, `LIVE_MODELS` off, safe-env wrapper, no live or paid call, no server started)
+
+| Check | Result |
+|---|---|
+| `npm run lint` | pass (exit 0) |
+| `npm run typecheck` | pass (exit 0) |
+| `npm test` | pass: 218 files, 2,703 tests |
+| `npm run build` | pass (exit 0) |
+| Merge `2565831` | Nothing dropped. `git diff 15b037c HEAD` on the 7 files from `main` (workflow, AGENTS.md, scripts, Slack docs) is empty. `git diff 798010d 2565831` on the feature's `app`, `lib`, `components` and docs is empty |
+| Existing tests from `main` | Unedited. `git diff origin/main...HEAD` shows no removed lines in `orbit-tools.test.tsx`, `tool-loop.test.ts`, `tool-budget.test.ts`, `tool-details.test.ts` and `tool-route.test.ts`. The other three test files are new |
+| Added `console.*`, `trackEvent` or `eslint-disable` lines | None (only a `trackEvent` mock in a test) |
+| Closing keywords in commits, PR description, handoff | None (`Part of #146`) |
+| Scope (`git diff --stat origin/main...HEAD`, 23 files) | Met: the change, its tests, and the review, tester, handoff and PR files. `components/orbit-tool-chip-tester.test.tsx` is the tester's test file, which is allowed |
+
+### Round 1 problems
+
+1. **Browser-supplied assistant text (item 1): fixed.** `roundTextHash(text, calls)` (`lib/chat/turn.ts:111`) hashes the exact `roundText` the `tool_calls` event sends (`turn.ts:797`, `:827`) and each call's provider data, cut and shaped as `parseSteps` reads it back. `toolRound` refuses a missing or different hash (`app/api/orbit/route.ts:800`) after the ownership, newest-reply, steps-hash and call checks, and before the model check, rate limit, lease, reservation, provider call or write. Bypass checks:
+   - Leaving the text out: `parseSteps` refuses a step without a string `text` (`lib/folder/run.ts:26`).
+   - Whitespace, trimming or Unicode normalization: the hash is over the exact string, with no trim or normalization on either side. The browser sends back `ev.text` unchanged (`lib/chat/tool-loop.ts:36`, `components/orbit-chat.tsx:1090`), so any difference is refused and a real round matches.
+   - A different steps array: the earlier steps are covered by `stepsHash`, which now includes call `meta`. The latest step is covered by IDs, names and argument hashes, plus `textHash` for its text and meta. Only the tool results come from the browser, as intended.
+   - Older waiting records without the hash still parse (`tool-details.test.ts`) and are refused as a round with no charge (route test).
+   - Route tests cover changed text, text over the message limit, changed provider data, and an accepted matching round. Each refusal asserts no reserve, provider call, claim or write.
+2. **Deadline per round (item 6): proven.** In the first test, a slow AI in round 2 hits that round's own deadline. The ledger row is `uncertain`, the streamed text is kept, the reply is not `complete`, details are `failed` and the lease is released. In the second test, time spent before a round doesn't count against its deadline.
+   **Ruling on `error` instead of `partial`: accepted.** `turn.ts:775` saves every provider failure, timeouts included, as `error` in all five chats. That is the engine's shared rule on `main`, so making tool rounds alone `partial` would split it. The safeguard is that an unfinished answer is never shown as complete. That holds: the live screen shows the reply as unfinished, and on reload `ReplyEndNote` shows "This answer didn't finish." with no Continue for an error tool reply whose text was kept. This checklist's item 6 wording ("saved as partial") is amended to "saved as an incomplete state (`partial`, or `error` with details `failed`), never complete".
+3. **GET after round 1 and reload (item 8): proven.** A route test shows that after round 1 the reply is the newest message, `partial`, with `waiting` details. `ReplyEndNote` (`components/orbit-chat.tsx:654`) is the old inline markup moved into a function, unchanged for `partial` (tool note or "[Incomplete answer]"). It adds one case: an `error` tool reply with text kept, not the study-widget error. Before, that case showed nothing; now it shows "This answer didn't finish." This is not behaviour-neutral, but it is a deliberate improvement that matches the live screen, which already showed such replies as `partial`. The component test covers waiting, error-with-text, complete and plain partial.
+4. **CSV and scanned PDF with code (items 11, 57): proven.** In the first test, a CSV with `code: true` goes to Grok on the file turn, offers only `run_python` and puts the file name in the system prompt. In the second test, a scanned PDF with `code: true` goes to Claude Sonnet 5.5 (`pageModels`) and still offers `run_python`.
+5. **Tester report:** received (round 1, `798010d`: 5 minor bugs, no blocker, no cross-student leak). The fixes are reviewed below. Tester round 2 against `bc525f1` is running and not yet given to this review.
+
+Round 1 suggestions, all taken:
+- call `meta` is in `stepsHash`;
+- the thinking level is saved and kept (below);
+- an unsupported level is a 400;
+- the `tools_on=1` comment is fixed;
+- a test resends a failed round (refused, no charge);
+- the reload limit is recorded in the handoff.
+
+### New in fix round 1
+
+- **Thinking level is saved on the waiting reply.** `orbitDetails` saves `orbit.thinkingLevel` only for a waiting reply (not voice). `toolRound` refuses a round whose `thinkingLevel` differs from the saved one, including leaving it out or adding one (`route.ts:802`). An unsupported level is 400 (`route.ts:811`). The turn's AI always supports the saved level, because `chooseToolModel` skips AIs that don't (`lib/orbit/tool-route.ts:161`) and `route.ts:750` sends it only when supported. So a real round is never refused. `orbitRunBody` sends the same level for every round of a send. Tests: kept on every round, refused when left out or changed, no charge.
+- **Final-answer room check before a tools round** (`lib/chat/turn.ts:611-620`). It is correct by reading:
+  - it applies only to Orbit, live, with tools offered;
+  - it re-reads spend and calls `answerFits` with `toolHeadroom` on the request as built;
+  - if that fails, it withholds tools, adds the notice and note once, and rebuilds the system prompt and input;
+  - it can't increase spend, because the reservation check after it still applies.
+
+  **It has no test**, though. The existing withheld test (`python-folder-route.test.ts:415`) is refused earlier, at `turn.ts:464` (`toolCap <= 0`), and never reaches this branch. This branch is reached only when the summary or retrieval block, which `fixedFor` leaves out, pushes the built request past the tool cap. It is a new decision and a new `reserve_failed` exit in the paid-call path, so a test is needed (problem 1 below).
+- **Tester fixes:**
+  - Bug 1, focus after the folder dialog: `close(true)` (`components/orbit-tools.tsx:239`). Correct by reading. Tester to confirm.
+  - Bug 2, 44px targets: `min-h-11` on Apply, Skip, Run, Cancel and the steps toggle in `components/folder-activity.tsx`. This file is shared with the four chats, and the change was accepted as the feature session's decision. It adds only a minimum height to buttons already in `flex items-center` rows, with no change to text or behaviour. The file's existing tests are unedited and pass. Component test asserts `min-h-11`.
+  - Bug 3, Talk with Orbit: `talkButtonMode` makes the button `aria-disabled`, not `disabled`, only when it is off for a reason and not busy, loading or dictating. While it is `aria-disabled`, the click handler is `setTalkWhy` instead of `openVoice` (`orbit-chat.tsx:1295`). Enter, Space and tap all fire that same handler, and `openVoice` has no other caller, so it can't open voice. The server still refuses voice with tools (`voice_tools` 409). The reason shows in a polite live region and clears when the reason changes. Unit test for the three modes.
+  - Bug 4, ToolChip: "Answering:" only while streaming. "Partly answered by" for `partial`/`error` (tests, including the tester's file).
+  - Bug 5, `noRoomText`: names only the tools that were on (tests).
+
+### Problems, most serious first
+
+**Missing proof (blocking)**
+
+1. `app/api/orbit/python-folder-route.test.ts` — the new room check at `lib/chat/turn.ts:611-620` has no test. **Done looks like:** a route case where the request as built doesn't leave room for a final answer, but the earlier caps passed. For example, a long-chat summary or retrieval block that `fixedFor` leaves out, with `s.spent` set so that `toolCap > 0`. Assert all of these:
+   - the provider is called once with no tools (`names(0)` is `[]`) and the answer completes;
+   - `tools_withheld` is saved once and the withheld note is in the system prompt;
+   - nothing but this one call is reserved.
+
+   Optionally, add a case where `readTurnSpend` throws at this point: 503 `reserve_failed`, no reserve, no provider call. If the branch turns out to be unreachable with the current caps, say so with evidence and remove it instead.
+
+**Not a code defect, but blocks PASS**
+
+2. Tester round 2 against `bc525f1` (or later) must confirm bugs 1–5 fixed on phone (375×812) and desktop (1280×800), with no new open bug. In particular: focus returns to Tools after the folder dialog by keyboard; Talk with Orbit shows its reason on tap and can't open voice by keyboard or tap; the 44px cards in both Orbit and a four-chat folder turn; the chip and reload note on a seeded waiting reply.
+
+**Suggestions (not blocking)**
+
+- `components/orbit-chat.tsx:666` — `ToolChip` says "Partly answered by …" for an `error` reply even when nothing streamed (empty content). Consider "Couldn't answer: …" or no chip when the content is empty.
+- `components/orbit-tool-chip-tester.test.tsx` duplicates two cases now in `components/orbit-python-folder.test.tsx`. It is allowed and harmless, so it can stay.
+
+### Checklist status changes since round 1
+
+| Item | Status | Evidence |
+|---|---|---|
+| 1 Genuine round | Met | `textHash` and thinking-level checks and their refusal tests (above) |
+| 5 Headroom, tools withheld | Met in code; new branch untested (problem 1) | `turn.ts:611-620` |
+| 6 Deadline per round | Met (item wording amended: `error`/`failed` is an accepted incomplete state) | Two route tests |
+| 8 Never shown complete early | Met | GET-after-round-1 route test; `ReplyEndNote` component test |
+| 9 Continue / Try again | Met | Resending a failed round → 400, no charge (test) |
+| 11 AI chosen once, kept | Met | Scanned PDF + code → Sonnet 5.5 (test) |
+| 38–43 UI and access | Met in code and tests; tester round 2 to confirm | Bugs 1–5 fixes |
+| 46 Tests for every part | Partly met (problem 1) | |
+| 47 Checks | Met | Table above |
+| 57 Files and Python | Met | CSV + code test |
+
+All other items stay as in round 1.
+
+### Safeguards
+
+The round 1 table holds, with "Truthful history and incomplete states" now **met**: the browser can no longer change the AI's round text or provider data, and failed or timed-out tool replies show as unfinished on reload. Reserve → call → reconcile: the new room check only withholds tools and can't add spend; each round still reserves under its ledger ID. No content logging, no secrets, payments untouched, no `config/` change.
+
+### HUMAN REVIEW REQUIRED
+
+- **HUMAN REVIEW REQUIRED:** AI-requested paid tool rounds and cost accounting in `app/api/orbit/route.ts`, `lib/chat/turn.ts` (including the new room check), `lib/orbit/tool-budget.ts`, `lib/orbit/tool-route.ts` and `lib/orbit/details.ts`. These make paid live provider calls under `docs/code_review.md`.
+- **HUMAN REVIEW REQUIRED:** folder privacy (the memory rule and the sticky one-AI path) in `app/api/orbit/route.ts`, `lib/chat/turn.ts` and `components/orbit-chat.tsx`.
+- A second-model review is still required before merge (`docs/DECISIONS.md`, October 19). This PR ends with `needs-human` and Slack approval, never auto-merge. A later PASS from this reviewer would not replace either.
