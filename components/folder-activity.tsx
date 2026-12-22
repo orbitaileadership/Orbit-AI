@@ -139,9 +139,11 @@ function PythonRun({ a, onRun }: { a: Activity; onRun?: RerunPython }) {
 }
 
 /**
- * A step's label on its one row. For a path, the folder part shortens first; the file's own name gives way only once
- * the folder part is gone, and then from its start, so two files in the same long folder still read differently on a
- * phone (tester bug 9). The verb never shortens and the status after this label is never pushed off the row.
+ * A step's label on its one row. For a path, the folder part shortens first, all the way to nothing, while the file's
+ * own name doesn't shrink; the name is capped at the whole space after the verb and, only when it alone is wider than
+ * that, cut from its start, so two files in the same long folder still read differently on a phone (tester bug 9).
+ * The verb never shortens and the status after this label is never pushed off the row. Labels from `describeCall`
+ * (lib/folder/tools.ts) start with a verb ("Read", "Move", "Looked in"…), so the first word is kept whole.
  */
 function StepLabel({ text }: { text: string }) {
   const cut = text.lastIndexOf("/");
@@ -151,8 +153,10 @@ function StepLabel({ text }: { text: string }) {
   return (
     <span className="flex min-w-0">
       {verb && <span className="shrink-0 whitespace-pre">{verb}</span>}
-      <span className="min-w-0 shrink-[1000] truncate">{text.slice(verb.length, cut + 1)}</span>
-      <span className="min-w-0 truncate [direction:rtl]"><span dir="ltr">{text.slice(cut + 1)}</span></span>
+      <span data-step-path className="flex min-w-0 flex-1">
+        <span className="min-w-0 truncate">{text.slice(verb.length, cut + 1)}</span>
+        <span data-step-file className="max-w-full shrink-0 truncate [direction:rtl]"><span dir="ltr">{text.slice(cut + 1)}</span></span>
+      </span>
     </span>
   );
 }

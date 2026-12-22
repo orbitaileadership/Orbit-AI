@@ -34,7 +34,7 @@ function expectOneLineRow(row: { attrs: string; inner: string }) {
   const c = classes(row.attrs);
   expect(c).toEqual(expect.arrayContaining(["flex", "min-w-0", "items-center"]));
   expect(c).not.toContain("flex-wrap");
-  expect(row.inner).toMatch(/<span class="min-w-0 (shrink-\[1000\] )?truncate">[^<]+<\/span>/);
+  expect(row.inner).toMatch(/<span class="min-w-0 truncate">[^<]+<\/span>/);
   expect(row.inner).toMatch(/<span class="shrink-0 text-ink-subtle">· [^<]+<\/span>/);
   expect(row.inner).not.toContain("—");
 }
@@ -75,5 +75,40 @@ describe("folder step rows (tester bug 8)", () => {
     expect(rows).toHaveLength(1);
     expectOneLineRow(rows[0]);
     expect(rows[0].inner).toContain("<svg");
+  });
+
+  // Tester bug 9, reviewer round 6: flex shrink is weighted by size, so a file name that shrinks at all loses its first
+  // characters while part of the folder still shows. jsdom can't lay out, so this checks the structure that prevents it:
+  // the folder part is the only part that shrinks, and the file name doesn't shrink but is capped at the whole space
+  // (`max-w-full` of the path wrapper) and cut from its start. Measured in headless Chromium at 300–1280 (handoff).
+  it("lets only the folder part shrink; the file name is capped at the whole space and cut from its start", () => {
+    const dir = "synthetic-notes/week-03/";
+    const labels = [`Read ${dir}abc-defghijklmnop.txt`, `Read ${dir}notes (1).txt`, `Move ${dir}draft.md → synthetic-notes/archive/draft-final.md`];
+    const html = render([
+      { id: "r0", name: "list_files", label: "Folder · Looked in the folder", status: "running" },
+      ...labels.map((l, i) => ({ id: `r${i + 1}`, name: l.startsWith("Move") ? "move_path" : "read_file", label: `Folder · ${l}`, status: "ok" as const })),
+    ]);
+    const rows = elements(html, "span", /data-step-row/);
+    expect(rows).toHaveLength(4);
+    expect(elements(rows[0].inner, "span", /data-step-path/)).toHaveLength(0);
+    labels.forEach((label, i) => {
+      const row = rows[i + 1];
+      const cut = label.lastIndexOf("/");
+      const verb = elements(row.inner, "span", /whitespace-pre/)[0];
+      expect(classes(verb.attrs)).toContain("shrink-0");
+      expect(verb.inner).toBe(label.slice(0, label.indexOf(" ") + 1));
+      const [path] = elements(row.inner, "span", /data-step-path/);
+      expect(classes(path.attrs)).toEqual(expect.arrayContaining(["flex", "min-w-0", "flex-1"]));
+      // The path wrapper holds exactly two parts: the folder part, then the file name.
+      const folder = /^<span class="([^"]*)">([^<]*)<\/span>/.exec(path.inner)!;
+      expect(folder[1].split(" ").sort()).toEqual(["min-w-0", "truncate"]);
+      expect(folder[2].replace(/&gt;/g, ">")).toBe(label.slice(verb.inner.length, cut + 1));
+      const [file] = elements(path.inner, "span", /data-step-file/);
+      expect(path.inner).toBe(`${folder[0]}<span${file.attrs.slice(5)}${file.inner}</span>`);
+      const c = classes(file.attrs);
+      expect(c).toEqual(expect.arrayContaining(["shrink-0", "max-w-full", "truncate", "[direction:rtl]"]));
+      expect(c.filter((x) => /^(shrink|min-w|flex-)/.test(x) && x !== "shrink-0")).toEqual([]);
+      expect(file.inner).toBe(`<span dir="ltr">${label.slice(cut + 1)}</span>`);
+    });
   });
 });
