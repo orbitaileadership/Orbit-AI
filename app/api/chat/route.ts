@@ -4,6 +4,7 @@ import { FOLDER_ACCESS, getModel, isProvider } from "@/config/models";
 import { isUuid, json, requireAppUser } from "@/lib/api";
 import { parseSteps, type Step } from "@/lib/folder/run";
 import { CHAT_POLICY, runChatTurn, type ChatTurnBody as Body } from "@/lib/chat/turn";
+import { singleAIRefusal } from "@/lib/single-ai";
 
 // POST /api/chat — auth → ownership → gates → context (+ course material, images, summary) → reserve → stream → reconcile → save.
 // Body: { provider, modelId, content, conversationId?, projectId?, retry?, edit? (with retry: replace the last question), attachmentIds?, mode?, courseOnly?, folder?, run? }
@@ -22,6 +23,10 @@ export async function POST(request: Request): Promise<Response> {
   const auth = await requireAppUser();
   if ("error" in auth) return auth.error;
   const { user, supabase } = auth;
+  // #146 PR 10: only the four separate chats call this route (Orbit uses /api/orbit). With them switched off, every
+  // body is refused here: new, continue, retry, edit, run and voice, before any chat is read or anything is counted.
+  const off = singleAIRefusal();
+  if (off) return off;
 
   const body = (await request.json().catch(() => null)) as Body | null;
   if (!body || !isProvider(body.provider)) return json({ error: "bad_request" }, 400);

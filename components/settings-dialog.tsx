@@ -99,8 +99,15 @@ const themeIcon = {
   dark: icon(<path d="M16 12.2A6.5 6.5 0 0 1 7.8 4a6.5 6.5 0 1 0 8.2 8.2z" />),
 };
 
-export function SettingsDialog({ open, tab: initialTab, onClose, email, appName, courses, onOpenCourse, memoryVersion, onImported, isAdmin = false, signOut, onPlugins }: {
+/** The plan's included items. #146 PR 10: with the four separate chats off, Orbit is the only app, so none are listed. */
+export const planLines = (singleAI = true) => singleAI
+  ? ["Monthly AI usage shared across ChatGPT, Claude, Gemini, Grok and Orbit", "Every model each app offers, with your chats, courses and files in one place"]
+  : ["Monthly AI usage for Orbit, which uses AIs from OpenAI, Anthropic, Google and xAI", "Your chats, courses and files in one place"];
+
+export function SettingsDialog({ open, tab: initialTab, onClose, email, appName, courses, onOpenCourse, memoryVersion, onImported, isAdmin = false, signOut, onPlugins, singleAI = true }: {
   open: boolean;
+  /** #146 PR 10: false = the four separate chats are off (Orbit only): import goes to Orbit, plan text names no apps. */
+  singleAI?: boolean;
   tab?: SettingsTab;
   onClose: () => void;
   email: string;
@@ -456,10 +463,7 @@ export function SettingsDialog({ open, tab: initialTab, onClose, email, appName,
                   </div>
                   <p className="mt-3 text-sm text-ink-muted">Every paid plan includes {cad(ECONOMICS.monthlyAllowanceCadMicros)} converted to USD in usage each month. Free trial: {ECONOMICS.trialDays} days with USD ${ECONOMICS.trialAllowanceUsdMicros / 1e6} total usage.</p>
                   <ul className="mt-5 space-y-2.5 text-sm">
-                    {[
-                      "Monthly AI usage shared across ChatGPT, Claude, Gemini, Grok and Orbit",
-                      "Every model each app offers, with your chats, courses and files in one place",
-                    ].map((t) => (
+                    {planLines(singleAI).map((t) => (
                       <li key={t} className="flex gap-2.5"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden className="mt-0.5 shrink-0 text-success"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" /></svg>{t}</li>
                     ))}
                   </ul>
@@ -553,7 +557,7 @@ export function SettingsDialog({ open, tab: initialTab, onClose, email, appName,
                 {heading("Import chats", "Bring conversations over from another AI app.")}
                 {!profileLoaded && !loading && status && <p role="status" className="mb-3 text-sm text-ink-muted">{status} Close Settings and reopen to try again.</p>}
                 <ImportContext profile={profile} disabled={loading || !ready || !profileLoaded} onReview={(next) => { setProfile(next); setTab("profile"); setStatus("Review your imported context below, then Save. Nothing has been saved yet."); }} />
-                <div className="mt-8 border-t border-line pt-6"><ImportHistory onImported={(p) => onImported?.(p)} /></div>
+                <div className="mt-8 border-t border-line pt-6"><ImportHistory singleAI={singleAI} onImported={(p) => onImported?.(p)} /></div>
               </div>
             )}
 

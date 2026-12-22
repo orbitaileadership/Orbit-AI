@@ -3,6 +3,7 @@ import { getModel } from "@/config/models";
 import { dbError, isUuid, json, requireAppUser } from "@/lib/api";
 import { ownedCourseEvidenceFiles } from "@/lib/courses/evidence";
 import { readAllMessages } from "@/lib/chat/history-pages";
+import { singleAIRefusal } from "@/lib/single-ai";
 
 // GET    /api/conversations/:id → messages (generated images come back as short-lived signed URLs)
 // PATCH  /api/conversations/:id { title?, projectId?, modelId? }
@@ -73,6 +74,9 @@ export async function PATCH(request: Request, ctx: RouteContext<"/api/conversati
   if (!isUuid(id)) return json({ error: "not_found" }, 404);
   const body = await request.json().catch(() => null) as { title?: unknown; projectId?: unknown; modelId?: unknown; archived?: unknown } | null;
   if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "bad_request" }, 400);
+  // #146 PR 10: choosing a model is a four-chat control (Orbit never sends modelId). With them switched off it is
+  // refused before the chat is looked up; renaming, moving and archiving old chats still work.
+  if (body.modelId !== undefined) { const off = singleAIRefusal(); if (off) return off; }
 
   const patch: Record<string, unknown> = {};
   if (body.archived !== undefined) {

@@ -2,6 +2,7 @@ import { defaultModelFor, isProvider } from "@/config/models";
 import { dbError, json, requireAppUser } from "@/lib/api";
 import { trackEvent } from "@/lib/analytics/events";
 import { cleanChats } from "@/lib/import/history";
+import { singleAIRefusal } from "@/lib/single-ai";
 
 // POST /api/import { provider, source: "chatgpt" | "claude", chats: ImportedChat[] } → { imported, duplicates }
 // Saves chats from a ChatGPT/Claude export into one Orbit app (Settings → Import). The browser parses the export and
@@ -16,6 +17,9 @@ export async function POST(request: Request) {
   const { user, supabase } = auth;
   const body = (await request.json().catch(() => null)) as { provider?: unknown; source?: unknown; chats?: unknown } | null;
   const orbit = body?.provider === "orbit";
+  // #146 PR 10: with the four chats switched off, imports go only to Orbit; nothing is saved for another target.
+  const off = orbit ? null : singleAIRefusal();
+  if (off) return off;
   if (!body || (!orbit && !isProvider(body.provider)) || (body.source !== "chatgpt" && body.source !== "claude")) return json({ error: "bad_request" }, 400);
   const app = orbit ? { provider: "openai", model_id: "openai-default", orbit_mode: true } : { provider: body.provider, model_id: defaultModelFor(body.provider as never) };
   const chats = cleanChats(body.chats);

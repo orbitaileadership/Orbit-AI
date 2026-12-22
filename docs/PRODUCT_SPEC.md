@@ -6,6 +6,10 @@
 ## Goal
 One mobile-friendly web app where a student can chat with models from four providers, switch models mid-conversation, and keep the full context.
 
+## December 22, 2026 — one AI: Orbit ([#146](https://github.com/orbitaileadership/Orbit-AI/issues/146) PR 10, awaiting Noah's or Jake's approval)
+
+With `SINGLE_AI_CHATS_ENABLED` off (the default when unset; `config/orbit.ts`), students use one chat, Orbit, which brings in AIs from OpenAI, Anthropic, Google and xAI for each answer. There is no separate ChatGPT, Claude, Gemini or Grok chat and no AI picker, so launch requirement 4 (changing the model in the same chat) no longer applies. Old chats with the four AIs stay readable as history: they open read-only with their full content and can be searched, exported, renamed, moved, archived and deleted, but not continued. Setting the switch to `on` (or Orbit being off) brings the four chats back as before. Jake owns this product change; the historical requirements below are kept as written. Details: [ORBIT_MODE.md](ORBIT_MODE.md) (December 22, 2026).
+
 ## Launch requirements
 1. **Access.** Sign in with email OTP. Only verified addresses at the exact `uwo.ca` domain get access or credits. (This checks email ownership, not enrolment.)
 2. **Models.** At least one clearly named model from each provider: OpenAI, Anthropic, Google, xAI. Exact models and prices must be checked against official docs before we promise them publicly. *(TBD: list in `src/config/models.ts`)*

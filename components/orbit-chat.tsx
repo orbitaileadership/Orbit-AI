@@ -66,6 +66,22 @@ type Message = { id: string; displayKey?: string; role: "user" | "assistant"; co
   serverId?: string; remembered?: string[]; // #146 PR 8c: a streamed question's saved ID; memories this reply saved
   retryPending?: boolean }; // #146 PR 8c: the old reply, still shown while Try again or Regenerate waits for the server
 type Chat = { id: string; title: string; projectId: string | null; sectionFolderId?: string | null; updatedAt?: string };
+/** #146 PR 10: an old chat (one of the four separate AIs, an old Wolfram or quiz chat), from GET ?provider=older. */
+export type OlderChat = { id: string; title: string; modelId: string; projectId: string | null; sectionFolderId?: string | null; updatedAt: string; app: string };
+/** The older chats Orbit lists: only the four separate AIs' (app is their provider), newest first. */
+export const olderChats = (rows: readonly OlderChat[] | null | undefined) => (rows ?? []).filter(c => PROVIDERS.includes(c.app as ProviderId));
+/** Fix round 1: GET ?provider=older returns at most this many rows a call (app/api/conversations/route.ts). */
+export const OLDER_PAGE = 200;
+/**
+ * Pure (fix round 1): add one page of older chats (fetched at offset) to those already listed, once each. next is the
+ * offset of the following page, or null when this page came back short (every older chat is loaded).
+ */
+export function addOlderPage(listed: readonly OlderChat[], page: readonly OlderChat[] | null | undefined, offset: number) {
+  const rows = page ?? [], seen = new Set(listed.map(c => c.id));
+  return { older: [...listed, ...olderChats(rows).filter(c => !seen.has(c.id))], next: rows.length < OLDER_PAGE ? null : offset + rows.length };
+}
+/** The app name shown beside an old chat, so nothing is relabelled as another AI. */
+export const olderAppName = (c: Pick<OlderChat, "app">) => THEMES[c.app as ProviderId]?.appName ?? "AI";
 const PHASES: Record<string,string> = {tool_python:"Running Python…",tool_folder:"Reading your folder…",tool_waiting:"Waiting for your OK…",tool_answering:"Orbit is answering…",tool_searching:"Searching the web…",preparing:"Preparing this turn…",planning:"Planning this request…",adaptive_summarizing:"Updating the conversation summary…",adaptive_working:"Working on coordinated tasks…",adaptive_verifying:"Checking a selected task…",adaptive_escalating:"Reworking one deficient task…",adaptive_synthesizing:"Integrating the accepted work…",adaptive_answering:"Answering directly…",voting:"Checking availability and collecting votes…",voting_without_google:"Google is unavailable. Three AIs are voting without it…",retrying_google:"Google is temporarily unavailable. Retrying its vote once…",summarizing:"Updating conversation context…",collaborating:"A specialist is contributing…",answering:"The lead is answering…"};
 /** Where the other AIs are: icons at the top right on a phone (AppSwitcher), the bar on the left on a computer (AppRail). */
 export const NOT_ENABLED_TEXT = "Orbit isn’t switched on yet, so your message wasn’t sent. To use ChatGPT, Claude, Gemini or Grok instead, tap its icon at the top of the screen on a phone, or pick it in the bar on the left on a computer.";
@@ -827,7 +843,16 @@ export const SUBTITLE = "Ask anything. Orbit chooses which AIs help answer.";
 export const USER_BUBBLE_CLASS = "min-w-0 max-w-[85%] whitespace-pre-wrap wrap-anywhere rounded-3xl bg-surface-200 px-5 py-2.5 text-[16px] leading-7";
 const greetingFor = (name: string) => { const h = new Date().getHours(); return `${h < 5 || h >= 18 ? "Good evening" : h < 12 ? "Good morning" : "Good afternoon"}${name ? `, ${name}` : ""}`; };
 
-export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, account, onUsage, onMemory, visible=true, dots, onActivity, extensions, pluginsRequest }: { userId: string;
+export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, account, onUsage, onMemory, visible=true, dots, onActivity, extensions, pluginsRequest, singleAI=true, onOpenOlder, request, olderOpenId=null, onShowOrbit, onOlderChanged }: { userId: string;
+  /** #146 PR 10: false = the four separate chats are off. No app rail or switcher; old chats are listed under Older chats
+   * (and in Search and Archived chats) and open read-only through onOpenOlder. request: a new chat or Search chats,
+   * asked for by the old-chat screen. Defaults to on (as before). */
+  singleAI?: boolean; onOpenOlder?: (chat: OlderChat) => void; request?: { kind: "new" | "search" | "show"; n: number } | null;
+  /** Fix round 1: the old chat shown beside Orbit's sidebar (Orbit's own chat area is hidden, kept as it was), and how
+   * the sidebar returns to Orbit when the student picks something of Orbit's there. */
+  olderOpenId?: string | null; onShowOrbit?: () => void;
+  /** Fix round 2: an old chat renamed or moved here, so the old-chat screen's header, Export and folder chip follow. */
+  onOlderChanged?: (id: string, patch: { title?: string; projectId?: string | null; sectionFolderId?: string | null }) => void;
   // #146 PR 8b: the student's plugins and skills (the app's one useExtensions, so they are claimed for this student
   // first, #153), and a request to open the Plugins page inside Orbit (Settings → Plugins & skills).
   extensions?: OrbitExtensions; pluginsRequest?: { tab: "plugins" | "skills"; n: number } | null; onUsage?: () => void;
@@ -848,6 +873,12 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
   const cancelLaunch=()=>{consumeQuizSubmit(quizLaunch?.submitQuiz);};
   const [course,setCourse]=useState<{id:string;name:string}|null>(null);
   const [chats,setChats]=useState<Chat[]>([]), [active,setActive]=useState<string|null>(null);
+  const [older,setOlder]=useState<OlderChat[]>([]); // #146 PR 10: only loaded with the four chats switched off
+  // Fix round 1: Load more under Older chats (next offset, or null when all are loaded); a refresh reloads as many.
+  const [olderNext,setOlderNext]=useState<number|null>(null), [olderMore,setOlderMore]=useState<"idle"|"loading"|"failed">("idle");
+  const olderLoaded=useRef(0);
+  const [olderFailed,setOlderFailed]=useState(false), [olderRetrying,setOlderRetrying]=useState(false); // fix round 4
+  const [boxFocus,setBoxFocus]=useState(0); // fix round 2: a request to focus the message box after the next commit
   const [messages,setMessages]=useState<Message[]>([]), [input,setInput]=useState("");
   const [busy,setBusy]=useState(false), [loading,setLoading]=useState(false), [phase,setPhase]=useState(""), [error,setError]=useState("");
   const [decision,setDecision]=useState<OrbitDetails|null>(null), [dropped,setDropped]=useState(false), [sidebar,setSidebar]=useState(false);
@@ -943,11 +974,21 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
   useEffect(()=>{if(error)errorLine.current?.scrollIntoView?.({block:"nearest"});},[error]);
   const controller=useRef<AbortController|null>(null), bottom=useRef<HTMLDivElement>(null), transcript=useRef<HTMLDivElement>(null), view=useRef(0), endScroll=useRef(0);
   const refresh=useCallback(async()=>{
-    const [list,groups,folders]=await Promise.all([fetch("/api/conversations?provider=orbit"),fetch("/api/courses"),fetch("/api/projects")]);
+    const [list,groups,folders,old]=await Promise.all([fetch("/api/conversations?provider=orbit"),fetch("/api/courses"),fetch("/api/projects"),singleAI?null:fetch("/api/conversations?provider=older").catch(()=>Response.error())]);
+    // Fix round 4: a failed first read of Older chats says so (with Try again), so old history never looks lost.
+    if(old)try{
+      if(!old.ok)throw new Error();
+      let page=addOlderPage([],(await old.json()).conversations,0);
+      while(page.next!==null&&page.next<olderLoaded.current){
+        const more=await fetch(`/api/conversations?provider=older&offset=${page.next}`);if(!more.ok)break;
+        page=addOlderPage(page.older,(await more.json()).conversations,page.next);
+      }
+      olderLoaded.current=page.next??Infinity;setOlder(page.older);setOlderNext(page.next);setOlderMore("idle");setOlderFailed(false);
+    }catch{setOlderFailed(true);}
     if(groups.ok){const data=await groups.json();setCourseGroups(data.courses??[]);setArchivedCourseIds(new Set((data.archived??[]).map((c:{id:string})=>c.id)));}
     if(folders.ok)setCourseFolders((await folders.json()).projects??[]);
     if(list.ok) setChats((await list.json()).conversations??[]);
-  },[]);
+  },[singleAI]);
   useEffect(() => {
     const changed = (event: Event) => {
       const detail = (event as CustomEvent<{ deletedId?: string; coursesChanged?: boolean }>).detail;
@@ -1078,7 +1119,10 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
     if(courseLaunch.conversationId){void openChatRef.current(courseLaunch.conversationId,true);return;}
     view.current++;setActive(null);setMessages([]);setDecision(null);setDropped(false);setLoading(false);setCourseOnly(false);setQuizChat(false);resetStudy();setToolNote("");setPythonOn(false);setFolderOn(false);
   },[courseLaunch]);
-  function newChat(){cancelLaunch();setPluginsPage(null);setCourseOnly(false);setQuizChat(false);resetStudy();setToolNote("");setSearchOn(false);setSearchOnce(null);setImageMode(false);resetTools();setUsageLink(false);setFiles([]);setCourse(draftFolder??folderFilter);view.current++;setLoading(false);setActive(null);setMessages([]);setDecision(null);setDropped(false);setError("");setNote("");setSidebar(false);}
+  // Fix round 1: with an old chat beside the sidebar, picking something of Orbit's there shows Orbit again.
+  const showOrbit=()=>{if(olderOpenId)onShowOrbit?.();};
+  // Fix round 1: New chat from the sidebar beside an old chat also shows Orbit again.
+  function newChat(){showOrbit();cancelLaunch();setPluginsPage(null);setCourseOnly(false);setQuizChat(false);resetStudy();setToolNote("");setSearchOn(false);setSearchOnce(null);setImageMode(false);resetTools();setUsageLink(false);setFiles([]);setCourse(draftFolder??folderFilter);view.current++;setLoading(false);setActive(null);setMessages([]);setDecision(null);setDropped(false);setError("");setNote("");setSidebar(false);}
   // #146 PR 8d: archive and delete work on any Orbit chat (header: the open one; row menu: any). A failure shows where
   // it was asked: the header's under the chat, the row menu's in the sidebar. A 401 asks the student to sign in again.
   const fetcher:manage.Fetcher=(url,init)=>fetch(url,init);
@@ -1094,19 +1138,19 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
       const result=await manage.archiveChat(fetcher,id);
       if(!result.ok){if(from==="header")showManageError(result.text);else setArchiveStatus(result.text);return;}
       clearManageError();
-      if(id===active)newChat();else setChats(prev=>prev.filter(c=>c.id!==id));
+      if(id===active)newChat();else{setChats(prev=>prev.filter(c=>c.id!==id));setOlder(prev=>prev.filter(c=>c.id!==id));if(id===olderOpenId){onShowOrbit?.();setBoxFocus(n=>n+1);}}
       setArchiveStatus(manage.MANAGE_TEXT.archived);await refresh().catch(()=>{});
     }finally{setLoading(false);}
   }
   async function deleteChat(id:string|null=active,from:"header"|"row"="header") {
-    if(!id||busy||loading||!window.confirm(manage.deleteConfirmText(chats.find(c=>c.id===id)?.title)))return;
+    if(!id||busy||loading||!window.confirm(manage.deleteConfirmText([...chats,...older].find(c=>c.id===id)?.title)))return;
     setLoading(true);
     try{
       const result=await manage.deleteChat(fetcher,id);
       if(!result.ok){if(from==="header")showManageError(result.text);else setArchiveStatus(result.text);return;}
       clearManageError();
       try{for(const key of Object.keys(localStorage))if(key.startsWith(`orbit.quiz.v1.${userId}:${id}:`)||key.startsWith(`orbit.study.v1.${userId}:${id}:`))localStorage.removeItem(key);}catch{ /* Browser storage may be unavailable. */ }
-      if(id===active)newChat();else setChats(prev=>prev.filter(c=>c.id!==id));
+      if(id===active)newChat();else{setChats(prev=>prev.filter(c=>c.id!==id));setOlder(prev=>prev.filter(c=>c.id!==id));if(id===olderOpenId){onShowOrbit?.();setBoxFocus(n=>n+1);}}
       setArchiveStatus("");await refresh().catch(()=>{});
     }finally{setLoading(false);}
   }
@@ -1120,9 +1164,9 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
   });
   async function renameChat(id:string,typed:string) {
     setRenaming(null);focusRow(id);
-    const old=chats.find(c=>c.id===id)?.title, title=manage.renameTitle(typed,old);
+    const old=[...chats,...older].find(c=>c.id===id)?.title, title=manage.renameTitle(typed,old), isOlder=older.some(c=>c.id===id);
     if(!title)return;
-    const setTitle=(from:string|undefined,to:string)=>setChats(prev=>prev.map(c=>c.id===id&&(from===undefined||c.title===from)?{...c,title:to}:c));
+    const setTitle=(from:string|undefined,to:string)=>{const named=<T extends Chat>(c:T)=>c.id===id&&(from===undefined||c.title===from)?{...c,title:to}:c;setChats(prev=>prev.map(named));setOlder(prev=>prev.map(named));if(isOlder)onOlderChanged?.(id,{title:to});};
     setTitle(undefined,title);
     const result=await manage.renameChat(fetcher,id,title);
     if(result.ok){setArchiveStatus("");clearManageError();return;}
@@ -1134,12 +1178,16 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
     const result=await manage.moveChat(fetcher,id,target);
     if(!result.ok){setArchiveStatus(result.text);return;}
     const place=manage.placeAfterMove(target,courseGroups,courseFolders);
-    setChats(prev=>prev.map(c=>c.id===id?{...c,projectId:place.projectId,sectionFolderId:place.sectionFolderId}:c));setArchiveStatus("");clearManageError();
+    const moved=<T extends Chat>(c:T)=>c.id===id?{...c,projectId:place.projectId,sectionFolderId:place.sectionFolderId}:c;
+    setChats(prev=>prev.map(moved));setOlder(prev=>prev.map(moved));setArchiveStatus("");clearManageError();
+    if(older.some(c=>c.id===id))onOlderChanged?.(id,{projectId:place.projectId,sectionFolderId:place.sectionFolderId}); // fix round 2
     // The open chat's course line follows it straight away: the composer never names the old course.
     if(id===active){setCourse(place.course);setDraftFolder(place.section);setFolderFilter(courseGroups.find(g=>g.id===place.projectId)??null);}
   }
   /** Opens a chat from the list or Search chats, with its course and section as the course tree does. */
   function openListed(chat:Chat){
+    // Fix round 1: beside an old chat, Orbit is shown again; its own open chat is just shown (no reload drops its files).
+    if(olderOpenId){onShowOrbit?.();if(chat.id===active)return;}
     const parent=courseGroups.find(c=>c.id===chat.projectId);
     if(parent){setFolderFilter(parent);const section=courseFolders.find(f=>f.id===chat.sectionFolderId);setDraftFolder(section?{id:section.id,name:section.name}:null);}
     void openChat(chat.id);
@@ -1555,6 +1603,29 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
   const openPluginsPage=(tab:"plugins"|"skills")=>{setChooserOpen(false);setAppsOpen(false);setMention(null);setSidebar(false);setPluginsPage(tab);setBackFocus(n=>n+1);};
   const closePluginsPage=()=>{setPluginsPage(null);requestAnimationFrame(()=>(document.querySelector<HTMLElement>("[data-orbit-tools]:not(:disabled)")??messageBox.current)?.focus());};
   if(pluginsRequest&&pluginsRequest.n!==seenPluginsRequest){setSeenPluginsRequest(pluginsRequest.n);openPluginsPage(pluginsRequest.tab);}
+  // #146 PR 10: "New chat in Orbit" (or a shortcut) from an old chat: a new chat with focus in the message box, unless a
+  // turn is running or a chat is opening (then Orbit is just shown as it is); or Search chats.
+  // Fix round 1: "show" (Back to Orbit) only shows Orbit as it was and focuses its message box; it never starts a chat.
+  const answerRequest=useRef<(kind:"new"|"search"|"show")=>void>(()=>{});
+  useEffect(()=>{answerRequest.current=kind=>{if(kind==="search"){if(!busy&&!loading)setSearchOpen(true);return;}if(kind==="new"&&!busy&&!loading)newChat();setBoxFocus(n=>n+1);};});
+  // Fix round 2: focus the message box once the render that shows it (a new chat's composer, or Orbit again) commits.
+  // Fix round 3: the box is disabled while a chat loads (archive, delete), so a request waits until loading ends. Each
+  // request is handled once (boxFocused); one made during a running turn is dropped (the box stays disabled until the
+  // turn ends, which could be long after), so a later loading or busy change never moves focus.
+  const boxFocused=useRef(0);
+  useEffect(()=>{if(!boxFocus||boxFocus===boxFocused.current||loading)return;boxFocused.current=boxFocus;if(!busy)messageBox.current?.focus();},[boxFocus,loading,busy]);
+  useEffect(()=>{if(request)answerRequest.current(request.kind);},[request]);
+  const loadMoreOlder=async()=>{
+    const from=olderNext;if(from===null||olderMore==="loading")return;
+    setOlderMore("loading");
+    try{
+      const res=await fetch(`/api/conversations?provider=older&offset=${from}`);if(!res.ok)throw new Error();
+      const rows=(await res.json()).conversations as OlderChat[];
+      setOlder(prev=>addOlderPage(prev,rows,from).older);const next=rows.length<OLDER_PAGE?null:from+rows.length;
+      olderLoaded.current=next??Infinity;setOlderNext(next);setOlderMore("idle");
+    }catch{setOlderMore("failed");}
+  };
+  const shownActive=olderOpenId?null:active;
   const searchModel=searchAI?getModel(searchAI.modelId):undefined;
   const remainingNow=usage?.live?(usage.available??usage.allowance-usage.spent-usage.reserved):Infinity;
   const perSearchAnswer=searchModel?typicalAnswerMicros(searchModel,usage?.typical):0;
@@ -1658,12 +1729,14 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
   );
 
   return <div className="flex h-dvh bg-surface-000 font-ui text-ink">
-    <SearchChats open={searchOpen&&visible} onClose={()=>setSearchOpen(false)} appName="Orbit" onNew={newChat}
-      chats={chats.filter(c=>!archivedCourseIds.has(c.projectId??'')).map(c=>({id:c.id,title:c.title,updatedAt:c.updatedAt??""}))} onOpen={id=>{const chat=chats.find(c=>c.id===id);if(chat&&!busy&&!loading)openListed(chat);}}/>
-    {archivesOpen&&<ArchivedChats provider="orbit" onClose={()=>setArchivesOpen(false)} onRestored={()=>{void refresh().catch(()=>setError("Could not refresh chats. Reload to see your restored chat."));}}/>}
-    <AppRail active="orbit" dots={dots} onOrbit={()=>{}} onProvider={onSelectProvider} account={account?.(true)}/>
+    <SearchChats open={searchOpen&&(visible||Boolean(olderOpenId))} onClose={()=>setSearchOpen(false)} appName="Orbit" onNew={newChat}
+      chats={[...chats.filter(c=>!archivedCourseIds.has(c.projectId??'')),...older].map(c=>({id:c.id,title:c.title,updatedAt:c.updatedAt??""}))} onOpen={id=>{const old=older.find(c=>c.id===id);if(old){if(!busy&&!loading)onOpenOlder?.(old);return;}const chat=chats.find(c=>c.id===id);if(chat&&!busy&&!loading)openListed(chat);}}/>
+    {archivesOpen&&<ArchivedChats provider={singleAI?"orbit":"all"} onClose={()=>setArchivesOpen(false)} onRestored={()=>{void refresh().catch(()=>setError("Could not refresh chats. Reload to see your restored chat."));}}/>}
+    {singleAI&&<AppRail active="orbit" dots={dots} onOrbit={()=>{}} onProvider={onSelectProvider} account={account?.(true)}/>}
     {sidebar&&<div className="fixed inset-0 z-20 bg-black/50 md:hidden" onClick={()=>setSidebar(false)}/>}
-    <aside className={`fixed inset-y-0 left-0 z-30 flex w-72 shrink-0 flex-col bg-surface-100 transition-transform md:static md:translate-x-0 ${sidebar?"translate-x-0":"-translate-x-full"}`}>
+    {/* Fix round 2: on a phone, the closed sidebar behind an open old chat is out of the tab order and accessibility tree
+        (visibility); from md it stays beside the old chat and usable. */}
+    <aside className={`fixed inset-y-0 left-0 z-30 flex w-72 shrink-0 flex-col bg-surface-100 transition-transform md:static md:translate-x-0 ${sidebar?"translate-x-0":"-translate-x-full"}${olderOpenId&&!sidebar?" max-md:invisible":""}`}>
       <div className="flex items-center gap-2.5 px-5 pb-3 pt-5">
         <OrbitGlyph size={24}/><span className="text-[21px] font-semibold tracking-tight">Orbit</span>
         <span className="rounded-full border border-line px-2 py-0.5 text-xs font-medium uppercase tracking-wide text-ink-subtle">Preview</span>
@@ -1687,33 +1760,60 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
         </button>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-2">
-        <CourseChatTree storageKey="orbit-course-tree" courses={courseGroups} folders={courseFolders} chats={chats.filter(c=>!archivedCourseIds.has(c.projectId??''))} activeId={active} disabled={busy||loading}
-          onCourse={openFolder} onSection={folder=>openFolder(folder)} onChat={chat=>{const parent=courseGroups.find(c=>c.id===chat.projectId);setFolderFilter(parent??null);const section=courseFolders.find(f=>f.id===chat.sectionFolderId);setDraftFolder(section?{id:section.id,name:section.name}:null);void openChat(chat.id);}}
+        <CourseChatTree storageKey="orbit-course-tree" courses={courseGroups} folders={courseFolders} chats={chats.filter(c=>!archivedCourseIds.has(c.projectId??''))} activeId={shownActive} disabled={busy||loading}
+          onCourse={f=>{showOrbit();openFolder(f);}} onSection={folder=>{showOrbit();openFolder(folder);}} onChat={chat=>{showOrbit();if(olderOpenId&&chat.id===active)return;const parent=courseGroups.find(c=>c.id===chat.projectId);setFolderFilter(parent??null);const section=courseFolders.find(f=>f.id===chat.sectionFolderId);setDraftFolder(section?{id:section.id,name:section.name}:null);void openChat(chat.id);}}
           renamingId={renaming} onRenameCommit={(id,title)=>void renameChat(id,title)} renderChatAction={rowMenu} />
-        <FolderBrowser userId={userId} standaloneOnly disabled={busy||loading} onOpen={openFolder}/>
+        <FolderBrowser userId={userId} standaloneOnly disabled={busy||loading} onOpen={f=>{showOrbit();openFolder(f);}}/>
         <SidebarSection storageKey="orbit-recents" title="Chats" actionVisible
           action={folderFilter?<button type="button" className="rounded-lg px-2 py-1 text-xs text-ink-muted transition hover:bg-surface-300 hover:text-ink" onClick={()=>{setFolderFilter(null);setDraftFolder(null);if(!active)setCourse(null);}}>Show all</button>:undefined}>
         <nav className="space-y-0.5" aria-label="Orbit chats">
           {chats.filter(c=>!courseGroups.some(g=>g.id===c.projectId)&&(!folderFilter||courseGroups.some(g=>g.id===folderFilter.id)||c.projectId===folderFilter.id)).map(c=><div key={c.id}
-            className={`group flex min-w-0 items-center rounded-xl transition-colors ${active===c.id?"bg-surface-300 font-medium":"hover:bg-surface-200"}`}>
+            className={`group flex min-w-0 items-center rounded-xl transition-colors ${shownActive===c.id?"bg-surface-300 font-medium":"hover:bg-surface-200"}`}>
             {renaming===c.id
               ? <input autoFocus defaultValue={c.title} aria-label="Chat name" maxLength={CHAT_TITLE_MAX_CHARS} onBlur={e=>void renameChat(c.id,e.target.value)}
                   onKeyDown={e=>{if(e.key==="Enter")e.currentTarget.blur();if(e.key==="Escape"){setRenaming(null);focusRow(c.id);}}}
                   className="min-h-11 min-w-0 flex-1 rounded-xl bg-surface-000 px-3 py-2 text-[16px] outline-none ring-1 ring-brand"/>
-              : <button data-orbit-chat-row={c.id} onClick={()=>openListed(c)} disabled={busy||loading} aria-current={active===c.id?"page":undefined}
+              : <button data-orbit-chat-row={c.id} onClick={()=>openListed(c)} disabled={busy||loading} aria-current={shownActive===c.id?"page":undefined}
                   className="min-w-0 flex-1 truncate rounded-xl px-3 py-2 text-left text-[16px] disabled:opacity-50">{c.title||"Untitled"}</button>}
             {rowMenu(c)}
           </div>)}
           {!chats.length&&<p className="px-3 py-2 text-sm text-ink-subtle">Your Orbit chats appear here.</p>}
         </nav>
         </SidebarSection>
+        {/* #146 PR 10: old chats from the four separate AIs, newest first. Each opens read-only; the menu renames, moves,
+            archives or deletes it. The app it was with is named, never relabelled. */}
+        {!singleAI&&(older.length>0||olderFailed)&&<SidebarSection storageKey="orbit-older" title="Older chats">
+          {olderFailed&&<div role="alert" data-older-list-failed className="px-3 py-1">
+            <p className="text-sm text-ink-muted">Couldn’t load your older chats. They’re still saved.</p>
+            <button type="button" disabled={olderRetrying} onClick={()=>{setOlderRetrying(true);void refresh().catch(()=>setOlderFailed(true)).finally(()=>setOlderRetrying(false));}}
+              className="mt-1 inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl px-3 py-2 text-[16px] font-medium text-ink transition hover:bg-surface-200 disabled:opacity-50">Try again</button>
+          </div>}
+          <nav className="space-y-0.5" aria-label="Older chats">
+            {older.map(c=><div key={c.id} className={`group flex min-w-0 items-center rounded-xl transition-colors ${olderOpenId===c.id?"bg-surface-300 font-medium":"hover:bg-surface-200"}`}>
+              {renaming===c.id
+                ? <input autoFocus defaultValue={c.title} aria-label="Chat name" maxLength={CHAT_TITLE_MAX_CHARS} onBlur={e=>void renameChat(c.id,e.target.value)}
+                    onKeyDown={e=>{if(e.key==="Enter")e.currentTarget.blur();if(e.key==="Escape"){setRenaming(null);focusRow(c.id);}}}
+                    className="min-h-11 min-w-0 flex-1 rounded-xl bg-surface-000 px-3 py-2 text-[16px] outline-none ring-1 ring-brand"/>
+                : <button data-orbit-chat-row={c.id} onClick={()=>{setSidebar(false);onOpenOlder?.(c);}} disabled={busy||loading} aria-current={olderOpenId===c.id?"page":undefined} aria-label={`${c.title||"Untitled"}, older ${olderAppName(c)} chat`}
+                    className="flex min-h-11 min-w-0 flex-1 flex-col rounded-xl px-3 py-1.5 text-left text-[16px] disabled:opacity-50">
+                    <span className="truncate">{c.title||"Untitled"}</span><span className="truncate text-sm text-ink-muted">{olderAppName(c)}</span></button>}
+              {rowMenu(c)}
+            </div>)}
+          </nav>
+          {/* Fix round 1: every old chat is reachable, a page of 200 at a time (Search covers every loaded one). */}
+          {olderNext!==null&&<button type="button" data-older-more onClick={()=>void loadMoreOlder()} disabled={olderMore==="loading"} aria-label="Load more older chats"
+            className="mt-1 flex min-h-11 w-full items-center justify-center rounded-xl px-3 py-2 text-[16px] text-ink-muted transition hover:bg-surface-200 hover:text-ink disabled:opacity-50">
+            {olderMore==="loading"?"Loading…":"Load more"}</button>}
+          {olderMore==="failed"&&<p role="alert" className="px-3 py-1 text-sm text-ink-muted">Couldn’t load more older chats. Try again.</p>}
+        </SidebarSection>}
       </div>
       {onUsage && <div className="shrink-0 px-3 py-2">
         <UsageShortcut onClick={() => { setSidebar(false); onUsage(); }} />
       </div>}
-      {account&&<div className="border-t border-line px-3 py-2 md:hidden">{account(false)}</div>}
+      {/* Fix round 1: with the four chats off there is no app rail, so the account menu (Settings, Sign out) shows here at every size. */}
+      {account&&<div className={`border-t border-line px-3 py-2${singleAI?" md:hidden":""}`}>{account(false)}</div>}
     </aside>
-    <main className="relative flex min-w-0 flex-1 flex-col" onDragOver={drop.onDragOver} onDragLeave={drop.onDragLeave} onDrop={drop.onDrop}>
+    <main hidden={Boolean(olderOpenId)} className="relative flex min-w-0 flex-1 flex-col" onDragOver={drop.onDragOver} onDragLeave={drop.onDragLeave} onDrop={drop.onDrop}>
       <header className="flex min-h-14 items-center gap-2 px-3 py-2.5 sm:px-4">
         <button onClick={()=>setSidebar(true)} className="rounded-md p-1 text-ink-muted hover:text-ink md:hidden" aria-label="Open menu"><svg viewBox="0 0 16 16" width="18" height="18" aria-hidden><path d="M2.5 4h11M2.5 8h11M2.5 12h11" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round"/></svg></button>
         <span className="hidden items-center gap-2 text-lg sm:flex">Orbit</span>
@@ -1733,7 +1833,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
             <span className="hidden sm:inline">Archive chat</span></button>}
           {active&&<button disabled={busy||loading} onClick={()=>void deleteChat()} aria-label="Delete chat" title="Delete chat" className="grid h-11 w-11 place-items-center rounded-full text-ink-muted hover:bg-surface-200 hover:text-danger disabled:opacity-40">
             <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden><path d="M3 4h10M6.5 4V2.5h3V4M5 4l.6 9h4.8L11 4" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"/></svg></button>}
-          <div className={active?"contents max-[360px]:flex max-[360px]:basis-full max-[360px]:justify-end":"contents"}><AppSwitcher active="orbit" dots={dots} onOrbit={()=>{}} onProvider={onSelectProvider}/></div>
+          {singleAI&&<div className={active?"contents max-[360px]:flex max-[360px]:basis-full max-[360px]:justify-end":"contents"}><AppSwitcher active="orbit" dots={dots} onOrbit={()=>{}} onProvider={onSelectProvider}/></div>}
         </div>
       </header>
       {pluginsPage&&extensions ? <OrbitPluginsPane page={extensions.page} tab={pluginsPage} onBack={closePluginsPage}

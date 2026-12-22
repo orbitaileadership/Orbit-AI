@@ -558,6 +558,8 @@ One server setting in `config/orbit.ts`, proposed as `SINGLE_AI_CHATS_ENABLED`.
 - **Still works when off:** opening, searching, exporting, renaming, archiving and deleting old chats.
 - **On:** everything comes back as it was. Hidden code isn't deleted until Noah confirms the result in production.
 
+**As built (December 22, 2026).** Two differences from the text above, each to keep a rule above true. The quiz route and a model change (`PATCH /api/conversations/[id]` with `modelId`) are refused too, because both start or change a separate-AI chat. And the four chats stay available when `ORBIT_MODE_ENABLED` is off, so a misconfigured deploy never leaves students with no AI. Old single-AI chats are read-only rather than continued in Orbit, because continuing would copy their history into Orbit, which the issue puts out of scope. See `docs/ORBIT_MODE.md` (December 22, 2026).
+
 **The tools keep working in the four chats until PR 10.**
 
 ### Rollback for PRs 6–9

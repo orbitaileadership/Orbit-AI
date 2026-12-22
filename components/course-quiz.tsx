@@ -23,7 +23,8 @@ export async function quizApi(path: string, body?: object) {
   return data;
 }
 
-export function CourseQuiz({ course, ai, onAi, onCourse, onLaunch, onSessionSaved, active = true }: {
+export function CourseQuiz({ course, ai, onAi, onCourse, onLaunch, onSessionSaved, active = true, singleAI = true }: {
+  /** #146 PR 10: false = the four separate chats are off: no AI picker, and every quiz starts in Orbit. */ singleAI?: boolean;
   course: Course; ai: string; onAi: (value: string) => void; onCourse: (course: Course) => void;
   onLaunch: (launch: CourseLaunch) => void; onSessionSaved: () => void; active?: boolean;
 }) {
@@ -75,7 +76,7 @@ export function CourseQuiz({ course, ai, onAi, onCourse, onLaunch, onSessionSave
       const workspace = await quizApi(`/api/courses/${course.id}/assignments/${sectionId}`, {});
       if (token !== view.current.version) return;
       if (workspace.course) onCourse(workspace.course);
-      const saved = await quizApi(base, { launchId: requestLaunchId, sectionId, format, count, provider: ai });
+      const saved = await quizApi(base, { launchId: requestLaunchId, sectionId, format, count, provider: singleAI ? ai : 'orbit' });
       launchId.current = crypto.randomUUID();
       if (token !== view.current.version) return;
       onSessionSaved();
@@ -121,9 +122,9 @@ export function CourseQuiz({ course, ai, onAi, onCourse, onLaunch, onSessionSave
       </select></label>
       <div className="workspace-quiz-formats" role="group" aria-label="Quiz format">{QUIZ_FORMATS.map(choice => <button key={choice} type="button" aria-pressed={format === choice} onClick={() => { setFormat(choice); launchId.current = crypto.randomUUID(); }}><HubIcon name={choice === 'flashcards' ? 'file' : choice === 'mcq' ? 'list' : 'chat'} size={24} /><strong>{quizLabel(choice)}</strong></button>)}</div>
       <div className="workspace-quiz-options"><label>Questions<select value={count} onChange={e => { setCount(Number(e.target.value)); launchId.current = crypto.randomUUID(); }}>{[5, 10, 15, 20, 30].map(n => <option key={n}>{n}</option>)}</select></label>
-        <div><span className="workspace-quiz-choice-label">Study with</span><div className="section-ai-choices" role="group" aria-label="Choose quiz AI">{(['orbit', ...PROVIDERS] as const).map(choice => <button key={choice} type="button" className="section-ai-choice" title={choice === 'orbit' ? 'Orbit' : THEMES[choice].appName} aria-label={choice === 'orbit' ? 'Orbit' : THEMES[choice].appName} aria-pressed={ai === choice} onClick={() => { onAi(choice); launchId.current = crypto.randomUUID(); }}>{choice === 'orbit' ? <OrbitGlyph size={20} /> : <ProviderLogo provider={choice} size={21} />}</button>)}</div></div>
+        {singleAI && <div><span className="workspace-quiz-choice-label">Study with</span><div className="section-ai-choices" role="group" aria-label="Choose quiz AI">{(['orbit', ...PROVIDERS] as const).map(choice => <button key={choice} type="button" className="section-ai-choice" title={choice === 'orbit' ? 'Orbit' : THEMES[choice].appName} aria-label={choice === 'orbit' ? 'Orbit' : THEMES[choice].appName} aria-pressed={ai === choice} onClick={() => { onAi(choice); launchId.current = crypto.randomUUID(); }}>{choice === 'orbit' ? <OrbitGlyph size={20} /> : <ProviderLogo provider={choice} size={21} />}</button>)}</div></div>}
       </div>
-      <footer><span className="text-xs text-ink-muted">One AI reply builds the set; practice runs here without extra calls.</span><button type="button" className="hub-primary" disabled={busy || !sectionId} onClick={() => void start()}>{busy ? 'Saving…' : 'Start in selected AI'}<HubIcon name="arrow" size={17} /></button></footer>
+      <footer><span className="text-xs text-ink-muted">One AI reply builds the set; practice runs here without extra calls.</span><button type="button" className="hub-primary" disabled={busy || !sectionId} onClick={() => void start()}>{busy ? 'Saving…' : singleAI ? 'Start in selected AI' : 'Start in Orbit'}<HubIcon name="arrow" size={17} /></button></footer>
     </div>
     <div className="hub-panel"><h3>Saved quizzes</h3>{sessions.length ? <div className="workspace-saved-quizzes">{sessions.map(session => {
       const item = sections.find(section => section.id === session.study_config.section_id);

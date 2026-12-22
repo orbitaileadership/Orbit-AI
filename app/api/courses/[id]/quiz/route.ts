@@ -3,9 +3,12 @@ import { dbError,isUuid,json,requireAppUser } from '@/lib/api';
 import { readAllMessages } from '@/lib/chat/history-pages';
 import { studyConfig,studyLaunchPrompt,validStudyCards } from '@/lib/courses/quiz';
 import type {Course,CourseDraft} from '@/lib/courses/types';
+import { singleAIRefusal } from '@/lib/single-ai';
 type Ctx=RouteContext<'/api/courses/[id]/quiz'>;
 export async function POST(request:Request,ctx:Ctx){
  const auth=await requireAppUser();if('error'in auth)return auth.error;const {id}=await ctx.params,b=await request.json().catch(()=>null);
+ // #146 PR 10: with the four chats switched off, a quiz starts only in Orbit, before the course is read or a chat saved.
+ const off=b?.provider==='orbit'?null:singleAIRefusal();if(off)return off;
  if(!isUuid(id)||!isUuid(b?.launchId)||!isUuid(b?.sectionId)||(!isProvider(b?.provider)&&b?.provider!=='orbit'))return json({error:'invalid_quiz'},400);
  let config;try{config=studyConfig({format:b.format,count:b.count,section_id:b.sectionId,start_state:'ready'});}catch{return json({error:'invalid_quiz'},400);}
  const c=await auth.supabase.from('projects').select('id,name,course_data').eq('id',id).eq('user_id',auth.user.id).eq('is_folder',false).maybeSingle();
