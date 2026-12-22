@@ -604,3 +604,53 @@ describe("fix round 3: a chain of follow-ups, and its earlier questions failing 
     expect(s.args).toEqual([]);
   });
 });
+
+// Second-model re-check after review round 7: a retry or an edit of the third follow-up after the question that named
+// a scanned course file looks back over the same earlier questions as its original send (route.ts earlierQuestions,
+// only questions before the retried one), so it goes to the same page reader with the same pages. Synthetic data only.
+describe("fix round 7: a retry or edit at the end of a follow-up chain picks the AI and pages the original send did", () => {
+  const noticesOf = (m: Record<string, unknown>) => (m.orbit_details as { notices?: string[] } | null)?.notices ?? [];
+  const pagesSent = () => (s.args.at(-1)!.history as { documents?: unknown[] }[]).flatMap(t => t.documents ?? []).length;
+  async function chain() {
+    const c = course(); await scannedCourseFile(c.id, { visual_pages: [1, 2], page_count: 2 });
+    const first = await events(await POST(post({ content: "What does page 1 of synthetic-syllabus-scan.pdf say?", projectId: c.id, courseOnly: true })));
+    const id = first[0].conversationId as string;
+    await events(await POST(post({ content: "and page 2?", conversationId: id, courseOnly: true })));
+    await events(await POST(post({ content: "and page 1 again?", conversationId: id, courseOnly: true })));
+    s.args = [];
+    await events(await POST(post({ content: "and why?", conversationId: id, courseOnly: true })));
+    const original = { provider: s.args.at(-1)!.provider, pages: pagesSent(), notices: noticesOf(reply()) };
+    expect(original).toEqual({ provider: "anthropic", pages: 1, notices: [] });
+    const question = s.fake!.db.messages.filter(m => m.role === "user" && m.conversation_id === id).at(-1)!;
+    return { id, original, question };
+  }
+
+  it("Regenerate of \"and why?\" goes to the same AI with the same page", async () => {
+    const { id, original } = await chain();
+    s.args = [];
+    const ev = await events(await POST(post({ conversationId: id, retry: { replyId: reply().id } })));
+    expect(ev.at(-1)).toMatchObject({ t: "done" });
+    expect({ provider: s.args.at(-1)?.provider, pages: pagesSent(), notices: noticesOf(reply()) }).toEqual(original);
+  });
+
+  it("Try again of \"and why?\" with no saved reply (by questionId) goes to the same AI with the same page", async () => {
+    const { id, original, question } = await chain();
+    s.fake!.db.messages = s.fake!.db.messages.filter(m => m.id !== reply().id);
+    s.args = [];
+    const ev = await events(await POST(post({ conversationId: id, retry: { questionId: question.id } })));
+    expect(ev.at(-1)).toMatchObject({ t: "done" });
+    expect({ provider: s.args.at(-1)?.provider, pages: pagesSent(), notices: noticesOf(reply()) }).toEqual(original);
+  });
+
+  // A Regenerate or an edit of a saved tool reply stays on the AI that wrote it (item 65); with no saved reply, the AI is
+  // picked again, from the questions before the edited one, never from its old words.
+  it("an edit of \"and why?\" with no saved reply, into another follow-up, goes to the same AI with the same page", async () => {
+    const { id, original, question } = await chain();
+    s.fake!.db.messages = s.fake!.db.messages.filter(m => m.id !== reply().id);
+    s.args = [];
+    const ev = await events(await POST(post({ conversationId: id, retry: { questionId: question.id }, edit: true, content: "and how?" })));
+    expect(ev.at(-1)).toMatchObject({ t: "done" });
+    expect({ provider: s.args.at(-1)?.provider, pages: pagesSent(), notices: noticesOf(reply()) }).toEqual(original);
+    expect(s.fake!.db.messages.find(m => m.id === question.id)).toMatchObject({ content: "and how?" });
+  });
+});

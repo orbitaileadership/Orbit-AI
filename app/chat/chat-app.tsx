@@ -1539,7 +1539,7 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
   return (
     <>
     {(orbitMode || orbitLoaded) && <div hidden={!orbitMode}>
-      <OrbitChat pluginsRequest={orbitPlugins} onUsage={() => setSettingsOpen("usage")}
+      <OrbitChat pluginsRequest={orbitPlugins} onUsage={() => setSettingsOpen("usage")} onMemory={(open) => { setMemoryVersion((v) => v + 1); if (open) setSettingsOpen("memory"); }}
         extensions={{ ext: extensions.ext, skills: activeSkills(extensions.ext),
           page: ({ tab, onTry }) => <PluginsPage key={tab} ext={extensions} appName="Orbit" orbit initialTab={tab} isAdmin={isAdmin} onTry={onTry} /> }} visible={orbitMode} dots={railDots} onActivity={setOrbitDot} userId={userId} onCourses={onCourses} courseLaunch={courseLaunch?.provider === "orbit" ? courseLaunch : null}
         account={(compact) => <AccountMenu compact={compact} isAdmin={isAdmin} email={email} onSettings={() => setSettingsOpen("general")} signOut={signOut} />}

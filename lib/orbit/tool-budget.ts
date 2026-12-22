@@ -1,8 +1,8 @@
-import { CONTEXT } from "@/config/context";
+import { CONTEXT, SEMANTIC_MEMORY } from "@/config/context";
 import { getModel, modelsFor, SUMMARY_MODEL, type ModelOption, type ProviderId } from "@/config/models";
 import { ADAPTIVE_ORBIT } from "@/config/orbit";
 import { WEB_SEARCH } from "@/config/search";
-import { reservationMicros } from "@/lib/chat/context";
+import { estimateTokens, reservationMicros } from "@/lib/chat/context";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 // #146 PR 6: an Orbit tool turn's cost so far, read from the ledger, and whether the next paid call (and the final
@@ -88,4 +88,14 @@ export function summaryBoundMicros(provider: ProviderId): number {
   const model = pinned?.enabled ? pinned : [...modelsFor(provider)].sort((a, b) => a.outputPrice - b.outputPrice)[0];
   if (!model) return Number.MAX_SAFE_INTEGER;
   return CONTEXT.summaryMaxPasses * reservationMicros(model, Math.ceil((CONTEXT.summaryBatchChars + 4_000) / 3), 700);
+}
+
+/**
+ * #146 PR 8c: the most one older-message lookup (lib/chat/retrieval.ts) can reserve: one embedding request for the
+ * question plus SEMANTIC_MEMORY.indexBatch older messages or memories, each at most sourceChars, priced as embed() prices
+ * it (input tokens × 1.15 × inputPrice). Pure.
+ */
+export function lookupBoundMicros(): number {
+  const one = estimateTokens("x".repeat(SEMANTIC_MEMORY.sourceChars));
+  return Math.max(1, Math.ceil((1 + SEMANTIC_MEMORY.indexBatch) * one * 1.15 * SEMANTIC_MEMORY.inputPrice));
 }

@@ -772,3 +772,35 @@ describe("fix round 4: long folder chats", () => {
     expect(preview.readers).toEqual([{ label: "Grok 4.7", company: "xAI" }, { label: "Claude Haiku 5.5", company: "Anthropic" }]);
   });
 });
+
+describe("the history read on a later Run Python round (review round 4, problem 1)", () => {
+  it("a run round whose history read fails is refused (503 history_unavailable) with no new reservation, and the lease is given back", async () => {
+    const { chat, replyId } = await firstRound({ code: true }, py);
+    const saved = JSON.stringify(s.fake!.db.messages), reserved = reserves().length, calls = s.args.length, leases = claims(), freed = releases();
+    // The engine's Orbit history read (lib/chat/turn.ts) fails once; every other read works as before.
+    const client = s.fake!.client, from = client.from;
+    let failed = 0;
+    client.from = (table: string) => {
+      const q = from(table) as unknown as { select: (c?: string) => unknown; limit: () => unknown };
+      if (table !== "messages") return q as unknown as ReturnType<typeof from>;
+      const select = q.select.bind(q);
+      q.select = (c?: string) => {
+        if (c === "id, seq, role, content, status, kind, attachment_ids, model_id" && !failed++)
+          q.limit = () => ({ then: (ok: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { code: "57014", message: "synthetic history read failure" } }).then(ok) });
+        return select(c);
+      };
+      return q as unknown as ReturnType<typeof from>;
+    };
+    try {
+      s.rounds = [answer()];
+      const res = await POST(post({ conversationId: chat, run: { replyId, steps: [step([py])] }, code: true }));
+      expect(failed).toBe(1);
+      expect(res.status).toBe(503);
+      expect(await res.json()).toMatchObject({ error: "history_unavailable" });
+    } finally { client.from = from; }
+    expect(reserves()).toHaveLength(reserved); // no reservation for round 2
+    expect(s.args).toHaveLength(calls); // no AI call
+    expect(claims() - leases).toBe(1); expect(releases() - freed).toBe(1);
+    expect(JSON.stringify(s.fake!.db.messages)).toBe(saved); // round 1's reply is kept as it was
+  });
+});
