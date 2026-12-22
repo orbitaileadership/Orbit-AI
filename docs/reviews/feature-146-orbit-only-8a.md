@@ -548,3 +548,82 @@ The round 1 table holds, with "Truthful history and incomplete states" now **met
 - **HUMAN REVIEW REQUIRED:** AI-requested paid tool rounds and cost accounting in `app/api/orbit/route.ts`, `lib/chat/turn.ts` (including the new room check), `lib/orbit/tool-budget.ts`, `lib/orbit/tool-route.ts` and `lib/orbit/details.ts`. These make paid live provider calls under `docs/code_review.md`.
 - **HUMAN REVIEW REQUIRED:** folder privacy (the memory rule and the sticky one-AI path) in `app/api/orbit/route.ts`, `lib/chat/turn.ts` and `components/orbit-chat.tsx`.
 - A second-model review is still required before merge (`docs/DECISIONS.md`, October 19). This PR ends with `needs-human` and Slack approval, never auto-merge. A later PASS from this reviewer would not replace either.
+
+## Round 3 — 2026-12-22, commit ebed7c7
+
+**Verdict: PASS.** Every checklist item is met or recorded as not verifiable here. The checks pass, and the student-tester has no open bug: bugs 1–5 were confirmed fixed in tester round 2, and bug 6 is fixed. HUMAN REVIEW REQUIRED still applies (see the end of this round). This PASS does not replace the human review, the second-model review or the `needs-human` Slack approval.
+
+Reviewed `git diff a3f1433..HEAD`: tester round 2 (`d477e02`) and fix round 2 (`ebed7c7`). Checked against the round 2 list, this checklist, `docs/code_review.md` and the AGENTS.md safeguards.
+
+### Checks run by the reviewer (this worktree, `LIVE_MODELS` off, safe-env wrapper, no live or paid call, no server started)
+
+| Check | Result |
+|---|---|
+| `npm run lint` | pass (exit 0) |
+| `npm run typecheck` | pass (exit 0) |
+| `npm test` | pass: 219 files, 2,709 tests |
+| `npm run build` | pass (exit 0) |
+| Mutation probe: room check disabled (`if (false && …)` at `lib/chat/turn.ts:611`), then restored with `git checkout` | The tools-withheld case (`python-folder-route.test.ts:437`) **fails**. The failed-read case (`:456`) still passes (see suggestion 1). Worktree clean afterwards |
+| Existing tests from `main` | Unedited. `git diff origin/main...HEAD` shows no removed lines in `orbit-tools.test.tsx`, `tool-loop.test.ts`, `tool-budget.test.ts`, `tool-details.test.ts` or `tool-route.test.ts`. This round changes only the two test files this PR adds, plus the tester's new file |
+| Added `console.*` or `eslint-disable` lines | None |
+| Closing keywords in commits, PR description, handoff | None (`Part of #146`) |
+| Scope (`git diff --stat origin/main...HEAD`, 24 files) | Met. This round adds only `components/orbit-round-refused-tester.test.ts`, the tester's own test file, which is allowed. Everything else is the change, its tests, or the review, tester, handoff and PR files |
+
+### Round 2 problems
+
+1. **Room check before a tools round: proven.** `longChatWithSummary` (`app/api/orbit/python-folder-route.test.ts:428`) stores a summary, which `fixedFor` leaves out, and sets spend so that the early tool cap is above 0 but the request as built has no room left for a final answer. The first case (`:437`) asserts all of these:
+   - one provider call with no tools, and the answer completes;
+   - `tools_withheld` is saved once, and both the withheld note and the summary are in the system prompt;
+   - one reservation and one ledger row;
+   - exactly 4 spend reads.
+
+   **The 4-read assertion does pin the branch, together with `names(0) == []`.** By reading `lib/chat/turn.ts`, the reads are: the tools decision (`:453`); the due-summary check (`:548`); the room check (`:613`), which runs only while `tools` is still set; and the reservation (`:651`). If the earlier checks had withheld tools (`:464`, or the fixed-token check at `:492`), the room check would not run and there would be 3 reads. If the room check had run and passed, tools would have been offered. The mutation probe confirms this: with the branch disabled, the case fails.
+2. **Tester round 2: received** (`d477e02`). Bugs 1–5 are confirmed fixed at 375×812 and 1280×800 in light and dark. The round-text seal held, both in the browser and by direct API. No cross-student leak. One new minor bug (6) is reviewed below. This round 2 condition is met.
+
+### Fix round 2
+
+- **Bug 6, wording for a refused round** (`components/orbit-chat.tsx:359`, `:1070`). `toolErrorText` now returns `couldntFinish` for `bad_request` when either:
+  - `round` is true (`steps.length > 0`, meaning a later round of the same reply, even with files attached); or
+  - there are no files and Python or the folder is on.
+
+  The rules are right:
+  - A first send with files keeps the files advice. Python on, files attached and no steps yet falls through to `ERRORS.bad_request`.
+  - Search turns are unchanged. Orbit search never makes rounds, so `round` is always false there, and the default `on` (search) falls through as before.
+  - Only `bad_request` changes. The other codes, including `FILES_TOO_BIG_TEXT` for budget codes when files are attached, behave as before.
+  - `steps` is filled only after a round's stream (`:1094`), so the first send always has `round = false`.
+
+  Tests: `components/orbit-python-folder.test.tsx:172` covers rounds, files and search. The tester's file passes unchanged. Bug 6 is proven by unit tests only. A browser re-check of the message is not verifiable here (no server was started), and is optional because the tester's reproduction was this same pure function.
+- **ToolChip "No answer from …"** (`components/orbit-chat.tsx:669`). It applies only to `status === "error"` with content given and blank. `partial`, an error with text, and an undefined `content` still say "Partly answered by". `LeadChip` passes `content` through. Test at `orbit-python-folder.test.tsx:165`.
+
+### Problems
+
+None blocking.
+
+**Suggestions (not blocking)**
+
+1. `app/api/orbit/python-folder-route.test.ts:456`: the failed-read case does not tell the room check apart from the reservation read. With the room check disabled, read 3 becomes the reservation read, which also returns 503 `reserve_failed` with no charge, so the case still passes. It does catch a missing or wrong `catch` at `turn.ts:614`, and the ordering is pinned by the case at `:437`. A sharper version would assert something only the room check's failure can produce. This is optional.
+2. A first send with Python or the folder on and no files now says "Orbit couldn't finish. Try again." for any `bad_request`, including a request that would be refused again, such as a malformed body. That is still better than the files advice it replaces. No change needed.
+
+### Checklist status changes since round 2
+
+| Item | Status | Evidence |
+|---|---|---|
+| 5 Headroom, tools withheld | Met | Route tests `:437` and `:456`; mutation probe |
+| 38–43 UI and access | Met | Tester round 2 confirms bugs 1–5 on phone and desktop; bug 6 fixed (unit tests) |
+| 46 Tests for every part | Met | Above |
+| 47 Checks | Met | Table above |
+
+All other items stay as in round 2.
+
+### Safeguards
+
+The round 2 table holds:
+- Reserve → call → reconcile: the room check only withholds tools, and a failed read refuses before any reserve (tested).
+- No student content in logs, no secrets, payments untouched, no `config/` change.
+- Incomplete states stay truthful: "No answer from …" is shown only when nothing was written.
+
+### HUMAN REVIEW REQUIRED
+
+- **HUMAN REVIEW REQUIRED:** AI-requested paid tool rounds and cost accounting in `app/api/orbit/route.ts`, `lib/chat/turn.ts` (including the room check), `lib/orbit/tool-budget.ts`, `lib/orbit/tool-route.ts` and `lib/orbit/details.ts`. These make paid live provider calls under `docs/code_review.md`.
+- **HUMAN REVIEW REQUIRED:** folder privacy (the memory rule and the sticky one-AI path) in `app/api/orbit/route.ts`, `lib/chat/turn.ts` and `components/orbit-chat.tsx`.
+- A second-model review is still required before merge (`docs/DECISIONS.md`, October 19). This PR ends with `needs-human` and Slack approval, never auto-merge.
