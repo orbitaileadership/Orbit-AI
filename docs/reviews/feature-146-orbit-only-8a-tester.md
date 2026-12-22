@@ -329,3 +329,69 @@ Part of #146. Tested December 23, 2026 at `b79687d`, in `/home/user/Orbit-AI-8a`
 ## Test files added (round 3)
 
 - `components/orbit-long-folder-chat-tester.test.ts`: 2 cases. The control passes. The long-chat case fails because of bug 7.
+
+---
+
+# Round 4 (re-check of fix round 4)
+
+Part of #146. Tested at `1c89f63`, in `/home/user/Orbit-AI-8a`, with `next dev -p 3046` (stopped afterwards). Local Supabase. The same two synthetic accounts (A `student8a1@example.test`, B `student8a2@example.test`). `LIVE_MODELS` off, demo replies only, no paid or live call. Headless Chrome through Playwright at 375×812, 320×812 and 1280×800, light and dark.
+
+**No bugs found in this PR.** Bugs 7 and 8 are fixed. One problem outside this PR is listed separately.
+
+## How it was tested
+
+- **Seeded rows (direct SQL, A only):** a folder chat with 60 more exchanges after the folder reply ("R4 folder then 60", 122 messages), a plain chat of the same length ("R4 plain 60"), and three chats of 1,100 exchanges (2,200 messages each):
+  - "R4 readers 1100": a Gemini Python reply before the folder, a Grok folder reply at exchange 5 and a Claude folder reply at exchange 900;
+  - "R4 readers late 1100": only a Grok folder reply, at exchange 1,095;
+  - "R4 files 1100": a Gemini Python reply at exchange 100, a message with a file at exchange 1,050 and a GPT tool reply at exchange 1,060.
+  
+  Plus waiting folder and Python replies for the round tests.
+- As before: round 1 was **stubbed** with a seeded waiting reply's IDs, and round 2 went to the **real server**. The folder picker was **faked**. To make the browser refuse access, `getFile` threw `NotAllowedError`. The Python worker was **stubbed**.
+- Harnesses, seeds, logs and screenshots are in `/tmp/claude-0/s/782726663303/scratchpad/pr8a-r4/`. None of them is in the repository.
+
+## Fix round 4 re-checks
+
+- **Bug 7, long folder chat (fixed).** At 375, 320 and 1280, light and dark:
+  - Opening "R4 folder then 60" from the chat list: `GET` returns 100 messages and `usedFolder: true`.
+  - Talk with Orbit has `aria-disabled="true"`. Tapping it shows "Voice isn't available while Run Python or Folder is on, or in a chat that has used your folder." No voice screen opens.
+  - The composer shows "One AI reads this: Grok 4.7 (xAI)." and "Orbit doesn't save memories from chats that use your folder or apps.", before and while typing.
+  - Switching straight to "R4 plain 60" (checked after 300 ms and after 5 s): `usedFolder: false`, Talk with Orbit is enabled, and neither folder line shows.
+  - Fast switching: tapping the folder chat and then the plain chat 0 ms and 100 ms apart, with the folder chat's `GET` slowed by 2.5 s, left the plain chat with no folder state. The other way round, the folder chat got its folder state.
+- **Bug 8, cut-off folder error (fixed).** "Used your folder · 1 step · 1 failed", opened:
+  - The whole reason is readable: "— The browser didn't allow access to the folder. Connect the folder again and retry." It takes 1 line at 1280, 2 lines at 375 and 3 lines at 320. It isn't cut off (`scrollWidth` equals `clientWidth`) and ends inside its row.
+  - Contrast: 6.90:1 in light and 7.84:1 in dark.
+  - The toggle is 271×44, and Enter closes and opens it.
+  - Nothing in the list scrolls sideways. At 375 and 1280 the page doesn't either. For the 20 px at 320, see the problem outside this PR below.
+- **Readers preview in chats over 1,000 messages (correct).** `GET ?tools=files&tools_on=1`, and the composer line:
+  - "R4 readers 1100": Grok 4.7 (xAI) and Claude Sonnet 5.5 (Anthropic), in that order, with "More than one AI has read files or apps in this chat: …". The Gemini reply before the folder is not counted.
+  - "R4 readers late 1100": Grok 4.7 only.
+  - "R4 files 1100": GPT-6.1 Sol (OpenAI) only. The Gemini reply before the file is not counted.
+  - The round 3 chats "R3 long folder early" and "R3 long folder late": Grok 4.7.
+- **Signed out:** `401 not_signed_in` for the chat `GET` and the files preview.
+- **Student B with A's IDs:** `404 not_found` for the chat `GET` (no `usedFolder` in the reply), the files preview, and the preview with `tools_on=1`, for all five chats.
+
+## Quick regression (passes)
+
+- **Normal Python question** at 375 and 1280: round 2 got `200`. The reply shows "Ran Python", the code and `5.666666666666667`. The database reply went from `partial`/`waiting` to `complete`/`complete`, and the chat still has 2 messages.
+- **Normal folder question** at 375 dark and 1280 dark: round 2 got `200`. The reply shows "Used your folder · 1 step" and "Read week1.txt · Done", and the composer shows the one-AI line and the memory line. Saved as `complete` with `tools: ["folder"]`.
+- **Tests:** `orbit-long-folder-chat-tester.test.ts` now passes (both cases). Fix round 4 changed it to call `folderChatFromLoad`, the function the screen uses, and kept the same seed and expectations. `folder-activity-wrap.test.tsx`, `python-folder-route.test.ts` and `orbit-python-folder.test.tsx` also pass: 109 tests in all.
+
+## Outside this PR: the chat header scrolls 20 px sideways at 320 wide (minor, pre-existing)
+
+- **Where:** the Orbit header with a chat open, at 320×812 (not at 375). The row with Archive, Delete and the app switcher (`components/orbit-chat.tsx:1375`, from before 8a) is 290 px wide and ends at 340 px. A new, empty chat doesn't scroll.
+- **Steps:**
+  1. Open Orbit at 320×812.
+  2. Open any saved chat from the menu.
+- **Expected:** no sideways scrolling.
+- **Actual:** `scrollWidth - clientWidth` = 20. The Grok logo is half off screen (`shots/denied-320-dark.png`).
+- Also from before 8a: the composer's Tools button (87×36) and Send (36×36), and the reply's Copy and Read aloud (32×32), are under 44 px.
+
+## What I couldn't check (round 4)
+
+- **Live requests** (live tests aren't allowed on #146): memories not saved in a folder chat, and the 400-token allowance for withheld tools. The allowance is covered by `python-folder-route.test.ts`.
+- **The live activity list** (`FolderActivity`, `folder-activity.tsx:293`) while a step fails mid-round: it shows too briefly to measure in the browser. I checked the saved-reply list (`StepsSummary`). `folder-activity-wrap.test.tsx` covers both.
+- **Real Python** (the CDN is blocked here), and the browser's real folder permission prompt (faked).
+
+## Test files added (round 4)
+
+- None. `components/orbit-long-folder-chat-tester.test.ts` (round 3) now passes.
