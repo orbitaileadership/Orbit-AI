@@ -406,3 +406,84 @@ Suggestions (not blocking on their own, but fix them while you are in these file
   - 24 and 26 for app files (blocked by finding 1);
   - the signed-out app message, the Google, Microsoft and Notion pickers, and real research results (no OAuth clients or outbound access in this sandbox);
   - real skill-following and AI-chosen plugin rounds (live models are not allowed on #146).
+
+### Round 2 (2026-12-22, `4f105a6`)
+
+**Verdict: CHANGES_REQUESTED.** No code defects were found. All 15 round 1 findings are fixed or recorded. The only thing still open is evidence: student-tester round 2 has not run yet. The tester report still covers round 1 only, and its 8 bugs are not yet re-tested in a browser. Items 22, 23, 24, 26 and 42 at 375px can only be shown there. Once the tester finishes round 2 with no new bugs, and no code commits have been added since `4f105a6`, the next round can PASS without re-reviewing the code. HUMAN REVIEW REQUIRED stays for every file listed in round 1. The new file in this round is `app/api/orbit/route.ts`, whose GET now returns `tool_log`.
+
+**Checks run by the reviewer** (`LIVE_MODELS=off`, no paid calls, through the safe-env wrapper):
+- `npm run lint` in `/home/user/Orbit-AI-8b`: exit 0.
+- `npm run typecheck`: exit 0.
+- `npm test`: exit 0, 231 files and 2,872 tests pass. That includes the tester's `components/orbit-plugins-tester.test.tsx`, which is unedited.
+- `npm run build`: exit 0 ("Compiled successfully"). It ran in a temporary detached worktree at `4f105a6`, so it would not touch the tester's dev server on port 3048. That worktree has since been removed.
+- **Fail-without-fix check.** In that worktree I restored the seven fixed source files from `6bd685e` and kept the new tests. 18 tests then fail: all 16 cases in `components/orbit-plugins-r1.test.tsx`, the two GET `toolLog` route cases, and the tester's nested-form test. The new tests for findings 9, 10 and 11 still pass on the old code. That is expected, because those findings were missing tests for behaviour that already worked, not code bugs.
+
+**Scope.** `git diff --stat 6bd685e..4f105a6` has 13 files: the change, its tests, the handoff, and the PR description. There are no harnesses, screenshots, logs, dependencies or migrations. `app/api/chat/route.test.ts` (a test file from main) has 33 lines added and 0 deleted: one new `describe` block at the end. `app/api/orbit/plugins-route.test.ts` has 59 added and 0 deleted.
+
+**Round 1 findings:**
+1. Met. `OrbitPluginChooser` and `OrbitAppsPicker` moved out of the composer `<form>` (`components/orbit-chat.tsx:1658-1659`), and the tester's nested-form test passes unedited. The browser check (a GitHub README added through Add from apps, at both sizes) is still waiting on tester round 2.
+2. Met. `voiceButtonState` takes `plugins` and returns `ORBIT_PLUGIN_TEXT.voice` (`orbit-chat.tsx:523-526`). The screen passes `tools: pythonOn||folderOn||folderChat` and `plugins: appsChat||pluginsChosen` (`:1370`). The old `privateChat` was `folderChat||appsChat` (`:955`), so nothing is no longer blocked. Python or the folder keeps 8a's reason when both apply.
+3. Met. `openChat`, `newChat` and `openFolder` call `setPluginsPage(null)`.
+4. Met in code. `openPluginsPage` closes the drawer and bumps `backFocus` (`:1423`). Confirmation at 375px is waiting on the tester.
+5. Met. The `orbit` prop is used only by Orbit (`app/chat/chat-app.tsx:1544`). `ORBIT_PAGE_TEXT.use` gives the suggest-only copy, and `tryAskingShown` hides YouTube's Try asking (`components/plugins-page.tsx:34-37, 505`). The four chats' wording is unchanged, and a test covers it.
+6. Met. The phase now follows each `running` activity patch through `callPhase` (`orbit-chat.tsx:158`). After an approval the line returns to the call that is running. A two-plugin test covers it.
+7. Met. Send, Don't send, Save draft, confirm, Cancel and Not now are `min-h-11` (`components/folder-activity.tsx:233-234, 266-267, 290`), and the email row wraps. Confirmation at 375px is waiting on the tester.
+8. Met. See "tool_log" below.
+9. Met. A 125,000-character GitHub result saves `results_shortened` with `plugins: ["github"]`.
+10. Met. Two new four-chat cases. A stale `wolfram_query` step gets 400 with no `reserve` call, no provider call and no row change. A chat with an old Wolfram step and a browser that still names `wolfram` gets no `wolfram_query` and no Wolfram system text.
+11. Met. A first turn gets 402 `{error:"budget",tool:true}` with no provider call and nothing saved as complete. Round 2 is refused before any provider call.
+12. Met. Listed in the PR description under "Small changes the four chats get too".
+13. Met. Recorded in `docs/ORBIT_TOOLS_PLAN.md` ("Skills ride the plain path").
+14. Met. The duplicate comment, the blank line, the orphaned comment and the ORBIT_TOOLS_PLAN note are all fixed.
+15. Met or decided:
+    - Course-only now hides Tools → Plugins and the @ list (`pluginsOffered`, `components/orbit-plugins.tsx:97`). Turning course-only on clears chosen plugins and shows `courseOff` (`orbit-chat.tsx:1401-1403`).
+    - `aria-activedescendant` was added.
+    - Keeping plugin choices only on the screen is recorded as by design.
+    - The Gmail wording is recorded as a follow-up.
+
+**What the session asked me to check:**
+- **`tool_log` in the GET** (`app/api/orbit/route.ts:58-60, 78`):
+  - The messages read only runs after the conversation is loaded with `.eq("user_id", auth.user.id).eq("orbit_mode", true)`, so another student gets 404 (route test). RLS also applies.
+  - The server writes `tool_log` itself (`lib/folder/run.ts:51-60` `toolLog`). Its fields are `name`, `label`, `status`, Python `code` (up to 20,000 characters) and `output` (up to 8,000), `links` (only `https://`, through `pluginLinks`), and `contextLimited`.
+  - Plugin result text, OAuth tokens, reservation IDs and costs are never stored there.
+  - Everything in it is the student's own and was already shown in their browser during the run. The four chats' GET returns the same field (`app/api/conversations/[id]/route.ts:59`).
+  - The raw column is removed from the response and renamed `toolLog`, and only replies that have steps carry it. No server-only field leaks. Met.
+- **`savedActivity`** (`components/orbit-chat.tsx:111-116`):
+  - Only `ok` and `declined` are kept as they are, and anything else becomes `error`. A saved row can't produce `waiting` or `running`, or a Connect, email or action card, because `connect`, `email` and `action` are never copied.
+  - Malformed entries are dropped. The test confirms that no "Run again", "Retry", "Connect", "Install", "Send" or "Apply" control renders. Met.
+- **`focusAfterDialogClose`** (`components/orbit-plugins.tsx:203-211`):
+  - It focuses on the next task, and once more after the first `close` event in the capture phase (`once: true`).
+  - It removes the listener after 1 second, and the effect cleanup also removes it when `backFocus` changes or on unmount.
+  - The focus target is looked up when it runs. If the page has closed, the lookup finds nothing and nothing happens.
+  - It cannot keep stealing focus. The worst case is a different dialog closing within that 1 second, which moves focus to Back once. That is acceptable.
+  - The zero-delay focus timers are not cleared by `stop`. They are harmless for the same reason.
+- **Changes shared with the four chats:**
+  - `components/folder-activity.tsx`: `min-h-11` buttons and a wrapping email row.
+  - `components/plugin-mentions.tsx`: an optional `listId` (default `"plugin-mentions"`), option ids and `mentionAria`.
+  - `app/chat/chat-app.tsx:1383`: spreads `mentionAria("plugin-mentions", …)` onto the four chats' textarea. The id matches the menu's default, so the four chats keep their keys and markup apart from the added ids and ARIA attributes.
+  - All three are listed in the PR description. Correct.
+
+**Suggestions (not blocking):**
+- `components/orbit-plugins-r1.test.tsx`: several cases check the source text of `orbit-chat.tsx` (`toContain("setPluginsPage(null)")`, etc.). That is acceptable without a DOM, but those cases will break if the code is reformatted. They should be replaced with behaviour tests if a DOM test setup is added later.
+- `app/api/orbit/route.ts:60`: unlike the four chats' GET, this one has no fallback if `tool_log` is missing, so it answers 503. That is fine, because 8a already writes `tool_log` from Orbit (`lib/chat/turn.ts:840`), and a test covers the 503.
+
+**Checklist status after round 2:**
+- **Met in code and tests:** every item listed as met in round 1, plus 18, 20a, 32, 40, 41, 46 and 61.
+- **Awaiting student-tester round 2** (can only be shown in a browser): 22 (drawer and focus at 375px), 23, 24 and 26 for app files (GitHub README, "One AI reads this", the memory line, saved `tools: ["app"]`), and 42 (the write card at 375px).
+- **Not verifiable here, unchanged from round 1:** real Google, Microsoft and Notion sign-ins; live skill-following; live AI-chosen plugin rounds.
+
+HUMAN REVIEW REQUIRED:
+- `config/economics.ts`
+- `app/api/orbit/route.ts` (now including the GET `tool_log`)
+- `lib/chat/turn.ts`
+- `lib/orbit/details.ts`
+- `lib/orbit/plugins.ts`
+- `lib/plugins/public.ts`
+- `lib/plugins/public-tools.ts`
+- `app/api/plugins/public/route.ts`
+- `lib/plugins/state.ts`
+- `lib/plugins/connect.ts`
+- the Wolfram test deletions in `lib/plugins/public.test.ts`
+- the audit-test edit in `components/plugins-page.plugins-audit.test.tsx`
+
+These need Noah or Jake on the needs-human PR and a second-model review before merge.
