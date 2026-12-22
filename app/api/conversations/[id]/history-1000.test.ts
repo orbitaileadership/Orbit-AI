@@ -135,3 +135,17 @@ describe("GET /api/conversations/:id image URLs past 1,000 messages", () => {
     expect(messages[1_801].imageUrl).toBe("https://example.invalid/student%2Fsynthetic-diagram.png");
   });
 });
+
+// Review round 2 (S5): before migration 0004 the tool_log read fails with 42703; the route reads again without it and
+// still returns every row, not a 500 or a partial chat.
+describe("GET /api/conversations/:id without the tool_log column", () => {
+  it("a 42703 on tool_log still returns 200 with all 2,200 messages", async () => {
+    const saved = rows(2_200);
+    state.db = fakeSupabase({ conversations: [{ id: chatId, user_id: "student", provider: "openai", orbit_mode: true }], messages: saved }, { messages: 1_000 }, { honorLimit: true, missingColumns: ["tool_log"] });
+    const res = await get();
+    expect(res.status).toBe(200);
+    const messages = (await res.json()).messages as { id: string; toolLog?: unknown }[];
+    expect(messages.map((m) => m.id)).toEqual(saved.map((m) => m.id));
+    expect(messages.every((m) => m.toolLog === undefined)).toBe(true);
+  });
+});

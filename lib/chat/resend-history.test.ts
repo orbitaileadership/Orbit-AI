@@ -10,11 +10,12 @@ describe("history_unavailable refusal text", () => {
     expect(text).toBe(historyUnavailableText(false));
     expect(text).toContain("wasn't started and nothing was charged");
   });
-  it("on a Continue round: the answer already started, part is saved, earlier steps may use allowance", () => {
+  it("on a Continue round: the answer already started, part may be saved, earlier steps may use allowance", () => {
     const text = refusalText("history_unavailable", { accepted: true, conversationId: "c1" }, coded);
     expect(text).toBe(historyUnavailableText(true));
     expect(text).not.toMatch(/wasn't started|nothing was charged/);
-    expect(text).toContain("Part of the answer is saved");
+    expect(text).toContain("Part of the answer may be saved");
+    expect(text).not.toContain("Part of the answer is saved");
     expect(text).toContain("earlier steps may use allowance");
   });
 });
