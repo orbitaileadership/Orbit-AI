@@ -1004,3 +1004,51 @@ HUMAN REVIEW REQUIRED:
 - unchanged from round 10: `config/economics.ts`, `app/api/orbit/route.ts`, `lib/orbit/details.ts`, `lib/orbit/plugins.ts`, `lib/orbit/retry-target.ts`, `lib/plugins/public.ts`, `lib/plugins/public-tools.ts`, `app/api/plugins/public/route.ts`, `lib/plugins/state.ts`, `lib/plugins/connect.ts`, the Wolfram test deletions in `lib/plugins/public.test.ts`, and the audit-test edit in `components/plugins-page.plugins-audit.test.tsx`.
 
 The PR stays `needs-human`. Commits pushed after the Slack post need a person to merge on GitHub.
+
+### Round 12 — 2026-12-22 — commit ed22fe2 (merge 855e2b5) — PASS (HUMAN REVIEW REQUIRED kept)
+
+Scope: `git diff 3758bbc..ed22fe2`. The merge commit `855e2b5` (parents `3758bbc` and `cf00627`, `origin/main` with #175) and `ed22fe2`, which only edits the handoff and the PR description. `origin/main` is an ancestor of HEAD. No new harnesses, screenshots, logs, configs or dependencies from this PR side; every file the merge adds is #175's own, already on `main`.
+
+**1. The merge: met.**
+- `git show --remerge-diff 855e2b5` is empty: git resolved nothing by hand, so the merge has no conflict-resolution edits to review.
+- Both sides survive line for line. In `lib/chat/turn.ts`, the changed lines of `git diff 3758bbc 855e2b5` equal #175's own diff (`merge-base..cf00627`, 64 lines), and the changed lines of `git diff cf00627 855e2b5` equal 8b's own diff (`merge-base..3758bbc`, 102 lines). The whole-tree `--stat` of `3758bbc..855e2b5` equals `merge-base..cf00627` (20 files, +1773/-31). The only other file both sides touched, `app/chat/chat-app.tsx`, gets just #175's `history_unavailable` text.
+- From #175, all present: the owner-filtered conversation load (`turn.ts:159`); the Continue read, newest first (`:252-269`: Orbit keeps its bounded `ORBIT_TOOLS.historyRows` read, and the four chats read the newest row and the newest question); the four chats' retry read (`:286-288`); paging with `readAllMessages`, and dropping foreign `user_id` rows, for the four chats only (`:321-328`); the `history_unavailable` 503 for every chat (`:332`); and the four chats' saved web results, owner-filtered and newest first (`:439-441`). All of these run before any `reserve`. The first is at `:483`.
+- From 8b, all present: `keepKinds` (`:97`, `:850`), `APP_FILES_MARKER` (`:105`, `:299`), `justLinked`/`unlinkAppFiles` (`:218-236`, `:302`), the placeholder refusal with delete and release (`:868-876`), the retry save-then-delete with release (`:877-893`), the mode save after commit (`:896`), and `save_failed`.
+- Checked for interactions that git couldn't see as conflicts:
+  - Does #175's new 503 skip `unlinkAppFiles`? No. The Continue and retry 503s (`:259`, `:266`, `:288`) run only for `run`/`retry` turns, and those link no files (`:225`, `!retry && !run`), so `justLinked` is empty there. The history 503 (`:332`) runs after the question has been saved with its app marker. 8b's design unlinks only before that save, and the Orbit 503 was already at this point before the merge.
+  - Does the owner filter (`:159`) change Orbit? It gives the same `not_found` 404 as RLS did, before any write. The Orbit and non-Orbit `bad_request`/`not_found` refusals right after it are unchanged.
+  - Orbit refusals and Orbit retry: the Orbit retry still uses `input.orbitRetry` (`:277-283`), which #175 doesn't touch. The saved-search read keeps Orbit's query (`orbit ? savedQuery : …`), and the `user_id` filter is added only for the four chats.
+  - Does Orbit's tool path still use the bounded read (#174/8c)? Yes. Continue and history both use `.eq("user_id").order(desc).limit(ORBIT_TOOLS.historyRows)` and never `readAllMessages`. The short-read summary guard after `:333` is unchanged.
+
+**2. CI failure diagnosis: the updater's conclusion is correct.**
+- The failing test is `app/api/orbit/route.test.ts:514-527`, which is identical to `cf00627`. The voting block in `app/api/orbit/route.ts` (from `const ballots` to `decision=decide(`, 57 lines) is byte-identical to `cf00627`, and `lib/orbit/call.ts` has no diff from `main`. 8b's `route.ts` edits are the lead prompt and skills, not voting. So whatever this test does on this branch, it does on `main`.
+- The test sets the Google deadline to 5 ms and the retry pause to 0 (`beforeEach` sets `voteRetryDelayMs=0`). Calls 2 and up each wait 20 ms on a real timer and then throw `budget`. Under load, the 5 ms deadline can fire before the retry's `delay(...)` (`route.ts:346`) settles. Then either `delay` rejects with a timeout AbortError (`deadlineExpired`, `:355`) or the check at `:347` throws `orbit_call_timeout`. Either way it reaches `excludeGoogle()` (`:336`) **before Google's second call is made**. The other three voters then reserve, and the mock returns `budget` for them, so the turn still ends with `"code":"budget"`. It also shows `voting_without_google`, and `s.call` is called 4 times rather than 2.
+- I reproduced it: 10 runs of the single test under full CPU load failed 5/10. Every failure passed `toContain('"code":"budget"')` and failed only at `not.toContain('"stage":"voting_without_google"')` (`:524`). That matches the updater's account.
+- Can any interleaving turn a real budget refusal into "voting without Google"? No:
+  - A budget refusal only comes from `reserve` (`call.ts:55-58`), and that throws `OrbitError("budget")`. At `route.ts:356`, an `OrbitError` is never `deadlineExpired`, never `googleTimedOut`, and `budget` is not `retryableUnavailable`, so `voteFailure` rethrows `budget`.
+  - A deadline that fires first is caught before `reserve`: at `route.ts:347`, or by `orbitCall`'s own pre-reserve check (`call.ts:52`). So nothing was reserved or refused, and falling back is the documented behaviour.
+  - A deadline that fires after a successful `reserve` aborts a call that was allowed, not refused.
+  - In the fallback case the other three voters still pass through `reserve`, so an exhausted budget is still reported as `budget`. The only visible effect is the extra stage line before the refusal, and that line is true.
+- **8b can be pushed as-is.** The failure is a flaky test already on `main`, not a defect in this PR. A CI rerun clears it. Follow-up (not for this PR): make the test deterministic on `main`, for example by holding the second Google call on a promise until the signal aborts, instead of using 5 ms and 20 ms real timers.
+
+**Problems.** No defects.
+
+Suggestions (not blocking):
+1. Carried from round 11: the `turn.ts:201-202` comment wording, and the legacy-path mode-save follow-up.
+2. Add the flaky-test follow-up above to the handoff's Next action, if it isn't already there. The PR description already says it is left to the feature session.
+
+**Checks run** (in place at ed22fe2, through `safe-env.sh`, `LIVE_MODELS=off`, no paid calls):
+- `npm run lint`: exit 0.
+- `npm run typecheck`: exit 0.
+- `npm test`: exit 0, 250 files, 3,119 tests passed (the timing test passed in this idle run).
+- `npm run build`: exit 0 (the existing Google Sans font warning).
+- `git show --remerge-diff 855e2b5` (empty), and the line-set comparisons of both sides' `turn.ts` diffs.
+- The race reproduction: 10 runs of the single test under CPU load, 5 failed, all at the same assertion. Logs are in the scratchpad, outside the repository.
+
+**Student tester:** not run for this delta (local Supabase still unavailable). The merge brings in #175's already-reviewed and tested code without changing it, and 8b's lines are unchanged. The PR's "Not verified yet" section still records that no browser check has run since the merge, and it must stay there until the tester runs.
+
+HUMAN REVIEW REQUIRED:
+- `lib/chat/turn.ts` (the merge delta here is #175's code, already on `main`; 8b's own changes are as reviewed in rounds 10-11);
+- unchanged from round 11: `config/economics.ts`, `app/api/orbit/route.ts`, `lib/orbit/details.ts`, `lib/orbit/plugins.ts`, `lib/orbit/retry-target.ts`, `lib/plugins/public.ts`, `lib/plugins/public-tools.ts`, `app/api/plugins/public/route.ts`, `lib/plugins/state.ts`, `lib/plugins/connect.ts`, the Wolfram test deletions in `lib/plugins/public.test.ts`, and the audit-test edit in `components/plugins-page.plugins-audit.test.tsx`.
+
+The PR stays `needs-human`. Pushing this merge after the Slack post means a person must merge it on GitHub, or a fresh approval must be posted for the new commit.
