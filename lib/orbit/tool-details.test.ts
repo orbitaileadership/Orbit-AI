@@ -74,3 +74,23 @@ describe("the round text seal and thinking level (#146 PR 8a, review round 1)", 
     ["an unknown thinking level", { ...python, thinkingLevel: "max" }],
   ])("refuses %s", (_, value) => expect(parseToolDetails(value)).toBeNull());
 });
+
+describe("tool turn details with plugins and app files (#146 PR 8b)", () => {
+  const python = { ...good, tools: ["run_python"], waiting: [{ id: "call_py_1", name: "run_python", argsHash: "b".repeat(64) }], steps: "c".repeat(64), notices: [] };
+  const plugin = { ...python, tools: ["plugin"], plugins: ["github"], waiting: [{ id: "call_gh_1", name: "github_my_repos", argsHash: "d".repeat(64) }] };
+  it("reads a waiting call to a tool of a plugin the turn chose, and an app-file record", () => {
+    expect(parseToolDetails(plugin)).toEqual(plugin);
+    const both = { ...plugin, tools: ["run_python", "folder", "plugin"], plugins: ["github", "wikipedia"], waiting: [{ id: "c1", name: "wikipedia_search", argsHash: "e".repeat(64) }, { id: "c2", name: "write_file", argsHash: "f".repeat(64) }] };
+    expect(parseToolDetails(both)).toEqual(both);
+    expect(parseToolDetails({ ...good, tools: ["app"], status: "complete", waiting: [] })).not.toBeNull();
+  });
+  it.each([
+    ["a call to a plugin the turn didn't choose", { ...plugin, waiting: [{ id: "c", name: "notion_search", argsHash: "a".repeat(64) }] }],
+    ["the removed Wolfram plugin", { ...plugin, plugins: ["wolfram"], waiting: [{ id: "c", name: "wolfram_query", argsHash: "a".repeat(64) }] }],
+    ["YouTube (no tools)", { ...plugin, plugins: ["youtube"] }],
+    ["a repeated plugin", { ...plugin, plugins: ["github", "github"] }],
+    ["plugins without the plugin kind", { ...plugin, tools: ["run_python"] }],
+    ["the plugin kind without plugins", { ...plugin, plugins: undefined }],
+    ["plugins that aren't a list", { ...plugin, plugins: "github" }],
+  ])("refuses %s", (_, value) => expect(parseToolDetails(value)).toBeNull());
+});

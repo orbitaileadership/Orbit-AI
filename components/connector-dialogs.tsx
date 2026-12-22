@@ -18,7 +18,8 @@ const input = "min-w-0 flex-1 rounded-xl border border-line-strong bg-surface-00
 const primary = "rounded-full bg-brand px-5 py-2 text-sm font-medium text-on-brand disabled:opacity-50";
 const secondary = "rounded-full border border-line-strong px-4 py-2 text-sm font-medium hover:bg-surface-300 disabled:opacity-50";
 
-function Shell({ open, onClose, title, badge, size = "tall", children }: { open: boolean; onClose: () => void; title: string; badge?: string; size?: "tall" | "short"; children: ReactNode }) {
+/** #146 PR 8b: also Orbit's plugin chooser and Add from apps list. */
+export function Shell({ open, onClose, title, badge, size = "tall", children }: { open: boolean; onClose: () => void; title: string; badge?: string; size?: "tall" | "short"; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const d = ref.current;

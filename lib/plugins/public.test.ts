@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const billing = vi.hoisted(() => ({ reserve: vi.fn(), settle: vi.fn(), overRateLimit: vi.fn() }));
 vi.mock("@/lib/billing/budget", () => billing);
-import { cleanDoi, formatCrossref, parseArxiv, runPublicTool } from "./public";
+import { cleanDoi, formatCrossref, isPublicTool, parseArxiv, PUBLIC_TOOLS, runPublicTool } from "./public";
 
 beforeEach(() => { vi.clearAllMocks(); billing.reserve.mockResolvedValue({ok:true}); billing.settle.mockResolvedValue(undefined); billing.overRateLimit.mockResolvedValue(false); });
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
@@ -74,36 +74,16 @@ describe("tools (mocked services)", () => {
   });
 });
 
-describe("Wolfram|Alpha", () => {
-  afterEach(() => { delete process.env.WOLFRAM_APP_ID; });
-  it("needs the server key, then returns Wolfram's text (and its suggestions when it can't parse)", async () => {
-    delete process.env.WOLFRAM_APP_ID; // a developer shell may have a real key: never call Wolfram from tests
-    vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("no network in tests"); }));
-    await expect(runPublicTool("wolfram_query", { input: "2+2" })).rejects.toThrow(/isn't set up/);
-    process.env.WOLFRAM_APP_ID = "APPID";
-    vi.stubEnv("WOLFRAM_REQUEST_USD_MICROS", "2000");
-    const urls: string[] = [];
-    vi.stubGlobal("fetch", vi.fn(async (u: string) => { urls.push(u); return u.includes("gibberish") ? new Response("Try: 2+2", { status: 501 }) : new Response("Input: integrate x^2\nResult: x^3/3 + constant"); }));
-    expect(await runPublicTool("wolfram_query", { input: "integrate x^2" }, "synthetic")).toContain("x^3/3");
-    expect(urls[0]).toBe("https://www.wolframalpha.com/api/v1/llm-api?input=integrate%20x%5E2&appid=APPID&maxchars=6000");
-    expect(await runPublicTool("wolfram_query", { input: "gibberish" }, "synthetic")).toContain("couldn't interpret");
+// #146 PR 8b: Wolfram|Alpha is removed from the app (owner decision 3). Its old tool is refused before any call.
+describe("Wolfram|Alpha removed", () => {
+  it("is not a public tool, and runPublicTool refuses it before any reservation or fetch", async () => {
+    vi.stubEnv("WOLFRAM_APP_ID", "synthetic"); vi.stubEnv("WOLFRAM_REQUEST_USD_MICROS", "2000"); // production keeps them until removed
+    vi.stubGlobal("fetch", vi.fn());
+    expect(isPublicTool("wolfram_query")).toBe(false);
+    expect(PUBLIC_TOOLS).toEqual(["wikipedia_search", "wikipedia_read", "arxiv_search", "scholar_search", "crossref_lookup"]);
+    await expect(runPublicTool("wolfram_query" as never, { input: "2+2" })).rejects.toThrow(/isn't available/);
+    expect(billing.reserve).not.toHaveBeenCalled();
+    expect(billing.settle).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
   });
-});
-
-it("Wolfram fails closed without a rate, identity or approved reservation", async () => {
- vi.stubEnv("WOLFRAM_APP_ID", "synthetic"); vi.stubEnv("WOLFRAM_REQUEST_USD_MICROS", "");
- vi.stubGlobal("fetch", vi.fn());
- await expect(runPublicTool("wolfram_query", {input:"2+2"}, "synthetic")).rejects.toThrow(/accounting/);
- vi.stubEnv("WOLFRAM_REQUEST_USD_MICROS", "2000");
- await expect(runPublicTool("wolfram_query", {input:"2+2"})).rejects.toThrow(/accounting/);
- billing.reserve.mockResolvedValue({ok:false,reason:"budget"});
- await expect(runPublicTool("wolfram_query", {input:"2+2"}, "synthetic")).rejects.toThrow(/allowance/);
- expect(fetch).not.toHaveBeenCalled();
-});
-it("Wolfram records identity before dispatch and retains transport uncertainty", async () => {
- vi.stubEnv("WOLFRAM_APP_ID", "synthetic"); vi.stubEnv("WOLFRAM_REQUEST_USD_MICROS", "2000");
- vi.stubGlobal("fetch", vi.fn(async () => { expect(billing.reserve).toHaveBeenCalled(); throw new Error("timeout"); }));
- await expect(runPublicTool("wolfram_query", {input:"2+2"}, "synthetic")).rejects.toThrow(/respond/);
- expect(billing.reserve).toHaveBeenCalledWith("synthetic",expect.any(String),"wolfram-llm","text",2000,expect.objectContaining({operation:"wolfram",costBasis:"estimated"}));
- expect(billing.settle).toHaveBeenCalledWith(expect.any(String),"uncertain",0,undefined,"wolfram_failed");
 });

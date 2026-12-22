@@ -35,7 +35,8 @@ import { loadPersonal, relevantMemories, parseRemember, personalPrompt, saveMemo
 import { toolLog, type Step } from "@/lib/folder/run";
 import type { ThinkingLevel } from "@/config/thinking";
 import { ORBIT_TOOLS } from "@/config/orbit";
-import { type PagesRead, type SearchState, type ToolFinishReason, type ToolKind, type ToolNotice, type ToolTurnDetails, type WaitingName } from "@/lib/orbit/details";
+import { type PagesRead, type SearchState, type ToolFinishReason, type ToolKind, type ToolNotice, type ToolTurnDetails, type WaitingCallName } from "@/lib/orbit/details";
+import { orbitWithheldNote } from "@/lib/orbit/plugins";
 import { answerFits, checkCall, largestInput, lookupBoundMicros, readTurnSpend, SEARCH_MICROS, TOOL_TURN_MAX_CALLS, SEARCH_RESULT_TOKENS, summaryBoundMicros, ToolBudgetError, type TurnSpend } from "@/lib/orbit/tool-budget";
 import { replaceForRetry, type OrbitRetryTarget } from "@/lib/orbit/retry-target";
 
@@ -87,10 +88,21 @@ export type OrbitToolPolicy = Readonly<{
   // newest reply still waiting, and results for exactly the calls it asked for. An Orbit run without it is refused.
   roundChecked?: true;
   // #146 PR 8a: this chat has used the student's folder (saved Orbit details), so no memory is saved from it.
+  // #146 PR 8b: also a chat that has used a plugin or files from Add from apps.
   folderChat?: boolean;
+  // #146 PR 8b (D5): this turn's files came from Add from apps: saved as an app use (tools: ["app"]), no memory saved.
+  appFiles?: true;
+  // #146 PR 8b fix round 4: a tool round's saved reply already names these privacy kinds (app, plugin, folder). The
+  // round's saved tools keep every one, so a later round never turns an app or plugin chat back into a plain one.
+  keepKinds?: readonly ("app" | "plugin" | "folder")[];
 }>;
 export type ChatTurnPolicy = { readonly kind: "chat" } | OrbitToolPolicy;
 export const CHAT_POLICY: ChatTurnPolicy = Object.freeze({ kind: "chat" });
+/**
+ * #146 PR 8b fix round 4: saved on an Orbit question whose files came from Add from apps. Not a reply's details (it
+ * doesn't parse as any), only the raw `tools` that app/api/orbit/route.ts usedApps looks for, so the chat stays private.
+ */
+export const APP_FILES_MARKER = Object.freeze({ tools: Object.freeze(["app"]) });
 
 const uuidFrom = (seed: string) => {
   const hex = createHash("sha256").update(seed).digest("hex").slice(0, 32);
@@ -200,16 +212,29 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
 
   // ---- attachments: only the student's own, not-yet-used uploads; they now belong to this chat
   let linked: string[] = [];
+  // #146 PR 8b fix round 4 (and round 6): files from Add from apps aren't left in the chat by a turn refused before its
+  // question (which saves their app marker) is saved, so a later turn can't read them as a plain chat's files. Only the
+  // files this request linked are unlinked; if that fails, the refusal is still returned.
+  let justLinked: string[] = [];
+  const unlinkAppFiles = async () => {
+    if (!orbit?.appFiles || !justLinked.length) return;
+    try { await supabase.from("files").update({ conversation_id: null }).in("id", justLinked).eq("conversation_id", conversation.id).eq("user_id", user.id); }
+    catch { /* the refusal below is returned either way */ }
+  };
   if (attachmentIds.length && !retry && !run) {
     const { data } = await supabase.from("files").select("id").in("id", attachmentIds).is("project_id", null).is("conversation_id", null);
     linked = (data ?? []).map((f) => f.id as string);
     if (linked.length) await supabase.from("files").update({ conversation_id: conversation.id }).in("id", linked);
+    justLinked = linked;
     if (orbit) {
       // #146 PR 7a: Orbit never drops a file silently. app/api/orbit/route.ts already refused anything that isn't the
       // student's own unused (or this chat's) upload, before any write; this catches a file used elsewhere since then.
       const mine = await supabase.from("files").select("id").in("id", attachmentIds).eq("conversation_id", conversation.id).eq("user_id", user.id);
-      if (mine.error) return dbError(mine.error, "load_failed");
-      if ((mine.data ?? []).length !== new Set(attachmentIds).size) return json({ error: "attachment_unavailable", conversationId: conversation.id }, 404);
+      if (mine.error) { await unlinkAppFiles(); return dbError(mine.error, "load_failed"); }
+      if ((mine.data ?? []).length !== new Set(attachmentIds).size) {
+        await unlinkAppFiles();
+        return json({ error: "attachment_unavailable", conversationId: conversation.id }, 404);
+      }
       linked = [...new Set(attachmentIds)];
     }
   }
@@ -269,10 +294,12 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
   } else {
     const { data, error } = await supabase
       .from("messages")
-      .insert({ conversation_id: conversation.id, user_id: user.id, role: "user", content, attachment_ids: linked })
+      // #146 PR 8b fix round 4: a question with files from Add from apps carries the app marker itself, saved with the
+      // question and before any refusal point, so the chat counts as an app chat even if no reply row is ever saved.
+      .insert({ conversation_id: conversation.id, user_id: user.id, role: "user", content, attachment_ids: linked, ...(orbit?.appFiles ? { orbit_details: APP_FILES_MARKER } : {}) })
       .select("id")
       .single();
-    if (error || !data) return dbError(error, "save_failed");
+    if (error || !data) { await unlinkAppFiles(); return dbError(error, "save_failed"); }
     userMessageId = data.id;
     await trackEvent(user.id,"message_sent",{modelId:model.id,provider,mode:conversation.mode,live:liveFor(provider)},conversation.id,`message:${data.id}`);
   }
@@ -529,8 +556,9 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
   const skillText = skillsPrompt(body.skills);
   const automaticSearch = live && Boolean(searchKey()) && !conversation.course_only && !voice && !currentSearch && !searchCall && !orbit; // Orbit: the server searches before the answer, only for "Search the web" (fix round 6)
   // #146 PR 8a: what the student chose in Orbit: Run Python and/or their folder. Never a search tool (the server searches
-  // once, before round 1) and never plugins (8b). A voice turn offers no tools (the route refuses voice with these).
-  const orbitChosen = orbit && !voice ? [...(codeOn ? CODE_TOOLS : []), ...(folderName ? FOLDER_TOOLS : [])] : [];
+  // once, before round 1). A voice turn offers no tools (the route refuses voice with these).
+  // #146 PR 8b: and the plugins the student chose (the route checked them; never tool definitions from the browser).
+  const orbitChosen = orbit && !voice ? [...(codeOn ? CODE_TOOLS : []), ...(folderName ? FOLDER_TOOLS : []), ...pluginTools(pluginIds)] : [];
   // The tool results already in this request; the rest of CONTEXT.toolInputTokens is the room a final answer must keep.
   // Second-model review, finding 3: measured as sent, after results are shortened to fit CONTEXT.toolInputTokens (below),
   // so one large result doesn't take tools away from a request that would fit.
@@ -578,7 +606,8 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
     skillText,
   ].filter(Boolean).join("\n\n");
   let folderText = folderTextFor();
-  const WITHHELD_NOTE = "The student turned on Run Python or their folder, but there wasn't room within this question's limit to use tools, so none are available for this answer. Say so in one sentence, and answer as well as you can without them.";
+  // Orbit only. #146 PR 8b: it names what the student turned on, plugins included.
+  const WITHHELD_NOTE = orbitWithheldNote({ python: codeOn, folder: Boolean(folderName), plugins: pluginIds });
   const withholdTools = () => {
     tools = undefined; toolsWithheld = true; orbitInputCap = plainCap; folderText = folderTextFor();
     offeredToolSchemaTokens = 0; toolSafetyAllowanceTokens = 0; offeredToolAllowanceTokens = toolAllowance();
@@ -792,17 +821,9 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
     }
   }
 
-  // ---- retry/edit: only now, with the answer reserved, rewrite the question and drop the reply it replaces
-  if (orbit && retry) {
-    // #146 PR 8c (item 36): exactly the replies after the newest question, with the delete's error checked. On failure
-    // the reservation is given back and the turn refused; the old question and reply stay as they were.
-    const target = input.orbitRetry!;
-    const ok = await replaceForRetry(supabase, user.id, conversation.id, target, orbitEdit ? { content, web: editSearch !== undefined ? editSearch : null } : undefined);
-    if (!ok) {
-      if (live) await settle(requestId, "released", 0, undefined, "save_failed");
-      return json({ error: "save_failed", conversationId: conversation.id }, 503);
-    }
-  } else if (editQuestionId) {
+  // ---- retry/edit: only now, with the answer reserved, rewrite the question and drop the reply it replaces.
+  // An Orbit retry does this just after its new reply row is saved (below), so a failed save never loses the old reply.
+  if (!(orbit && retry) && editQuestionId) {
     const { error } = await supabase.from("messages").update({ content }).eq("id", editQuestionId);
     if (error) {
       if (live) await settle(requestId, "released", 0, undefined, "save_failed");
@@ -810,7 +831,6 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
     }
   }
   if (retryAfterSeq !== null && !orbit) await supabase.from("messages").delete().eq("conversation_id", conversation.id).eq("role", "assistant").gt("seq", retryAfterSeq);
-  if (orbitModeToSave) await supabase.from("conversations").update({ mode: orbitModeToSave }).eq("id", conversation.id).eq("user_id", user.id);
 
   // ---- placeholder reply row (a tool run keeps adding to the same one), then stream
   const round = (run?.steps.length ?? 0) + 1;
@@ -823,11 +843,15 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
   // An image left out (above) is said too: the pages note covers PDF pages only.
   if (orbit && fileTurn && ((material.partial && !pagesRead.length) || imagesLeftOut.length)) orbitNotices.push("files_partial");
   // #146 PR 8a: what the student chose for this turn (search, Python, folder). The folder kind marks a folder chat.
-  const orbitKinds: ToolKind[] = [...(searchCall || wantsWeb || web ? ["web_search" as const] : []), ...(orbitChosen.length && codeOn ? ["run_python" as const] : []), ...(orbitChosen.length && folderName ? ["folder" as const] : [])];
+  // #146 PR 8b: the plugins it chose, and files from Add from apps (D5). Either makes the chat stay on one AI.
+  const orbitPlugins = orbit && orbitChosen.length ? pluginIds.filter((id) => pluginTools([id]).length) : [];
+  const orbitKinds: ToolKind[] = [...(searchCall || wantsWeb || web ? ["web_search" as const] : []), ...(orbitChosen.length && codeOn ? ["run_python" as const] : []), ...(orbitChosen.length && folderName ? ["folder" as const] : []),
+    ...(orbitPlugins.length ? ["plugin" as const] : []), ...(orbit?.appFiles ? ["app" as const] : [])];
+  for (const kind of orbit?.keepKinds ?? []) if (!orbitKinds.includes(kind)) orbitKinds.push(kind);
   // A waiting reply also seals the text the round streams (latestText) and the thinking level its rounds must keep.
   const orbitDetails = (status: ToolTurnDetails["status"], waiting: ToolCall[] = [], finishReason?: ToolFinishReason, latestText = ""): ToolTurnDetails => ({
     version: ORBIT_TOOLS.version, modelId: model.id, provider: model.provider, demo: !live, tools: orbitKinds,
-    status, rounds: waiting.length ? round : round - 1, waiting: waiting.map((c) => ({ id: c.id, name: c.name as WaitingName, argsHash: callHash(c) })),
+    status, rounds: waiting.length ? round : round - 1, waiting: waiting.map((c) => ({ id: c.id, name: c.name as WaitingCallName, argsHash: callHash(c) })), ...(orbitPlugins.length ? { plugins: orbitPlugins } : {}),
     ...(waiting.length ? { steps: stepsHash(run?.steps ?? []), textHash: roundTextHash(latestText, waiting), ...(orbit?.thinkingLevel && !voice ? { thinkingLevel: orbit.thinkingLevel } : {}) } : {}),
     notices: [...new Set<ToolNotice>([...orbitNotices, ...(toolContextCompacted ? ["results_shortened" as const] : [])])], ...(searchState ? { search: searchState } : {}),
     ...(finishReason ? { finishReason } : {}), ...(pagesRead.length ? { pagesRead } : {}),
@@ -835,12 +859,41 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
   if (run) {
     await supabase.from("messages").update({ model_id: model.id, status: "partial", ...(orbit ? { orbit_details: orbitDetails("running") } : {}) }).eq("id", replyId);
   } else {
-    await supabase
+    const placeholder = await supabase
       .from("messages")
       .insert({ id: replyId, conversation_id: conversation.id, user_id: user.id, role: "assistant", content: "", model_id: model.id, status: "partial", ...(orbit ? { orbit_details: orbitDetails("running") } : {}) })
       .select("id")
       .single();
+    // Second-model note 3 (#146 PR 8b): an Orbit turn whose reply row can't be saved is refused, with its reservation
+    // given back. A retry's old reply (and the chat's plugin, app or folder marker on it) hasn't been touched yet.
+    if (orbit && (placeholder.error || !placeholder.data)) {
+      // Second-model check (#146 PR 8b, finding 2): an insert can commit and still report an error. That row is
+      // removed again, so no empty unfinished reply is left next to the old one. Only IDs and the code are logged.
+      const removed = await supabase.from("messages").delete().eq("id", replyId).eq("conversation_id", conversation.id).eq("user_id", user.id);
+      if (removed.error) console.error("[orbit] unsaved reply not removed", { conversationId: conversation.id, replyId, code: removed.error.code ?? "unknown" });
+      if (live) await settle(requestId, "released", 0, undefined, "save_failed");
+      return json({ error: "save_failed", conversationId: conversation.id }, 503);
+    }
   }
+  if (orbit && retry) {
+    // #146 PR 8c (item 36): exactly the replies after the newest question, with the delete's error checked, still only
+    // once the answer is reserved. The new reply row (saved above, carrying the chat's private kinds) is not among them.
+    // On failure that row is removed again, the reservation given back and the turn refused; the old question and
+    // reply stay as they were. If the row can't be removed it stays as an unfinished reply that keeps the chat's kinds.
+    const target = input.orbitRetry!;
+    const ok = await replaceForRetry(supabase, user.id, conversation.id, target, orbitEdit ? { content, web: editSearch !== undefined ? editSearch : null } : undefined);
+    if (!ok) {
+      if (!run) {
+        const removed = await supabase.from("messages").delete().eq("id", replyId).eq("conversation_id", conversation.id).eq("user_id", user.id);
+        if (removed.error) console.error("[orbit] retry reply not removed", { conversationId: conversation.id, replyId, code: removed.error.code ?? "unknown" });
+      }
+      if (live) await settle(requestId, "released", 0, undefined, "save_failed");
+      return json({ error: "save_failed", conversationId: conversation.id }, 503);
+    }
+  }
+  // Second-model check (#146 PR 8b, finding 1): the Orbit study mode is saved only once the turn is committed (its
+  // reply row saved and, for a retry, the old replies replaced), so a turn refused above leaves the saved mode as it was.
+  if (orbitModeToSave) await supabase.from("conversations").update({ mode: orbitModeToSave }).eq("id", conversation.id).eq("user_id", user.id);
 
   const encoder = new TextEncoder();
   const stream = new ReadableStream({
@@ -941,7 +994,8 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
       }
       let remembered: Memory[] = [];
       // #146 PR 8a: Orbit saves no memory automatically from a chat that has used the student's folder (this turn or before).
-      if (personal.profile?.memory_enabled && (!orbit || live) && !(orbit && (folderName || orbit.folderChat)) && remember.saved.length && status==="complete" && finish!=="blocked") {
+      // #146 PR 8b: nor from one that has used a plugin or files from Add from apps (this turn or before).
+      if (personal.profile?.memory_enabled && (!orbit || live) && !(orbit && (folderName || orbit.folderChat || orbit.appFiles || orbit.keepKinds?.length || orbitPlugins.length)) && remember.saved.length && status==="complete" && finish!=="blocked") {
         remembered = await saveMemories(supabase, user.id, conversation.id, personal.memories, remember.saved);
       }
       // File activity shown under the reply (needs migration 0004; skipped quietly if it hasn't been run).

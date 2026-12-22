@@ -48,7 +48,6 @@ const PLUGIN_GLYPHS: Record<string, Glyph> = {
   arxiv: { color: "#b31b1b", icon: ICONS.paper },
   "semantic-scholar": { color: "#1857b6", icon: ICONS.network },
   crossref: { color: "#1b8a9e", icon: ICONS.link },
-  wolfram: { color: "#dd1100", icon: ICONS.sigma },
 };
 
 /** Built-in skills, and an icon guessed from a student skill's name/description. */

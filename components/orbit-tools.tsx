@@ -84,7 +84,7 @@ export const FOLDER_TEXT = {
 /**
  * Orbit's one Tools button. It holds only what Orbit does: add files, Search the web (#146 PR 6), Only my course
  * material (#146 PR 7b), removing the chosen course, thinking level, Create image (#146 PR 9a), Run Python and Folder
- * (#146 PR 8a, after Create image). Later #146 PRs add the rest when they work in Orbit.
+ * (#146 PR 8a, after Create image), and Add from apps and Plugins (#146 PR 8b, D7 order).
  */
 export function OrbitTools(p: {
   onAddFiles: () => void;
@@ -105,6 +105,11 @@ export function OrbitTools(p: {
   onPython?: (on: boolean) => void;
   folder?: string | null; // the chosen folder's name while the folder chip shows (#146 PR 8a)
   onFolder?: () => void; // opens the folder picker and settings; omitted where not offered (quiz chats)
+  // #146 PR 8b (D7): "Add from apps" right after Add files, and "Plugins" right after Folder. Omitted where not offered.
+  onApps?: () => void; // opens the Add from apps list (no YouTube in Orbit, D6)
+  canApps?: boolean;
+  plugins?: readonly string[]; // the names of the plugins chosen for this chat ("None" when empty)
+  onPlugins?: () => void; // opens the plugin chooser for this chat
   // #146 PR 8c: Study mode (after Folder); omitted where the mode can't change (a course quiz chat).
   study?: { mode: StudyMode; onMode: (mode: StudyMode) => void; quizBlocked: string | null };
   disabled?: boolean;
@@ -169,7 +174,7 @@ export function OrbitTools(p: {
 
   return (
     <div ref={root} className="relative shrink-0">
-      <button ref={button} type="button" onClick={toggle} disabled={p.disabled} aria-haspopup="menu" aria-expanded={open}
+      <button ref={button} type="button" data-orbit-tools onClick={toggle} disabled={p.disabled} aria-haspopup="menu" aria-expanded={open}
         className={`flex h-9 items-center gap-1.5 rounded-full border border-line px-3 text-sm font-medium text-ink-muted transition hover:bg-surface-200 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-40 ${open ? "bg-surface-200 text-ink" : ""}`}>
         <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden className={`transition-transform ${open ? "rotate-45" : ""}`}>
           <path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
@@ -187,6 +192,17 @@ export function OrbitTools(p: {
               <span className="block text-xs text-ink-muted">{p.addFilesHint}</span>
             </span>
           </button>
+
+          {p.onApps && (
+            <button type="button" role="menuitem" data-tools-item className={item} aria-haspopup="dialog" disabled={p.canApps === false}
+              onClick={() => { const open = p.onApps!; close(true); open(); }}>
+              <span className={icon}><AppsIcon /></span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-medium text-ink">{APPS_TEXT.item}</span>
+                <span className="block text-xs text-ink-muted">{APPS_TEXT.hint}</span>
+              </span>
+            </button>
+          )}
 
           {p.onSearch && (
             <button type="button" role="menuitemcheckbox" aria-checked={Boolean(p.search)} data-tools-item className={item}
@@ -250,6 +266,18 @@ export function OrbitTools(p: {
             </button>
           )}
 
+          {p.onPlugins && (
+            <button type="button" role="menuitem" data-tools-item className={item} aria-haspopup="dialog"
+              onClick={() => { const open = p.onPlugins!; close(true); open(); }}>
+              <span className={icon}><PlugIcon /></span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-medium text-ink">{APPS_TEXT.plugins}</span>
+                <span className="block break-words text-xs text-ink-muted">{p.plugins?.length ? `On: ${p.plugins.join(", ")}` : APPS_TEXT.none}</span>
+              </span>
+              {Boolean(p.plugins?.length) && <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden className="shrink-0 text-brand"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>}
+            </button>
+          )}
+
           {p.study && <StudyModeGroup mode={p.study.mode} quizBlocked={p.study.quizBlocked} itemClass={item}
             onMode={(mode) => { const set = p.study!.onMode; close(true); set(mode); }} />}
 
@@ -278,6 +306,30 @@ export function OrbitTools(p: {
         </div>
       )}
     </div>
+  );
+}
+
+/** #146 PR 8b: what Add from apps and Plugins say in Tools. */
+export const APPS_TEXT = {
+  item: "Add from apps",
+  hint: "Files from Drive, OneDrive, GitHub, mail, calendars, Notion or Zotero",
+  plugins: "Plugins",
+  none: "None",
+} as const;
+
+function AppsIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden>
+      <path d="M3 3h4v4H3zM9 3h4v4H9zM3 9h4v4H3zM9 9h4v4H9z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function PlugIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden>
+      <path d="M6 2v3M10 2v3M4.5 5h7v3a3.5 3.5 0 0 1-7 0zM8 11.5V14" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
   );
 }
 

@@ -4,7 +4,6 @@
 // belongs to the signed-in student only (lib/browser-data.ts): another student's is dropped, never shown or carried over.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { isPluginId, type PluginId } from "./catalog";
-import { loadServerReady } from "./connect";
 import { githubConnectReady } from "@/lib/connectors/github-connect";
 import { BUILTIN_SKILLS, SKILL_LIMITS, type Skill } from "./skills";
 import { claimBrowserData, EXTENSIONS_KEY } from "@/lib/browser-data";
@@ -149,7 +148,6 @@ export function useExtensions(userId: string) {
   useEffect(() => {
     let live = true;
     const { local, server } = openExtensions(userId);
-    void loadServerReady(); // which server-key plugins (Wolfram|Alpha) are set up
     void githubConnectReady(); // so Connect GitHub can open its pop-up straight from a click
     current.current = local;
     setExt(local); // eslint-disable-line react-hooks/set-state-in-effect -- browser storage is only readable after mount

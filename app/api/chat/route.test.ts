@@ -1178,3 +1178,36 @@ describe("reply ID on every reservation, and retry/edit that reserve first", () 
     expect(state.fake!.db.messages.filter((m) => m.role === "assistant").map((m) => m.content)).toEqual(["New"]);
   });
 });
+
+// #146 PR 8b fix round 1 (reviewer finding 10, items 20a and 20b): Wolfram|Alpha is gone from the four chats too. New
+// cases only; billing and providers are mocked as above.
+describe("old Wolfram|Alpha state in the four chats", () => {
+  it("a stale run carrying a wolfram_query step is refused before any reservation or provider call", async () => {
+    state.live = true;
+    const call = { id: "g1", name: "github_read_file", args: { repo: "octo/demo", path: "src/main.py" } };
+    state.events = [{ toolCall: call }, { usage: { input: 10, output: 5, reasoning: 0, cached: 0 } }];
+    const first = await readEvents(await POST(req({ provider: "anthropic", modelId: "anthropic-default", content: "integrate x^2", plugins: ["github"] })));
+    vi.mocked(budget.reserve).mockClear(); state.lastArgs = null;
+    const before = JSON.stringify(state.fake!.db.messages);
+    const stale = { id: "w1", name: "wolfram_query", args: { input: "integrate x^2" } };
+    const steps = [{ text: "", calls: [stale], results: [{ id: "w1", output: "x^3/3", status: "ok" }] }];
+    const res = await POST(req({ provider: "anthropic", modelId: "anthropic-default", conversationId: first[0].conversationId, plugins: ["github"], run: { replyId: first.at(-1).replyId, steps } }));
+    expect(res.status).toBe(400);
+    expect(budget.reserve).not.toHaveBeenCalled();
+    expect(state.lastArgs).toBeNull();
+    expect(JSON.stringify(state.fake!.db.messages)).toBe(before);
+  });
+
+  it("a later question in a chat with an old Wolfram step offers no wolfram_query, even if the browser still names wolfram", async () => {
+    state.live = true;
+    const first = await readEvents(await POST(req({ provider: "anthropic", modelId: "anthropic-default", content: "integrate x^2" })));
+    const reply = state.fake!.db.messages.find((m) => m.role === "assistant")!;
+    reply.tool_log = [{ name: "wolfram_query", label: 'Computed "integrate x^2"', status: "ok" }];
+    const events = await readEvents(await POST(req({ provider: "anthropic", modelId: "anthropic-default", conversationId: first[0].conversationId, content: "and x^3?", plugins: ["wolfram", "wikipedia"] })));
+    expect(events.at(-1)).toMatchObject({ t: "done", status: "complete" });
+    const names = (state.lastArgs!.tools ?? []).map((t) => t.name);
+    expect(names).not.toContain("wolfram_query");
+    expect(names).toContain("wikipedia_search");
+    expect(state.lastArgs!.system).not.toMatch(/wolfram/i);
+  });
+});

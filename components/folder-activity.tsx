@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { RunOutput, RunResult } from "@/lib/code/runner";
 import { PLUGIN_BY_ID, pluginOfTool, type ActionDraft, type PluginId, type PluginLink } from "@/lib/plugins/catalog";
+import { isFolderTool } from "@/lib/folder/tools";
 import { AppLogo } from "./app-logos";
 import { PluginConnect } from "./plugin-connect";
 
@@ -168,7 +169,8 @@ function StepsSummary({ items }: { items: Activity[] }) {
   const [open, setOpen] = useState(false);
   const apps = [...new Set(items.map((a) => pluginOfTool(a.name)).filter((x): x is PluginId => Boolean(x)))];
   const names = apps.map((id) => PLUGIN_BY_ID.get(id)!.name);
-  const usedFolder = items.some((a) => !pluginOfTool(a.name));
+  // #146 PR 8b: only folder tools are "your folder"; an old Wolfram|Alpha step (or any tool no longer listed) is "tools".
+  const usedFolder = items.some((a) => isFolderTool(a.name));
   const who = [...names, ...(usedFolder ? ["your folder"] : [])];
   const list = who.length > 1 ? `${who.slice(0, -1).join(", ")} and ${who.at(-1)}` : who[0] ?? "tools";
   const shown = open || running;
@@ -199,6 +201,17 @@ function StepsSummary({ items }: { items: Activity[] }) {
   );
 }
 
+/**
+ * Pure (#146 PR 8b fix round 3, R3-1): the write card's confirm text. Send names the recipient, so on a short phone
+ * screen, where a long card's To line can be above the visible area, the student never sees Send without seeing who
+ * it goes to. Shared by Orbit and the four chats.
+ */
+export function emailConfirmText(to: string, draftOnly: boolean): string {
+  if (draftOnly) return "Save draft";
+  const who = to.trim();
+  return who ? `Send to ${who}` : "Send";
+}
+
 /** An email the AI wrote, waiting for the student: they can edit any field, then Send or not. */
 function EmailDraftCard({ a, onDecide }: { a: Activity & { email: EmailFields }; onDecide: Decide }) {
   const [f, setF] = useState<EmailFields>(a.email);
@@ -225,10 +238,11 @@ function EmailDraftCard({ a, onDecide }: { a: Activity & { email: EmailFields };
       <label className={row}><span className="w-14 shrink-0 text-ink-muted">Subject</span><input value={f.subject} onChange={set("subject")} className={`${input} font-medium`} aria-label="Subject" placeholder={replying ? "Re: the original subject" : ""} /></label>
       <textarea value={f.body} onChange={set("body")} aria-label="Email text" rows={Math.min(14, Math.max(4, f.body.split("\n").length + 1))}
         className="block w-full resize-y bg-transparent px-3 py-2.5 text-sm leading-relaxed outline-none" />
-      <div className="flex items-center gap-2 border-t border-line px-3 py-2.5">
+      {/* #146 PR 8b fix round 1: Send / Don't send (and the action card's buttons below) are 44px, in Orbit and the four chats. */}
+      <div className="flex flex-wrap items-center gap-2 border-t border-line px-3 py-2.5">
         <button type="button" disabled={(!draftOnly && !replying && !f.to.trim()) || !f.body.trim()} onClick={() => onDecide(a.id, true, edited ? { ...f } : undefined)}
-          className="rounded-full bg-brand px-4 py-1.5 text-sm font-medium text-on-brand disabled:opacity-50">{draftOnly ? "Save draft" : "Send"}</button>
-        <button type="button" onClick={() => onDecide(a.id, false)} className="rounded-full border border-line-strong px-4 py-1.5 text-sm font-medium hover:bg-surface-300">{draftOnly ? "Cancel" : "Don't send"}</button>
+          className="min-h-11 min-w-0 max-w-full wrap-anywhere rounded-3xl bg-brand px-4 py-1.5 text-left text-sm font-medium text-on-brand disabled:opacity-50">{emailConfirmText(f.to, draftOnly)}</button>
+        <button type="button" onClick={() => onDecide(a.id, false)} className="min-h-11 rounded-full border border-line-strong px-4 py-1.5 text-sm font-medium hover:bg-surface-300">{draftOnly ? "Cancel" : "Don't send"}</button>
       </div>
     </li>
   );
@@ -260,8 +274,8 @@ function ActionCard({ a, onDecide }: { a: Activity & { action: ActionDraft }; on
         </label>
       ))}
       <div className="flex items-center gap-2 px-3 py-2.5">
-        <button type="button" disabled={empty} onClick={() => onDecide(a.id, true, edited ? vals : undefined)} className={`rounded-full px-4 py-1.5 text-sm font-medium disabled:opacity-50 ${a.action.danger ? "bg-danger text-surface-000" : "bg-brand text-on-brand"}`}>{a.action.confirm}</button>
-        <button type="button" onClick={() => onDecide(a.id, false)} className="rounded-full border border-line-strong px-4 py-1.5 text-sm font-medium hover:bg-surface-300">Cancel</button>
+        <button type="button" disabled={empty} onClick={() => onDecide(a.id, true, edited ? vals : undefined)} className={`min-h-11 rounded-full px-4 py-1.5 text-sm font-medium disabled:opacity-50 ${a.action.danger ? "bg-danger text-surface-000" : "bg-brand text-on-brand"}`}>{a.action.confirm}</button>
+        <button type="button" onClick={() => onDecide(a.id, false)} className="min-h-11 rounded-full border border-line-strong px-4 py-1.5 text-sm font-medium hover:bg-surface-300">Cancel</button>
       </div>
     </li>
   );
@@ -284,7 +298,7 @@ export function FolderActivity({ items, onDecide, onRun }: { items: Activity[]; 
             </div>
             <div className="mt-3 flex flex-wrap items-start gap-2">
               <PluginConnect compact plugin={PLUGIN_BY_ID.get(a.connect)!} onConnected={() => onDecide(a.id, true)} />
-              <button type="button" onClick={() => onDecide(a.id, false)} className="rounded-full border border-line-strong px-3.5 py-1.5 text-sm font-medium hover:bg-surface-300">Not now</button>
+              <button type="button" onClick={() => onDecide(a.id, false)} className="min-h-11 rounded-full border border-line-strong px-3.5 py-1.5 text-sm font-medium hover:bg-surface-300">Not now</button>
             </div>
           </li>
         ) : a.status === "waiting" && a.email ? (

@@ -6,8 +6,8 @@ import type { ToolDef } from "@/lib/folder/tools";
 
 export type PluginId =
   | "github" | "gmail" | "google-calendar" | "google-drive" | "outlook" | "outlook-calendar" | "onedrive" | "notion" | "zotero" | "youtube"
-  | "wikipedia" | "arxiv" | "semantic-scholar" | "crossref" | "wolfram";
-export type PluginAuth = "github" | "google" | "microsoft" | "notion" | "zotero" | "none" | "server";
+  | "wikipedia" | "arxiv" | "semantic-scholar" | "crossref";
+export type PluginAuth = "github" | "google" | "microsoft" | "notion" | "zotero" | "none";
 export type PluginCategory = "Developer" | "Files" | "Mail & calendar" | "Notes & research" | "Research";
 
 export interface PluginInfo {
@@ -303,16 +303,6 @@ export const PLUGINS: PluginInfo[] = [
     tools: [tool("scholar_search", "Search academic papers. Returns title, year, authors, venue, citation count, DOI, links, a one-line summary and the abstract.", { query: s("Search words."), year: s('Year or range, e.g. "2018" or "2015-2024" (optional).') }, ["query"])],
   },
   {
-    id: "wolfram", name: "Wolfram|Alpha", tagline: "Exact math, science and unit answers",
-    description: "Lets the AI hand calculations to Wolfram|Alpha: integrals, equations, unit conversions, chemistry, physics constants and statistics, with exact results and steps where Wolfram gives them. The AI still explains the answer.",
-    category: "Research", popular: true, auth: "server",
-    permissions: ["Sends the maths or science question to Wolfram|Alpha", "Nothing from your accounts"],
-    can: ["Check an integral or a derivative", "Solve equations and systems", "Convert units and look up constants", "Molar masses and reaction data"],
-    examples: ["Integrate x^2 e^x dx and show the steps", "What's the molar mass of Ca(OH)2?"],
-    setup: "WOLFRAM_APP_ID",
-    tools: [tool("wolfram_query", "Ask Wolfram|Alpha to compute or look up something exact (maths, physics, chemistry, units, statistics, dates). Write the input in plain English or math notation, as short as possible.", { input: s('e.g. "integrate x^2 e^x dx", "solve x^2-5x+6=0", "12 psi to kPa".') }, ["input"])],
-  },
-  {
     id: "crossref", name: "Crossref", tagline: "Exact reference details from a DOI",
     description: "Lets the AI look up a DOI (or a title) in Crossref to get exact author, journal, volume, page and year details, so citations are correct instead of guessed.",
     category: "Research", auth: "none",
@@ -395,7 +385,6 @@ export function describePluginCall(name: string, args: Record<string, unknown>):
     arxiv_search: `Searched papers for "${a("query")}"`,
     scholar_search: `Searched papers for "${a("query")}"`,
     crossref_lookup: a("doi") ? `Looked up ${a("doi")}` : `Looked up "${a("query")}"`,
-    wolfram_query: `Computed "${a("input")}"`,
   };
   return `${app} · ${what[name] ?? name}`;
 }

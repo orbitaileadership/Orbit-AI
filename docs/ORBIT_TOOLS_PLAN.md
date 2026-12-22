@@ -71,7 +71,6 @@ Every plugin is missing in Orbit, because the request has no `plugins` or `skill
 | Zotero | `lib/plugins/catalog.ts:253` | Student's own key |
 | Wikipedia, arXiv, Semantic Scholar, Crossref | `lib/plugins/catalog.ts:276`, `lib/plugins/catalog.ts:288`, `lib/plugins/catalog.ts:297`, `lib/plugins/catalog.ts:316` | Free, no sign-in |
 | YouTube | `lib/plugins/catalog.ts:265` | See the YouTube row above |
-| Wolfram (added) | `lib/plugins/catalog.ts:306` | Paid call (`lib/plugins/public.ts:129`) |
 | Plugin write actions (added) | `ui:1010-1030` | The student confirms each one |
 | @mention a plugin (added) | `ui:782`, `ui:1240-1250` | |
 | "Add from apps" | `menu:109`, `ui:681-702` | The picked file is uploaded and stored, like any attachment. YouTube only adds a link |
@@ -155,7 +154,7 @@ No new dependency is needed.
 
 ### Where PR 8 differs from this plan (December 21, 2026)
 
-- **Split, and what is left out.** PR 8 is split into 8a–8d (owner decision, #146 comment 7929468131). 8a is Python and the computer folder in Orbit, with AI-requested tool rounds. **YouTube is out of PR 8**: a YouTube link stays a plain Orbit turn, where the search suggestion may show. **Wolfram is to be removed from the app in 8b**; 8a adds no Wolfram path. The Wolfram text elsewhere in this plan is left for 8b to remove.
+- **Split, and what is left out.** PR 8 is split into 8a–8d (owner decision, #146 comment 7929468131). 8a is Python and the computer folder in Orbit, with AI-requested tool rounds. **YouTube is out of PR 8**: a YouTube link stays a plain Orbit turn, where the search suggestion may show. **Wolfram is to be removed from the app in 8b**; 8a adds no Wolfram path. The Wolfram text elsewhere in this plan was left for 8b to remove (done in 8b, below).
 - **Python is suggest-only.** Like search since PR 6 fix round 6, no word rule starts Python. The free rule (`asksForPython` in `lib/orbit/tool-route.ts`, or a data file attached) only shows "Run Python for this?"; accepting it applies to that one message. The standing choice is Tools → Run Python, on for the open chat only (screen state, no migration; it resets on reload or another chat). Without either, a matching message is a plain Orbit turn and the AI is offered no Python.
 - **The folder is only chosen.** Tools → Folder (the existing folder picker and settings) shows a "Folder: <name>" chip; folder tools are offered only while it shows, and only its name reaches the server.
 - **Sticky tool path for folder chats.** A chat that has used the folder (a saved reply whose Orbit details name `folder`) stays on tool turns, so its later questions go to one AI and the composer names every company that has read it ("files or apps"). Orbit saves no memories automatically from such a chat. An image-only or search chat isn't a folder chat.
@@ -164,6 +163,16 @@ No new dependency is needed.
 - **Voice, course-only and quizzes.** Voice in a chat that has used the folder, or with Run Python or the folder on, is refused (409 `voice_tools`) and the Talk button says why. Course-only refuses both (400 `course_only_tools`), and the screen keeps them apart. Quiz chats don't offer them and the server refuses them (400 `tools_quiz_chat`).
 - **8c: study modes, memory and retry (December 22, 2026).** D1: a study mode rides the path the question takes anyway (Explain and Hints only on plain or tool turns; Chat adds nothing). D2: Quiz me makes a legacy quiz chat on the plain quiz path, and is refused in chats with files, folder use or course-only (one-AI file quizzes are a follow-up). D4: the older-message lookup runs on tool turns only, round 1 only, at most once, never in folder chats, inside the turn's $0.15 and 8 calls; skipped (not refused) when it doesn't fit, and off with `SMART_MEMORY_ENABLED` off. D5: Try again and Edit aren't offered in quiz chats, so quiz results are never counted twice.
 - **Stale lines corrected.** Section 10's folder rule and section 12's #145 row said PR 8 would store folder data under the student's ID and that #145's fix hadn't merged. #145's fix (#153) has merged: `lib/browser-data.ts` ties the folder, its helper link and "Don't ask for edits" to the student and clears them on sign-out, and the Orbit screen reads them only after `claimBrowserData`. Those lines now say so.
+
+### Where PR 8b differs from this plan (December 22, 2026)
+
+- **Plugins are suggest-only, and only chosen.** A switched-on plugin alone adds nothing to an Orbit question (the four chats still offer every switched-on plugin). The student chooses plugins under Tools → Plugins (the open chat; screen state), with an @mention (one message), or by accepting "Use <app> for this?" (one message; shown only when neither "Search the web for this?" nor "Run Python for this?" shows, the first matching switched-on plugin in Tools order). The server takes only plugin IDs with tools (`lib/orbit/plugins.ts`), never tool definitions from the browser, and refuses anything else (400), so `wolfram` and `youtube` can never be offered. Plugin steps run in the browser with the student's sign-in through the same step as the four chats (`lib/plugins/step.ts`, used by both screens), and join 8a's rounds: Orbit details record `tools: ["plugin"]` and `plugins`, a waiting call must be a tool of one of those plugins, and a round must carry exactly the saved plugins.
+- **Sticky path and memory rule for plugin and app chats.** A chat with a saved reply whose Orbit details name `plugin` or `app` stays on tool turns (one AI), refuses voice, names every company that has read it, and saves no memories automatically. Files picked in Tools → Add from apps (the four chats' pickers, without YouTube) are saved as an app use (`app`, D5). A failed check refuses the turn (500).
+- **Skills ride the plain path.** A skill alone is not a tool turn and never makes a chat sticky. On legacy voting its text goes to the lead only; on adaptive Orbit, to every call of the turn as one of its constraints; on a tool turn, to the one AI. No extra call. Skills don't apply in quiz chats. Skills are also not sent on voice turns or on Continue: the Orbit screen leaves them out of both (`components/orbit-chat.tsx`), and a voice tool turn ignores any it is sent (`app/api/orbit/route.ts`). A voice answer is short and spoken, and a Continue only finishes the saved answer. Recorded in fix round 1 so the drop isn't silent.
+- **Refused combinations.** Plugins with voice (409 `voice_tools`), with course-only (400 `course_only_tools`), in quiz chats and quiz starts (400 `tools_quiz_chat`), and with Continue (Continue doesn't re-offer plugins).
+- **The Plugins page opens inside Orbit**, from Tools → Plugins, the @mention list and Settings → Plugins & skills. Back returns to the same Orbit chat; "Try asking" starts a new Orbit chat.
+- **YouTube is left out** (owner decision 2): no YouTube in Orbit's Add from apps, and nothing in Orbit says it watches videos.
+- **Wolfram is removed from the app** (owner decision 3): the plugin, its tool, its reservation and price (`wolframRequestMicros`), its settings and its rows in this plan. Old chats that used it still open and read; an old Wolfram step keeps its saved label and isn't counted as "your folder".
 
 ## 4. How a tool turn works
 
@@ -204,7 +213,7 @@ Python, folders and most plugins run in the student's browser. A search the AI a
 | Question | Answer |
 |---|---|
 | How is the turn identified? | By the reply ID, which the server generates before the first paid call |
-| What carries the ID? | Every reservation, as `parentRequestId` (`lib/billing/budget.ts:19`): search, summary, older-message lookup, answer and Wolfram. None sends it today |
+| What carries the ID? | Every reservation, as `parentRequestId` (`lib/billing/budget.ts:19`): search, summary, older-message lookup and answer (Wolfram removed in PR 8b). None sends it today |
 | Which round is it? | The server counts this reply's answer calls in the ledger. The browser doesn't say. Each round's ledger ID is made from the reply ID and round number, so the ledger refuses a repeat (`supabase/migrations/0025_trial_usd_budget.sql:13`) |
 | Turn lease | Each round takes the lease and gives it back. It isn't held while the student decides whether to approve something |
 | Calls and cost | Read from the ledger each round, never from the browser. All rounds share one $0.15 and one 8-call limit |
@@ -227,7 +236,6 @@ Python, folders and most plugins run in the student's browser. A search the AI a
 | Python | Student's browser, in a sandbox (`lib/code/runner.ts:28-33`) | Shared tool loop, `orbit-ui` | Automatic when a data file is attached, or the question clearly asks to calculate, plot or run code. Can be chosen |
 | Plugins | Browser or our server (`lib/plugins/run.ts:52`) | Shared tool loop, `orbit-ui` | Automatic when a switched-on plugin is named or clearly matches the question, such as "What's due this week?" and a calendar. @mention forces it |
 | Skills, Add from apps, Plugins page | Existing code | `orbit-ui` | Chosen. A question with a skill switched on, own ones included, is a tool turn. A picked app file becomes an attachment |
-| Wolfram | Our server (`app/api/plugins/public/route.ts`) | That route and `lib/plugins/public.ts`. Details in section 8 | Same as other plugins |
 | Folder | Student's browser | Shared tool loop, `orbit-ui` | Chosen. On while the folder chip shows. "Don't ask for edits" moves too, and deletes still always ask. All three are tied to the student ([section 10](#10-privacy-and-safety)) |
 | YouTube | Google's AI | `lib/orbit/tool-route.ts`, `orbit-ui` | Automatic for a YouTube link. This rule comes before the search rule, so the link isn't searched |
 | Study modes | The answering AI | `orbit`, `orbit-ui` | Chosen |
@@ -283,7 +291,6 @@ Estimates. A typical question is 3,000 tokens in and 700 out (`lib/billing/estim
 | Scanned PDF, 8 pages | Sonnet 19,000/700 | $0.0450 | 4.2× |
 | Python | Grok 3,500/300, then 4,500/700 | $0.0220 | 2.1× |
 | Plugin or folder, 2 tool rounds | Grok 4,000/60, 7,000/60, then 10,000/700 | $0.0469 | 4.4× |
-| Wolfram | As a plugin, plus the price in `WOLFRAM_REQUEST_USD_MICROS` | $0.0469 + that price | 4.4× or more |
 | YouTube, longest allowed | Gemini 3.6 Flash 48,000/700. Google's price doubles on January 1, 2027 (`config/models.ts:215`) | $0.0386, then $0.0773 | 3.6×, then 7.3× |
 | Create image | Flat price (`config/models.ts:319-327`) | $0.0400 | 3.8× |
 | Dictation | $0.003 a minute (`config/voice.ts:7`) | $0.0030 a minute | Added to the question |
@@ -307,12 +314,11 @@ Every paid call reserves first, then calls, then records the real cost (`lib/bil
 | Web search | `search` | Yes |
 | Long-chat summary | `summary` | Yes |
 | Finding older messages | `embedding` | Yes |
-| Wolfram | `wolfram` | Yes, from PR 8. See below |
 | Create image | `image` | No. $0.04 flat, the allowance, and 12 requests a minute (`app/api/images/route.ts:68`) |
 | Dictation | `transcription` | No. 5 minutes at most (`config/voice.ts:9`), the allowance, and 12 a minute (`app/api/transcribe/route.ts:22`) |
 | Read aloud | `speech` | No. 600 characters a request (`config/voice.ts:20`) and the allowance |
 
-**Wolfram** has its own route, which takes no lease today (`app/api/plugins/public/route.ts:14-24`). PR 8 makes both screens send the reply ID, and refuses a Wolfram call without one. The server looks up the reply. It must belong to the student. If it is in an Orbit chat, it must be waiting for that exact Wolfram call, and the route takes the same lease and $0.15 check. Its ledger ID is made from the reply ID and the call ID, so it can't run twice. Several Wolfram calls run one at a time.
+**Wolfram** was removed from the app in PR 8b (owner decision 3, December 21, 2026): no Wolfram tool, route, reservation or price remains, and `POST /api/plugins/public` refuses `wolfram_query` before anything runs.
 
 **Retries.** Each ledger request ID is unique, so the same call can't be reserved twice. A search reuses one ID per question (`chat:278-279`), so a resend can't buy it again. A student's "Try again" is a new turn with new IDs.
 
@@ -435,7 +441,6 @@ Each item needs Noah's answer on #146. **PR 10 waits for all four answers.** Unt
 | Search | The AI that answers. Tavily gets only the search words |
 | Images, PDFs, documents, folder files, Python results, connected apps | The one AI that answers. No planner |
 | YouTube | Google |
-| Wolfram | The AI that answers. Wolfram gets the maths question |
 | Add from apps | The picked file is uploaded and stored in Orbit like any attachment, until the student deletes it. Then the one AI that answers reads it |
 | Wikipedia, arXiv, Semantic Scholar, Crossref | The AI that answers. The site gets the search words |
 | Create image | OpenAI gets the prompt |
@@ -503,7 +508,6 @@ All tests use fake AI replies. "Allowance" means the server refuses before any p
 | Course-only | `app/api/orbit/tools-route.test.ts` (new) | Uses course text only | No matching text: says so | Answer refused |
 | Python | `lib/code/runner.test.ts`, `app/api/orbit/tools-route.test.ts` (new) | Result reaches the answer | Timeout. Wrong round refused | Second round refused |
 | Plugins, built-in and own skills | `lib/plugins/plugins.test.ts`, `app/api/orbit/tools-route.test.ts` (new) | Read, a confirmed write, an own skill followed | App signed out. Write declined | Answer refused |
-| Wolfram | `lib/plugins/public.test.ts` | Cost counts in the turn | Uncertain result is charged. Refused: no reply ID, another student's reply, a call not asked for, two at once | Wolfram refused |
 | Folder | `lib/folder/browser-fs.test.ts`, `app/api/orbit/tools-route.test.ts` (new) | Read, and an approved change | Permission lost. Change declined. Second student on the same browser gets no folder, helper link or setting | Answer refused |
 | Study modes, quiz | `app/api/orbit/tools-route.test.ts` (new) | Mode kept in the chat | Bad quiz reply handled | Answer refused |
 | Older messages, "Memory updated" | `lib/chat/retrieval.test.ts`, `app/api/orbit/tools-route.test.ts` (new) | Found when memory is on. Saved memory is shown | Memory off: no call. Nothing saved from a chat that used a folder or plugin | Search skipped, answer refused |
@@ -530,7 +534,7 @@ All of PRs 6–10 are risky: **human review required**, plus the second-model re
 |---|---|---|---|
 | 6 | The three commits in section 3. Then AI choice, the free rule for search, $0.15 check, search, sources, `[W#]`, Related, low-allowance warning | PRs 1 and 3 | **No.** Columns exist for sources and Orbit details. Rounds are counted from the ledger |
 | 7 | Images, paste and drag, files without text, scanned PDFs, full documents, `[S#]`, course-only | PR 6. The `[S#]` change waits for #143 | **No.** Sources are saved as in the chats today |
-| 8 | Python, plugin and folder steps in the loop, and their part of the free rule. Wolfram checks, folder access tied to the student, the memory rule, skills, Plugins page inside Orbit, apps, YouTube, study modes, and the remaining gaps | PR 6, and #145's plugin fix | **No.** Import uses the existing `orbit_mode` column |
+| 8 | Python, plugin and folder steps in the loop, and their part of the free rule. folder access tied to the student, the memory rule, skills, Plugins page inside Orbit, apps, YouTube, study modes, and the remaining gaps | PR 6, and #145's plugin fix | **No.** Import uses the existing `orbit_mode` column |
 | 9 | Create image, dictation, voice conversation | PR 6 | **No.** Images already save as a message |
 | 10 | Remove the four AIs, with one switch | PRs 6–9, answers to section 9, and Noah's checks | **No.** The switch is a server setting |
 
@@ -576,7 +580,6 @@ Agents will have tested these with fake replies only. These checks use **real al
 | Turn on Only my course material, then ask something unrelated | It says your material doesn't cover it | 7 |
 | Attach a CSV and ask for a chart. Then run the code again | Python runs and a chart appears, both times | 8 |
 | Ask Wikipedia, arXiv, Semantic Scholar and Crossref for one thing each | Each gives a result | 8 |
-| Ask Wolfram to solve an integral | A result, and the cost shows in usage | 8 |
 | Connect GitHub, Google Drive, OneDrive, Notion and Zotero, one at a time | Each can read one item | 8 |
 | Ask Gmail and Outlook to write an email to yourself | It shows the email and waits for your yes | 8 |
 | Ask Google Calendar and Outlook Calendar to add an event, then Drive and OneDrive to create a file | Each asks first, then does it | 8 |
@@ -605,4 +608,4 @@ Item 5 is needed before PR 6 is approved. Items 1 to 4 are needed before PR 10.
 
 Two smaller losses to know about: answers are capped at 4,000 tokens instead of 8,000, and only OpenAI makes images.
 
-Not checked yet: real answer quality with tools, real costs, whether Google's AI works, and the Wolfram price in production.
+Not checked yet: real answer quality with tools, real costs, whether Google's AI works.

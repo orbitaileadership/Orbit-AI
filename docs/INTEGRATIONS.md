@@ -17,7 +17,7 @@ when a question needs it — e.g. "what does my orbit-ai repo do?" makes the mod
 - **Skills**: six built-in study skills plus the student's own (or an uploaded SKILL.md). Installed skills are sent
   with each request and added to the system prompt (`lib/plugins/skills.ts`, max 12 / 16k chars).
 - Logos: put each app's official logo (from its brand/press page) in `public/plugins/<id>.svg` —
-  `github, gmail, google-calendar, google-drive, outlook, outlook-calendar, onedrive, notion, zotero, youtube, wikipedia, arxiv, semantic-scholar, crossref, wolfram`.
+  `github, gmail, google-calendar, google-drive, outlook, outlook-calendar, onedrive, notion, zotero, youtube, wikipedia, arxiv, semantic-scholar, crossref`.
   Until then a simple coloured mark is shown.
 
 - **@-mentions**: type `@` in the message box to pick an installed plugin for that message (it's used even if
@@ -26,8 +26,7 @@ when a question needs it — e.g. "what does my orbit-ai repo do?" makes the mod
   (`/api/plugins/public`, fixed hosts only, `lib/plugins/public.ts`); the model is told to look sources up and never
   invent citations. Optional: `SEMANTIC_SCHOLAR_API_KEY` (higher rate limit), `CROSSREF_MAILTO` (Crossref's polite pool).
 
-- **Wolfram|Alpha** (exact maths/science/units): set `WOLFRAM_APP_ID` (free at developer.wolframalpha.com → Get an App
-  ID → "LLM API"). Shows "not set up" until then.
+- **Wolfram|Alpha** was removed from the app on December 22, 2026 (#146 PR 8b). There is nothing to set up.
 - **Sources**: pages, papers, files and issues a plugin opened appear as "Sources" pills under the answer (saved with
   the chat's tool log).
 - **+ menu → Plugins**: switch installed plugins on/off for chats without leaving the conversation.
@@ -100,7 +99,6 @@ Plugins whose sign-in isn't configured now show **Coming soon** to students (no 
 | Outlook Email, Outlook Calendar, OneDrive | `NEXT_PUBLIC_MICROSOFT_CLIENT_ID` | Western accounts may need tenant admin consent for Mail/Calendars/Files scopes. |
 | Notion | `NEXT_PUBLIC_NOTION_CLIENT_ID`, `NOTION_CLIENT_ID`, `NOTION_CLIENT_SECRET` | Public integration with the app's redirect URL. |
 | GitHub private repos | `NEXT_PUBLIC_GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, optional `NEXT_PUBLIC_GITHUB_APP_SLUG` | Public repos work without these. |
-| Wolfram\|Alpha | `WOLFRAM_APP_ID` (server only) | |
 | Zotero | none | Student pastes their own API key. |
 | Wikipedia, arXiv, Semantic Scholar, Crossref, YouTube (Gemini) | none | Work without setup. |
 

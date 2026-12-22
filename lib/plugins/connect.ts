@@ -7,17 +7,9 @@ import { msSignOut, msToken, msTokenSilent, oneDriveConfigured } from "@/lib/con
 import { setZoteroAuth, zoteroAuth } from "@/lib/connectors/zotero";
 import { PLUGIN_BY_ID, type PluginId, type PluginInfo } from "./catalog";
 
-// Plugins that need a server key (Wolfram|Alpha) — filled in once from /api/plugins/public.
-let serverReady: Set<string> | null = null;
-export async function loadServerReady(): Promise<void> {
-  const j = (await fetch("/api/plugins/public").then((r) => (r.ok ? r.json() : null)).catch(() => null)) as { ready?: string[] } | null;
-  serverReady = new Set(Array.isArray(j?.ready) ? j.ready.filter((x): x is string => typeof x === "string") : []);
-}
-
 /** Whether the team has set this plugin's keys (otherwise students can't connect it yet). */
 export function pluginConfigured(p: PluginInfo): boolean {
   switch (p.auth) {
-    case "server": return serverReady?.has(p.id) ?? false;
     case "github": return true; // public repos work without sign-in; private ones need NEXT_PUBLIC_GITHUB_CLIENT_ID
     case "google": return googleConfigured;
     case "microsoft": return oneDriveConfigured;

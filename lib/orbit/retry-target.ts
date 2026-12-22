@@ -20,7 +20,18 @@ export type OrbitRetryTarget = Readonly<{
   replyIds: readonly string[];
   // The reply the request named (null when it named the question of a turn that saved no reply).
   reply: Readonly<{ id: string; modelId: string | null; status: string; tool: ToolTurnDetails | null }> | null;
+  // Merge of #146 PR 8b: the privacy kinds ("app", "plugin", "folder") the replaced replies' saved details name, read
+  // without the strict parse (like usedApps and usedFolder in app/api/orbit/route.ts), so the new reply keeps them and a
+  // retry never turns an app, plugin or folder chat back into a plain one by deleting its only marked reply.
+  privateKinds: readonly PrivateKind[];
 }>;
+export type PrivateKind = "app" | "plugin" | "folder";
+const PRIVATE_KINDS: readonly string[] = ["app", "plugin", "folder"];
+/** Raw: the privacy kinds a saved row's details name, whether or not they still parse. */
+const privateKindsOf = (details: unknown): PrivateKind[] => {
+  const tools = details && typeof details === "object" && !Array.isArray(details) ? (details as { tools?: unknown }).tools : undefined;
+  return Array.isArray(tools) ? tools.filter((t): t is PrivateKind => typeof t === "string" && PRIVATE_KINDS.includes(t)) : [];
+};
 
 type QuestionRow = { id: string; seq: number; content: string | null; web_results: unknown; kind: string | null; status: string | null };
 type AfterRow = { id: string; seq: number; role: string; status: string | null; kind: string | null; model_id: string | null; orbit_details: unknown };
@@ -54,7 +65,8 @@ export async function findRetryTarget(supabase: SupabaseClient, userId: string, 
   }
   // A created image's prompt isn't a question Orbit answers in text (#146 PR 9a).
   if ((question.kind ?? "text") !== "text") return "bad";
-  return { questionId: question.id, questionSeq: question.seq, oldContent: question.content ?? "", oldWeb: question.web_results ?? null, replyIds: rows.map(r => r.id), reply };
+  const privateKinds = [...new Set(rows.flatMap(r => privateKindsOf(r.orbit_details)))];
+  return { questionId: question.id, questionSeq: question.seq, oldContent: question.content ?? "", oldWeb: question.web_results ?? null, replyIds: rows.map(r => r.id), reply, privateKinds };
 }
 
 /**
@@ -100,6 +112,8 @@ export async function prepareRetry(supabase: SupabaseClient, userId: string, bod
   const bad = () => refuse("bad_request", 400);
   if (!isUuid(body.conversationId) || body.attachmentIds !== undefined || body.voice !== undefined || body.continueReply !== undefined || body.startQuiz !== undefined ||
     body.projectId !== undefined || body.courseOnly !== undefined || body.web !== undefined || body.code !== undefined || body.mode !== undefined ||
+    // Merge of #146 PR 8b: nor plugins, @mentions or files from Add from apps (the saved reply decides the plugins).
+    body.plugins !== undefined || body.mentions !== undefined || body.appFiles !== undefined ||
     (body.thinkingLevel !== undefined && !isThinkingLevel(body.thinkingLevel)) || folderName === undefined) return bad();
   let content: string | undefined;
   if (request.edit) {
@@ -128,7 +142,10 @@ export async function prepareRetry(supabase: SupabaseClient, userId: string, bod
   const web = tool ? Boolean(target.oldWeb) || tool.search === "unavailable" || tool.search === "skipped" : !target.reply && Boolean(target.oldWeb);
   return { retry: { conversationId: body.conversationId, target, edit: request.edit }, body: { conversationId: body.conversationId, content: content ?? target.oldContent,
     ...(body.thinkingLevel !== undefined ? { thinkingLevel: body.thinkingLevel } : {}), ...(web ? { web: true } : {}),
-    ...(tool?.tools.includes("run_python") ? { code: true } : {}), ...(folderName ? { folder: { name: folderName } } : {}) } };
+    ...(tool?.tools.includes("run_python") ? { code: true } : {}), ...(folderName ? { folder: { name: folderName } } : {}),
+    // Merge of #146 PR 8b: a plugin reply runs again with its saved plugins (checked again by the route, never from the
+    // browser), and the student's skills come with the retry as with any send (the route checks them too).
+    ...(tool?.plugins?.length ? { plugins: [...tool.plugins] } : {}), ...(body.skills !== undefined ? { skills: body.skills } : {}) } };
 }
 
 /** Under the lease: a 409 if the retry's turn is no longer the chat's newest (another turn or retry ran meanwhile). */
