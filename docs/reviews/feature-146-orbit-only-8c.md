@@ -353,6 +353,7 @@ Whichever merges second merges `main` in, keeps both sides, re-runs the full che
 |---|---|---|---|---|---|
 | 0 | 2026-12-22 | (this commit) | Checklist written; no code yet | — | None (documentation only); line references checked against `6ad0dc6` |
 | 1 | 2026-12-22 | `62838f4` (build `71620cd`, tester `62838f4`) | CHANGES_REQUESTED, HUMAN REVIEW REQUIRED | 9 to fix (1–9 below), 6 suggestions | lint pass; typecheck pass; test 2 failed / 2,844 passed (231 files, the 2 tester tests); build pass |
+| 2 | 2026-12-22 | `91f0245` (fix round 1; tester report still round 1) | CHANGES_REQUESTED (tester re-check only), HUMAN REVIEW REQUIRED | 1 open: tester round 2 (item 67); round 1 problems 1–9 met in code; 4 suggestions | lint pass; typecheck pass; test pass (231 files, 2,867 tests); build pass; 4 mutation checks, each new test fails without its fix |
 
 ### Round 1 — December 22, 2026, `62838f4`
 
@@ -486,3 +487,130 @@ Reviewed `git diff origin/main...HEAD` (24 files, +2,317 / −85), the updater's
 - `config/orbit.ts`
 
 A PASS in a later round won't replace Noah's or Jake's review, or the second-model review (item 68). The PR ends with `needs-human`, never auto-merge.
+
+### Round 2 — December 22, 2026, `91f0245`
+
+**Verdict: CHANGES_REQUESTED.** The only open item is the student-tester's round 2 re-check (item 67). I found no code defect. HUMAN REVIEW REQUIRED still applies (see the end of this round).
+
+Reviewed `git diff 2dfc738..91f0245` (12 files, +426 / −47) against round 1's problems 1–9 and suggestions 1, 2, 3, 5 and 6.
+
+**Checks I ran** in `/home/user/Orbit-AI-8c` through the safe env wrapper (`LIVE_MODELS=off`, provider keys unset, no paid call). The tester's dev server on port 3049 was left running.
+- `npm run lint`: pass, exit 0.
+- `npm run typecheck`: pass, exit 0.
+- `npm test`: pass, exit 0. 231 files, 2,867 tests. `components/orbit-study-tester.test.tsx` is unedited since `62838f4` (`git diff 2dfc738..91f0245` on it is empty), and its "bug 1" and "bug 2" tests now pass.
+- `npm run build`: pass, exit 0.
+- **Mutation checks** in a scratch copy of `91f0245` (`git archive`, outside the repo, so the tester's server was not affected). Each fix was undone on its own, and the two route test files were run:
+  - history gap forced off (`turn.ts:277`): "rows older than the capped read … the turn says so" fails;
+  - `onReserved` moved back before the second `gate()` (`call.ts:147-151`): "a dispatch gate that refuses after the reservation keeps the old reply" fails;
+  - Quiz me check under the lease disabled (`route.ts:164`): "a folder turn that finished after the first check is caught under the lease" fails;
+  - put-back check removed (`retry-target.ts:81`): "a failed retry or edit logs no question, edit or answer text" fails.
+  - With all four fixes in place, both files pass (59 tests).
+
+**Scope.** All 12 files are the change, its tests, the handoff or the PR description. There is no new dependency, migration, `eslint-disable`, `console.*` beyond the one code-only log line (`retry-target.ts:81`), or raw colour. `lib/auth`, `lib/billing`, `proxy.ts` and `config/economics.ts` are untouched.
+
+#### Round 1 problems
+
+1. **History gap (`lib/chat/turn.ts:267-278`, `:588-593`, `:643-644`, `:813`): met.**
+   - **Bounded:** `select("id") … .limit(1)` on `(conversation_id, seq)`, which is indexed (`messages_conversation_idx`, `0001_core.sql:47`). It's one extra round trip per Orbit tool turn and never reads content.
+   - **Scoped to the owner:** it filters by the chat that `chatTurn` already loaded for this student, with the same user-scoped client and RLS as the history read above it. It doesn't add its own `user_id` filter, and neither does the history read (suggestion 2).
+   - **A failed read counts as a gap:** `Boolean(olderError) || …`. This is code-read only; no test fails the read (suggestion 1).
+   - **Disclosed truthfully:**
+     - `summaryIncomplete` is true, `dropped` is true, `summarized` is false, and `summary_skipped` is saved in `orbit_details` ("Older messages weren't summarized for this answer, so it may not remember them.").
+     - The AI is told not to claim to remember the left-out messages.
+     - The old summary is sent as it was, and it is still true for the rows it covers.
+   - **Never drops rows without saying so:** `updateSummary` isn't called and `summary_upto` doesn't move, so no row is skipped silently. The newest question is still answered.
+   - The test proves the checkpoint stays at 10, no summary call is made, and the notice is saved. It fails without the fix.
+   - The four chats are unchanged: everything is behind `orbit`.
+2. **Edit box hidden on hover (`components/orbit-chat.tsx:1609-1611`, `orbit-study-mode.tsx:146`): met in code.** Only Copy and the closed Edit button use `HOVER_REVEAL`. The open box carries no opacity class. Tester "bug 1" passes unedited. The tester still needs to re-check it on a desktop.
+3. **Quiz me reason (`orbit-study-mode.tsx:68-78`): met in code.**
+   - Quiz me now uses `aria-disabled` (not `disabled`), so the arrow keys reach it, and the click does nothing.
+   - The reason is the button's `aria-describedby`.
+   - No opacity is applied, so the text keeps `text-ink-muted`.
+   - Tester "bug 2" passes unedited. The tester still needs to re-check contrast in both themes.
+4. **Adaptive swap position (`lib/orbit/call.ts:147-151`): met.**
+   - The order is now reserve → `gate()` → `onReserved` → `permit.dispatch()`, with nothing that can refuse between the swap and the dispatch.
+   - A throw from `onReserved` still lands in the "reserved, not dispatched" release path.
+   - The new test refuses the answer's second gate. It shows the old reply and question are kept byte-for-byte, there is no `replaced`, and the reservation is `released`. It fails with the old order.
+5. **Missing proofs: met.** `retry-route.test.ts` and `study-memory-route.test.ts` add:
+   - **Adaptive, live (item 36):**
+     - the swap happens after the reservation, with 2 adaptive reservations seen at answer time;
+     - a `budget` refusal keeps everything as it was;
+     - a gate refusal keeps everything and releases the reservation;
+     - a delete failure releases the reservation, and the answer is never sent.
+   - **Folder chats (items 25 and 26):**
+     - Regenerate and Edit keep the same AI, with no voter;
+     - a retry with memory on and a `[[remember:]]` line saves nothing and sends no `remembered`.
+   - **Lookup (item 28):**
+     - near-limit skip, with one `chat` reservation and no embedding;
+     - a two-round Python turn makes one embedding, with `parentRequestId` set to the reply;
+     - a later folder-chat turn without `folder` makes no embedding and no OpenAI request.
+   - **Logs (item 30):** a failed retry, edit, put-back and lookup log none of the synthetic question, edit, memory or excerpt words.
+6. **Quiz panel on a phone (`orbit-study-mode.tsx:95`): met in code.** The class is `basis-full sm:basis-auto sm:flex-1`. The tester still needs to re-check it at 375×812 in both themes.
+7. **Study mode shows as on (`orbit-chat.tsx:1456`): met in code.**
+   - A "Study mode: …" chip appears for any mode but Chat. Its × switches back to Chat mode.
+   - Choosing Quiz me in a chat with messages adds the reason Regenerate and Edit go away (`:1386`).
+   - The tester still needs to re-check this at both sizes.
+8. **Old reply kept during a retry (`orbit-chat.tsx:1121-1127`, `:1154`, `:1158`, `:1627`): met in code.**
+   - The old reply is marked `retryPending` ("Trying again…") and swapped for the placeholder only on `replaced`, or on the tool path's `meta`.
+   - Earlier stream fields are held and then applied.
+   - A refusal before acceptance restores `before` (`:1183`, `:1249`).
+   - A `questionId` retry, which has no saved reply, swaps at once as before.
+   - The component test only matches source text, so the tester has to check it in the browser.
+9. **`npm test`: met.** It is green with the tester's test file unedited.
+
+#### Round 1 suggestions
+
+- **1, put-back check (`retry-target.ts:76-82`): met.** The update now ends in `.select("id").maybeSingle()`. An error or a missing row logs only `[orbit] retry edit not restored` with the chat ID, question ID and code. The turn is still refused with `save_failed`.
+- **2, Quiz me under the lease (`app/api/orbit/route.ts:162-164`): met.** `checkStudyMode` runs again after the claim and releases the lease when it refuses. The test adds a folder reply during the claim and gets 409 `orbit_quiz_private`, with no provider call, the mode unchanged, and one release.
+- **3, no-tools note (`orbit-chat.tsx:1153`, `lib/orbit/retry.ts:93`): met.** A `questionId` retry sends neither `code` nor `folder` (`:1106-1109`, since `retryTools` is empty), so the note is true. It shows only when Python or the folder is on in the composer.
+- **5, Search in quiz chats (`orbit-chat.tsx:1380`, `:1450`, `:1473`): met.** No Search toggle, chip or suggestion appears while `quizHere`.
+- **6, Usage link (`orbit-chat.tsx:1200`): met.** Every 402 `budget` refusal now shows Open Usage.
+
+#### Problem to fix
+
+1. `docs/reviews/feature-146-orbit-only-8c-tester.md` — **Blocking: item 67.**
+   - **What is wrong:** the tester's latest report is round 1, with 7 open bugs. Problems 2, 3, 6, 7 and 8 change what students see, and the tests for them are static-markup or source-text checks, which don't prove it on a screen.
+   - **Done looks like:** a tester round 2 at 375×812 and 1280×800, in light and dark, that confirms bugs 1–7 are fixed and finds no new bugs. It should cover:
+     - the open edit box with the pointer moved away;
+     - Quiz me unavailable, reached by the arrow keys, read aloud with its reason, at 4.5:1 or better;
+     - the quiz panel on a phone;
+     - the study mode chip and its ×;
+     - "Trying again…" on a slow retry, and on a refused one;
+     - Open Usage on a refused plain send.
+
+     No code change is requested. If round 2 finds nothing, the next round can PASS.
+
+#### Suggestions (not blocking)
+
+1. `app/api/orbit/retry-route.test.ts` (long tool chats). Add a case where the gap read returns an error, to prove that a failed read is disclosed as a gap. Today this is proven by reading the code.
+2. `lib/chat/turn.ts:274`. Add `.eq("user_id", user.id)` to the gap read (and to the history read) as a guard on top of RLS. It isn't needed for correctness, because the chat is already owned.
+3. `lib/chat/turn.ts:273`. The gap read could be skipped when the history read came back shorter than `ORBIT_TOOLS.historyRows`. That saves one round trip on almost every tool turn. It is optional: the read is limit 1 and indexed.
+4. `components/orbit-study-retry.test.tsx:270-303`. Several new tests match source text in `orbit-chat.tsx`. They break on harmless reformatting and don't prove behaviour. A rendered component test would be stronger when this file is next touched.
+
+#### Checklist status at `91f0245`
+
+- **Newly met:**
+  - 25 and 26 (folder retry and memory route tests);
+  - 28 (lookup proofs);
+  - 30 (log spies);
+  - 36 (adaptive live tests, and the swap after the last gate);
+  - 47 (all four checks pass);
+  - 60 (the capped read no longer moves the summary past unread rows, and discloses it).
+- **Met in code, awaiting the tester:**
+  - 34 "shows as on";
+  - 35 phone layout;
+  - 42 (Quiz me reason and keyboard).
+- **Still met from round 1:** everything listed as met there. I re-checked 31 and 43 for the new code: the lease re-check and the gap read are both scoped to the owned chat.
+- **Not met:** 67 (tester round 2).
+- **Not verifiable here:**
+  - live "Memory updated" and the live lookup (live tests are not allowed on #146);
+  - staging;
+  - 68, the second-model review.
+
+**HUMAN REVIEW REQUIRED.** This round's diff again changes paid-call order, message deletes and rewrites, and context transfer:
+- `app/api/orbit/route.ts`
+- `lib/chat/turn.ts`
+- `lib/orbit/call.ts`
+- `lib/orbit/retry-target.ts`
+
+Round 1's full list still applies: those four files plus `lib/orbit/direct.ts`, `lib/orbit/tool-budget.ts` and `config/orbit.ts`. A later PASS won't replace Noah's or Jake's review, or the second-model review (item 68). The PR ends with `needs-human`, never auto-merge.
