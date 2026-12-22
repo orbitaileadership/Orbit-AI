@@ -1,6 +1,10 @@
 // Tiny in-memory stand-in for the Supabase query builder, enough for route tests. Not RLS-aware:
 // it holds one user's rows, which is what RLS would expose.
 type Row = Record<string, unknown>;
+const jsonContains = (a: unknown, b: unknown): boolean =>
+  Array.isArray(b) ? Array.isArray(a) && b.every((x) => a.some((y) => jsonContains(y, x)))
+    : b && typeof b === "object" ? Boolean(a) && typeof a === "object" && !Array.isArray(a) && Object.entries(b).every(([k, x]) => jsonContains((a as Row)[k], x))
+    : a === b;
 
 export function fakeSupabase(tables: Record<string, Row[]> = {}, rowCaps: Record<string, number> = {}, options: { groupCourseChats?: boolean; missingColumns?: string[] } = {}) {
   let seq = 0;
@@ -36,7 +40,11 @@ export function fakeSupabase(tables: Record<string, Row[]> = {}, rowCaps: Record
     eq(c: string, v: unknown) { this.uses([c]); this.filters.push((r) => (c.includes("->>") ? (r[c.split("->>")[0]] as Record<string,unknown>|undefined)?.[c.split("->>")[1]] : r[c]) === v); return this; }
     lt(c:string,v:string){this.filters.push(r=>String(r[c])<v);return this;}
     gt(c: string, v: number) { this.filters.push((r) => (r[c] as number) > v); return this; }
+    // neq; "{}" is Postgres's empty array, so neq("col", "{}") keeps rows whose array has items (null never matches)
+    neq(c: string, v: unknown) { this.uses([c]); this.filters.push((r) => (v === "{}" ? Array.isArray(r[c]) && (r[c] as unknown[]).length > 0 : r[c] != null && r[c] !== v)); return this; }
     in(c: string, vs: unknown[]) { this.filters.push((r) => vs.includes(r[c])); return this; }
+    // jsonb containment (@>): every key, and every array item, of v is in the column's value
+    contains(c: string, v: unknown) { this.uses([c]); this.filters.push((r) => jsonContains(r[c], v)); return this; }
     is(c: string, v: null) { this.uses([c]); this.filters.push((r) => (r[c] ?? null) === v); return this; }
     or(expr: string) {
       // supports "a.eq.x,b.eq.y" and "a.is.null"

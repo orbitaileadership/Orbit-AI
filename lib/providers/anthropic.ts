@@ -41,7 +41,7 @@ function toMessage(t: ChatTurn) {
 export const anthropic: ProviderAdapter = {
   id: "anthropic",
 
-  async *stream({ model, system, history, maxOutput, apiKey, signal, tools, cacheKey, thinkingLevel, disableThinking }) {
+  async *stream({ model, system, history, maxOutput, apiKey, signal, tools, toolChoice, cacheKey, thinkingLevel, disableThinking }) {
     const res = await fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
       headers: {
@@ -58,6 +58,7 @@ export const anthropic: ProviderAdapter = {
         ...(cacheKey ? { cache_control: { type: "ephemeral" } } : {}),
         messages: normalizeTurns(history).map(toMessage),
         ...(tools?.length ? { tools: tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters })) } : {}),
+        ...(tools?.length && toolChoice === "none" ? { tool_choice: { type: "none" } } : {}),
         stream: true,
       }),
       signal,

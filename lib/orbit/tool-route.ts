@@ -163,3 +163,19 @@ export async function chooseToolModel(available: (model: ModelOption) => boolean
   }
   return null;
 }
+
+// #146 PR 8a: the free rule for "Run Python for this?" (suggest-only, the feature session's decision on #146). No AI
+// call, and it never starts Python: a message it matches, sent without accepting, is a plain Orbit turn. Clear asks
+// only: make a chart, plot or graph of something; calculate or compute something; run or test code, or ask what code
+// prints. "Explain graph theory" or "chart a career path" is not a request to run code.
+const PY_CHART = /\b(?:plot|graph|chart|visuali[sz]e)\s+(?:this|these|that|the|my|it|them|a|an|how|y|x|f)\b|\b(?:make|draw|create|generate|give me|show me|produce)\s+(?:me\s+)?(?:a|an|the)\s+(?:[\w-]+\s+){0,2}?(?:plot|graph|chart|histogram|scatter ?plot|box ?plot|heat ?map)\b|\bhistogram of\b|\bscatter ?plot of\b/i;
+const PY_CALC = /\b(?:calculate|compute)\b|\bwork out (?:the )?(?:mean|median|average|standard deviation|variance|correlation|regression|probability|total)\b|\b(?:run|do|fit) (?:a |an )?(?:linear |logistic )?(?:regression|t-test|anova|chi-square test)\b/i;
+const PY_CODE = /\b(?:run|execute|test)\s+(?:this|the|my|that)\s+(?:python\s+)?(?:code|script|program|snippet|function)\b|\bwhat (?:does|will|would) (?:this|the|my) (?:python\s+)?(?:code|script|program|snippet) (?:print|output|return)\b|\bdoes (?:this|my) (?:python\s+)?(?:code|script|program) work\b/i;
+const NOT_CODE_CHART = /\bchart (?:a|my|your) (?:career|course|path|plan)\b/i;
+
+/** Pure: does what's typed clearly ask to calculate, plot or run code? Only a suggestion; never starts Python. */
+export function asksForPython(content: string): boolean {
+  const text = content.trim();
+  if (!text || NOT_CODE_CHART.test(text)) return false;
+  return PY_CHART.test(text) || PY_CALC.test(text) || PY_CODE.test(text);
+}

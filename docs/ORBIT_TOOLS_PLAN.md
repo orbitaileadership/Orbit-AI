@@ -153,6 +153,17 @@ No new dependency is needed.
 - **Older-message lookup is off on tool turns** until PR 8, so no extra paid embedding call runs inside the $0.15. Long chats still get their summary.
 - **The summary check is an estimate.** Before a due long-chat summary, the turn checks the most a summary can reserve (`summaryBoundMicros`) against the $0.15. If it doesn't fit, the summary is skipped for this answer and the student is told. The summary still reserves and settles through its own path and carries the reply ID, so its real cost counts afterwards.
 
+### Where PR 8 differs from this plan (December 21, 2026)
+
+- **Split, and what is left out.** PR 8 is split into 8a–8d (owner decision, #146 comment 7929468131). 8a is Python and the computer folder in Orbit, with AI-requested tool rounds. **YouTube is out of PR 8**: a YouTube link stays a plain Orbit turn, where the search suggestion may show. **Wolfram is to be removed from the app in 8b**; 8a adds no Wolfram path. The Wolfram text elsewhere in this plan is left for 8b to remove.
+- **Python is suggest-only.** Like search since PR 6 fix round 6, no word rule starts Python. The free rule (`asksForPython` in `lib/orbit/tool-route.ts`, or a data file attached) only shows "Run Python for this?"; accepting it applies to that one message. The standing choice is Tools → Run Python, on for the open chat only (screen state, no migration; it resets on reload or another chat). Without either, a matching message is a plain Orbit turn and the AI is offered no Python.
+- **The folder is only chosen.** Tools → Folder (the existing folder picker and settings) shows a "Folder: <name>" chip; folder tools are offered only while it shows, and only its name reaches the server.
+- **Sticky tool path for folder chats.** A chat that has used the folder (a saved reply whose Orbit details name `folder`) stays on tool turns, so its later questions go to one AI and the composer names every company that has read it ("files or apps"). Orbit saves no memories automatically from such a chat. An image-only or search chat isn't a folder chat.
+- **Search stays server-only.** In a Python or folder turn the AI is still offered no `web_search` tool; Search the web searches once before round 1, and a round carrying a browser web result is refused.
+- **The four chats keep their own outer loop.** The Orbit screen runs its rounds with `runToolStep` in `lib/chat/tool-loop.ts` (Python, folder and approvals); `app/chat/chat-app.tsx` is unchanged.
+- **Voice, course-only and quizzes.** Voice in a chat that has used the folder, or with Run Python or the folder on, is refused (409 `voice_tools`) and the Talk button says why. Course-only refuses both (400 `course_only_tools`), and the screen keeps them apart. Quiz chats don't offer them and the server refuses them (400 `tools_quiz_chat`).
+- **Stale lines corrected.** Section 10's folder rule and section 12's #145 row said PR 8 would store folder data under the student's ID and that #145's fix hadn't merged. #145's fix (#153) has merged: `lib/browser-data.ts` ties the folder, its helper link and "Don't ask for edits" to the student and clears them on sign-out, and the Orbit screen reads them only after `claimBrowserData`. Those lines now say so.
+
 ## 4. How a tool turn works
 
 1. The server checks sign-in, access and ownership, as today.
@@ -454,8 +465,8 @@ Saved memories are used in plain questions in any chat (`orbit:134-135`), so the
 ### Rules every tool PR keeps
 
 - Provider keys stay on the server.
-- App sign-ins stay in the student's browser, as today (`lib/plugins/connect.ts:2`). #145 plans to clear them on sign-out.
-- **Folder access belongs to one student.** The saved folder, the helper link and "Don't ask for edits" are kept in the browser with no student ID today (`lib/folder/browser-fs.ts:57-99`, `lib/folder/helper-client.ts:6-39`). The next student on a shared computer could get them. PR 8 stores all three under the student's ID and clears them on sign-out, whether or not #145 has done it. Old entries with no ID are deleted, not carried over.
+- App sign-ins stay in the student's browser, as today (`lib/plugins/connect.ts:2`). #153 (from #145) clears them on sign-out (`lib/browser-data.ts`).
+- **Folder access belongs to one student.** Since #153 (merged), the saved folder, the helper link and "Don't ask for edits" are tied to the student by `lib/browser-data.ts`: `claimBrowserData(userId)` drops another student's (or untagged) data before anything reads it, and every Sign out button clears them. PR 8a reuses this: the Orbit screen reads the folder only after `claimBrowserData` (corrected December 21, 2026).
 - Every chat, file and reply is checked against the signed-in student, with row-level security behind it. Another student's file, chat or tool round is refused.
 - Web pages, files and app text are treated as data, never as instructions (`lib/plugins/catalog.ts:415`).
 - App changes always need the student's yes (`ui:1010-1030`). Folder changes do too, unless the student chose "Don't ask for edits". Deletes always ask (`ui:1071-1074`).
@@ -531,7 +542,7 @@ PR 8 is large. If it gets too big to review well, the feature session should ask
 | Feature | Files | Rule |
 |---|---|---|
 | #143 quality | `lib/orbit/direct-context.ts` | Don't edit it until #143's change merges. Then add `[S#]` on top |
-| #145 audit | `ui`, `orbit-ui`, `lib/plugins/state.ts`, `lib/plugins/connect.ts`, `lib/folder/browser-fs.ts`, `lib/folder/helper-client.ts`, file and course screens | PR 8 starts after its plugin privacy fix merges, and uses the same sign-out clean-up for folders. #145's audit report (its PR 1) has merged. The fix hasn't. Today plugin choices can carry over between students on a shared computer (`lib/plugins/state.ts:71-77`) |
+| #145 audit | `ui`, `orbit-ui`, `lib/plugins/state.ts`, `lib/plugins/connect.ts`, `lib/folder/browser-fs.ts`, `lib/folder/helper-client.ts`, file and course screens | PR 8 uses the same sign-out clean-up for folders. #145's audit report (its PR 1) and its plugin privacy fix (#153, `lib/browser-data.ts`) have both merged (corrected December 21, 2026) |
 | PRs 2–4 of this feature | `orbit-ui`, `menu` | Tools go into PR 3's Tools button. Don't build a second menu |
 
 ### The removal switch (PR 10)

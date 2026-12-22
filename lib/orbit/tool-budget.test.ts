@@ -60,3 +60,27 @@ describe("checkCall and headroom", () => {
     expect(largestInput(full, sonnet, 4_000, 10_000)).toBe(0);
   });
 });
+
+describe("tool headroom (#146 PR 8a, item 5)", () => {
+  const empty = turnSpend([]);
+  it("offers tools only if this call and a final answer after it both fit", () => {
+    const plain = largestInput(empty, sonnet, 4_000, 400_000);
+    const tools = largestInput(empty, sonnet, 4_000, 400_000, 10_000);
+    expect(tools).toBeLessThan(plain);
+    expect(answerFits(empty, sonnet, tools, 4_000, 10_000)).toBe(true);
+    expect(answerFits(empty, sonnet, tools + 1, 4_000, 10_000)).toBe(false);
+  });
+  it("counts what the turn has already spent, pending or settled", () => {
+    const spent = turnSpend([row("settled", 40_000, 30_000), row("reserved", 20_000, null)]);
+    expect(largestInput(spent, sonnet, 4_000, 400_000, 10_000)).toBeLessThan(largestInput(empty, sonnet, 4_000, 400_000, 10_000));
+  });
+  it("leaves no tools when a round would use the eighth call, so the answer still has one", () => {
+    const seven = turnSpend(Array.from({ length: TOOL_TURN_MAX_CALLS - 1 }, () => row("settled", 1, 1)));
+    expect(answerFits(seven, sonnet, 100, 4_000)).toBe(true);
+    expect(answerFits(seven, sonnet, 100, 4_000, 10_000)).toBe(false);
+    expect(largestInput(seven, sonnet, 4_000, 10_000, 10_000)).toBe(0);
+  });
+  it("without headroom it is the same check as before", () => {
+    expect(largestInput(empty, sonnet, 4_000, 400_000, undefined)).toBe(largestInput(empty, sonnet, 4_000, 400_000));
+  });
+});

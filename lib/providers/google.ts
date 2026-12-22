@@ -36,11 +36,12 @@ function toContent(t: ChatTurn) {
 }
 
 // Used unchanged by generation and counting, including system/tools/video resolution.
-function requestBody({ system, history, maxOutput, tools, thinkingLevel }: StreamArgs, lowThinking: boolean) {
+function requestBody({ system, history, maxOutput, tools, toolChoice, thinkingLevel }: StreamArgs, lowThinking: boolean) {
   return {
     systemInstruction: { parts: [{ text: system }] },
     contents: normalizeTurns(history).map(toContent),
     ...(tools?.length ? { tools: [{ functionDeclarations: tools.map(toolSchema) }] } : {}),
+    ...(tools?.length && toolChoice === "none" ? { toolConfig: { functionCallingConfig: { mode: "NONE" } } } : {}),
     generationConfig: { maxOutputTokens: maxOutput, ...(history.some(t => t.videos?.length) ? { mediaResolution: "MEDIA_RESOLUTION_LOW" } : {}), ...(thinkingLevel || lowThinking ? { thinkingConfig: { thinkingLevel: thinkingLevel ?? "low" } } : {}) },
   };
 }

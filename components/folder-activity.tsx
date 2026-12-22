@@ -78,7 +78,7 @@ function PythonRun({ a, onRun }: { a: Activity; onRun?: RerunPython }) {
     }
   }
 
-  const btn = "rounded-full border border-line-strong px-3 py-1 font-medium text-ink hover:bg-surface-300 disabled:opacity-60";
+  const btn = "min-h-11 rounded-full border border-line-strong px-3 py-1 font-medium text-ink hover:bg-surface-300 disabled:opacity-60";
   return (
     <li className="rounded-2xl border border-line bg-surface-100 p-3 text-xs">
       <div className="flex items-center gap-2 text-ink-muted">
@@ -101,7 +101,7 @@ function PythonRun({ a, onRun }: { a: Activity; onRun?: RerunPython }) {
             className="w-full resize-y rounded-xl border border-line bg-surface-000 px-3 py-2 font-mono text-xs text-ink outline-none focus:border-brand"
           />
           <div className="mt-1.5 flex items-center gap-2">
-            <button type="button" onClick={run} disabled={running || !draft.trim()} className="rounded-full bg-brand px-3 py-1 font-medium text-on-brand disabled:opacity-60">{running ? "Running…" : "Run"}</button>
+            <button type="button" onClick={run} disabled={running || !draft.trim()} className="min-h-11 rounded-full bg-brand px-3 py-1 font-medium text-on-brand disabled:opacity-60">{running ? "Running…" : "Run"}</button>
             <button type="button" onClick={() => setEditing(false)} disabled={running} className={btn}>Cancel</button>
             <span className="text-ink-subtle">Ctrl+Enter to run</span>
           </div>
@@ -138,6 +138,29 @@ function PythonRun({ a, onRun }: { a: Activity; onRun?: RerunPython }) {
   );
 }
 
+/**
+ * A step's label on its one row. For a path, the folder part shortens first, all the way to nothing, while the file's
+ * own name doesn't shrink; the name is capped at the whole space after the verb and, only when it alone is wider than
+ * that, cut from its start, so two files in the same long folder still read differently on a phone (tester bug 9).
+ * The verb never shortens and the status after this label is never pushed off the row. Labels from `describeCall`
+ * (lib/folder/tools.ts) start with a verb ("Read", "Move", "Looked in"…), so the first word is kept whole.
+ */
+function StepLabel({ text }: { text: string }) {
+  const cut = text.lastIndexOf("/");
+  if (cut < 0 || cut === text.length - 1) return <span className="min-w-0 truncate">{text}</span>;
+  const space = text.indexOf(" ");
+  const verb = space >= 0 && space < cut ? text.slice(0, space + 1) : "";
+  return (
+    <span className="flex min-w-0">
+      {verb && <span className="shrink-0 whitespace-pre">{verb}</span>}
+      <span data-step-path className="flex min-w-0 flex-1">
+        <span className="min-w-0 truncate">{text.slice(verb.length, cut + 1)}</span>
+        <span data-step-file className="max-w-full shrink-0 truncate [direction:rtl]"><span dir="ltr">{text.slice(cut + 1)}</span></span>
+      </span>
+    </span>
+  );
+}
+
 /** "Used GitHub and Gmail · 3 steps" — the quiet steps folded into one line, like the apps show tool use. */
 function StepsSummary({ items }: { items: Activity[] }) {
   const running = items.some((a) => a.status === "running");
@@ -152,7 +175,7 @@ function StepsSummary({ items }: { items: Activity[] }) {
   return (
     <li>
       <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={shown}
-        className="flex items-center gap-2 rounded-full py-0.5 text-sm text-ink-muted transition hover:text-ink">
+        className="flex min-h-11 items-center gap-2 rounded-full py-0.5 text-sm text-ink-muted transition hover:text-ink">
         <span className="flex -space-x-1">{apps.slice(0, 3).map((id) => <span key={id} className="rounded-[5px] ring-2 ring-surface-000"><AppLogo id={id} size={18} /></span>)}</span>
         <span className={running ? "orbit-shimmer" : ""}>{running ? `Working with ${list}…` : `Used ${list}`}</span>
         <span className="text-ink-subtle">· {items.length} step{items.length === 1 ? "" : "s"}{failed ? ` · ${failed} failed` : ""}</span>
@@ -161,11 +184,13 @@ function StepsSummary({ items }: { items: Activity[] }) {
       {shown && (
         <ul className="ml-1.5 mt-1.5 space-y-1 border-l border-line pl-3">
           {items.map((a) => (
-            <li key={a.id} className="flex items-center gap-2 text-xs text-ink-muted">
-              <span aria-hidden className={`h-1.5 w-1.5 shrink-0 rounded-full ${a.status === "ok" ? "bg-success" : a.status === "error" ? "bg-danger" : a.status === "running" ? "animate-pulse bg-ice" : "bg-ink-subtle"}`} />
-              <span className="min-w-0 truncate">{a.label.replace(/^[^·]+·\s*/, "")}</span>
-              <span className="shrink-0 text-ink-subtle">· {STATUS_TEXT[a.status]}</span>
-              {a.status === "error" && a.detail && <span className="min-w-0 truncate text-danger" title={a.detail}>— {a.detail}</span>}
+            <li key={a.id} className="flex min-w-0 flex-col gap-0.5 text-xs text-ink-muted">
+              <span data-step-row className="flex min-w-0 items-center gap-2">
+                <span aria-hidden className={`h-1.5 w-1.5 shrink-0 rounded-full ${a.status === "ok" ? "bg-success" : a.status === "error" ? "bg-danger" : a.status === "running" ? "animate-pulse bg-ice" : "bg-ink-subtle"}`} />
+                <StepLabel text={a.label.replace(/^[^·]+·\s*/, "")} />
+                <span className="shrink-0 text-ink-subtle">· {STATUS_TEXT[a.status]}</span>
+              </span>
+              {a.status === "error" && a.detail && <span className="min-w-0 whitespace-normal break-words pl-3.5 text-danger">— {a.detail}</span>}
             </li>
           ))}
         </ul>
@@ -277,20 +302,22 @@ export function FolderActivity({ items, onDecide, onRun }: { items: Activity[]; 
               <pre className="mt-1.5 max-h-60 overflow-auto whitespace-pre-wrap rounded-xl bg-surface-000 px-3 py-2 text-xs"><span className="sr-only">New text: </span>{a.preview.next || "(empty)"}</pre>
             )}
             <div className="mt-3 flex gap-2">
-              <button type="button" onClick={() => onDecide(a.id, true)} className="rounded-full bg-brand px-4 py-1.5 text-sm font-medium text-on-brand">Apply</button>
-              <button type="button" onClick={() => onDecide(a.id, false)} className="rounded-full border border-line-strong px-4 py-1.5 text-sm font-medium hover:bg-surface-300">Skip</button>
+              <button type="button" onClick={() => onDecide(a.id, true)} className="min-h-11 rounded-full bg-brand px-4 py-1.5 text-sm font-medium text-on-brand">Apply</button>
+              <button type="button" onClick={() => onDecide(a.id, false)} className="min-h-11 rounded-full border border-line-strong px-4 py-1.5 text-sm font-medium hover:bg-surface-300">Skip</button>
             </div>
           </li>
         ) : (
-          <li key={a.id} className="flex items-center gap-2 text-xs text-ink-muted">
-            {pluginOfTool(a.name) ? (
-              <span className={a.status === "running" ? "animate-pulse" : ""}><AppLogo id={pluginOfTool(a.name)!} size={16} /></span>
-            ) : (
-              <span aria-hidden className={`h-1.5 w-1.5 shrink-0 rounded-full ${a.status === "ok" ? "bg-success" : a.status === "error" ? "bg-danger" : a.status === "running" ? "animate-pulse bg-ice" : "bg-ink-subtle"}`} />
-            )}
-            <span className="min-w-0 truncate">{a.label}</span>
-            <span className="shrink-0 text-ink-subtle">· {STATUS_TEXT[a.status]}</span>
-            {a.status === "error" && a.detail && <span className="min-w-0 truncate text-danger" title={a.detail}>— {a.detail}</span>}
+          <li key={a.id} className="flex min-w-0 flex-col gap-0.5 text-xs text-ink-muted">
+            <span data-step-row className="flex min-w-0 items-center gap-2">
+              {pluginOfTool(a.name) ? (
+                <span className={`shrink-0 ${a.status === "running" ? "animate-pulse" : ""}`}><AppLogo id={pluginOfTool(a.name)!} size={16} /></span>
+              ) : (
+                <span aria-hidden className={`h-1.5 w-1.5 shrink-0 rounded-full ${a.status === "ok" ? "bg-success" : a.status === "error" ? "bg-danger" : a.status === "running" ? "animate-pulse bg-ice" : "bg-ink-subtle"}`} />
+              )}
+              <StepLabel text={a.label} />
+              <span className="shrink-0 text-ink-subtle">· {STATUS_TEXT[a.status]}</span>
+            </span>
+            {a.status === "error" && a.detail && <span className="min-w-0 whitespace-normal break-words pl-3.5 text-danger">— {a.detail}</span>}
           </li>
         ),
       )}

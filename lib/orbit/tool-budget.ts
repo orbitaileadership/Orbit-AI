@@ -57,22 +57,27 @@ export function checkCall(spend: TurnSpend, callMicros: number, headroomMicros =
   if (spend.micros + callMicros + headroomMicros > TOOL_TURN_LIMIT_MICROS) throw new ToolBudgetError("orbit_turn_budget");
 }
 
-/** Pure: does this answer fit what the turn has left? (Since fix round 6 an Orbit answer is offered no tools, so it is
- * always the final answer and needs no headroom for another round.) */
-export function answerFits(spend: TurnSpend, model: ModelOption, inputTokens: number, maxOutput: number): boolean {
+/**
+ * Pure: does this request fit what the turn has left? With no `toolHeadroom` it is the final answer (search, files,
+ * voice), as since fix round 6. #146 PR 8a: a request that offers the AI Python or folder tools may not be the last, so
+ * it fits only if this call AND a final answer after it fit: one more call under the 8, and the final answer sized at
+ * this request plus `toolHeadroom` tokens (the tool results still allowed, CONTEXT.toolInputTokens less what's in).
+ */
+export function answerFits(spend: TurnSpend, model: ModelOption, inputTokens: number, maxOutput: number, toolHeadroom?: number): boolean {
   try {
-    checkCall(spend, reservationMicros(model, inputTokens, maxOutput));
+    if (toolHeadroom !== undefined && spend.calls + 1 >= TOOL_TURN_MAX_CALLS) return false;
+    checkCall(spend, reservationMicros(model, inputTokens, maxOutput), toolHeadroom === undefined ? 0 : reservationMicros(model, inputTokens + Math.max(0, toolHeadroom), maxOutput));
     return true;
   } catch { return false; }
 }
 
-/** Pure: the largest request (input tokens) whose answer fits. 0 = not even a tiny one. */
-export function largestInput(spend: TurnSpend, model: ModelOption, maxOutput: number, ceiling: number): number {
-  if (!answerFits(spend, model, 0, maxOutput)) return 0;
+/** Pure: the largest request (input tokens) whose answer fits (with `toolHeadroom`: and a final answer after it). 0 = not even a tiny one. */
+export function largestInput(spend: TurnSpend, model: ModelOption, maxOutput: number, ceiling: number, toolHeadroom?: number): number {
+  if (!answerFits(spend, model, 0, maxOutput, toolHeadroom)) return 0;
   let lo = 0, hi = Math.max(0, Math.floor(ceiling));
   while (lo < hi) {
     const mid = Math.ceil((lo + hi) / 2);
-    if (answerFits(spend, model, mid, maxOutput)) lo = mid; else hi = mid - 1;
+    if (answerFits(spend, model, mid, maxOutput, toolHeadroom)) lo = mid; else hi = mid - 1;
   }
   return lo;
 }

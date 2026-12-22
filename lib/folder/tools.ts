@@ -80,7 +80,10 @@ export function isWriteTool(name: string): boolean {
   return BY_NAME.get(name as FolderToolName)?.write ?? false;
 }
 
-/** Short label for the activity list, e.g. "Read notes/week1.md". */
+/**
+ * Short label for the activity list, e.g. "Read notes/week1.md". The folder labels start with their verb: `StepLabel` in
+ * components/folder-activity.tsx keeps the first word whole and shortens the folder part before the file's name.
+ */
 export function describeCall(name: string, args: Record<string, unknown>): string {
   const s = (k: string) => (typeof args[k] === "string" && args[k] ? String(args[k]) : "");
   switch (name) {
