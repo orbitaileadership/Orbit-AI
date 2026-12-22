@@ -228,3 +228,104 @@ The harnesses, seed script and screenshots are in `/tmp/claude-0/s/782726663303/
 ## Test files added (round 2)
 
 - `components/orbit-round-refused-tester.test.ts`: 2 cases, both failing because of bug 6. It is left uncommitted in the worktree, because this round's commit holds only the report.
+
+---
+
+# Round 3 (re-check of fix round 3)
+
+Part of #146. Tested December 23, 2026 at `b79687d`, in `/home/user/Orbit-AI-8a`, with `next dev -p 3046` (stopped afterwards). Local Supabase. The same two synthetic accounts (A `student8a1@example.test`, B `student8a2@example.test`). `LIVE_MODELS` off, demo replies only, no paid or live call. Headless Chrome through Playwright at 375×812 and 1280×800, light and dark.
+
+**2 bugs found** (both minor). One more problem found outside this PR (listed separately). The round lock held in every test: no round was answered twice.
+
+## How it was tested
+
+- As in round 2: round 1 (the turn with `content`) was **stubbed** with a seeded waiting reply's IDs, and round 2 (the `run`) went to the **real server**. The folder picker was **faked** (an Origin Private File System folder), and the Python worker was **stubbed** (the CDN is blocked here).
+- **Seeded rows (direct SQL, A only):** about 60 waiting Python and folder replies (`R3 replay …`, `R3 sweep …`, `R3 folder read …`, `R3 folder write …`, `R3 netfail …`, and `R3b`/`R3c` copies). Also three long folder chats: one with the folder reply and then 60 more exchanges (122 messages), and two with 1,100 exchanges (2,200 messages), the folder reply first in one and near the end in the other.
+- To make the browser refuse folder access, `FileSystemFileHandle.prototype.getFile` was made to throw `NotAllowedError`.
+- Harnesses, seed scripts, logs and screenshots are in `/tmp/claude-0/s/782726663303/scratchpad/pr8a-r3/`. None of them is in the repository.
+
+## Bugs
+
+### 7. In a folder chat with more than about 50 later questions, the screen forgets it is a folder chat (minor)
+
+- **Where:** the Orbit composer, at 375×812 and 1280×800. `usedFolder(messages)` in `components/orbit-chat.tsx:82` reads only the messages that `GET /api/orbit?conversationId=` returns. Those are the newest `ORBIT.contextRows` (100) rows (`app/api/orbit/route.ts:56-57`). The server now finds the folder reply anywhere in the chat (`usedFolder` in `route.ts:395`, the jsonb contains query), so the screen and the server disagree.
+- **Steps:**
+  1. As a new student, connect a folder and ask "What does week1.txt say?". Orbit answers from the folder.
+  2. Remove the folder chip. Ask 51 or more follow-up questions in the same chat. (Seeded here: "R3 folder chat 60 more", with 61 more exchanges.)
+  3. Reload and open the chat. Type a question.
+- **Expected:** the chat still shows as a folder chat. Talk with Orbit is off with its reason. The composer shows "One AI reads this: Grok 4.7 (xAI)." and "Orbit doesn't save memories from chats that use your folder or apps.", as it does in a short folder chat.
+- **Actual:**
+  - Talk with Orbit is enabled (no `aria-disabled`). Tapping it opens "Voice · Orbit", but the server refuses voice in this chat (409 `voice_tools`, checked by direct API).
+  - Neither line shows. The only line is the general footer "Your message is shared with the AIs that answer it."
+  - The server still sends the question to one AI (`details.tools: []`, Grok 4.7, not voting) and saves no memories. So the student's data is safe, but the screen doesn't tell them what happens.
+- **Test (fails now):** `components/orbit-long-folder-chat-tester.test.ts`. The control (3 later exchanges) passes. The case with 60 later exchanges fails: `expected false to be true`.
+
+### 8. The new "Connect the folder again and retry." can't be read: it is cut off at both sizes (minor)
+
+- **Where:** the "Used your folder · 1 step · 1 failed" list under the reply. The error is a `truncate` span with only a `title` tooltip (`components/folder-activity.tsx:168`, the same at `:293`). The component is shared with the four chats and predates 8a, but this round's fix is the text inside it.
+- **Steps:**
+  1. Connect a folder. Have the browser lose access during a round (here, `getFile` throws `NotAllowedError`).
+  2. Ask "What does week1.txt say?". The round finishes, and the reply shows "Used your folder · 1 step · 1 failed".
+  3. Tap the line to open it.
+- **Expected:** the student can read the whole error, including what to do.
+- **Actual:**
+  - At 375×812 the row reads "Rea… · Failed — The browser didn't allo…".
+  - At 1280×800 it reads "Read week1… · Failed — The browser didn't allow access to the folder. Connect the folder agai…".
+  - Only a mouse hover shows the rest. A phone has no hover.
+  - The wording itself is right in the DOM: "The browser didn't allow access to the folder. Connect the folder again and retry."
+  - Screenshots: `shots/folder-denied-375-expanded.png` and `shots/folder-denied-1280-expanded.png`.
+- **Test:** none. `StepsSummary` starts closed and this repo has no DOM test library, so a static render can't open it.
+
+## Outside this PR: in a chat with more than 1,000 messages, the AI answers an old message (major, pre-existing)
+
+- **Where:** the history load in `lib/chat/turn.ts:251-255` (`.order("seq")`, ascending, no limit). PostgREST returns at most `max_rows` (1,000, `supabase/config.toml:18`) rows, so the engine gets the **oldest** 1,000 messages. The blame is earlier than 8a.
+- **Steps:**
+  1. Open a saved Orbit chat with more than 1,000 messages (seeded: "R3 long folder early", 2,200 messages).
+  2. Ask "Synthetic follow-up: what was ATP again?".
+- **Expected:** the reply is about the newest question.
+- **Actual:** the demo reply says `You said: "Synthetic filler question 499". This chat has 1000 messages of history, but older ones didn't fit and weren't sent.`, which is message 1,000. The new question isn't in what the AI was sent. This needs its own issue. It isn't something fix round 3 caused.
+
+## Fix round 3 re-checks
+
+- **A round sent twice is answered once (fixed).** Direct API, A's own waiting replies:
+  - two identical rounds at once: `200` and `409 orbit_busy`;
+  - five at once: one `200` and four `409`;
+  - the second sent 150 ms later: `200` and `400 bad_request`;
+  - the same round again after it finished: `400`;
+  - a folder round twice at once: `200` and `409`.
+  
+  A 40-chat sweep sent the second copy 0 to 312 ms after the first, in 8 ms steps. Every chat got exactly one `200`: 10 times with `409`, 30 times with `400`. Every reply ended `complete` with one answer, the message count stayed 2, and no lease was left (`orbit_turn_leases` empty). In demo mode no ledger rows are written, so "no charge" can only be shown as "no second answer". `python-folder-route.test.ts` covers the ledger, and it passes.
+- **Two tabs, same round (browser).**
+  - At 375 dark: one tab finished with the demo answer. The other showed "Another Orbit turn is running on your account. Wait for it to finish.", "Partly answered by Grok 4.7" and "This answer didn't finish.".
+  - At 1280 dark: the second tab got `400` and showed "Orbit couldn't finish. Try again.".
+  - The database has one complete reply. After a reload, the second tab shows that answer. A round body copied and re-sent with `fetch` from the page (as from devtools) got `400`, with no change.
+  - Note, not a bug: the second tab says the answer didn't finish, although the first tab finished it.
+- **Double-click Apply** on a `write_file` card (1280 dark): one round POST, `summary.txt` written once, and the reply complete.
+- **Tools withheld with tool choice "none", and large reads measured after shortening:** these change only live requests (`if (orbit && live)`), so demo mode can't show them. By direct API, folder rounds carrying 60,000- and 400,000-character `read_file` results were accepted (`200`) and finished. `lib/providers/tool-choice.test.ts` passes.
+- **Reconnect wording (fixed).** The failed step says "The browser didn't allow access to the folder. Connect the folder again and retry." (but see bug 8). The next send asked again for access, and after access was allowed the retry finished the read (`200`, "Used your folder · 1 step").
+- **Long folder chat on the server (fixed).**
+  - Both 2,200-message chats (folder reply at row 2 and at row 2,102) and the 122-message chat sent a plain follow-up to one AI on the tool path, not to voting. A new plain chat went to voting.
+  - Voice was refused with `409 voice_tools` in all three.
+  - Memory can't be seen in demo mode: the engine saves Orbit memories only on live turns (`lib/chat/turn.ts:823`).
+
+## Quick regression (passes)
+
+- **Normal Python question** (half-stubbed, 375 dark): Python ran, round 2 got `200`, and the reply shows "Ran Python", the code, `5.666666666666667` and the demo answer.
+- **Normal folder question** at 375 and 1280: "Used your folder · 1 step", "One AI reads this: Grok 4.7 (xAI).", and the folder memory line.
+- **Network failure mid-round:**
+  - Python at 375 and 1280: "The connection dropped before Orbit finished. Part of the answer may be saved. Reopen the chat to check it before continuing." The activity is kept, and the database reply is still `partial`/`waiting`.
+  - Folder at 375: "This answer didn't finish." The reply in the database is unchanged.
+- **Signed out:** `401 not_signed_in` for the chat GET, a Python round, a folder round, code and folder turns, a plain turn, voice, Continue and the files preview. `/orbit` redirects to `/login` on port 3046.
+- **Student B with A's IDs:** `404 not_found` for the GET, turns, voice, Continue and the files preview, and `400` for A's Python and folder rounds. A's rows were unchanged.
+- **No sideways scroll** on any screen checked.
+- **Tests:** `python-folder-route.test.ts`, `tool-choice.test.ts`, `orbit-tool-chip-tester.test.tsx`, `orbit-python-folder.test.tsx` and `orbit-round-refused-tester.test.ts` pass (115 tests).
+
+## What I couldn't check (round 3)
+
+- **Live requests** (live tests aren't allowed on #146): tools withheld with tool choice `none`, large results measured after shortening, and memories not saved in a folder chat.
+- **Real Python** (the CDN is blocked), and the browser's own folder permission prompt (faked).
+- **The voice screen after a spoken question** in the long folder chat: the microphone is blocked in headless Chrome. Only the server's `409` was seen.
+
+## Test files added (round 3)
+
+- `components/orbit-long-folder-chat-tester.test.ts`: 2 cases. The control passes. The long-chat case fails because of bug 7.
