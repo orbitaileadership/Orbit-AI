@@ -53,6 +53,11 @@ Part of #146
 - `components/orbit-chat.tsx` (`usedApps` on the screen): the same rule, so the screen agrees with the server.
 - `components/folder-activity.tsx` (the email card): Send now says who it goes to, for example "Send to prof@example.test", and updates as the student edits To. On a short phone screen a long email card can push its heading and To line above the visible area; now the recipient is always on the button the student taps. A long address wraps inside the button. A reply with no address yet still says "Send", and Save draft is unchanged. **This card is shared, so the four chats show "Send to …" too.**
 
+**Fix round 4** (second-model review)
+- Plugin and app chats stay private through every tool round. Before, when a turn with files from Add from apps also ran Python, the second round saved the reply without its "app" mark, so the chat then counted as an ordinary one: voice worked, Orbit saved memories, and the chat could go back to voting. Now each round keeps the reply's privacy marks (app, plugin, folder) from the saved reply (`toolRound` in `app/api/orbit/route.ts` passes them as `keepKinds`; `lib/chat/turn.ts` adds them to the round's saved tools and keeps memory off). The screen also remembers that an accepted send used app files or plugins (`components/orbit-chat.tsx`), so it can't forget when a later round's details arrive.
+- A question with files from Add from apps now carries the "app" mark itself (`APP_FILES_MARKER` in `lib/chat/turn.ts`), saved with the question. So a turn refused after its question was saved (for example out of allowance), when no reply exists yet, still makes the chat private, because the files stay in the chat and are read on later turns. `usedApps` now also counts the student's own questions for this mark (still this student's chat only, one row). The `files` table has no column saying where a file came from, so this was the smaller safe option (no migration). If a file disappears while the files are being added to the chat, the turn is refused and the app files are taken out of the chat again.
+- Skills on the voting path: when a student's skills are so long that the question no longer fits Orbit's limit (but would without the skills), Orbit now refuses before saving or spending anything: "Your skills are too long for this question. Turn some off in Plugins & skills." (413 `skills_too_long`). Before, the question was saved and the turn then failed with a "too large" message that didn't mention skills. Adaptive Orbit is unchanged (it has a larger limit).
+
 **Wolfram removal**
 - `lib/plugins/catalog.ts`: removed the entry, the `"wolfram"` PluginId, the `"server"` auth kind and the label.
 - `lib/plugins/public.ts` and `public-tools.ts`: removed the paid call, its reservation and settle, `serverPluginsReady`, and `wolfram_query` from `PUBLIC_TOOLS`. `runPublicTool` also refuses any tool that isn't listed.
@@ -73,7 +78,7 @@ Wolfram lines that remain (`git grep -n -i wolfram`):
 
 - `npm run lint`: clean, with no new `eslint-disable`.
 - `npm run typecheck`: passes.
-- `npm test`: 233 files and 2,882 tests pass (fix round 3).
+- `npm test`: 234 files and 2,890 tests pass (fix round 4).
 - `npm run build`: passes.
 - All of this ran locally with mocked providers and synthetic data, with LIVE_MODELS off and no live calls.
 
@@ -118,6 +123,11 @@ Fix round 3 tests:
 - `components/orbit-plugins.test.tsx`: new cases for the screen's raw check. `components/orbit-plugins-r1.test.tsx` (this PR's own file) now expects "Send to prof@example.test".
 - Browser check by the updater (stubbed email step, demo replies): at 375×667 and at 375×812 with a 9-line body, light and dark, Send shows the full recipient and is fully visible, Don't send is 44px, the buttons don't overlap, and nothing scrolls sideways. A short address keeps Send a single 44px pill; at 1280×800 it is one line.
 
+Fix round 4 tests:
+- `app/api/orbit/plugins-route.test.ts` (five new cases): an app file with Run Python through rounds 2 and 3 keeps `app` on the reply and on the streamed details the screen uses, GET says `usedApps: true`, no memory is saved, the next question goes to one AI and voice gets 409; an app-file turn refused by the allowance after its question was saved still makes an app chat (same checks); a question without app files has no mark; the linking race takes the app file out of the chat again; and at the skill limits (12 skills, longest names and descriptions, 16,000 instruction characters) every question length is either refused with `skills_too_long` before anything is saved or charged, or answered, never `context_too_large`. The four cases that exercise the fixes fail on the fix round 3 code.
+- `components/orbit-plugins-r4.test.tsx` (new): the skills message, the screen remembering an app or plugin send, and the screen relying on GET's `usedApps` for a question's mark.
+- No browser check in fix round 4 (server rules and one screen flag; covered by route tests).
+
 Phone and desktop checks (`docs/reviews/feature-146-orbit-only-8b-tester.md`):
 - Round 1: 8 bugs (1 blocker, 7 minor), all fixed in fix round 1. Nothing leaked between students, and no Wolfram call was possible.
 - Round 2: bugs 1–8 confirmed fixed at 375×812 and 1280×800, light and dark. One minor bug, R2-1 (the write card cut off by 11px on a phone), fixed in fix round 2. The updater checked it in a browser with a stubbed email step: the whole card shows at 375×812, 375×667 and 1280×800, and a student who has scrolled up isn't moved. The tester still has to re-check it.
@@ -139,13 +149,20 @@ Every turn stays under $0.15 and 8 calls. Plugins run only when chosen, so a pla
 
 ## Reviewer verdict
 
-Round 1: CHANGES_REQUESTED, with HUMAN REVIEW REQUIRED. Findings 1–15 were addressed in fix round 1. Round 2 found no code defects and waited for the tester's round 2, whose one bug is fixed in fix round 2. Round 3: CHANGES_REQUESTED for one defect (the plugin and app check failed open on replies that no longer pass the strict check), fixed in fix round 3 together with 8a's folder check. The review file is `docs/reviews/feature-146-orbit-only-8b.md`.
+Round 1: CHANGES_REQUESTED, with HUMAN REVIEW REQUIRED. Findings 1–15 were addressed in fix round 1. Round 2 found no code defects and waited for the tester's round 2, whose one bug is fixed in fix round 2. Round 3: CHANGES_REQUESTED for one defect (the plugin and app check failed open on replies that no longer pass the strict check), fixed in fix round 3 together with 8a's folder check. Round 4 found no code defects and waited for the tester's round 4, which confirmed R3-1 fixed. Round 5: PASS, with HUMAN REVIEW REQUIRED, on `011e9d8`. The second-model review then found the three problems fixed in fix round 4, which still needs the reviewer's next round. The review file is `docs/reviews/feature-146-orbit-only-8b.md`.
 
 ## Kept as designed, and follow-ups
 
 - Choices under Tools → Plugins are for the open chat only and are forgotten after a reload or another chat (screen state, like Run Python and Folder in 8a; no migration). The chat itself stays on one AI.
 - Skills aren't sent on voice turns or on Continue; recorded in `docs/ORBIT_TOOLS_PLAN.md`.
 - Follow-up: the Gmail suggestion rule misses natural wording such as "Email my prof asking for an extension".
+- Follow-ups the reviewer recorded in round 5 (not blocking):
+  1. Already on `main` from 8a (tester R4-1): a Gmail reply card with an empty To shows an enabled "Send" that then fails with "Who should it go to?" (`components/folder-activity.tsx:243`, `lib/connectors/mail-calendar.ts:176`). Either fill in the person being replied to, or keep Send disabled until there's an address.
+  2. Send names only the To recipient (`components/folder-activity.tsx:210-212`); consider "Send to X (+N cc)" for short phones where the Cc row is off screen.
+  3. A reply whose saved details no longer pass the strict check reaches the screen with no details on reopen (`app/api/orbit/route.ts:78`). The server's checks keep the privacy rules on, but that reply's saved details aren't shown.
+  4. The four chats' history read failure isn't mentioned in the review, tester report or handoff, so no follow-up is recorded for it from this PR.
+  5. Carried over: `components/orbit-scroll-r2.test.tsx:26-30` is a source-text test.
+- Possible follow-up from fix round 4: a column on `files` saying a file came from Add from apps (a migration, so needs-human) would let the server recognise app files without the question's mark.
 
 ## HUMAN REVIEW REQUIRED
 
@@ -153,12 +170,12 @@ Round 1: CHANGES_REQUESTED, with HUMAN REVIEW REQUIRED. Findings 1–15 were add
 - `config/economics.ts`: `wolframRequestMicros` deleted, nothing else changed.
 - Wolfram removed from a paid route: `lib/plugins/public.ts`, `lib/plugins/public-tools.ts`, `app/api/plugins/public/route.ts`.
 - The test deletions and the audit-test edit listed above.
-- Privacy of plugins and apps: the sticky path (including fix round 3's change to 8a's `usedFolder`), the memory rule (D5), and `lib/plugins/state.ts` and `lib/plugins/connect.ts` (Wolfram lines only).
+- Privacy of plugins and apps: the sticky path (including fix round 3's change to 8a's `usedFolder`, and fix round 4's privacy marks kept through rounds and saved on app-file questions), the memory rule (D5), the plain path's new `skills_too_long` refusal, and `lib/plugins/state.ts` and `lib/plugins/connect.ts` (Wolfram lines only).
 - A second-model review is needed before merge.
 
 ## Not verified yet
 
-- The tester's re-check of fix round 3's Send text (R3-1) at 375×667 and 375×812 with a long email, and in the four chats.
+- Fix round 4 in a browser (route tests only so far): an app file with Run Python over several rounds, then voice and the no-memory line; a skills-too-long refusal on the screen.
 - Real connector sign-ins (Google, Microsoft, Notion); these need test accounts.
 - Live answer quality and costs with plugins; live tests aren't allowed on #146.
 - Staging.

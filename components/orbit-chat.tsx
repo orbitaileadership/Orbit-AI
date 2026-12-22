@@ -344,6 +344,7 @@ const ERRORS: Record<string,string> = {
   orbit_incomplete_response:"The model did not finish. Any partial answer is saved; check it before using it.",
   budget:"Your remaining allowance could not cover the next step. Earlier routing or specialist calls may already have used allowance.",
   paused:"Orbit has been paused by the team.",trial_expired:"Your trial has ended.",fx_not_configured:"Usage billing needs configuration by the team.",
+  skills_too_long:"Your skills are too long for this question. Turn some off in Plugins & skills.", // #146 PR 8b fix round 4
   rate_limited:"Please wait a minute before starting another turn.",context_too_large:"This request is too large for Orbit's context limit. Split it into smaller parts.",
   orbit_helper_limit:"This request exceeds Orbit's routing and collaboration allowance. Try a smaller task.",
   db_setup:"Orbit's database update has not been applied. Contact the team.",
@@ -1200,7 +1201,8 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
       const event=(ev:any)=>{
         if(ev.t==="meta"&&ev.orbit){
           // A tool turn (#146 PR 6): one AI, through the shared chat engine.
-          acceptTurn();toolPath=true;setActive(ev.conversationId);if(typeof ev.conversationId==="string")chatId=ev.conversationId;setDropped(Boolean(ev.dropped));setPhase("tool_answering");if(typeof ev.courseOnly==="boolean")setCourseOnly(ev.courseOnly);
+          // Fix round 4 (#146 PR 8b): an accepted send with app files or plugins keeps this an apps chat, whatever later details say.
+          acceptTurn();toolPath=true;setActive(ev.conversationId);if(typeof ev.conversationId==="string"){chatId=ev.conversationId;if(appFiles.length||plugins.length)setSavedAppsChat(ev.conversationId);}setDropped(Boolean(ev.dropped));setPhase("tool_answering");if(typeof ev.courseOnly==="boolean")setCourseOnly(ev.courseOnly);
           serverReply=ev.replyId;patch({id:ev.replyId,model_id:ev.modelId,notices:Array.isArray(ev.notices)?ev.notices:undefined,orbit_details:streamedToolDetails(ev)??null});
         }
         else if(ev.t==="meta"){acceptTurn();setActive(ev.conversationId);setDropped(ev.dropped);if(ev.path==="adaptive")setPhase("planning");}

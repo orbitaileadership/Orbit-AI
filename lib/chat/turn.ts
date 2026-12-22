@@ -87,9 +87,17 @@ export type OrbitToolPolicy = Readonly<{
   folderChat?: boolean;
   // #146 PR 8b (D5): this turn's files came from Add from apps: saved as an app use (tools: ["app"]), no memory saved.
   appFiles?: true;
+  // #146 PR 8b fix round 4: a tool round's saved reply already names these privacy kinds (app, plugin, folder). The
+  // round's saved tools keep every one, so a later round never turns an app or plugin chat back into a plain one.
+  keepKinds?: readonly ("app" | "plugin" | "folder")[];
 }>;
 export type ChatTurnPolicy = { readonly kind: "chat" } | OrbitToolPolicy;
 export const CHAT_POLICY: ChatTurnPolicy = Object.freeze({ kind: "chat" });
+/**
+ * #146 PR 8b fix round 4: saved on an Orbit question whose files came from Add from apps. Not a reply's details (it
+ * doesn't parse as any), only the raw `tools` that app/api/orbit/route.ts usedApps looks for, so the chat stays private.
+ */
+export const APP_FILES_MARKER = Object.freeze({ tools: Object.freeze(["app"]) });
 
 const uuidFrom = (seed: string) => {
   const hex = createHash("sha256").update(seed).digest("hex").slice(0, 32);
@@ -201,7 +209,12 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
       // student's own unused (or this chat's) upload, before any write; this catches a file used elsewhere since then.
       const mine = await supabase.from("files").select("id").in("id", attachmentIds).eq("conversation_id", conversation.id).eq("user_id", user.id);
       if (mine.error) return dbError(mine.error, "load_failed");
-      if ((mine.data ?? []).length !== new Set(attachmentIds).size) return json({ error: "attachment_unavailable", conversationId: conversation.id }, 404);
+      if ((mine.data ?? []).length !== new Set(attachmentIds).size) {
+        // #146 PR 8b fix round 4: files from Add from apps aren't left in the chat by a refused turn (no question saves
+        // their app marker), so a later turn can't read them as a plain chat's files.
+        if (orbit.appFiles && linked.length) await supabase.from("files").update({ conversation_id: null }).in("id", linked).eq("conversation_id", conversation.id).eq("user_id", user.id);
+        return json({ error: "attachment_unavailable", conversationId: conversation.id }, 404);
+      }
       linked = [...new Set(attachmentIds)];
     }
   }
@@ -235,7 +248,9 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
   } else {
     const { data, error } = await supabase
       .from("messages")
-      .insert({ conversation_id: conversation.id, user_id: user.id, role: "user", content, attachment_ids: linked })
+      // #146 PR 8b fix round 4: a question with files from Add from apps carries the app marker itself, saved with the
+      // question and before any refusal point, so the chat counts as an app chat even if no reply row is ever saved.
+      .insert({ conversation_id: conversation.id, user_id: user.id, role: "user", content, attachment_ids: linked, ...(orbit?.appFiles ? { orbit_details: APP_FILES_MARKER } : {}) })
       .select("id")
       .single();
     if (error || !data) return dbError(error, "save_failed");
@@ -715,6 +730,7 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
   const orbitPlugins = orbit && orbitChosen.length ? pluginIds.filter((id) => pluginTools([id]).length) : [];
   const orbitKinds: ToolKind[] = [...(searchCall || wantsWeb || web ? ["web_search" as const] : []), ...(orbitChosen.length && codeOn ? ["run_python" as const] : []), ...(orbitChosen.length && folderName ? ["folder" as const] : []),
     ...(orbitPlugins.length ? ["plugin" as const] : []), ...(orbit?.appFiles ? ["app" as const] : [])];
+  for (const kind of orbit?.keepKinds ?? []) if (!orbitKinds.includes(kind)) orbitKinds.push(kind);
   // A waiting reply also seals the text the round streams (latestText) and the thinking level its rounds must keep.
   const orbitDetails = (status: ToolTurnDetails["status"], waiting: ToolCall[] = [], finishReason?: ToolFinishReason, latestText = ""): ToolTurnDetails => ({
     version: ORBIT_TOOLS.version, modelId: model.id, provider: model.provider, demo: !live, tools: orbitKinds,
@@ -833,7 +849,7 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
       let remembered: Memory[] = [];
       // #146 PR 8a: Orbit saves no memory automatically from a chat that has used the student's folder (this turn or before).
       // #146 PR 8b: nor from one that has used a plugin or files from Add from apps (this turn or before).
-      if (personal.profile?.memory_enabled && (!orbit || live) && !(orbit && (folderName || orbit.folderChat || orbit.appFiles || orbitPlugins.length)) && remember.saved.length && status==="complete" && finish!=="blocked") {
+      if (personal.profile?.memory_enabled && (!orbit || live) && !(orbit && (folderName || orbit.folderChat || orbit.appFiles || orbit.keepKinds?.length || orbitPlugins.length)) && remember.saved.length && status==="complete" && finish!=="blocked") {
         remembered = await saveMemories(supabase, user.id, conversation.id, personal.memories, remember.saved);
       }
       // File activity shown under the reply (needs migration 0004; skipped quietly if it hasn't been run).

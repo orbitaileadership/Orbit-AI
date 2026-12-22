@@ -80,6 +80,9 @@ import { reservationMicros } from "@/lib/chat/context";
 import { getModel, PROVIDERS } from "@/config/models";
 import { ORBIT } from "@/config/orbit";
 import { PLUGIN_BY_ID } from "@/lib/plugins/catalog";
+import { SKILL_LIMITS } from "@/lib/plugins/skills";
+import { APP_FILES_MARKER } from "@/lib/chat/turn";
+import { streamedToolDetails, usedApps as screenUsedApps } from "@/components/orbit-chat";
 
 const usage = { input: 100, output: 20, reasoning: 0, cached: 0 };
 const page = { title: "Synthetic library news", url: "https://example.org/news", content: "The synthetic library opens at 9." };
@@ -487,5 +490,134 @@ describe("review round 3, finding 1: a saved tool reply that no longer parses st
     const got = await getChat(chat);
     expect(got.usedFolder).toBe(true);
     expect(got.usedApps).toBe(false);
+  });
+});
+
+describe("fix round 4: app chats stay private through rounds and refusals; skills that leave no room", () => {
+  const csv = (id: string) => ({ id, user_id: "u1", name: "synthetic.csv", kind: "document", status: "ready", mime: "text/csv", char_count: 40, page_count: 1, size_bytes: 40,
+    conversation_id: null, project_id: null, storage_path: `u1/${id}`, text_content: "a,b\n1,2", created_at: new Date().toISOString() });
+  const getChat = async (chat: string) => (await GET(new Request(`http://x/api/orbit?conversationId=${chat}`))).json();
+  const tools = () => (reply().orbit_details as { tools: string[] }).tools;
+  const stillPrivate = async (chat: string) => {
+    expect((await getChat(chat)).usedApps).toBe(true);
+    s.args = [];
+    s.rounds = [answer("Done. [[remember: Synthetic student likes cells]]")];
+    const ev = await events(await POST(post({ conversationId: chat, content: "Summarize it" })));
+    expect(ev[0]).toMatchObject({ t: "meta", orbit: true }); // one AI on the tool path, never voting
+    expect(s.args).toHaveLength(1);
+    expect(personal.saveMemories).not.toHaveBeenCalled();
+    const voice = await POST(post({ conversationId: chat, content: "Tell me more", voice: true }));
+    expect(voice.status).toBe(409);
+    expect(await voice.json()).toEqual({ error: "voice_tools", tool: true });
+  };
+
+  it("problem 1: app file + Run Python keeps app on the reply after rounds 2 and 3 (and on the streamed details the screen uses)", async () => {
+    s.memory = true;
+    const a = crypto.randomUUID();
+    s.fake!.db.files.push(csv(a));
+    const py1 = { id: "call_py_1", name: "run_python", args: { code: "print(1)" } }, py2 = { id: "call_py_2", name: "run_python", args: { code: "print(2)" } };
+    s.rounds = [asks(py1)];
+    await events(await POST(post({ content: "Mean of this file", code: true, attachmentIds: [a], appFiles: [a] })));
+    const chat = reply().conversation_id as string, replyId = reply().id as string;
+    expect(tools()).toEqual(["run_python", "app"]);
+    // Round 2 asks for another run; round 3 answers. Neither round sends appFiles (a round can't).
+    s.rounds = [asks(py2)];
+    const round2 = await events(await POST(post({ conversationId: chat, code: true, run: { replyId, steps: [step([py1])] } })));
+    expect(reply().orbit_details).toMatchObject({ status: "waiting", tools: ["run_python", "app"] });
+    expect(parseToolDetails(reply().orbit_details)).not.toBeNull();
+    expect((await getChat(chat)).usedApps).toBe(true);
+    s.rounds = [answer("The mean is 1.5. [[remember: Synthetic student likes means]]")];
+    const round3 = await events(await POST(post({ conversationId: chat, code: true, run: { replyId, steps: [step([py1]), step([py2])] } })));
+    expect(reply().orbit_details).toMatchObject({ status: "complete", tools: ["run_python", "app"] });
+    expect(personal.saveMemories).not.toHaveBeenCalled();
+    // The screen replaces the reply's details with each round's streamed ones; appsChat (usedApps) stays true.
+    for (const ev of [...round2, ...round3].filter(e => e.t === "meta" || e.t === "done")) {
+      const details = streamedToolDetails(ev);
+      expect(details?.tools).toContain("app");
+      expect(screenUsedApps([{ role: "assistant", orbit_details: details }])).toBe(true);
+    }
+    await stillPrivate(chat);
+  });
+
+  it("problem 2: an app-file turn refused after its question is saved (no reply row) still makes an app chat", async () => {
+    s.memory = true;
+    const a = crypto.randomUUID();
+    s.fake!.db.files.push(csv(a));
+    vi.mocked(budget.reserve).mockResolvedValueOnce({ ok: false, reason: "budget" } as never);
+    const res = await POST(post({ content: "Summarize this file", attachmentIds: [a], appFiles: [a] }));
+    expect(res.status).toBe(402);
+    expect(s.fake!.db.messages.filter(m => m.role === "assistant")).toHaveLength(0);
+    const question = s.fake!.db.messages.find(m => m.role === "user")!;
+    expect(question.orbit_details).toEqual(APP_FILES_MARKER);
+    const chat = question.conversation_id as string;
+    expect(s.fake!.db.files.find(f => f.id === a)!.conversation_id).toBe(chat); // linked, so later turns read it
+    // The marker isn't a reply's details: the screen gets null for it, and the chat opens normally.
+    const got = await getChat(chat);
+    expect(got.messages.find((m: { role: string }) => m.role === "user").orbit_details).toBeNull();
+    await stillPrivate(chat);
+  });
+
+  it("problem 2: a question without app files carries no marker, and its chat isn't an app chat", async () => {
+    const a = crypto.randomUUID();
+    s.fake!.db.files.push(csv(a));
+    s.rounds = [answer()];
+    await events(await POST(post({ content: "Summarize this file", attachmentIds: [a] })));
+    expect(s.fake!.db.messages.find(m => m.role === "user")!.orbit_details).toBeUndefined();
+    expect((await getChat(reply().conversation_id as string)).usedApps).toBe(false);
+  });
+
+  it("problem 2: refused because a file went away while linking, the app files are unlinked again (not read later)", async () => {
+    const a = crypto.randomUUID(), b = crypto.randomUUID();
+    s.fake!.db.files.push(csv(a), csv(b));
+    // A race: file b is deleted after the route's check, just before the engine links the files to the chat.
+    const from = s.fake!.client.from;
+    let once = true;
+    s.fake!.client.from = (t: string) => {
+      const q = from(t);
+      if (t === "files") {
+        const update = q.update.bind(q);
+        q.update = (p: Record<string, unknown>) => {
+          if (once && typeof p.conversation_id === "string") { once = false; s.fake!.db.files.splice(s.fake!.db.files.findIndex(f => f.id === b), 1); }
+          return update(p);
+        };
+      }
+      return q;
+    };
+    const res = await POST(post({ content: "Summarize these", attachmentIds: [a, b], appFiles: [a, b] }));
+    expect(res.status).toBe(404);
+    expect(await res.json()).toMatchObject({ error: "attachment_unavailable", tool: true });
+    expect(once).toBe(false);
+    expect(s.fake!.db.files.find(f => f.id === a)!.conversation_id).toBeNull();
+    expect(s.fake!.db.messages).toHaveLength(0);
+    noCharge(0);
+  });
+
+  it("problem 3: at the skill limits, legacy voting refuses before saving (naming skills) or answers; never context_too_large", async () => {
+    // Twelve skills with the longest names and descriptions, and instructions up to the 16,000-character total.
+    const per = Math.floor(SKILL_LIMITS.total / SKILL_LIMITS.count);
+    const skills = Array.from({ length: SKILL_LIMITS.count }, (_, i) => ({ name: `Synthetic skill ${i} `.padEnd(SKILL_LIMITS.name, "n"),
+      description: "d".repeat(SKILL_LIMITS.description), instructions: `SYNTHETIC-SKILL-${i} `.padEnd(per, "x") }));
+    const outcomes = new Set<string>();
+    for (const chars of [20, 1_000, 2_000, 3_000, 4_000, 6_000, 9_000, 12_000]) {
+      vi.mocked(budget.reserve).mockClear(); s.args = []; s.rounds = votes();
+      const before = s.fake!.db.messages.length;
+      const res = await POST(post({ content: "y".repeat(chars), skills }));
+      if (res.status === 413) {
+        expect(await res.json()).toEqual({ error: "skills_too_long" });
+        expect(s.fake!.db.messages).toHaveLength(before); // nothing saved
+        noCharge(0);
+        outcomes.add("refused");
+      } else {
+        const text = await res.text();
+        expect(text).not.toContain("context_too_large");
+        expect(text).toContain('"t":"done"');
+        outcomes.add("answered");
+      }
+    }
+    expect([...outcomes].sort()).toEqual(["answered", "refused"]);
+    // Without skills the same longest question still answers: the refusal is only ever about skills.
+    s.args = []; s.rounds = votes();
+    const plain = await (await POST(post({ content: "y".repeat(12_000) }))).text();
+    expect(plain).toContain('"t":"done"');
   });
 });
