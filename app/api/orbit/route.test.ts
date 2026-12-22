@@ -512,18 +512,27 @@ it("falls back when the original Google deadline expires during its retry delay"
 
 
 it("preserves a retry budget rejection even if Google's deadline expires concurrently",async()=>{
+ // The route's own helper deadline (AbortSignal.timeout) is replaced by one this test expires, and only once the
+ // retry has been sent. A real 5 ms timer could fire during the first call or the retry delay under load, which
+ // takes the designed voting_without_google fallback instead of the scenario named here.
  const timeout=ORBIT.helperTimeoutMs;ORBIT.helperTimeoutMs=5;
- let attempts=0;
+ const deadlines:AbortController[]=[];
+ const realTimeout=AbortSignal.timeout.bind(AbortSignal);
+ const clock=vi.spyOn(AbortSignal,"timeout").mockImplementation(ms=>{if(ms!==ORBIT.helperTimeoutMs)return realTimeout(ms);const c=new AbortController();deadlines.push(c);return c.signal;});
+ let attempts=0,expired=false;
  try {
-  s.call.mockImplementation(async()=>{
+  s.call.mockImplementation(async o=>{
    if(++attempts===1)throw new OrbitError("orbit_call_failed",true);
-   await new Promise(resolve=>setTimeout(resolve,20));
+   expect(o.signal.aborted).toBe(false);
+   const aborted=new Promise(resolve=>o.signal.addEventListener("abort",resolve,{once:true}));
+   for(const c of deadlines)c.abort(new DOMException("The operation was aborted due to timeout","TimeoutError"));
+   await aborted;expired=o.signal.reason?.name==="TimeoutError";
    throw new OrbitError("budget");
   });
   const text=await(await POST(req({content:"question"}))).text();
   expect(text).toContain('"code":"budget"');expect(text).not.toContain('"stage":"voting_without_google"');
-  expect(s.call).toHaveBeenCalledTimes(2);
- } finally {ORBIT.helperTimeoutMs=timeout;}
+  expect(s.call).toHaveBeenCalledTimes(2);expect(expired).toBe(true);
+ } finally {ORBIT.helperTimeoutMs=timeout;clock.mockRestore();}
 });
 
 describe('saved Orbit quiz sessions',()=>{
