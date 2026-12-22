@@ -251,3 +251,56 @@ The same limits as rounds 1 and 2 apply: no database or server, course screens o
 ## Test files added or changed in round 3
 
 None. Both bugs need a DOM test environment to pin.
+
+---
+
+# Round 4 (HEAD `5c351ba`, 2026-12-22)
+
+No bugs found. The R3-1 and R3-2 fixes work, and the regression pass found no regressions.
+
+## How it was tested
+
+- I rebuilt the same Vite and headless Chrome harness outside the repo against `5c351ba`. I didn't use Supabase.
+- I added three things to the stub:
+  - an old Gemini chat and an old Grok chat in the standalone folder "My folder", next to the Claude one;
+  - a switch that makes `/api/projects` fail like a network error;
+  - an `/api/orbit` send that streams for 3 seconds, so an Orbit turn is running.
+- Sizes and themes: 768×800 and 1280×800, light and dark, with the switch off. For the regression pass I added 375×812 and a spot check with the switch on.
+- `LIVE_MODELS` stayed off and no paid call was made.
+- The PR's tests pass: 4 files, 73 tests.
+
+## Results
+
+- **R3-1 (focus after archiving or deleting the open old chat):** I ran this with a 500 ms server delay. It passed at 768 and 1280, light and dark:
+  - While the archive is still loading, focus stays on the old chat's title.
+  - Once loading ends, focus is in "Message Orbit". The same happens after deleting the open old chat.
+- **R3-2 (folder chip):** the old Claude, Gemini and Grok chats in "My folder" each show the "My folder" chip.
+  - Each app's folders are read exactly once (`/api/projects?provider=anthropic`, `google` and `xai`).
+  - Moving the open old Claude chat into "My folder" now shows the chip. It was missing in round 3.
+- **Folders read fails:** "Gemini chat in my folder" opens with its messages and no chip. There's one `/api/projects?provider=google` request, and none more after reopening it and opening another old Gemini chat. No console errors.
+- **Archive while an Orbit turn is streaming:** this can't be reached through the screen.
+  - While a turn runs, the Older chats rows and their option menus are disabled. Clicking a row opens nothing, and there's no Archive item.
+  - So the open old chat can't be archived during a turn.
+  - When the turn ended, focus didn't jump (it stayed on `<body>`, where I left it). No console errors.
+- **Regression pass:** everything below passed. No page scrolls sideways at any size.
+  - **Phone Tab:** with an old chat open, Tab reaches only the old chat's controls (Export, Copy, Copy code, Copy, Read aloud, Download, Back to Orbit) and wraps. After Back to Orbit, the menu shows the sidebar on screen with the Older chats rows and the account menu.
+  - **Rename and move:** renaming the open old chat updates the header straight away, and Export saves `claude-renamed-é.md`. Moving it into "My folder" shows the chip.
+  - **Shortcuts:** Ctrl+K opens Search over the old chat, and Escape returns focus to its title. Ctrl+Shift+O with an Orbit chat open puts focus in "Message Orbit", at 1280 and 375.
+  - **Back to Orbit:** it keeps the draft ("My draft about pH 🧪 é") and the pending file `lab-notes.txt`, at 1280 and at 375 dark.
+  - **Load more:** with 259 old chats (the two new folder chats included), the list reaches 259 unique rows. Search opens "Bulk old chat 249" from page 2.
+  - **Offline:** the alert stays while still offline. Online, Try again loads the chat.
+  - **Account menu:** it shows at 768 and 1280, and in the menu on a phone.
+  - **Contrast:** no old-chat or sidebar text under 4.5:1 at 375.
+- **Switch on:** unchanged. The rail and switcher are back, and no older chats are loaded.
+
+## Observation (not counted, same as round 2)
+
+- A very fast double click on Load more still sends `offset=200` twice. The rows stay unique.
+
+## Not checked
+
+The same limits as earlier rounds apply: no database or server, course screens only through tests, and no live models.
+
+## Test files added or changed in round 4
+
+None.
