@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboa
 import { AppLogo, GlyphTile, skillGlyph } from "./app-logos";
 import { PluginConnect } from "./plugin-connect";
 import { PLUGINS, type PluginId, type PluginInfo } from "@/lib/plugins/catalog";
-import { connectPopup, disconnect, loadServerReady, pluginAccount, pluginConfigured, pluginConnected, usesPopup } from "@/lib/plugins/connect";
+import { connectPopup, disconnect, pluginAccount, pluginConfigured, pluginConnected, usesPopup } from "@/lib/plugins/connect";
 import { githubSignInConfigured } from "@/lib/connectors/github";
 import { connectGitHub, githubConnectReady, githubConnectReadyNow, githubInstallUrl } from "@/lib/connectors/github-connect";
 import { parseSkillMd, SKILL_LIMITS, type Skill } from "@/lib/plugins/skills";
@@ -59,7 +59,7 @@ export function PluginsPage({ ext, appName, onTry, initialTab = "plugins", isAdm
   }, [addOpen]);
 
   const refresh = async () => {
-    await Promise.all([loadServerReady(), githubConnectReady()]);
+    await githubConnectReady();
     const out: Partial<Record<PluginId, Status>> = {};
     for (const p of PLUGINS) out[p.id] = await pluginConnected(p);
     setStatus(out);
@@ -431,7 +431,7 @@ export function PluginSheet({ plugin: p, ext, status, pending = null, onClose, o
   const row = ext.ext.plugins.find((x) => x.id === p.id);
   const isInstalled = Boolean(row);
   const configured = pluginConfigured(p);
-  const signs = p.auth !== "none" && p.auth !== "server";
+  const signs = p.auth !== "none";
   const connected = !signs || status === "yes";
   const account = connected && signs ? pluginAccount(p) : null;
   const { busy, saved, alert } = useSheetSave(onToast);
@@ -623,7 +623,7 @@ function SkillSheet({ skill, ext, onClose, onToast, onSaved }: { skill: Skill | 
 }
 
 function ConnectionsSheet({ status, onClose, onChanged, onOpen }: { status: Partial<Record<PluginId, Status>>; onClose: () => void; onChanged: () => void; onOpen: (id: PluginId) => void }) {
-  const list = PLUGINS.filter((p) => p.auth !== "none" && p.auth !== "server");
+  const list = PLUGINS.filter((p) => p.auth !== "none");
   return (
     <Sheet onClose={onClose} label="Connections">
       <h2 className="text-[24px] font-semibold tracking-tight">Connections</h2>

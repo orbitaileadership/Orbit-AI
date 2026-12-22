@@ -4,6 +4,9 @@ import type { ApprovalMode, ToolOutcome } from "@/lib/folder/browser-fs";
 import type { StepResult } from "@/lib/folder/run";
 import { describeCall, isFolderTool, isWriteTool } from "@/lib/folder/tools";
 import type { ToolCall } from "@/lib/providers/types";
+import { pluginOfTool, type PluginId } from "@/lib/plugins/catalog";
+import type { PluginResult } from "@/lib/plugins/run";
+import { runPluginCall } from "@/lib/plugins/step";
 
 // Reading one turn's response in the browser (#146 PR 6, moved from app/chat/chat-app.tsx).
 // The four chats keep their own outer loop (app/chat/chat-app.tsx): when the model asks for tools, the screen runs
@@ -60,6 +63,11 @@ export type ToolStepDeps = {
   python?: (code: string, signal: AbortSignal) => Promise<{ result: RunResult; missing: string[] }>;
   /** The student's connected folder (lib/folder/browser-fs.ts runFolderTool), and their "Don't ask for edits" choice. */
   folder?: { run: (name: string, args: Record<string, unknown>, dryRun: boolean) => Promise<ToolOutcome>; approvalMode: ApprovalMode; onDenied?: () => void };
+  /**
+   * #146 PR 8b: the plugins the student chose for this send, run with their own sign-in (lib/plugins/run.ts). A call to
+   * any other plugin's tool is an error result, never run. `edits` reads the student's changes to a confirmation card.
+   */
+  plugin?: { ids: readonly PluginId[]; run: (name: string, args: Record<string, unknown>) => Promise<PluginResult>; edits: (id: string) => Record<string, string> | undefined };
   /** Waits for the student's Apply / Skip on a change; false when they decline or Stop is pressed. */
   approve: (id: string, signal: AbortSignal) => Promise<boolean>;
   /** Python's result for the AI (lib/code/runner.ts resultForModel). */
@@ -94,6 +102,12 @@ export async function runToolStep(calls: readonly ToolCall[], deps: ToolStepDeps
       set({ status: r.ok ? "ok" : "error", stdout: [r.stdout, r.stderr].filter((x) => x.trim()).join("\n").trim(), detail: r.error ?? undefined, outputs: r.files });
       const note = missing.length ? `\n\nCouldn't load these data files: ${missing.join(", ")}.` : "";
       results.push({ id: c.id, name: c.name, output: deps.resultForModel(r) + note, status: r.ok ? "ok" : "error" });
+      continue;
+    }
+    const plugin = deps.plugin, app = pluginOfTool(c.name);
+    if (app && plugin?.ids.includes(app)) {
+      // #146 PR 8b: the same plugin step as the four chats: actions wait for the student's OK; Connect when signed out.
+      results.push(await runPluginCall(c, { set, run: plugin.run, wait: () => deps.approve(id, deps.signal), edits: () => plugin.edits(id) }));
       continue;
     }
     const folder = deps.folder;

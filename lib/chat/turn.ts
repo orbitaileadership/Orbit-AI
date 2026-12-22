@@ -34,7 +34,8 @@ import { loadPersonal, relevantMemories, parseRemember, personalPrompt, saveMemo
 import { toolLog, type Step } from "@/lib/folder/run";
 import type { ThinkingLevel } from "@/config/thinking";
 import { ORBIT_TOOLS } from "@/config/orbit";
-import { type PagesRead, type SearchState, type ToolFinishReason, type ToolKind, type ToolNotice, type ToolTurnDetails, type WaitingName } from "@/lib/orbit/details";
+import { type PagesRead, type SearchState, type ToolFinishReason, type ToolKind, type ToolNotice, type ToolTurnDetails, type WaitingCallName } from "@/lib/orbit/details";
+import { orbitWithheldNote } from "@/lib/orbit/plugins";
 import { answerFits, checkCall, largestInput, readTurnSpend, SEARCH_MICROS, TOOL_TURN_MAX_CALLS, SEARCH_RESULT_TOKENS, summaryBoundMicros, ToolBudgetError, type TurnSpend } from "@/lib/orbit/tool-budget";
 
 import type { ModelOption, ProviderId } from "@/config/models";
@@ -82,7 +83,10 @@ export type OrbitToolPolicy = Readonly<{
   // newest reply still waiting, and results for exactly the calls it asked for. An Orbit run without it is refused.
   roundChecked?: true;
   // #146 PR 8a: this chat has used the student's folder (saved Orbit details), so no memory is saved from it.
+  // #146 PR 8b: also a chat that has used a plugin or files from Add from apps.
   folderChat?: boolean;
+  // #146 PR 8b (D5): this turn's files came from Add from apps: saved as an app use (tools: ["app"]), no memory saved.
+  appFiles?: true;
 }>;
 export type ChatTurnPolicy = { readonly kind: "chat" } | OrbitToolPolicy;
 export const CHAT_POLICY: ChatTurnPolicy = Object.freeze({ kind: "chat" });
@@ -440,8 +444,9 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
   const skillText = skillsPrompt(body.skills);
   const automaticSearch = live && Boolean(searchKey()) && !conversation.course_only && !voice && !currentSearch && !searchCall && !orbit; // Orbit: the server searches before the answer, only for "Search the web" (fix round 6)
   // #146 PR 8a: what the student chose in Orbit: Run Python and/or their folder. Never a search tool (the server searches
-  // once, before round 1) and never plugins (8b). A voice turn offers no tools (the route refuses voice with these).
-  const orbitChosen = orbit && !voice ? [...(codeOn ? CODE_TOOLS : []), ...(folderName ? FOLDER_TOOLS : [])] : [];
+  // once, before round 1). A voice turn offers no tools (the route refuses voice with these).
+  // #146 PR 8b: and the plugins the student chose (the route checked them; never tool definitions from the browser).
+  const orbitChosen = orbit && !voice ? [...(codeOn ? CODE_TOOLS : []), ...(folderName ? FOLDER_TOOLS : []), ...pluginTools(pluginIds)] : [];
   // The tool results already in this request; the rest of CONTEXT.toolInputTokens is the room a final answer must keep.
   // Second-model review, finding 3: measured as sent, after results are shortened to fit CONTEXT.toolInputTokens (below),
   // so one large result doesn't take tools away from a request that would fit.
@@ -489,7 +494,8 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
     skillText,
   ].filter(Boolean).join("\n\n");
   let folderText = folderTextFor();
-  const WITHHELD_NOTE = "The student turned on Run Python or their folder, but there wasn't room within this question's limit to use tools, so none are available for this answer. Say so in one sentence, and answer as well as you can without them.";
+  // Orbit only. #146 PR 8b: it names what the student turned on, plugins included.
+  const WITHHELD_NOTE = orbitWithheldNote({ python: codeOn, folder: Boolean(folderName), plugins: pluginIds });
   const withholdTools = () => {
     tools = undefined; toolsWithheld = true; orbitInputCap = plainCap; folderText = folderTextFor();
     offeredToolSchemaTokens = 0; toolSafetyAllowanceTokens = 0; offeredToolAllowanceTokens = toolAllowance();
@@ -705,11 +711,14 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
   // An image left out (above) is said too: the pages note covers PDF pages only.
   if (orbit && fileTurn && ((material.partial && !pagesRead.length) || imagesLeftOut.length)) orbitNotices.push("files_partial");
   // #146 PR 8a: what the student chose for this turn (search, Python, folder). The folder kind marks a folder chat.
-  const orbitKinds: ToolKind[] = [...(searchCall || wantsWeb || web ? ["web_search" as const] : []), ...(orbitChosen.length && codeOn ? ["run_python" as const] : []), ...(orbitChosen.length && folderName ? ["folder" as const] : [])];
+  // #146 PR 8b: the plugins it chose, and files from Add from apps (D5). Either makes the chat stay on one AI.
+  const orbitPlugins = orbit && orbitChosen.length ? pluginIds.filter((id) => pluginTools([id]).length) : [];
+  const orbitKinds: ToolKind[] = [...(searchCall || wantsWeb || web ? ["web_search" as const] : []), ...(orbitChosen.length && codeOn ? ["run_python" as const] : []), ...(orbitChosen.length && folderName ? ["folder" as const] : []),
+    ...(orbitPlugins.length ? ["plugin" as const] : []), ...(orbit?.appFiles ? ["app" as const] : [])];
   // A waiting reply also seals the text the round streams (latestText) and the thinking level its rounds must keep.
   const orbitDetails = (status: ToolTurnDetails["status"], waiting: ToolCall[] = [], finishReason?: ToolFinishReason, latestText = ""): ToolTurnDetails => ({
     version: ORBIT_TOOLS.version, modelId: model.id, provider: model.provider, demo: !live, tools: orbitKinds,
-    status, rounds: waiting.length ? round : round - 1, waiting: waiting.map((c) => ({ id: c.id, name: c.name as WaitingName, argsHash: callHash(c) })),
+    status, rounds: waiting.length ? round : round - 1, waiting: waiting.map((c) => ({ id: c.id, name: c.name as WaitingCallName, argsHash: callHash(c) })), ...(orbitPlugins.length ? { plugins: orbitPlugins } : {}),
     ...(waiting.length ? { steps: stepsHash(run?.steps ?? []), textHash: roundTextHash(latestText, waiting), ...(orbit?.thinkingLevel && !voice ? { thinkingLevel: orbit.thinkingLevel } : {}) } : {}),
     notices: [...new Set<ToolNotice>([...orbitNotices, ...(toolContextCompacted ? ["results_shortened" as const] : [])])], ...(searchState ? { search: searchState } : {}),
     ...(finishReason ? { finishReason } : {}), ...(pagesRead.length ? { pagesRead } : {}),
@@ -823,7 +832,8 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
       }
       let remembered: Memory[] = [];
       // #146 PR 8a: Orbit saves no memory automatically from a chat that has used the student's folder (this turn or before).
-      if (personal.profile?.memory_enabled && (!orbit || live) && !(orbit && (folderName || orbit.folderChat)) && remember.saved.length && status==="complete" && finish!=="blocked") {
+      // #146 PR 8b: nor from one that has used a plugin or files from Add from apps (this turn or before).
+      if (personal.profile?.memory_enabled && (!orbit || live) && !(orbit && (folderName || orbit.folderChat || orbit.appFiles || orbitPlugins.length)) && remember.saved.length && status==="complete" && finish!=="blocked") {
         remembered = await saveMemories(supabase, user.id, conversation.id, personal.memories, remember.saved);
       }
       // File activity shown under the reply (needs migration 0004; skipped quietly if it hasn't been run).

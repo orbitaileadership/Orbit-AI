@@ -4,7 +4,7 @@ Approved in the Orbit AI audit conversation on October 20, 2026. Branch: `fix/ac
 
 ## Contract
 
-Keep atomic reserve → call → reconcile, user isolation and existing allowance policies. Close ambiguous failure releases; preserve unknown usage; capture xAI provider cost; preserve correct Sonnet 5.5 cache pricing (already correct on current main); require accounted Wolfram and evaluation dispatch; distinguish estimated, usage-priced and provider-reported expenses in administrator reporting. Validate locally with synthetic fixtures and obtain an independent second-model review.
+Keep atomic reserve → call → reconcile, user isolation and existing allowance policies. Close ambiguous failure releases; preserve unknown usage; capture xAI provider cost; preserve correct Sonnet 5.5 cache pricing (already correct on current main); require accounted evaluation dispatch (Wolfram, also covered at the time, was removed in #146 PR 8b); distinguish estimated, usage-priced and provider-reported expenses in administrator reporting. Validate locally with synthetic fixtures and obtain an independent second-model review.
 
 ## Accounting semantics
 
@@ -17,7 +17,7 @@ Keep atomic reserve → call → reconcile, user isolation and existing allowanc
 
 ## Controlled configuration
 
-Wolfram requires `WOLFRAM_APP_ID` and a positive integer `WOLFRAM_REQUEST_USD_MICROS` based on the actual account contract. No rate is invented; it is unavailable until configured. Every dispatch requires a user-bound reservation. Interpretation failures consume a configured estimated request charge; ambiguous failures remain uncertain. Shared public-tool identifiers are separate from server accounting imports.
+December 22, 2026 (#146 PR 8b): Wolfram|Alpha was removed from the app, with its reservation and price (`wolframRequestMicros`); `WOLFRAM_APP_ID` and `WOLFRAM_REQUEST_USD_MICROS` are no longer read. Old ledger rows with `operation: "wolfram"` stay as history. ~~Wolfram requires `WOLFRAM_APP_ID` and a positive integer `WOLFRAM_REQUEST_USD_MICROS` based on the actual account contract. No rate is invented; it is unavailable until configured. Every dispatch requires a user-bound reservation. Interpretation failures consume a configured estimated request charge; ambiguous failures remain uncertain. Shared public-tool identifiers are separate from server accounting imports.~~
 
 Paid evaluation requires `EVAL_ACCOUNTING_USER_ID` for an existing dedicated `tester` enrollment and budget, plus positive integer `EVAL_MAX_COST_USD_MICROS`. It uses operation `evaluation`, an opaque run ID, the existing atomic budget/global stop and provider-disable controls, and a per-run cumulative sum of conservative reservation bounds. It never provisions accounts or credits and must never use a real student's account. Input bounds are heuristic, not a guarantee against supplier overages; actual reported costs still settle. These variables do not authorize running it.
 
@@ -40,7 +40,7 @@ Contribution is a recorded estimate pending external billing, not audited profit
 
 ## Validation and limitations
 
-Synthetic tests cover adapter usage, xAI ticks/image evidence, route failure classification, speech cancellation/body failure, Wolfram dispatch gates, evaluation configuration/caps, SQL expense-versus-charge, unknown-only groups, old reservations, immutable historic snapshots and RPC grants. PGlite queues calls on one connection: its exhaustion/idempotency checks do not prove concurrent transactions across sessions.
+Synthetic tests cover adapter usage, xAI ticks/image evidence, route failure classification, speech cancellation/body failure, evaluation configuration/caps, SQL expense-versus-charge, unknown-only groups, old reservations, immutable historic snapshots and RPC grants. PGlite queues calls on one connection: its exhaustion/idempotency checks do not prove concurrent transactions across sessions.
 
 No production data or credentials were inspected. No live provider calls were run. Signed-in staging desktop/phone flows, serverless termination, true multi-session contention and provider billing reconciliation remain release acceptance work. Transcription duration, non-xAI image costs, speech and search still use explicitly labelled estimates; existing reservation estimates are not strict supplier-cost guarantees.
 

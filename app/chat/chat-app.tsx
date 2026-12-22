@@ -47,16 +47,16 @@ import { MailDialog, type MailTarget } from "@/components/mail-dialog";
 import { ArchivedChats } from "@/components/archived-chats";
 import { chatShortcut, SearchChats } from "@/components/search-chats";
 import { PluginsPage } from "@/components/plugins-page";
-import { actionDraft, isPluginAction, isPluginTool, PLUGIN_BY_ID, pluginLinks, PLUGINS, pluginOfTool, type PluginId } from "@/lib/plugins/catalog";
-import { AppLogo } from "@/components/app-logos";
+import { isPluginTool, PLUGIN_BY_ID, PLUGINS, type PluginId } from "@/lib/plugins/catalog";
 import { pluginConfigured } from "@/lib/plugins/connect";
 import { runPluginTool } from "@/lib/plugins/run";
+import { runPluginCall } from "@/lib/plugins/step";
+import { appSources } from "@/components/app-sources";
+import { MentionChips, MentionMenu, mentionAt, mentionKey, mentionOptions, withoutMention } from "@/components/plugin-mentions";
 import { activeSkills, SAVE_FAILED, useExtensions } from "@/lib/plugins/state";
 import { claimBrowserData } from "@/lib/browser-data";
 import { NotionDialog, YouTubeDialog, ZoteroDialog } from "@/components/connector-dialogs";
-import { notionSignInConfigured } from "@/lib/connectors/notion-client";
-import { googleConfigured, googleDriveConfigured, pickFromGoogleDrive } from "@/lib/connectors/google-drive";
-import { oneDriveConfigured } from "@/lib/connectors/onedrive";
+import { pickFromGoogleDrive } from "@/lib/connectors/google-drive";
 import { ConnectorError } from "@/lib/connectors/types";
 import { extractCards, toFlashcardText } from "@/lib/export/flashcards";
 import { answerMarkdown, chatMarkdown, cleanAnswer, fileSlug, normalizeMath, markdownTables, saveFile, toCsv, toPlainText, type ExportMessage } from "@/lib/export/export";
@@ -140,7 +140,6 @@ function errorText(code: string, label: string, appName: string): string {
 
 // Starter suggestions under the empty-chat composer (like the apps' prompt chips), tuned for studying.
 // Actions shown as an editable email (To, Cc, Subject, text) before the student confirms.
-const EMAIL_TOOLS = new Set(["gmail_send", "gmail_create_draft", "outlook_send", "outlook_create_draft"]);
 
 const STARTERS: { label: string; icon: string; text: string; mode?: StudyMode; upload?: boolean }[] = [
   { label: "Explain a concept", icon: "💡", text: "", mode: "explain" },
@@ -228,6 +227,7 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
   const extensions = useExtensions(userId);
   // @-mentions: "@GitHub" in the message box makes the AI use that plugin for this message (like the apps).
   const [mentions, setMentions] = useState<PluginId[]>([]);
+  const [orbitPlugins, setOrbitPlugins] = useState<{ tab: "plugins" | "skills"; n: number } | null>(null); // #146 PR 8b
   const [mention, setMention] = useState<{ query: string; at: number; index: number } | null>(null);
   const [isMac, setIsMac] = useState(false);
   // Shortcuts the apps share: ⌘/Ctrl+K search chats, ⌘/Ctrl+Shift+O new chat.
@@ -757,20 +757,11 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
       alertLine(e instanceof ConnectorError ? e.message : "Couldn't open Google Drive. Try again.");
     }
   }
-  const msSetup = oneDriveConfigured ? undefined : "Needs NEXT_PUBLIC_MICROSOFT_CLIENT_ID";
-  const googleSetup = googleConfigured ? undefined : "Needs NEXT_PUBLIC_GOOGLE_CLIENT_ID";
-  const cloudSources: ConnectedApp[] = [
-    { id: "github", group: "Files", name: "GitHub", hint: "Code from a repository", onPick: () => setGithubOpen(true) },
-    { id: "google-drive", group: "Files", name: "Google Drive", hint: "Docs, Sheets, Slides, PDFs", onPick: pickGoogleDrive, setup: googleDriveConfigured ? undefined : "Needs Google Drive keys" },
-    { id: "onedrive", group: "Files", name: "OneDrive", hint: "Western or personal files", onPick: () => setOneDriveOpen(true), setup: msSetup },
-    { id: "outlook", group: "Mail & calendar", name: "Outlook", hint: "Search and add emails", onPick: () => setMailTarget({ kind: "mail", source: "outlook" }), setup: msSetup },
-    { id: "outlook-calendar", group: "Mail & calendar", name: "Outlook Calendar", hint: "Your upcoming events", onPick: () => setMailTarget({ kind: "calendar", source: "outlook" }), setup: msSetup },
-    { id: "gmail", group: "Mail & calendar", name: "Gmail", hint: "Search and add emails", onPick: () => setMailTarget({ kind: "mail", source: "gmail" }), setup: googleSetup },
-    { id: "google-calendar", group: "Mail & calendar", name: "Google Calendar", hint: "Your upcoming events", onPick: () => setMailTarget({ kind: "calendar", source: "google" }), setup: googleSetup },
-    { id: "notion", group: "Notes & research", name: "Notion", hint: "Pages and databases", onPick: () => setAppOpen("notion"), setup: notionSignInConfigured ? undefined : "Needs NEXT_PUBLIC_NOTION_CLIENT_ID" },
-    { id: "zotero", group: "Notes & research", name: "Zotero", hint: "References, abstracts, notes", onPick: () => setAppOpen("zotero") },
-    { id: "youtube", group: "Notes & research", name: "YouTube", hint: "Ask about a video (Gemini)", onPick: () => setAppOpen("youtube") },
-  ];
+  // #146 PR 8b: the same list, now shared with Orbit's Add from apps (components/app-sources.tsx).
+  const cloudSources: ConnectedApp[] = appSources({
+    open: (d) => (d === "github" ? setGithubOpen(true) : d === "onedrive" ? setOneDriveOpen(true) : setAppOpen(d)),
+    mail: setMailTarget, googleDrive: pickGoogleDrive, youtube: true,
+  });
 
   const loadCourseFiles = useCallback(async (projectId: string) => {
     const res = await fetch(`/api/files?projectId=${projectId}`).catch(() => null);
@@ -1159,55 +1150,20 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
       if (isPluginTool(c.name)) {
         // Apps the student connected (Plugins page): run here with their own sign-in. If it isn't connected,
         // show Connect in the chat and carry on once they've signed in (or tell the AI they chose not to).
-        let args = c.args;
-        if (isPluginAction(c.name)) {
-          // Actions in an app (send an email, rename a Drive file…): always show it (editable) and wait for the
-          // student's OK, whatever the approval setting.
-          if (EMAIL_TOOLS.has(c.name)) setAct({ status: "waiting", detail: c.args.reply_to ? "reply" : undefined, email: { to: String(c.args.to ?? ""), cc: String(c.args.cc ?? ""), subject: String(c.args.subject ?? ""), body: String(c.args.body ?? "") } });
-          else setAct({ status: "waiting", action: actionDraft(c.name, c.args) ?? undefined });
-          const ok = await new Promise<boolean>((resolve) => {
-            approvals.current.set(actId, resolve);
-            if (signal.aborted) resolve(false);
-            signal.addEventListener("abort", () => resolve(false), { once: true });
-          });
-          approvals.current.delete(actId);
-          const edited = draftEdits.current.get(actId);
-          draftEdits.current.delete(actId);
-          if (!ok) {
-            setAct({ status: "declined", email: undefined, action: undefined });
-            results.push({ id: c.id, name: c.name, output: `The student chose not to ${/_send$/.test(c.name) ? "send this email" : "do this"}. Don't try it again; ask what they'd like to change, or leave it.`, status: "declined" });
-            continue;
-          }
-          if (edited) args = { ...c.args, ...edited };
-          setAct({ status: "running", email: undefined, action: undefined, label: describeCall(c.name, args) });
-        } else setAct({ status: "running" });
-        let r = await runPluginTool(c.name, args);
-        if (!r.ok && r.connect) {
-          setAct({ status: "connect", connect: r.connect });
-          const connected = await new Promise<boolean>((resolve) => {
-            approvals.current.set(actId, resolve);
-            if (signal.aborted) resolve(false);
-            signal.addEventListener("abort", () => resolve(false), { once: true });
-          });
-          approvals.current.delete(actId);
-          if (!connected) {
-            setAct({ status: "declined", connect: undefined });
-            results.push({ id: c.id, name: c.name, output: `The student chose not to connect ${PLUGIN_BY_ID.get(pluginOfTool(c.name)!)?.name ?? "the app"} now. Don't call its tools again in this reply; answer without it or say what you'd need.`, status: "declined" });
-            continue;
-          }
-          setAct({ status: "running", connect: undefined });
-          r = await runPluginTool(c.name, args);
-        }
-        if (r.ok) {
-          setAct({ status: "ok", links: pluginLinks(c.name, r.output) });
-          const changed = args === c.args ? "" : EMAIL_TOOLS.has(c.name)
-            ? `\nThe student edited the draft before confirming. Final version: to ${args.to}${args.cc ? `, cc ${args.cc}` : ""}; subject: ${args.subject}\n${args.body}`
-            : "\nThe student edited it before confirming (the result above is the final version).";
-          results.push({ id: c.id, name: c.name, output: r.output + changed, status: "ok" });
-        } else {
-          setAct({ status: "error", detail: r.error, connect: undefined });
-          results.push({ id: c.id, name: c.name, output: `Error: ${r.error}`, status: "error" });
-        }
+        // #146 PR 8b: the same rules as before, now shared with Orbit (lib/plugins/step.ts).
+        results.push(await runPluginCall(c, {
+          set: setAct, run: runPluginTool,
+          wait: async () => {
+            const ok = await new Promise<boolean>((resolve) => {
+              approvals.current.set(actId, resolve);
+              if (signal.aborted) resolve(false);
+              signal.addEventListener("abort", () => resolve(false), { once: true });
+            });
+            approvals.current.delete(actId);
+            return ok;
+          },
+          edits: () => { const edited = draftEdits.current.get(actId); draftEdits.current.delete(actId); return edited; },
+        }));
         continue;
       }
       if (!isFolderTool(c.name) || !link) {
@@ -1407,42 +1363,21 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
 
   const placeholder = otherRunning ? "Another answer is still running. You can type; send when it finishes." : imageMode ? "Describe an image" : empty ? theme.placeholder : theme.replyPlaceholder;
   const installedTools = PLUGINS.filter((p) => p.tools.length && pluginConfigured(p) && extensions.ext.plugins.some((x) => x.id === p.id));
-  const mentionOptions = mention ? installedTools.filter((p) => !mentions.includes(p.id) && (p.name.toLowerCase().replace(/\s+/g, "").includes(mention.query.replace(/-/g, "")) || p.id.includes(mention.query))) : [];
+  const mentionList = mentionOptions(installedTools, mentions, mention);
   function pickMention(id: PluginId) {
     if (!mention) return;
     // Remove the typed "@word" and keep the plugin as a chip.
-    const end = mention.at + 1 + mention.query.length;
-    setInput((prev) => (prev.slice(0, mention.at) + prev.slice(end)).replace(/\s{2,}/g, " "));
+    setInput((prev) => withoutMention(prev, mention));
     setMentions((prev) => (prev.includes(id) ? prev : [...prev, id]));
     setMention(null);
     requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>("textarea[data-composer]")?.focus());
   }
+  // #146 PR 8b: the same menu and chips as before, now shared with Orbit (components/plugin-mentions.tsx).
   const mentionMenu = mention && (
-    <div role="listbox" aria-label="Plugins" className="model-menu absolute bottom-full left-0 z-40 mb-2 w-72 rounded-2xl border border-line bg-composer p-1.5 shadow-menu">
-      <p className="px-3 pb-1 pt-1.5 text-xs font-medium text-ink-subtle">Use a plugin</p>
-      {mentionOptions.map((p, i) => (
-        <button key={p.id} type="button" role="option" aria-selected={i === mention.index} onMouseDown={(e) => { e.preventDefault(); pickMention(p.id); }}
-          className={`flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left ${i === mention.index ? "bg-surface-300" : "hover:bg-surface-200"}`}>
-          <AppLogo id={p.id} size={24} framed />
-          <span className="min-w-0 flex-1"><span className="block text-sm font-medium">{p.name}</span><span className="block truncate text-xs text-ink-subtle">{p.tagline}</span></span>
-        </button>
-      ))}
-      {mentionOptions.length === 0 && (
-        <button type="button" onMouseDown={(e) => { e.preventDefault(); setMention(null); openPlugins("plugins"); }} className="block w-full rounded-xl px-3 py-2 text-left text-sm text-ink-muted hover:bg-surface-200">
-          {installedTools.length ? "No matching plugin." : "No plugins installed yet."} <span className="font-medium text-ink underline underline-offset-[3px]">Browse plugins</span>
-        </button>
-      )}
-    </div>
+    <MentionMenu mention={mention} options={mentionList} installedCount={installedTools.length} onPick={pickMention} onBrowse={() => { setMention(null); openPlugins("plugins"); }} />
   );
   const mentionChips = mentions.length > 0 && (
-    <div className="mb-1.5 flex flex-wrap gap-1.5">
-      {mentions.map((id) => (
-        <button key={id} type="button" onClick={() => setMentions((prev) => prev.filter((x) => x !== id))} aria-label={`Stop using ${PLUGIN_BY_ID.get(id)?.name}`}
-          className="flex items-center gap-1.5 rounded-full bg-surface-300 py-1 pl-1.5 pr-2.5 text-xs font-medium text-ink">
-          <AppLogo id={id} size={16} /> {PLUGIN_BY_ID.get(id)?.name} <span aria-hidden className="text-ink-subtle">✕</span>
-        </button>
-      ))}
-    </div>
+    <MentionChips mentions={mentions} onRemove={(id) => setMentions((prev) => prev.filter((x) => x !== id))} />
   );
   const textarea = (
     <textarea
@@ -1450,27 +1385,19 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
       value={input}
       onChange={(e) => {
         setInput(e.target.value);
-        const before = e.target.value.slice(0, e.target.selectionStart ?? e.target.value.length);
-        const m = /(^|\s)@([\w-]{0,30})$/.exec(before);
-        setMention(m ? { query: m[2].toLowerCase(), at: before.length - m[2].length - 1, index: 0 } : null);
+        setMention(mentionAt(e.target.value, e.target.selectionStart ?? e.target.value.length));
       }}
       onInput={(e) => { const t = e.currentTarget; t.style.height = "auto"; t.style.height = `${Math.min(t.scrollHeight, 160)}px`; }}
       onBlur={() => setTimeout(() => setMention(null), 150)}
       onKeyDown={(e) => {
-        if (mention && mentionOptions.length) {
-          if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-            e.preventDefault();
-            const d = e.key === "ArrowDown" ? 1 : -1;
-            setMention({ ...mention, index: (mention.index + d + mentionOptions.length) % mentionOptions.length });
-            return;
-          }
-          if (e.key === "Enter" || e.key === "Tab") {
-            e.preventDefault();
-            pickMention(mentionOptions[mention.index].id);
-            return;
-          }
+        const key = mentionKey(e.key, mention, mentionList.length);
+        if (key === "close") { setMention(null); return; }
+        if (key && mention) {
+          e.preventDefault();
+          if ("pick" in key) pickMention(mentionList[key.pick].id);
+          else setMention({ ...mention, index: key.index });
+          return;
         }
-        if (mention && e.key === "Escape") { setMention(null); return; }
         if (e.key === "Enter" && !e.shiftKey) {
           e.preventDefault();
           send(input);
@@ -1593,7 +1520,8 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
       memoryVersion={memoryVersion}
       isAdmin={isAdmin}
       signOut={signOut}
-      onPlugins={() => { setOrbitMode(false); openPlugins(); }}
+      // #146 PR 8b: from Orbit, the Plugins page opens inside Orbit (Back returns to the same Orbit chat).
+      onPlugins={() => { if (orbitMode) setOrbitPlugins((r) => ({ tab: "plugins", n: (r?.n ?? 0) + 1 })); else openPlugins(); }}
       // null = reload that app's chat list (now with the imported chats); Orbit reloads its own list (#146 PR 8d)
       onImported={(p) => { if (p === "orbit") window.dispatchEvent(new Event(ORBIT_IMPORTED_EVENT)); else setConvs((prev) => ({ ...prev, [p]: null })); }}
       onOpenCourse={(id) => {
@@ -1612,7 +1540,9 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
   return (
     <>
     {(orbitMode || orbitLoaded) && <div hidden={!orbitMode}>
-      <OrbitChat onUsage={() => setSettingsOpen("usage")} visible={orbitMode} dots={railDots} onActivity={setOrbitDot} userId={userId} onCourses={onCourses} courseLaunch={courseLaunch?.provider === "orbit" ? courseLaunch : null}
+      <OrbitChat pluginsRequest={orbitPlugins} onUsage={() => setSettingsOpen("usage")}
+        extensions={{ ext: extensions.ext, skills: activeSkills(extensions.ext),
+          page: ({ tab, onTry }) => <PluginsPage key={tab} ext={extensions} appName="Orbit" initialTab={tab} isAdmin={isAdmin} onTry={onTry} /> }} visible={orbitMode} dots={railDots} onActivity={setOrbitDot} userId={userId} onCourses={onCourses} courseLaunch={courseLaunch?.provider === "orbit" ? courseLaunch : null}
         account={(compact) => <AccountMenu compact={compact} isAdmin={isAdmin} email={email} onSettings={() => setSettingsOpen("general")} signOut={signOut} />}
         onSelectProvider={(p) => { setOrbitMode(false); pickProvider(p); }} />
     </div>}

@@ -224,3 +224,12 @@ Orbit can run Python and use a folder on the student's computer, only when the s
 - **Folder chats:** a chat whose saved replies used the folder stays on tool turns, saves no memories automatically ("Orbit doesn't save memories from chats that use your folder or apps."), refuses voice (409 `voice_tools`), and the composer names every company that has read it.
 - **Refused combinations:** voice with Python or the folder (409 `voice_tools`); course-only with either (400 `course_only_tools`; the screen keeps them apart); quiz chats and quiz starts (400 `tools_quiz_chat`; not offered there); Continue with either (Continue continues text only).
 - The four chats' own tool loop (`app/chat/chat-app.tsx`) is unchanged.
+
+## Plugins, skills and connected apps — December 22, 2026 (#146 PR 8b, local, not deployed)
+
+- **Plugins only when chosen:** Tools → Plugins (this chat), an @mention, or an accepted "Use <app> for this?" (one message). A switched-on plugin alone adds nothing. One AI answers in 8a's tool rounds, inside the $0.15 and 8 calls; plugin writes wait for the student's OK as in the four chats.
+- **Add from apps** in Tools (no YouTube) uses the four chats' pickers. Those files are an app use: one AI, no automatic memories.
+- **Plugin and app chats** stay on tool turns, refuse voice and save no memories automatically, like folder chats.
+- **Skills** apply to Orbit questions (not quiz chats) with no extra call: the lead on legacy voting, every call on adaptive, the one AI on a tool turn.
+- **The Plugins page opens inside Orbit**; Back returns to the same chat.
+- **Wolfram|Alpha is removed from the app.**

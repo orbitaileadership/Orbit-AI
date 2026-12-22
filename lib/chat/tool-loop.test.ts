@@ -120,3 +120,49 @@ describe("runToolStep (#146 PR 8a): the browser side of an Orbit Python or folde
     expect(first.files[0].bytes).not.toBe(cache.get("f1").bytes);
   });
 });
+
+describe("runToolStep plugin steps (#146 PR 8b): the same rules as the four chats", async () => {
+  const { runToolStep } = await import("./tool-loop");
+  type Deps = Parameters<typeof runToolStep>[1];
+  const repos = { id: "g1", name: "github_my_repos", args: {} };
+  const send = { id: "m1", name: "gmail_send", args: { to: "student@example.test", subject: "Synthetic", body: "Hello" } };
+  const notion = { id: "n1", name: "notion_search", args: { query: "notes" } };
+  function deps(run: NonNullable<Deps["plugin"]>["run"], decide: boolean[] = [true], edits?: Record<string, string>) {
+    const seen: string[] = [], ran: [string, Record<string, unknown>][] = [];
+    const d: Deps = {
+      signal: new AbortController().signal, newId: c => `a-${c.id}`, resultForModel: () => "",
+      activity: (_id, _base, patch) => { if (patch.status) seen.push(patch.status); },
+      approve: async () => decide.shift() ?? false,
+      plugin: { ids: ["github", "gmail"], run: async (name, args) => { ran.push([name, args]); return run(name, args); }, edits: () => edits },
+    };
+    return { d, seen, ran };
+  }
+  it("runs a chosen plugin's read with the student's sign-in, straight away", async () => {
+    const { d, seen, ran } = deps(async () => ({ ok: true, output: "synthetic-repo" }));
+    expect(await runToolStep([repos], d)).toEqual([{ id: "g1", name: "github_my_repos", output: "synthetic-repo", status: "ok" }]);
+    expect(seen).toEqual(["running", "ok"]); expect(ran).toHaveLength(1);
+  });
+  it("an action waits for the student's OK; declined, nothing is sent and the AI is told", async () => {
+    const { d, seen, ran } = deps(async () => ({ ok: true, output: "Sent." }), [false]);
+    const out = await runToolStep([send], d);
+    expect(out[0]).toMatchObject({ status: "declined", output: expect.stringContaining("chose not to send this email") });
+    expect(seen).toEqual(["waiting", "declined"]); expect(ran).toHaveLength(0);
+  });
+  it("an action confirmed with edits runs with the edited fields, and the AI hears the final version", async () => {
+    const { d, ran } = deps(async () => ({ ok: true, output: "Sent." }), [true], { subject: "Edited" });
+    const out = await runToolStep([send], d);
+    expect(ran[0][1]).toMatchObject({ subject: "Edited" });
+    expect(out[0].output).toContain("The student edited the draft before confirming");
+  });
+  it("a signed-out app shows Connect; not connecting tells the AI and stops there", async () => {
+    const { d, seen } = deps(async () => ({ ok: false, error: "Sign in to GitHub again to use it.", connect: "github" }), [false]);
+    const out = await runToolStep([repos], d);
+    expect(seen).toEqual(["running", "connect", "declined"]);
+    expect(out[0]).toMatchObject({ status: "declined", output: expect.stringContaining("chose not to connect GitHub") });
+  });
+  it("a call to a plugin that wasn't chosen is an error result and never runs", async () => {
+    const { d, ran } = deps(async () => ({ ok: true, output: "x" }));
+    expect((await runToolStep([notion], d))[0]).toMatchObject({ status: "error", output: "Error: Unknown tool notion_search." });
+    expect(ran).toHaveLength(0);
+  });
+});

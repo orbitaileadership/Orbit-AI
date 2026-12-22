@@ -656,3 +656,37 @@ PR 1, run locally on December 19, 2026:
 - Rollback: revert the PR. Chats imported into Orbit stay as Orbit chats and can be archived or deleted.
 - Next action and owner: feature session confirms the PR merged once required checks pass and ticks PR 8d on #146; optionally spawn the follow-ups above. After merge, for `docs/CURRENT_STATE.md`: "Orbit chats can be renamed, moved, searched, exported, archived, deleted and imported; files can be saved to a chat's course." The PR 9b follow-up "Ctrl+K in Orbit opens the four chats' hidden dialog" is fixed here.
 - Authorization still needed: none beyond reviewer PASS and required checks (safe change).
+
+## PR 8b: plugins, skills and connected apps in Orbit; Wolfram removed
+
+- Date / owner: December 22, 2026 / updater subagent for the #146 feature session; Noah or Jake approve (needs-human).
+- Status: implemented, awaiting student-tester and reviewer rounds. Not pushed, not deployed.
+- Task and acceptance criteria: `docs/reviews/feature-146-orbit-only-8b.md` (round 0 checklist, items 16–26, 29–32, 38–51, 58–64, D1–D7).
+- Repository / branch / exact commit or PR: `feature/146-orbit-only-8b`, first build commit on top of `78699c6` (see `git log`). PR description draft: `docs/reviews/feature-146-orbit-only-8b-pr.md`.
+- Working tree: clean after the commit.
+- What changed and why (brief):
+  - Orbit: plugins only when chosen (Tools → Plugins for the chat, @mention, or an accepted "Use <app> for this?"), through 8a's tool rounds and checks. Skills apply with no extra call. Tools → Add from apps (no YouTube). The Plugins page opens inside Orbit (Tools → Plugins, the @mention list, Settings → Plugins & skills). Plugin and app chats are sticky (one AI), refuse voice and save no memories.
+  - Shared with the four chats, behaviour unchanged: the plugin step (`lib/plugins/step.ts`), the @mention logic and chips (`components/plugin-mentions.tsx`) and the Add from apps list (`components/app-sources.tsx`).
+  - Wolfram|Alpha removed from the whole app: catalog entry, `wolfram_query`, its reservation and price (`wolframRequestMicros`, D1), the server-key plumbing (`loadServerReady`, `auth: "server"`), the logo, `.env.example` and the docs.
+- Important decisions and their approval source (feature session, #146 comment 7937657700, plus these updater choices the session can overrule):
+  - Skills alone ride the plain path. Legacy voting: the lead gets the skill text (voters and the specialist don't). Adaptive: every call gets it as one of the turn's constraints. Tool turn: the one AI. Not in quiz chats. A skill never makes a chat sticky.
+  - `plugins: ["wolfram", "youtube"]`, an unknown or repeated plugin, an @mention of an unchosen plugin and `appFiles` not on the message are refused with 400 (never dropped).
+  - "Use <app> for this?" shows only when neither the search nor the Python suggestion shows; with several matches, the first in Tools (catalog) order.
+  - `GET /api/plugins/public` stays and always answers `{ ready: [] }` (older browsers), with no Wolfram plumbing behind it.
+  - A Plugins-page Back returns focus to the Tools button (or the message box), since the composer is replaced while the page shows.
+  - App-picked files are marked by the browser (`appFiles`, a subset of the message's files); the server can only make the turn stricter with it (D5).
+- Relevant source files: `app/api/orbit/route.ts` (toolTurn, toolRound, usedApps, plain-path skills, readers query), `lib/chat/turn.ts` (Orbit-only: offered plugin tools, plugin/app kinds, withheld note, memory rule), `lib/orbit/details.ts`, `lib/orbit/plugins.ts`, `lib/chat/tool-loop.ts`, `lib/plugins/step.ts`, `components/orbit-chat.tsx`, `components/orbit-plugins.tsx`, `components/orbit-tools.tsx`, `components/plugin-mentions.tsx`, `components/app-sources.tsx`, `components/folder-activity.tsx`, `app/chat/chat-app.tsx`.
+- Tests from main deleted or edited (item 20d, HUMAN REVIEW REQUIRED):
+  - `lib/plugins/public.test.ts`: deleted `describe("Wolfram|Alpha")` ("needs the server key, then returns Wolfram's text…"), "Wolfram fails closed without a rate, identity or approved reservation" and "Wolfram records identity before dispatch and retains transport uncertainty" (the tool no longer exists). The import line gained `isPublicTool` and `PUBLIC_TOOLS` for the new removal case. The billing mock stays (the new case uses it).
+  - `components/plugins-page.plugins-audit.test.tsx`: removed only `"Wolfram|Alpha"` from the name list, and the word "Wolfram" from the test title and the `:5` comment.
+  - `lib/orbit/tool-details.test.ts:57` and `lib/chat/tool-loop.test.ts:100-101` are unedited and pass.
+- Checks actually run (local, synthetic, mocked providers; LIVE_MODELS off): `npm run lint` clean (0 warnings), `npm run typecheck` pass, `npm test` 229 files / 2,847 tests pass, `npm run build` pass. No browser check yet (student-tester next).
+- Database state: no migration. Old `wolfram` install rows and ledger rows stay unused (D3). `lib/billing` untouched (D2).
+- Release state: not deployed.
+- Known risks or unverified behavior: connector sign-ins (Google, Microsoft, Notion) can't be verified here without test accounts; plugin runs in the browser are covered by unit tests only so far; live answer quality and real costs with plugins are not checked (live tests not allowed on #146).
+- Rollback/recovery: revert the PR's squash commit. No data change to undo.
+- Next action and owner:
+  - Feature session: student-tester round (375×812 and 1280×800), then reviewer.
+  - Noah, after merge: remove `WOLFRAM_APP_ID` and `WOLFRAM_REQUEST_USD_MICROS` from production (D4).
+  - Suggested shared-doc changes (not made here): `docs/CURRENT_STATE.md` should say Orbit has plugins, skills and Add from apps, and that Wolfram|Alpha is removed; `docs/DECISIONS.md` could record owner decision 3 (Wolfram removed) and the suggest-only plugin rule.
+- Authorization still needed: needs-human approval (paid tool rounds, `config/economics.ts`, the paid-route removal, test deletions, plugin and app privacy) and a second-model review before merge.

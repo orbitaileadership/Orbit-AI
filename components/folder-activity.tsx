@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { RunOutput, RunResult } from "@/lib/code/runner";
 import { PLUGIN_BY_ID, pluginOfTool, type ActionDraft, type PluginId, type PluginLink } from "@/lib/plugins/catalog";
+import { isFolderTool } from "@/lib/folder/tools";
 import { AppLogo } from "./app-logos";
 import { PluginConnect } from "./plugin-connect";
 
@@ -168,7 +169,8 @@ function StepsSummary({ items }: { items: Activity[] }) {
   const [open, setOpen] = useState(false);
   const apps = [...new Set(items.map((a) => pluginOfTool(a.name)).filter((x): x is PluginId => Boolean(x)))];
   const names = apps.map((id) => PLUGIN_BY_ID.get(id)!.name);
-  const usedFolder = items.some((a) => !pluginOfTool(a.name));
+  // #146 PR 8b: only folder tools are "your folder"; an old Wolfram|Alpha step (or any tool no longer listed) is "tools".
+  const usedFolder = items.some((a) => isFolderTool(a.name));
   const who = [...names, ...(usedFolder ? ["your folder"] : [])];
   const list = who.length > 1 ? `${who.slice(0, -1).join(", ")} and ${who.at(-1)}` : who[0] ?? "tools";
   const shown = open || running;

@@ -1,0 +1,387 @@
+// #146 PR 8b: plugins, skills and Add from apps in Orbit tool turns, through the shared chat engine. Mocked auth,
+// database, ledger, lease, providers and Tavily (a fetch stub): no live model, plugin or search call, no money.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fakeSupabase } from "@/test/fake-supabase";
+import type { StreamEvent } from "@/lib/providers/types";
+
+type Meta = Record<string, unknown>;
+const s = vi.hoisted(() => ({
+  fake: null as ReturnType<typeof import("@/test/fake-supabase").fakeSupabase> | null,
+  authError: null as Response | null, live: true, keys: { xai: true, anthropic: true, openai: true, google: true } as Record<string, boolean>,
+  gate: "ok" as string, claimed: true, rpc: vi.fn(), args: [] as { provider: string; maxOutput: number; thinkingLevel?: string; system?: string; tools?: { name: string }[]; toolChoice?: string; history: { role?: string; content?: string; toolResults?: { output: string }[] }[]; signal?: AbortSignal }[],
+  // A round is the events one provider call streams. `fail` throws a ProviderError there; `beforeYield` runs before each event.
+  // `hang` waits until the request's deadline signal fires (a slow provider), then throws what the signal says.
+  rounds: [] as (StreamEvent | { fail: [code: string, status: number, started: boolean] } | { hang: true })[][], user: "u1", spent: 0,
+  beforeYield: null as ((index: number) => void) | null, deadlineMs: 240_000, waitlisted: false, memory: false,
+  // Which turn-spend read fails (1 = the first in a request); 0 = none.
+  spendReads: 0, spendFailAt: 0,
+}));
+vi.mock("@/config/orbit", async orig => {
+  const real = await orig<typeof import("@/config/orbit")>();
+  // Same config, with a deadline a test can shorten (the slow-search case).
+  const adaptive = { ...real.ADAPTIVE_ORBIT };
+  Object.defineProperty(adaptive, "deadlineMs", { get: () => s.deadlineMs });
+  return { ...real, ADAPTIVE_ORBIT: adaptive };
+});
+// A waitlisted account goes through the real requireAppUser guard.
+vi.mock("@/lib/auth/session", () => ({ getUserAccess: async () => ({ user: { id: s.user }, access: "waitlist" }) }));
+vi.mock("@/lib/orbit/tool-budget", async orig => {
+  const real = await orig<typeof import("@/lib/orbit/tool-budget")>();
+  // The real ledger read, plus whatever this test says the turn has already spent.
+  return { ...real, readTurnSpend: async (...a: Parameters<typeof real.readTurnSpend>) => { if (++s.spendReads === s.spendFailAt) throw new Error("synthetic ledger outage"); const t = await real.readTurnSpend(...a); return Object.freeze({ ...t, micros: t.micros + s.spent }); } };
+});
+vi.mock("@/lib/analytics/events", () => ({ trackEvent: vi.fn(async () => {}) }));
+vi.mock("@/lib/api", async orig => {
+  const real = await orig<typeof import("@/lib/api")>();
+  return { ...real, requireAppUser: async () => s.waitlisted ? real.requireAppUser() : s.authError ? { error: s.authError } : { user: { id: s.user }, supabase: s.fake!.client } };
+});
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ rpc: s.rpc, from: (t: string) => s.fake!.client.from(t) }) }));
+vi.mock("@/lib/billing/budget", () => ({
+  reserve: vi.fn(async (userId: string, requestId: string, modelId: string, _kind: string, bound: number, metadata: Meta = {}) => {
+    const ledger = (s.fake!.db.ledger ??= []);
+    if (ledger.some(r => r.request_id === requestId)) return { ok: false, reason: "duplicate" };
+    ledger.push({ request_id: requestId, user_id: userId, model_id: modelId, conversation_id: metadata.conversationId ?? null, operation: metadata.operation ?? "chat", metadata, state: "reserved", reserved_micros: Math.ceil(bound), actual_micros: null });
+    return { ok: true, remaining: 1 };
+  }),
+  settle: vi.fn(async (requestId: string, state: string, actual: number) => {
+    const row = s.fake!.db.ledger?.find(r => r.request_id === requestId);
+    if (row) { row.state = state; row.actual_micros = state === "settled" ? Math.ceil(actual) : 0; }
+  }),
+  isProviderDisabled: vi.fn(async () => false), overRateLimit: vi.fn(async () => false), adaptiveDispatchGate: vi.fn(async () => s.gate),
+}));
+// Memory on (s.memory): a [[remember: …]] line in the answer is a memory the engine would save.
+vi.mock("@/lib/profile/personal", () => ({ loadPersonal: async () => ({ profile: s.memory ? { memory_enabled: true } : null, memories: [] }), personalPrompt: () => "", relevantMemories: () => [],
+  parseRemember: (text: string) => { const m = /\[\[remember: ([^\]]+)\]\]/.exec(text); return { clean: text.replace(/\[\[remember: [^\]]+\]\]/g, "").trim(), saved: m ? [m[1]] : [] }; }, saveMemories: vi.fn(async () => []) }));
+vi.mock("@/lib/chat/summary", async orig => ({ ...await orig<typeof import("@/lib/chat/summary")>(), updateSummary: vi.fn(async () => null) }));
+vi.mock("@/lib/providers", async () => {
+  const { ProviderError } = await import("@/lib/providers/types");
+  const adapter = (provider: string) => ({ id: provider, async *stream(args: (typeof s.args)[number]): AsyncGenerator<StreamEvent> {
+    s.args.push({ ...args, provider });
+    const round = s.rounds.shift() ?? [{ delta: "Synthetic answer." }, { finish: "stop" }, { usage: { input: 100, output: 20, reasoning: 0, cached: 0 } }];
+    for (const [i, e] of round.entries()) {
+      s.beforeYield?.(i);
+      if ("fail" in e) throw new ProviderError(e.fail[0] as never, e.fail[1], e.fail[2]);
+      if ("hang" in e) { const signal = args.signal!; await new Promise((_, reject) => signal.aborted ? reject(signal.reason) : signal.addEventListener("abort", () => reject(signal.reason), { once: true })); continue; }
+      yield e;
+    }
+  } });
+  return { isLive: () => s.live, liveFor: () => s.live, apiKeyFor: (p: string) => s.keys[p] ? "synthetic-key" : null,
+    ADAPTERS: { xai: adapter("xai"), anthropic: adapter("anthropic"), openai: adapter("openai"), google: adapter("google") } };
+});
+
+import { GET, POST } from "./route";
+import * as budget from "@/lib/billing/budget";
+import * as personal from "@/lib/profile/personal";
+import { callHash, roundRequestId } from "@/lib/chat/turn";
+import { parseToolDetails } from "@/lib/orbit/details";
+import { FOLDER_TOOLS } from "@/lib/folder/tools";
+import { TOOL_TURN_LIMIT_MICROS } from "@/lib/orbit/tool-budget";
+import { reservationMicros } from "@/lib/chat/context";
+import { getModel, PROVIDERS } from "@/config/models";
+import { ORBIT } from "@/config/orbit";
+import { PLUGIN_BY_ID } from "@/lib/plugins/catalog";
+
+const usage = { input: 100, output: 20, reasoning: 0, cached: 0 };
+const page = { title: "Synthetic library news", url: "https://example.org/news", content: "The synthetic library opens at 9." };
+const tavily = vi.fn();
+const post = (body: object) => new Request("http://x/api/orbit", { method: "POST", body: JSON.stringify(body) });
+async function events(res: Response) { return (await res.text()).trim().split("\n").filter(Boolean).map(l => JSON.parse(l)); }
+const reserves = () => vi.mocked(budget.reserve).mock.calls;
+const reply = () => s.fake!.db.messages.filter(m => m.role === "assistant").at(-1)!;
+const names = (i: number) => (s.args[i]?.tools ?? []).map(t => t.name);
+const claims = () => s.rpc.mock.calls.filter(c => c[0] === "claim_orbit_turn").length;
+
+const asks = (...calls: object[]) => [{ delta: "Let me check." }, ...calls.map(toolCall => ({ toolCall })), { usage }] as StreamEvent[];
+const answer = (text = "The mean is 4.") => [{ delta: text }, { finish: "stop" }, { usage }] as StreamEvent[];
+const result = (c: { id: string; name: string }, output = "4.0") => ({ id: c.id, name: c.name, output, status: "ok" });
+const step = (calls: { id: string; name: string; args: object; meta?: object }[], text = "Let me check.") => ({ text, calls, results: calls.map(c => result(c)) });
+
+/** Round 1 of a Python (or folder) turn that ends waiting for the given calls. */
+async function firstRound(body: object, ...calls: { id: string; name: string; args: object }[]) {
+  s.rounds = [asks(...calls)];
+  const ev = await events(await POST(post({ content: "Work out the mean of 3, 4 and 5", ...body })));
+  return { ev, chat: reply().conversation_id as string, replyId: reply().id as string };
+}
+const noCharge = (providerCalls: number) => { expect(budget.reserve).not.toHaveBeenCalled(); expect(s.args).toHaveLength(providerCalls); };
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.stubEnv("ORBIT_MODE_ENABLED", "on"); vi.stubEnv("ORBIT_ADAPTIVE_ENABLED", "off"); vi.stubEnv("TAVILY_API_KEY", "synthetic-search-key");
+  s.fake = fakeSupabase({ ledger: [] }); s.authError = null; s.live = true; s.gate = "ok"; s.claimed = true; s.args = []; s.rounds = []; s.user = "u1"; s.spent = 0;
+  s.beforeYield = null; s.deadlineMs = 240_000; s.waitlisted = false; s.memory = false; s.spendReads = 0; s.spendFailAt = 0;
+  s.keys = { xai: true, anthropic: true, openai: true, google: true };
+  s.rpc.mockImplementation(async (name: string) => ({ data: name === "claim_orbit_turn" ? s.claimed : null, error: null }));
+  tavily.mockReset(); tavily.mockResolvedValue(Response.json({ results: [page] })); vi.stubGlobal("fetch", tavily);
+});
+afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
+
+const gh = { id: "call_gh_1", name: "github_my_repos", args: {} };
+const notion = { id: "call_no_1", name: "notion_search", args: { query: "notes" } };
+const skill = { name: "Synthetic tables", description: "When asked for a summary", instructions: "SYNTHETIC-SKILL: answer with a table." };
+const toolNames = (id: string) => (PLUGIN_BY_ID.get(id as never)?.tools ?? []).map(t => t.name);
+// Four legacy votes (Google votes first, then the other three in PROVIDERS order; each nominates Grok, and Grok
+// nominates Claude), then the lead's answer.
+const vote = (nominee: string) => [{ delta: JSON.stringify({ nominee, collaborate: false, specialist: null }) }, { finish: "stop" }, { usage }] as StreamEvent[];
+const votes = () => [vote("xai"), ...PROVIDERS.filter(p => p !== "google").map(p => vote(p === "xai" ? "anthropic" : "xai")), answer("Osmosis is water moving across a membrane.")];
+const systems = () => s.args.map(a => a.system ?? "").join("\n");
+async function pluginChat(extra: object = {}) {
+  s.rounds = [answer("Your repositories are listed.")];
+  await events(await POST(post({ content: "Which repositories do I have?", plugins: ["github"], ...extra })));
+  return reply().conversation_id as string;
+}
+
+describe("choosing a plugin (items 16, 59, 60)", () => {
+  it("a switched-on plugin alone adds nothing: a message the suggestion rule matches, sent without a choice, is plain", async () => {
+    const text = await (await POST(post({ content: "What's due this week on my calendar?" }))).text();
+    expect(text).not.toContain('"orbit":true');
+    expect(s.args.every(a => !a.tools?.length)).toBe(true);
+    expect(budget.reserve).not.toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.anything(), expect.anything(), expect.anything(), expect.objectContaining({ operation: "chat" }));
+  });
+  it("a YouTube link with no tool chosen stays a plain Orbit turn, with no Google call", async () => {
+    const text = await (await POST(post({ content: "Summarize https://youtu.be/synthetic123" }))).text();
+    expect(text).not.toContain('"orbit":true');
+    expect(s.args.every(a => !a.tools?.length)).toBe(true);
+  });
+  it.each([
+    ["Wolfram and YouTube", ["wolfram", "youtube"]],
+    ["an unknown plugin", ["calculator"]],
+    ["a repeated plugin", ["github", "github"]],
+    ["not a list", "github"],
+  ])("refuses %s before anything is read, saved or charged", async (_, plugins) => {
+    const res = await POST(post({ content: "Help me", plugins }));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "bad_request", tool: true });
+    noCharge(0); expect(claims()).toBe(0); expect(s.fake!.db.messages).toHaveLength(0);
+  });
+  it("refuses an @mention of a plugin that wasn't chosen, and files from apps that aren't on the message", async () => {
+    for (const body of [{ plugins: ["github"], mentions: ["notion"] }, { mentions: ["github"] }, { appFiles: [crypto.randomUUID()] }]) {
+      const res = await POST(post({ content: "Help me", ...body }));
+      expect(res.status).toBe(400);
+    }
+    noCharge(0);
+  });
+  it("a chosen plugin makes a tool turn that offers only its tools (from the catalog): never search, never another plugin", async () => {
+    const { ev, replyId } = await firstRound({ plugins: ["github"], mentions: ["github"] }, gh);
+    expect(ev[0]).toMatchObject({ t: "meta", orbit: true });
+    expect(names(0).sort()).toEqual(toolNames("github").sort());
+    expect(names(0)).not.toContain("web_search");
+    expect(s.args[0].system).toContain("The student connected these apps: GitHub");
+    expect(ev.at(-1)).toMatchObject({ t: "tool_calls", replyId, calls: [expect.objectContaining({ name: gh.name })] });
+    expect(parseToolDetails(reply().orbit_details)).toMatchObject({ status: "waiting", tools: ["plugin"], plugins: ["github"], waiting: [{ id: gh.id, name: gh.name, argsHash: callHash(gh) }] });
+    expect(reserves()).toHaveLength(1);
+  });
+  it("plugins with the folder offer exactly both; with Search the web the server searches once and the AI gets no search tool", async () => {
+    s.rounds = [answer()];
+    await events(await POST(post({ content: "Compare my notes with my repositories", plugins: ["github"], folder: { name: "Synthetic notes" } })));
+    expect(names(0).sort()).toEqual([...toolNames("github"), ...FOLDER_TOOLS.map(t => t.name)].sort());
+    s.rounds = [answer()]; s.args = [];
+    await events(await POST(post({ content: "Latest synthetic osmosis research", plugins: ["wikipedia"], web: true })));
+    expect(tavily).toHaveBeenCalledTimes(1);
+    expect(names(0)).toEqual(toolNames("wikipedia"));
+    expect(reply().orbit_details).toMatchObject({ tools: ["web_search", "plugin"], plugins: ["wikipedia"] });
+  });
+  it("an AI call to a plugin that wasn't chosen is not kept (the reply never waits for it)", async () => {
+    s.rounds = [asks(notion), answer()];
+    const ev = await events(await POST(post({ content: "Search my notes", plugins: ["github"] })));
+    expect(ev.some(e => e.t === "tool_calls")).toBe(false);
+  });
+  it("with no room for tools, none are offered, the AI is told it named GitHub, and the answer completes", async () => {
+    s.keys.xai = false; // Claude Sonnet 5.5
+    s.spent = TOOL_TURN_LIMIT_MICROS - reservationMicros(getModel("anthropic-default")!, 12_000, ORBIT.answerOutput);
+    const ev = await events(await POST(post({ content: "Which repositories do I have?", plugins: ["github"] })));
+    expect(names(0)).toEqual([]);
+    expect(s.args[0].system).toContain("The student turned on GitHub");
+    expect(ev.at(-1)).toMatchObject({ t: "done", status: "complete" });
+    expect(reply().orbit_details).toMatchObject({ notices: expect.arrayContaining(["tools_withheld"]), plugins: ["github"] });
+  });
+});
+
+describe("a plugin round (items 58, 63)", () => {
+  it("round 2 continues the same reply on the same AI with the plugin's result, under 8a's checks", async () => {
+    const { chat, replyId } = await firstRound({ plugins: ["github"] }, gh);
+    s.rounds = [answer("You have two synthetic repositories.")];
+    const done = await events(await POST(post({ conversationId: chat, plugins: ["github"], run: { replyId, steps: [step([gh])] } })));
+    expect(done.at(-1)).toMatchObject({ t: "done", status: "complete" });
+    expect(s.args[1].provider).toBe(s.args[0].provider);
+    expect(names(1).sort()).toEqual(toolNames("github").sort());
+    expect(reserves().map(c => c[1])).toEqual([roundRequestId(replyId, 1), roundRequestId(replyId, 2)]);
+  });
+  it.each([
+    ["adds a plugin the turn didn't choose", { plugins: ["github", "notion"] }],
+    ["drops the turn's plugin", {}],
+    ["swaps the plugin", { plugins: ["notion"] }],
+    ["carries an @mention", { plugins: ["github"], mentions: ["github"] }],
+    ["carries files from apps", { plugins: ["github"], appFiles: [crypto.randomUUID()] }],
+  ])("refuses a round that %s: no lease, reservation, provider call or write", async (_, extra) => {
+    const { chat, replyId } = await firstRound({ plugins: ["github"] }, gh);
+    vi.mocked(budget.reserve).mockClear(); s.rpc.mockClear(); s.args = [];
+    const before = JSON.stringify(reply());
+    const res = await POST(post({ conversationId: chat, run: { replyId, steps: [step([gh])] }, ...extra }));
+    expect(res.status).toBe(400);
+    noCharge(0); expect(claims()).toBe(0); expect(JSON.stringify(reply())).toBe(before);
+  });
+  it("refuses a round answering a call the reply didn't ask for, and a replayed round", async () => {
+    const { chat, replyId } = await firstRound({ plugins: ["github"] }, gh);
+    const forged = await POST(post({ conversationId: chat, plugins: ["github"], run: { replyId, steps: [step([{ ...gh, args: { owner: "other" } }])] } }));
+    expect(forged.status).toBe(400);
+    s.rounds = [answer()];
+    await events(await POST(post({ conversationId: chat, plugins: ["github"], run: { replyId, steps: [step([gh])] } })));
+    vi.mocked(budget.reserve).mockClear(); s.args = [];
+    const replay = await POST(post({ conversationId: chat, plugins: ["github"], run: { replyId, steps: [step([gh])] } }));
+    expect(replay.status).toBe(400);
+    noCharge(0);
+  });
+  it("a failing plugin round logs nothing from the student's message or the plugin's result (item 30)", async () => {
+    const logs = [vi.spyOn(console, "error").mockImplementation(() => {}), vi.spyOn(console, "warn").mockImplementation(() => {}), vi.spyOn(console, "log").mockImplementation(() => {})];
+    const { chat, replyId } = await firstRound({ plugins: ["github"] }, gh);
+    s.rounds = [[{ fail: ["provider_error", 500, false] }]];
+    const secret = "SYNTHETIC-PRIVATE-REPO-LIST";
+    await POST(post({ conversationId: chat, plugins: ["github"], run: { replyId, steps: [{ ...step([gh]), results: [result(gh, secret)] }] } })).then(r => r.text());
+    for (const spy of logs) {
+      expect(JSON.stringify(spy.mock.calls)).not.toContain(secret);
+      expect(JSON.stringify(spy.mock.calls)).not.toContain("Work out the mean");
+      spy.mockRestore();
+    }
+  });
+  it("Continue doesn't re-offer plugins: Continue with plugins is refused", async () => {
+    const chat = await pluginChat();
+    const res = await POST(post({ content: "Continue", continueReply: true, conversationId: chat, plugins: ["github"] }));
+    expect(res.status).toBe(400);
+  });
+});
+
+describe("plugin and app chats (items 25, 26, 61, 62)", () => {
+  it("a later plain-looking question in a plugin chat takes the tool path (one AI) with no plugin offered", async () => {
+    const chat = await pluginChat();
+    const ev = await events(await POST(post({ content: "Thanks, and what is osmosis?", conversationId: chat })));
+    expect(ev[0]).toMatchObject({ t: "meta", orbit: true });
+    expect(names(1)).toEqual([]);
+  });
+  it("GET says the chat has used plugins; a plain chat hasn't", async () => {
+    const chat = await pluginChat();
+    expect((await (await GET(new Request(`http://x/api/orbit?conversationId=${chat}`))).json()).usedApps).toBe(true);
+    s.rounds = [answer()];
+    await events(await POST(post({ content: "Latest synthetic news", web: true })));
+    const other = reply().conversation_id as string;
+    expect((await (await GET(new Request(`http://x/api/orbit?conversationId=${other}`))).json()).usedApps).toBe(false);
+  });
+  it("a long chat whose plugin reply is past the first 1,000 replies is still a plugin chat (one AI, no memory)", async () => {
+    s.memory = true;
+    const chat = await pluginChat();
+    const older = Array.from({ length: 1_000 }, (_, i) => ({ id: crypto.randomUUID(), conversation_id: chat, user_id: "u1", seq: -2_000 + i, role: "assistant", kind: "text", content: `Synthetic reply ${i}`, status: "complete", attachment_ids: [], orbit_details: null }));
+    s.fake = fakeSupabase({ ...s.fake!.db, messages: [...older, ...s.fake!.db.messages] }, { messages: 1_000 });
+    s.rounds = [answer("Sure. [[remember: Synthetic student studies biology]]")];
+    const ev = await events(await POST(post({ content: "And osmosis?", conversationId: chat })));
+    expect(ev[0]).toMatchObject({ t: "meta", orbit: true });
+    expect(personal.saveMemories).not.toHaveBeenCalled();
+  });
+  it("refuses the turn when the plugin check can't be read, rather than voting", async () => {
+    const chat = await pluginChat();
+    s.fake = fakeSupabase({ ...s.fake!.db }, {}, { missingColumns: ["orbit_details"] });
+    const res = await POST(post({ content: "And osmosis?", conversationId: chat }));
+    expect(res.status).toBe(500);
+    expect(await res.json()).toMatchObject({ error: "load_failed", tool: true });
+  });
+  it("saves no memory from a plugin chat, on the plugin turn or later", async () => {
+    s.memory = true;
+    const chat = await pluginChat();
+    s.rounds = [answer("Sure. [[remember: Synthetic student studies biology]]")];
+    await events(await POST(post({ content: "And osmosis?", conversationId: chat })));
+    s.rounds = [answer("Listed. [[remember: Synthetic student likes tables]]")];
+    await events(await POST(post({ content: "List my repositories", plugins: ["github"] })));
+    expect(personal.saveMemories).not.toHaveBeenCalled();
+  });
+  it("D5: files from Add from apps are an app use: one AI, no memory, and the chat stays private; other files keep today's rule", async () => {
+    s.memory = true;
+    const file = (id: string) => ({ id, user_id: "u1", name: "synthetic.txt", kind: "document", status: "ready", mime: "text/plain", char_count: 40, page_count: 1, size_bytes: 40,
+      conversation_id: null, project_id: null, storage_path: `u1/${id}`, text_content: "Synthetic notes about osmosis.", created_at: new Date().toISOString() });
+    const a = crypto.randomUUID(), b = crypto.randomUUID();
+    s.fake!.db.files.push(file(a), file(b));
+    s.rounds = [answer("Done. [[remember: Synthetic student likes osmosis]]")];
+    await events(await POST(post({ content: "Summarize this", attachmentIds: [a], appFiles: [a] })));
+    expect(personal.saveMemories).not.toHaveBeenCalled();
+    expect(reply().orbit_details).toMatchObject({ tools: ["app"] });
+    const chat = reply().conversation_id as string;
+    expect((await (await GET(new Request(`http://x/api/orbit?conversationId=${chat}`))).json()).usedApps).toBe(true);
+    s.rounds = [answer("Done. [[remember: Synthetic student likes cells]]")];
+    await events(await POST(post({ content: "Summarize this", attachmentIds: [b] })));
+    expect(personal.saveMemories).toHaveBeenCalledTimes(1);
+  });
+  it("voice with a plugin, or in a plugin chat, is refused with voice_tools and no charge", async () => {
+    const chat = await pluginChat();
+    vi.mocked(budget.reserve).mockClear(); s.args = [];
+    for (const body of [{ conversationId: chat }, { plugins: ["github"] }]) {
+      const res = await POST(post({ content: "What is osmosis?", voice: true, ...body }));
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ error: "voice_tools", tool: true });
+    }
+    noCharge(0);
+  });
+  it("course-only refuses plugins; quiz chats and quiz starts refuse plugins and app files", async () => {
+    const chat = crypto.randomUUID(), quiz = crypto.randomUUID();
+    s.fake!.db.projects.push({ id: "p1", user_id: "u1", name: "Synthetic course" });
+    s.fake!.db.conversations.push({ id: chat, user_id: "u1", orbit_mode: true, provider: "openai", mode: "chat", title: "Synthetic", summary: null, summary_upto: null, project_id: "p1", course_only: true },
+      { id: quiz, user_id: "u1", orbit_mode: true, provider: "openai", mode: "quiz", title: "Synthetic quiz", summary: null, summary_upto: null, project_id: null });
+    const r = await POST(post({ content: "Summarize", conversationId: chat, courseOnly: true, plugins: ["github"] }));
+    expect(r.status).toBe(400);
+    expect(await r.json()).toEqual({ error: "course_only_tools", tool: true });
+    const q = await POST(post({ content: "Next question", conversationId: quiz, plugins: ["github"] }));
+    expect(await q.json()).toEqual({ error: "tools_quiz_chat", tool: true });
+    for (const extra of [{ plugins: ["github"] }, { appFiles: [crypto.randomUUID()] }]) {
+      const start = await POST(post({ content: "Quiz me", conversationId: quiz, startQuiz: true, ...extra }));
+      expect(await start.json()).toEqual({ error: "tools_quiz_chat", tool: true });
+    }
+    noCharge(0);
+  });
+});
+
+describe("skills (item 21)", () => {
+  it("a skill alone rides the plain path: the answering AI gets its text, with no extra call, and the chat isn't sticky", async () => {
+    s.rounds = votes();
+    await POST(post({ content: "Explain osmosis", skills: [skill] })).then(r => r.text());
+    const withSkill = s.args.length;
+    expect(systems()).toContain("SYNTHETIC-SKILL");
+    const chat = s.fake!.db.conversations[0].id as string;
+    s.args = []; s.rounds = votes();
+    const text = await (await POST(post({ content: "And diffusion?", conversationId: chat }))).text();
+    expect(text).not.toContain('"orbit":true');
+    expect(systems()).not.toContain("SYNTHETIC-SKILL");
+    expect(s.args.length).toBe(withSkill);
+  });
+  it("a tool turn's AI gets the skill text, on every round", async () => {
+    const { chat, replyId } = await firstRound({ plugins: ["github"], skills: [skill] }, gh);
+    expect(s.args[0].system).toContain("SYNTHETIC-SKILL");
+    s.rounds = [answer()];
+    await events(await POST(post({ conversationId: chat, plugins: ["github"], skills: [skill], run: { replyId, steps: [step([gh])] } })));
+    expect(s.args[1].system).toContain("SYNTHETIC-SKILL");
+  });
+  it("skills don't apply in quiz chats", async () => {
+    const quiz = crypto.randomUUID();
+    s.fake!.db.conversations.push({ id: quiz, user_id: "u1", orbit_mode: true, provider: "openai", mode: "quiz", title: "Synthetic quiz", summary: null, summary_upto: null, project_id: null, study_config: null });
+    await POST(post({ content: "Next question", conversationId: quiz, skills: [skill] })).then(r => r.text());
+    expect(systems()).not.toContain("SYNTHETIC-SKILL");
+  });
+});
+
+describe("Wolfram is gone from Orbit (item 20)", () => {
+  it("a stale wolfram_query waiting call or plugin choice is refused, and a plugin chat never offers it", async () => {
+    const res = await POST(post({ content: "Integrate x^2", plugins: ["wolfram"] }));
+    expect(res.status).toBe(400);
+    const { chat } = await firstRound({ plugins: ["github"] }, gh);
+    expect(s.args.flatMap(a => (a.tools ?? []).map(t => t.name))).not.toContain("wolfram_query");
+    expect(chat).toBeTruthy();
+  });
+  it("signed out, a plugin turn and a plugin round get 401 with nothing charged", async () => {
+    s.authError = Response.json({ error: "not_signed_in" }, { status: 401 });
+    expect((await POST(post({ content: "Help", plugins: ["github"] }))).status).toBe(401);
+    expect((await POST(post({ conversationId: crypto.randomUUID(), plugins: ["github"], run: { replyId: crypto.randomUUID(), steps: [] } }))).status).toBe(401);
+    noCharge(0);
+  });
+  it("another student's plugin reply can't be continued as a round", async () => {
+    const { chat, replyId } = await firstRound({ plugins: ["github"] }, gh);
+    s.user = "u2"; vi.mocked(budget.reserve).mockClear(); s.args = [];
+    const res = await POST(post({ conversationId: chat, plugins: ["github"], run: { replyId, steps: [step([gh])] } }));
+    expect([400, 404]).toContain(res.status);
+    noCharge(0);
+  });
+});
