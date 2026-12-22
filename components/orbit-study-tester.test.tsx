@@ -33,3 +33,30 @@ describe("tester round 1", () => {
     expect(source.slice(row, at)).not.toMatch(/\bopacity-0\b/);
   });
 });
+
+describe("tester round 2", () => {
+  const source = () => readFileSync("components/orbit-chat.tsx", "utf8");
+
+  it("bug R2-1: while an Edit waits for the server, the question on screen shows the new words", () => {
+    // In the browser (held response), Save and send puts the OLD question back under the box, with the old reply marked
+    // "Trying again…", for the whole wait. The edited words appear nowhere until the server replaces the reply, so it
+    // looks as if the edit was thrown away and the same question is being asked again.
+    const s = source();
+    const line = s.split("\n").find((l) => l.includes("retryPending:true"));
+    expect(line).toBeDefined();
+    // The pending branch should also show the edited question (as the swap does with `{...prev[questionAt],content}`).
+    expect(line).toMatch(/questionAt[^;]*content/);
+  });
+
+  it("bug R2-2: the 'Trying again without Run Python or the folder' note goes away once the retry has ended", () => {
+    // In the browser the note stays above the message box after the new reply has finished (and after a refusal), still
+    // saying "Trying again…", until the student sends something else.
+    const s = source();
+    const at = s.indexOf("RETRY_TEXT.noTools");
+    expect(at).toBeGreaterThan(0);
+    const fin = s.indexOf("finally{", at);
+    expect(fin).toBeGreaterThan(at);
+    const block = s.slice(fin, s.indexOf("\n  };", fin) > 0 ? s.indexOf("\n  };", fin) : fin + 1500);
+    expect(block).toMatch(/setToolNote\(/);
+  });
+});

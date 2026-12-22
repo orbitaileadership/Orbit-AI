@@ -158,3 +158,113 @@ Browser checks used headless Chrome driven by Playwright, at 375×812 and 1280×
 
 ## Test files added
 - `components/orbit-study-tester.test.tsx`: two failing tests, for bugs 1 and 2. They are kept failing on purpose.
+
+---
+
+# Round 2
+
+Tested December 22, 2026 at HEAD `91f0245` (fix round 1). Same setup as round 1: port 3049 through `safe-env.sh`, `LIVE_MODELS` off, demo replies only, no paid calls, local Supabase, `student8c1@example.test` and `student8c2@example.test`, round 1 seeds. Headless Chrome with Playwright at 375×812 and 1280×800, light and dark. Slow responses were held with an in-page `fetch` wrapper that re-streams the real `/api/orbit` reply line by line and pauses before chosen events (for example before `replaced`). Scripts and screenshots are in `/tmp/claude-0/s/782726663303/scratchpad/pr8c-r2/` (not committed).
+
+**3 bugs found** (0 blocker, 0 major, 3 minor). Two are new in fix round 1. One is the rest of round 1 bug 6, which fix round 1 didn't cover.
+
+## Bugs
+
+### R2-1. While an Edit waits for the server, the screen shows the old question (minor, new in fix round 1)
+- **Where:** an Orbit chat, both sizes and themes. `components/orbit-chat.tsx:1127`. The pending branch marks the old reply `retryPending` but leaves the question as it was. Only `swap()` (on `replaced`) shows the new words.
+- **Steps:**
+  1. Send a question and wait for the reply.
+  2. Slow the network. I held the response about 4.5s before `replaced`.
+  3. Press Edit, type new words and press Save and send.
+- **Expected:** the edited question shows (or the box stays) while the old reply is marked "Trying again…".
+- **Actual:**
+  - The box closes, and the old question comes back with the old reply under it, marked "Trying again…".
+  - The new words appear nowhere until the server replaces the reply. It looks as if the edit was thrown away and the same question is being asked again.
+  - On a live vote this lasts several seconds.
+  - After `replaced`, the edited question appears and the database is right.
+- **Screenshot:** `shots/a3-edit-pending-1280.png`.
+- **Test:** `components/orbit-study-tester.test.tsx`, "bug R2-1" (fails).
+
+### R2-2. "Trying again without Run Python or the folder…" stays after the retry has finished (minor, new in fix round 1)
+- **Where:** an Orbit chat, both sizes. `components/orbit-chat.tsx:1153` sets the note, and nothing clears it when the send ends (the `finally` at `:1256`).
+- **Steps:**
+  1. Have a turn whose reply the server never named. I made one by hiding `reply`/`delta`/`done` and ending with `error: provider_error`, then deleted the reply row so the server would accept a question retry.
+  2. Turn on Tools → Run Python.
+  3. Press Try again.
+- **Expected:** the note shows while the retry runs, then goes away (or reads in the past tense) once the new reply is in.
+- **Actual:**
+  - The note is right while the retry runs.
+  - After the new reply finishes, "Trying again without Run Python or the folder. Turn them on in Tools and send again if you need them." stays above the message box, with the Run Python chip on, until the next send.
+  - It also stays after a refused retry, under "This chat changed. Reload it to try again."
+- **Screenshot:** `shots/a5-after-375-dark.png`.
+- **Test:** `components/orbit-study-tester.test.tsx`, "bug R2-2" (fails).
+
+### R2-3. A plain retry refused for allowance inside the stream still has no Open Usage (minor; the rest of round 1 bug 6, not new in 8c)
+- **Where:** a plain chat, Regenerate or Edit, both sizes. `components/orbit-chat.tsx:1184`. The stream-error branch before `replaced` (`ev.t==="error"&&retrying&&!accepted`) shows the allowance text but never calls `setUsageLink`.
+- **Steps:**
+  1. In a plain chat, press Regenerate (or Edit, then Save and send).
+  2. Have the stream send `meta`, `stage`, `decision`, `reply`, then `error: budget` (stubbed).
+- **Expected:** the allowance text and Open Usage, the same as for an HTTP 402.
+- **Actual:** "Your remaining allowance could not cover the next step. Earlier routing or specialist calls may already have used allowance." with no Open Usage. Everything else is restored exactly.
+- **Screenshot:** `shots/a4-stream-error-before-replaced-regen-1280.png`.
+
+## Round 1 fixes re-checked (all pass)
+- **Edit box (bug 1).**
+  - At 1280, light and dark: after clicking the reply and moving the mouse away, the edit box, Cancel and Save and send stay at opacity 1. The draft with emoji and accents ("Half-typed edit ✨ naïve") is kept.
+  - The closed Edit button and Copy are still hover-only (opacity 0).
+  - At 375 everything shows.
+  - Cancel returns focus to Edit.
+  - No sideways scroll.
+  - Screenshot: `shots/a2-editblur-1280.png`.
+- **Quiz me unavailable (bug 2).** Checked in the file, folder and course-only chats, at 375 and 1280, light and dark:
+  - From Tools, the arrow keys reach Quiz me ("… Chat → Explain → Quiz me").
+  - It is `aria-disabled="true"`, not `disabled`, and its `aria-describedby` reads "Quiz me isn't available in chats with files, your folder or Only my course material."
+  - The label and reason measure 8.15:1 in light and 8.59:1 in dark, with no opacity dimming.
+  - A forced click, Enter and Space change nothing: the checked item stays Explain, and `conversations.mode` is unchanged.
+  - The item is 112px tall and on screen at 375.
+- **Quiz panel at 375 (bug 3).**
+  - The panel is 343×174: Score on its own line, then "To review" across the full width (309px, three lines), then Practise (44px).
+  - No sideways scroll. Screenshot: `shots/a2-quizpanel-375-dark.png`.
+  - On desktop, "To review" now wraps under the score (768×126), which reads fine.
+- **Study mode chip (bug 5).**
+  - The chip reads "Study mode: Hints only" or "Study mode: Quiz me".
+  - Its × is 44×44 and labelled "Switch back to Chat mode". Enter on it switches to Chat, Tools shows Chat checked, and focus goes to the message box.
+  - Choosing Quiz me says "Try again and Edit aren't available in quiz chats." and hides Regenerate and Edit. Switching back brings both back.
+- **Slow Regenerate or Edit (bug 4).** Checked at 1280 light and dark and at 375 dark, on the plain path and the tool path (search chat):
+  - The old reply stays, with "Trying again…" (shimmer text, the existing phase style), until `replaced` (plain) or `meta` (tool). Then the new reply streams in.
+  - There is never a second answer on screen. Each retry left one question and one reply with a new ID, and the tool retry stayed on Grok.
+- **Refusals restore exactly.** With the response held about 2.5s, I compared the chat's text before and after:
+  - Cases: HTTP 402, 409 stale, 401, 503, a stream `error` before `replaced`, offline, and Stop while pending.
+  - Each one put the screen back exactly, the edited words did not stick, and the database was byte-identical.
+  - Each showed its message ("This chat changed. Reload it to try again.", "Please sign in again.", "Stopped locally…", the offline text).
+  - A stream cut just before `replaced` (the server had already replaced) restores the old reply and says "The connection dropped… Reopen your chats to check". After reopening, the saved reply shows.
+- **Search in quiz chats (bug 7).**
+  - Search the web isn't in Tools in a quiz chat, a course quiz, or after choosing Quiz me.
+  - A standing Search chip is removed when Quiz me is chosen, and no search suggestion shows for a news-like question.
+- **Open Usage on a stubbed 402 (bug 6, 402 part).** Shows for Regenerate and Edit at both sizes.
+- **Try again with no saved reply.**
+  - With Run Python on, the note "Trying again without Run Python or the folder…" shows during the retry.
+  - The request names the question (`retry.questionId`) and sends no Python. See R2-2 for the note staying afterwards.
+  - The folder variant was not driven: the folder picker can't be used headless.
+- **Long chats (2,202 rows).**
+  - Regenerate and Edit changed only the newest question and reply: the row count stayed 2,202, and the md5 of every earlier row was unchanged, in the plain and tool chats.
+  - In the tool chat, with no summary and with a summary far behind (`summary_upto` at the 10th row), the reply shows "Older messages weren't summarized for this answer, so it may not remember them." The reply's notices hold `summary_skipped`, and `summary_upto` did not move.
+  - With the summary up to date (just before the 1,000 rows read), no such notice shows.
+- **Switching chats while "Trying again…".** Opening the quiz chat or New chat mid-retry left the other screen untouched (no stray question). Coming back showed one finished reply with Regenerate and Edit.
+
+## Round 1 passes re-checked
+- **Stale tab.** 409 "This chat changed. Reload it to try again.", with no database change.
+- **Another student.** Student 2 got 404 for retry by reply and by question ID, edit, `mode: quiz`, `mode: explain` and `GET` on student 1's chat. Student 1's rows were unchanged.
+- **Signed out.**
+  - The API returns 401 for retry, edit, mode and `GET`.
+  - With cookies cleared, the screen shows "Please sign in again." and keeps the old reply.
+- **Offline, reload and switching mid-retry.** Each left one reply.
+- **Four-chat regenerate.** The ChatGPT and Claude chats each kept one reply per turn after Regenerate.
+- **Route and unit tests.** `orbit-study-retry`, `retry-route`, `study-memory-route` and round 1's tester tests: 79 passing. Round 1's two tester tests now pass.
+
+## Not checked, and why
+- **Live voting latency, a real budget refusal, real "Memory updated" saves and the summary update.** These need live models. Everything here used demo replies and stubs.
+- **The folder retry and the folder version of the no-saved-reply note.** The folder picker can't be driven headless.
+- **Screen reader output.** I checked only roles, labels, `aria-describedby` and focus.
+
+## Test files changed
+- `components/orbit-study-tester.test.tsx`: added "tester round 2", with two failing tests for R2-1 and R2-2. They are kept failing on purpose. Round 1's two tests now pass.
