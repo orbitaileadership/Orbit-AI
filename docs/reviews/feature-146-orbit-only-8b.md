@@ -1,0 +1,303 @@
+# Review: feature/146-orbit-only-8b (#146 PR 8b)
+
+Part of #146. Round 0 written December 22, 2026 by the reviewer, before any code. Baseline: `origin/main` at `6ad0dc6`. PRs 1–6, 7a, 7b, 9a, 9b, 8d (#171) and 8a (#172) are merged, and so is #145's plugin privacy fix (#153).
+
+This file is the 8b part of the PR 8 round 0 checklist (`docs/reviews/feature-146-orbit-only-8.md` on `feature/146-orbit-only-8`). Item numbers are kept from that checklist so the parts can be traced. Items are copied unchanged except where the owner's December 21 answers change them, and each change is marked **(amended)**. Items 58–64 are new and cover how plugins meet what 8a merged.
+
+Sources:
+- issue #146, including the owner decisions in [comment 7929468131](https://github.com/orbitaileadership/Orbit-AI/issues/146#issuecomment-7929468131), the 8a decisions (comments 7929590705 and 7930288859) and the status in comment 7934706811;
+- the PR 8 round 0 checklist, and the 8a review file (`docs/reviews/feature-146-orbit-only-8a.md`);
+- `docs/ORBIT_TOOLS_PLAN.md` sections 3 ("Where PR 8 differs"), 8, 10, 11 and 13;
+- `docs/handoffs/2026-12-19-orbit-only.md` (PR 8a and PR 8d sections), `docs/ORBIT_MODE.md`;
+- `AGENTS.md`, `docs/ENGINEERING_PROTOCOL.md`, `docs/code_review.md`;
+- current `main` code (listed under "Facts checked").
+
+## Goal
+
+A student can use their plugins, skills and connected apps in Orbit as they do today in the four AI chats. Each plugin or app runs only after the student chooses it, and one AI answers using the result, inside the question's $0.15 and 8 calls. Wolfram|Alpha is removed from the whole app, and old chats that used it still open and read normally. **Priority: P1** (Noah's product direction; it unblocks PR 10).
+
+**This PR is risky.** Plugins become tool rounds in Orbit, each of which is a paid call. It also deletes a paid call path (Wolfram) and touches `config/economics.ts`. The owner said every 8 part that touches paid calls is `needs-human`, and the dispatcher relayed that **every 8b change is `needs-human`**. It ends with the `needs-human` label and Slack approval, never auto-merge. `docs/DECISIONS.md` (October 19) also asks for a second-model review before merge.
+
+## Owner and feature-session decisions this checklist assumes
+
+Owner decisions (issue #146, comment 7929468131, relayed December 21):
+1. PR 8 is split into 8a–8d. This file covers **8b only**: plugins, skills, connected apps and the Plugins page inside Orbit, plus removing Wolfram.
+2. **YouTube is not in 8b.** It is a later follow-up for this feature. A YouTube link in an Orbit message stays a plain Orbit turn, as on `main`. 8b adds no YouTube row, suggestion, Gemini path or "watch this video" step. If a YouTube pick or link appears anywhere in Orbit, it must not claim that Orbit watches videos. Section E of the PR 8 checklist (item 33) is dropped.
+3. **Wolfram is removed from the app entirely**, in Orbit and in the four chats. That covers the plugin listing, the tool, `wolfram_query` in `/api/plugins/public`, its reservation and price, and its settings. It is not just switched off. Old chats that used it must still open and read normally.
+4. **Every 8b change is `needs-human`.** PR text says "Part of #146" only.
+
+Feature-session decisions already on the issue (the session can overrule them there):
+- **Suggest-only.** No word rule starts a plugin or an app on its own. The free rule may only show "Use <app> for this?". Accepting it applies to that one message. Standing choices are explicit controls: Tools → Plugins for the open chat, or an @mention for one message.
+- **Plugins aren't offered by default.** A switched-on plugin alone adds nothing to an Orbit turn. This differs from the four chats (`app/chat/chat-app.tsx:948`), which stay as they are.
+- **Chats with private content stay on one AI.** A chat that has used a plugin or a connected app joins 8a's sticky tool path, so its later questions go to one AI and that content never goes to all four AI companies.
+- **Search stays on the server.** The AI is never offered `web_search` on Orbit, even in a plugin turn.
+- **The four chats' tool loop stays in `app/chat/chat-app.tsx`.**
+
+Decisions this checklist assumes for 8b (defaults; the feature session can choose otherwise and record it on the issue and in the handoff):
+- **D1. `config/economics.ts`:** remove `wolframRequestMicros` (`config/economics.ts:24-29`). Its only caller is `lib/plugins/public.ts:5,68,125`. Removing it is a pure deletion that typecheck proves, and the owner said the setting is no longer needed. Leaving dead pricing code in a "Needs a human" file is the bigger long-term risk. No other line of `config/economics.ts` may change. This is HUMAN REVIEW REQUIRED.
+- **D2. `lib/billing/budget.ts` stays unchanged.** Its metadata type still lists `provider: "wolfram"` and `operation: "wolfram"` (`lib/billing/budget.ts:21`). Old ledger rows carry those values, and editing `lib/billing` is a "Needs a human" change with no benefit here. If the updater thinks it must change, it stops and asks.
+- **D3. Old install rows and browser state need no migration.** A student who installed Wolfram has an `ext_id = "wolfram"` row and maybe a browser copy. Both are already dropped on read once `"wolfram"` is not a `PluginId` (`app/api/extensions/route.ts:21`, `lib/plugins/state.ts:28,53`). The rows stay in the database, unused. No migration and no clean-up script.
+- **D4. Production settings.** `WOLFRAM_APP_ID` and `WOLFRAM_REQUEST_USD_MICROS` are removed from production by Noah after merge. Agents don't change Vercel. The updater removes them from `.env.example` and the docs, and lists the clean-up under "Next action" in the handoff and PR description.
+- **D5. App-picked files and the memory rule.** Every "Add from apps" source on `main` except YouTube uploads a file (`app/chat/chat-app.tsx:2025-2034`, `attachFiles`). So in Orbit those files already take 7a's file turn and its sticky rule. For the memory rule (item 26) the default is stricter: a turn whose files came from a connected app is saved as an app use in its Orbit details, with no new column. The chat then saves no memories automatically. The browser can only make this stricter, never looser. If the session instead keeps app-picked files on today's file rule, it records that and the composer wording must match.
+- **D6. YouTube in Orbit's screens.** Orbit's "Add from apps" doesn't offer YouTube. When the Plugins page opens inside Orbit, the YouTube entry either isn't listed there or says plainly that it works only in Gemini's chat for now. It never says Orbit can watch videos.
+- **D7. Tools order.** "Add from apps" comes right after Add files, and "Plugins" right after Folder. The order is then: Add files, Add from apps, Search the web, Only my course material, Create image, Run Python, Folder, Plugins, Remove course, Thinking level. It stays one menu.
+
+## Facts checked for this round (`main` at `6ad0dc6`)
+
+**#145's plugin privacy fix is on `main`.** #145 is closed (2026-12-21). Its fix is #153, "Forget plugin and connector data on sign-out" (`90f7de4`, December 20):
+- It added `lib/browser-data.ts`. `clearBrowserData()` (`:36`) forgets the browser's plugins and skills (`orbit.extensions`), the GitHub, Notion, Zotero, Google and Microsoft sign-ins, the folder handle (IndexedDB), "Don't ask for edits" (`orbit.folder.approval.v1`) and the Orbit Helper pairing.
+- `claimBrowserData(userId)` (`:61`) tags the browser with the signed-in student (`orbit.owner.v1`) and drops anything saved for anyone else, or saved before the tag existed.
+- Every Sign out button clears first.
+- `lib/plugins/state.ts:72` `openExtensions(userId)` claims before reading. Another student's local plugins and skills are never shown or carried into an empty account, and a failed save is undone and reported.
+- `/api/plugins/read` answers a malformed `x-file-name` with 400.
+- The Orbit screen calls `claimBrowserData` only for the folder today (`components/orbit-chat.tsx:80-81`, `loadOrbitFolder`, 8a). It doesn't load plugins at all: no `useExtensions` in `components/orbit-chat.tsx`.
+
+**How 8a left the Orbit engine:**
+- `toolTurn` (`app/api/orbit/route.ts:623`) is the one gate. Tool turns start from `code`, `folder`, web, Continue, files, course-only, voice, a saved chat with files, or a folder chat (`:646-658`).
+- The engine input says "no study mode, plugins or skills" (`:762-766`). The body passes only `content`, `conversationId`, `projectId`, `attachmentIds`, `web`, `courseOnly`, `voice` and `code`, so no `plugins`, `skills` or `mentions` reach the engine from Orbit.
+- `toolRound` (`:799`) accepts a round only for the reply it is waiting on: the same AI, the `steps` hash, the call IDs, names and argument hashes, `textHash` and the thinking level. It checks again under the lease.
+- `usedFolder` (`:399-407`) decides the sticky rule from saved Orbit details containing `tools: ["folder"]`.
+- `lib/chat/turn.ts`:
+  - `:439` builds `pluginIds` from `body.plugins` (four chats only, since Orbit never sends them) and `:440` builds `skillText` from `body.skills`.
+  - `:443-444` `orbitChosen` holds only `CODE_TOOLS` and `FOLDER_TOOLS` ("never plugins (8b)").
+  - `:469` offers only `orbitChosen` on Orbit. The four chats get `pluginTools(pluginIds)`.
+  - `:492` `WITHHELD_NOTE` names only Run Python or the folder.
+  - `:826` saves no memories when `folderName` or `orbit.folderChat` is set.
+- `lib/orbit/details.ts:25` `TOOL_KINDS = ["web_search", "run_python", "folder"]`. `:29` `WAITING_NAMES` lists search, `run_python` and the folder tools only, so a waiting plugin call doesn't parse today. `lib/orbit/tool-details.test.ts:57` asserts that a `wolfram_query` waiting entry is refused.
+- `lib/chat/tool-loop.ts:78` `runToolStep` runs Python and folder steps only. `:100` returns "Unknown tool <name>." for anything else, and `lib/chat/tool-loop.test.ts:100-101` asserts this with `wolfram_query`.
+- The YouTube branch runs only when the provider is Google (`lib/chat/turn.ts:609-611`). `ORBIT_TOOLS` (`config/orbit.ts:81-94`) has no Google model, and the plain Orbit route has no YouTube code. So an Orbit YouTube link is a plain turn today, and 8b keeps it that way.
+
+**How the four chats use plugins today:**
+- **Offering.** Every installed, switched-on and configured plugin with tools is offered on every question, plus @mentioned ones (`app/chat/chat-app.tsx:948-954`). Skills come from `activeSkills` (`lib/plugins/state.ts:136-137`). The limits are `SKILL_LIMITS` (`lib/plugins/skills.ts:7`): 12 skills, 4,000 characters each, 16,000 in all.
+- **Running.** Plugin steps run in the browser through `runPluginTool` (`lib/plugins/run.ts`). Research tools go to `POST /api/plugins/public` (`viaServer`).
+- **@mention.** The menu and chips are at `app/chat/chat-app.tsx:229-231,1409-1445`.
+- **Add from apps.** The sources are `cloudSources` (`app/chat/chat-app.tsx:762-773`): GitHub, Google Drive, OneDrive, Outlook, Outlook Calendar, Gmail, Google Calendar, Notion, Zotero and YouTube. Every one except YouTube ends in `attachFiles` (`:2025-2034`). YouTube adds a link for Gemini (`:2028-2032`, "Ask about a video (Gemini)").
+- **Plugins page.** `components/plugins-page.tsx` is opened only by the four chats (`app/chat/chat-app.tsx:1719-1732`, `onTry` starts a four-chat chat). From Orbit, Settings → "Plugins & skills" runs `setOrbitMode(false); openPlugins()` (`app/chat/chat-app.tsx:1596`), which leaves Orbit. This is #145 PLUGINS-7 and COURSE-7 (`docs/STUDENT_FEATURE_AUDIT.md:492,515`).
+
+**Wolfram on `main` (everything 8b removes or keeps):**
+- **Catalog.** `PluginId` includes `"wolfram"` (`lib/plugins/catalog.ts:9`). Its entry is at `:306-313`: `auth: "server"`, `setup: "WOLFRAM_APP_ID"` and the tool `wolfram_query`. Its label `Computed "…"` is at `:398`.
+- **Public tools.** `PUBLIC_TOOLS` includes `"wolfram_query"` (`lib/plugins/public-tools.ts:2`). `serverPluginsReady()` returns `["wolfram"]` when the key and price are set (`lib/plugins/public.ts:68`).
+- **The paid call** is `lib/plugins/public.ts:120-147`. It reserves with a random request ID, `provider: "wolfram"`, `operation: "wolfram"` and `wolframRequestMicros()`. It calls `wolframalpha.com` and settles, or marks the call uncertain.
+- **The route.** `app/api/plugins/public/route.ts` GET returns `{ ready }`, which is only ever Wolfram. POST runs any `isPublicTool` and refuses anything else with 400 `bad_request` before `runPublicTool`.
+- **Plugins page.** The page and `lib/plugins/connect.ts:10-20` (`loadServerReady`, `case "server"`) exist only for Wolfram's "server key" state. The page calls `loadServerReady()` (`components/plugins-page.tsx:62`) and shows "Coming soon" plus "Admin: set `WOLFRAM_APP_ID`" (`:460-462`). `lib/plugins/state.ts:152` loads it too.
+- **Logo.** `components/app-logos.tsx:51` has the Wolfram logo entry.
+- **Old activity.** It is read back from `tool_log` with its saved label (`app/chat/chat-app.tsx:512`, `app/api/conversations/[id]/route.ts:59`). `components/folder-activity.tsx:169-171` counts any step that `pluginOfTool` doesn't know as "your folder", and `:210` dereferences `pluginOfTool(a.name)!`. **Once Wolfram leaves the catalog, an old Wolfram step would read "Used your folder"** unless 8b handles it (item 20a).
+- **Stale browser sends are already refused.** A four-chat run that carries a `wolfram_query` step is refused by `parseRun` once the tool is unknown (`lib/folder/run.ts:31`, `isKnownTool` at `lib/folder/tools.ts:77`). A stale `plugins: ["wolfram"]` is dropped by `isPluginId` (`lib/chat/turn.ts:439`).
+- **Config and env.** `config/economics.ts:24-29` holds `wolframRequestMicros`. `.env.example:80-81,88-89` lists `WOLFRAM_APP_ID` and `WOLFRAM_REQUEST_USD_MICROS`.
+- **Docs.** `docs/INTEGRATIONS.md:20,29,103` and `docs/ACCOUNTING_ACCURACY.md:20,43` describe Wolfram. `docs/ORBIT_TOOLS_PLAN.md` has Wolfram rows at `:74,206,229,285,309,314,437,505,532,578,607`, and its "Where PR 8 differs" note (`:158`) leaves them for 8b.
+- **Tests from `main` that name Wolfram** (`grep -rn -i wolfram --include=*.test.ts*`):
+  - `lib/plugins/public.test.ts:77-91` (`describe("Wolfram|Alpha")`, one case), `:93-101` ("Wolfram fails closed…") and `:103-109` ("Wolfram records identity…"). All three are Wolfram-only.
+  - `components/plugins-page.plugins-audit.test.tsx:25-33`: one case checks six names, including `"Wolfram|Alpha"`, and the comment at `:5` mentions Wolfram.
+  - `lib/orbit/tool-details.test.ts:57` and `lib/chat/tool-loop.test.ts:100-101` use `wolfram_query` as a name that must be refused. They stay true after removal.
+
+## In scope
+
+- Plugins in Orbit as explicit choices: Tools → Plugins, @mention, and the "Use <app> for this?" suggestion. Plugin steps join 8a's round loop (section C, items 58–64).
+- Skills in Orbit (item 21).
+- The Plugins page inside Orbit (item 22).
+- "Add from apps" in Orbit, without YouTube (item 23).
+- The sticky path and the memory rule extended to plugins and apps (items 25 and 26), and the D and G items for what 8b adds.
+- Removing Wolfram from the whole app (item 20).
+- Docs:
+  - a dated note in `docs/ORBIT_MODE.md`;
+  - a "Where PR 8b differs" note in `docs/ORBIT_TOOLS_PLAN.md`, and removal of its Wolfram rows;
+  - `docs/INTEGRATIONS.md`, `docs/ACCOUNTING_ACCURACY.md` and `.env.example` updated for Wolfram's removal;
+  - tests, and the review, tester, handoff and PR description files.
+
+Likely files:
+- `app/api/orbit/route.ts`;
+- `lib/chat/turn.ts` (Orbit-policy branches only);
+- `lib/chat/tool-loop.ts`;
+- `lib/orbit/details.ts`, `lib/orbit/tool-route.ts` and `lib/orbit/tool-budget.ts` (if needed);
+- `config/orbit.ts` (additive only, if anything);
+- `components/orbit-chat.tsx`, `components/orbit-tools.tsx`, `components/plugins-page.tsx` (where it opens from, and its `onTry`), `components/folder-activity.tsx` (old Wolfram steps only) and `components/app-logos.tsx`;
+- `lib/plugins/catalog.ts`, `lib/plugins/public-tools.ts`, `lib/plugins/public.ts`, `lib/plugins/connect.ts`, `lib/plugins/state.ts` (the server-ready line only) and `app/api/plugins/public/route.ts`;
+- `app/chat/chat-app.tsx`: only the Settings → Plugins hand-off from Orbit (`:1596`), and only if the page can't open inside Orbit without it;
+- `config/economics.ts` (D1, deletion only);
+- new tests next to existing ones.
+
+## Out of scope
+
+- YouTube in any form (owner decision 2), including a Gemini watch path, a YouTube suggestion or a YouTube row in `toolOrder`.
+- Study modes, "Memory updated", older-message lookup, retry, regenerate and edit (8c). Chat management (8d, merged).
+- Prices, allowances, limits, model IDs or fallbacks:
+  - `config/models.ts`, `config/context.ts`, `config/search.ts` and `config/thinking.ts`;
+  - existing keys in `config/orbit.ts`;
+  - any line of `config/economics.ts` other than D1's deletion;
+  - the $0.15, 8 calls, 240 s and 4,000-token cap.
+- `lib/billing/*` (D2), `lib/auth`, `proxy.ts`, `app/login`, `app/signup`, `supabase/migrations`, `docs/CURRENT_STATE.md`, `docs/DECISIONS.md` and `lib/orbit/direct-context.ts`.
+- Changing `lib/plugins/run.ts` behaviour for the remaining plugins, the connector sign-in flows, `lib/browser-data.ts` semantics or `lib/plugins/skills.ts` limits. Reuse them.
+- Changing how the four chats offer plugins, or moving their outer loop out of `app/chat/chat-app.tsx`.
+- Clearing old `wolfram` install rows or ledger rows in the database (D3).
+- New dependencies, outside services, and live model, Tavily or connector calls. Live tests are **not allowed** on #146.
+
+## Done checklist
+
+Terms:
+- "Tool turn" means an Orbit question answered by one AI through `runChatTurn` with the Orbit policy.
+- "Round" means one request in a tool turn.
+- "Mocked" means fake provider replies, a fake ledger and no live calls.
+
+Every browser check is at **375×812 and 1280×800**, in light and dark, with no sideways scroll, unless the item says otherwise. Each item names its proof.
+
+### C. Plugins, skills, connected apps (and Wolfram's removal)
+
+16. **A plugin is offered only when the student asks for it.** It is offered only if it is installed and connected, and the student either @mentioned it in this message or chose it under Tools → Plugins for this chat. The free rule may show "Use <app> for this?" when a switched-on plugin clearly matches ("What's due this week?" with a calendar on). Accepting applies to that one message. A switched-on plugin alone adds nothing to the turn. Proof: route test (switched on, not chosen → not in the offered tools, plain path) and `lib/orbit/tool-route.test.ts`. **(amended)** The server takes the student's plugin choice only as plugin IDs that pass `isPluginId` and have tools. It never takes tool definitions from the browser, so `wolfram` and `youtube` can never be offered. Proof: route test (`plugins: ["wolfram", "youtube"]` → no tools offered, plain path or 400, decided and tested).
+17. **@mention works in Orbit.** Typing @ in the Orbit composer lists installed plugins and inserts a removable chip. It reuses the four chats' mention logic and chip, not a copy. It is keyboard operable and announced. Proof: component test and tester at both sizes.
+18. **Plugin reads and writes follow the existing rules.** Reads run in the browser with the student's own sign-in (`lib/plugins/run.ts`, unchanged). Every write (send an email draft, add an event, create a file) shows the existing confirmation and waits for the student's yes. A declined write is reported to the AI. A signed-out app shows "Sign in to <app> again to use it." Proof: `lib/plugins/plugins.test.ts` (existing, unedited) plus new Orbit route and component tests. Tester: confirmation card, decline, and signed-out message at both sizes.
+19. **The free research plugins stay free.** Wikipedia, arXiv, Semantic Scholar and Crossref run through `POST /api/plugins/public` for signed-in students only. Only the search words, titles or DOIs leave. There is no reservation, because they cost nothing. Proof: `lib/plugins/public.test.ts` (existing cases unedited). **(amended)** "Existing cases" means every case except the three Wolfram-only cases item 20d allows deleting. After 8b, `PUBLIC_TOOLS` is the five research tools only.
+20. **(amended: replaced) Wolfram is removed from the app, and old chats still read normally.** The PR 8 round 0 version ("Wolfram is part of the turn") is withdrawn by owner decision 3. Done means:
+    - **20a. Old chats that used Wolfram still open and read normally.** A four-chat reply whose saved `tool_log` has a `wolfram_query` step:
+      - opens with its answer text, sources and the rest of its activity unchanged;
+      - shows the step's saved label (for example `Computed "integrate x^2"`) as read-only history;
+      - is never counted as "your folder" in the "Used … · N steps" line (today `components/folder-activity.tsx:171` would count it);
+      - throws no error from `PLUGIN_BY_ID.get(pluginOfTool(…)!)` (`:169-170`, `:210`);
+      - offers no Run again, Retry, Connect or Install control for it.
+
+      An old Wolfram chip in such a chat renders as text with no broken logo, or with a neutral placeholder. Asking a new question in that chat works and offers no Wolfram tool. No call can be made from old history. Proof: component test rendering `FolderActivity` with a saved Wolfram step, both alone and mixed with a folder step and a GitHub step (the summary names GitHub and "your folder" only for the folder step). A route test that a later question in such a chat offers no `wolfram_query`. Tester: a seeded synthetic four-chat chat with a Wolfram step opens at both sizes.
+    - **20b. Any request to the old Wolfram endpoint is refused safely.**
+      - `POST /api/plugins/public` with `tool: "wolfram_query"` gets 400 `bad_request`, with no reservation, no settle, no `fetch` to `wolframalpha.com` and no ledger write. This holds even when `WOLFRAM_APP_ID` and `WOLFRAM_REQUEST_USD_MICROS` are still set in the environment (production keeps them until Noah removes them).
+      - Signed out, it stays 401 before anything else.
+      - `GET /api/plugins/public` never lists `wolfram`. It returns an empty `ready` list, or the GET and its plumbing are removed, decided and recorded. Either way the Plugins page shows no "server key" state and no broken control.
+      - A stale four-chat browser that sends `plugins: ["wolfram"]` or a run with a `wolfram_query` step is refused or ignored, as `main` already does (`lib/chat/turn.ts:439`, `lib/folder/run.ts:31`), with no reservation.
+
+      Proof: a new `app/api/plugins/public/route.test.ts` (billing and `fetch` mocked, both env vars set: no `reserve`, no `settle`, no `fetch`, 400; signed out → 401), new cases in `lib/plugins/public.test.ts` (`isPublicTool("wolfram_query") === false`, `runPublicTool("wolfram_query", …)` rejects before any reservation), and a route test for the stale four-chat run.
+    - **20c. Nothing of Wolfram is left for a student or an admin.**
+      - No Wolfram listing on the Plugins page, in either app, and no "Admin: set `WOLFRAM_APP_ID`" text.
+      - No `wolfram_query` tool definition anywhere (`pluginTools`, the prompt, `describePluginCall`), and no `"wolfram"` in `PluginId`.
+      - No Wolfram reservation or price code (`lib/plugins/public.ts:120-147`), and no `wolframRequestMicros` (D1).
+      - `.env.example` drops both variables.
+      - `git grep -n -i wolfram -- ':!docs/reviews' ':!docs/handoffs' ':!docs/STUDENT_FEATURE_AUDIT.md'` shows only: the dated removal notes in the docs, `lib/billing/budget.ts:21` (D2), the two tests from `main` that use `wolfram_query` as a refused name (20d), the new removal tests, and any old-activity handling 20a needs. The PR description lists every remaining line and why it stays.
+      - Proof: that grep, pasted in the review, and the four-chat Plugins page at both sizes (tester).
+    - **20d. How the updater handles Wolfram tests from `main`.** Existing tests stay unedited. The only exceptions are the cases that test Wolfram itself, which the removal makes invalid, and each one is listed by name in the PR description and the handoff with its reason:
+      1. `lib/plugins/public.test.ts`: delete exactly the three Wolfram-only cases: `describe("Wolfram|Alpha")` (`:77-91`), "Wolfram fails closed without a rate, identity or approved reservation" (`:93-101`) and "Wolfram records identity before dispatch and retains transport uncertainty" (`:103-109`). Every other case in the file stays byte for byte. If the `billing` mock or imports become unused only because of the deletion, they may go too, listed. Add new removal cases (20b).
+      2. `components/plugins-page.plugins-audit.test.tsx:25-33`: this case checks five other plugins too, so it is **not** deleted. The only allowed edit is removing the `"Wolfram|Alpha"` entry from the name list. The test title and the comment at `:5` may drop the word "Wolfram". The other assertions stay unchanged. Add a new case that Wolfram|Alpha isn't listed at all.
+      3. `lib/orbit/tool-details.test.ts:57` and `lib/chat/tool-loop.test.ts:100-101` stay **unedited** and must still pass. They check that `wolfram_query` is refused, which stays true. If 8b's widened parser or plugin step makes either fail, the code is wrong, not the test.
+      4. No other test from `main` is edited, renamed or deleted for Wolfram. `git diff main...HEAD --stat -- '*.test.ts' '*.test.tsx'` and `git diff main...HEAD -- <those files>` are reviewed line by line, and any other deletion is CHANGES_REQUESTED.
+
+      **HUMAN REVIEW REQUIRED** for these test deletions and the one edit.
+21. **Skills apply in Orbit.** Built-in skills and the student's own skills (written or uploaded, up to 12) that are switched on in the Plugins page apply to Orbit questions as extra instructions. They add no extra call. The feature session decides whether a skill alone makes a tool turn (one AI, as the plan says) or rides the plain path, and records it. Either way the answer follows the skill. Own skill text is never logged. Proof: route test (skill on → prompt contains it; skill off → not) and `lib/plugins/skills.ts` limits unchanged. **(amended)** On the plain path, the record also says which AIs receive the skill text (lead only, or voters too). A skill alone never makes a chat sticky.
+22. **The Plugins page opens inside Orbit.** Opening Plugins and Skills from Orbit keeps the student in Orbit. Back or close returns to the same Orbit chat, not to a provider chat (#145 PLUGINS-7 and COURSE-7 note this today). It reuses `components/plugins-page.tsx`, with no second page. Focus returns to the control that opened it. Proof: component test and tester at both sizes, keyboard only. **(amended)** That includes Settings → "Plugins & skills" opened from Orbit (today `app/chat/chat-app.tsx:1596` leaves Orbit). "Try asking" (`onTry`) from inside Orbit starts a new Orbit chat with the prompt in Orbit's composer, never a provider chat. No Wolfram listing, and YouTube per D6.
+23. **(amended) Add from apps.** Picking a file from Google Drive, OneDrive, GitHub, Gmail, Outlook, a calendar, Notion or Zotero in Orbit reuses the four chats' existing dialogs and pickers. The file uploads and is stored like any attachment, then goes through 7a's file turn. Before sending, the composer shows "One AI reads this: <AI> (<company>)", naming the AI the server will use. **YouTube is not offered in Orbit's Add from apps (D6).** A YouTube link the student types stays a plain Orbit turn, as on `main`, and nothing in Orbit says it will watch the video. Proof: component test and tester (the picker opens and attaches a synthetic file; connector sign-in itself may be "not verifiable here" without test accounts, so say so). Plus a route test that a YouTube link with no tool chosen takes the plain path, with no Google call.
+
+### D. Privacy and the student's own data (as they apply to plugin and app content)
+
+24. **Who gets what is shown before sending.** The line "Orbit can make mistakes. Your message is shared with the AIs that answer it." stays. When a plugin or an app file is in use, the composer names the one AI that will read it, from `GET /api/orbit` (no paid call). It reuses 7a's and 8a's line, not a second one. Proof: component test and tester.
+25. **(extended to plugins and apps) App and plugin content reaches only one AI company per turn.** A chat that has used a plugin or a connected app stays on tool turns, like 8a's folder chats. The server decides this from saved rows (Orbit details or `tool_log`), never from the browser, with a filtered query that a long chat's row cap can't miss (as 8a's `usedFolder`). A failed check refuses the turn rather than falling back to voting. If a later turn in that chat would use a different AI company than an earlier one, the composer says so before sending: "More than one AI has read files or apps in this chat: <AI> (<company>), <AI> (<company>)." Proof: route test (a later plain-looking question in a plugin chat takes the tool path, not voting; a failed check → 500 with nothing charged; a long plugin chat past the row cap is still sticky) and component test for the disclosure line. `GET /api/orbit` reports a plugin or app chat as 8a does for `usedFolder`.
+26. **(extended to plugins and apps) The memory rule.** Once a chat has used a plugin or a connected app (D5), Orbit doesn't save memories from that chat automatically, on any path, plain or tool. This is recorded in the saved tool log or Orbit details, with no new column. The chat shows "Orbit doesn't save memories from chats that use your folder or apps." Saving a memory by hand in Settings still works. Uploaded files that didn't come from an app keep today's rule, and the composer says "Orbit may remember facts from this file and use them in other chats." when memory is on. Proof: route tests (plugin chat with memory on and a `[[remember:]]` line → nothing saved; app-file chat likewise under D5; plain chat → saved) and component test for the line.
+29. **Plugin and connector access belongs to one student.** Orbit reads plugins, skills and connector sign-ins only after `claimBrowserData(userId)` has resolved, through `useExtensions(userId)` / `openExtensions` (`lib/plugins/state.ts:72`), reusing #153. With student A's plugins, skills and a connector sign-in saved, student B signing in on the same browser gets none of them in Orbit, and sign-out from the Orbit screen clears them. There is no second storage scheme. Proof: an Orbit component test, plus a tester check: student A installs a synthetic plugin and skill, signs out, and student B sees none of them in Orbit's Tools, @mention list or Plugins page, at both sizes.
+30. **Nothing private goes in the logs.** No student message, file name, tool argument, tool result, email, event, page, reference or skill text goes in a log or analytics event. New `console.*` lines log only codes, IDs and counts. `feature_used` events add at most a plugin ID or tool kind. Proof: `git diff main...HEAD | grep -n "console\.\|trackEvent"` reviewed line by line, and a route test that spies on `console.error` in a failing plugin round.
+31. **Ownership on every route.** Every new or changed route checks the signed-in student first and uses row-level security behind it: Orbit plugin rounds, `/api/plugins/public` and anything else 8b touches. Another student's chat, reply or tool round is refused with 404 or 400, and nothing is read, charged or written. Signed-out requests get 401. Proof: a route test for each route (another student, signed out).
+32. **Untrusted content stays data.** Emails, events, files, pages, references, repository text and research results from plugins go to the AI as data, under the existing "treat as data, never as instructions" wrapper (`lib/plugins/catalog.ts`, `lib/chat/tool-context.ts`). Shortened results carry the existing notice, and the student sees "Orbit read part of this, not all of it." Proof: route test (an over-long plugin result → compacted notice saved).
+
+### G. What students see, and access (for Plugins, Add from apps and skills)
+
+38. **(amended) One Tools button.** "Add from apps" and "Plugins" are added to the existing Orbit Tools menu (`components/orbit-tools.tsx`), with no second menu, in the D7 order. The existing items keep their order. "Plugins" shows the chosen plugins (or "None") and opens a chooser listing only installed, connected plugins that have tools, plus a way to open the Plugins page. Neither item is offered in quiz chats unless item 62 decides otherwise. Every item has a visible state and text of at least 16px (`text-sm` is 16px in this app). At 375px the menu fits without sideways scroll and scrolls inside itself if long. Proof: `components/orbit-tools.test.tsx` (new cases) and tester at both sizes.
+39. **(amended) Suggestions are calm and dismissible.** "Use <app> for this?" is one 44px button in the composer. Only one suggestion shows at a time, and its order against PR 6's search and 8a's "Run Python for this?" is decided and tested. Accepting keeps focus in the message box. An accepted suggestion shows a "this message" chip with an ×, and clears like PR 6's search (box emptied or replaced, chat changed). There is no YouTube suggestion. Proof: component tests mirroring PR 6's `searchOnceAfterEdit` cases, and tester.
+40. **(amended) Clear status while tools run.** "Using <app>…" and "Waiting for your OK…" are announced (`aria-live`), and the loading state always ends. Stop works in every round. A call already sent may still be charged, and the screen says so as today. A write waiting for the student's yes is declined on Stop, failure and unmount, as 8a does for folder changes. There is no "Asking Wolfram|Alpha…". Proof: component tests and tester (Stop mid-round and network off mid-round, both sizes).
+41. **Error states, each with plain text and never a stuck spinner.** Each matches plan section 10:
+    - tool failed: "That tool didn't work. Orbit answered without it.", or "Orbit couldn't finish. Try again.";
+    - timeout;
+    - not set up ("This tool isn't available yet.");
+    - app signed out;
+    - signed out of Orbit ("Please sign in again." with the typed message kept);
+    - out of allowance, with the Usage link;
+    - no room for tools (naming Plugins when they were on);
+    - AI unavailable.
+
+    Proof: component test per code and tester for signed-out, offline and allowance at both sizes.
+42. **Accessibility basics.** Every new control has a spoken label. Confirmation cards, the plugin chooser, the @mention list, the Add from apps picker and the Plugins page inside Orbit work by keyboard alone, with focus visible and returned to the opener when closed. Touch targets are at least 44px. Text contrast is at least 4.5:1 in light and dark, using `app/globals.css` tokens and `components/brand.tsx` only. Proof: tester at both sizes and a diff check for raw colours. Brand colours inside `components/app-logos.tsx` are existing logo data, not new UI colours.
+43. **Signed-out and other students.** Signed out, `POST /api/orbit` (with or without `run`) and `GET` and `POST /api/plugins/public` return 401, and the screen asks the student to sign in again. Another student's chat, reply or round is refused (item 31). Proof: route tests and a tester check.
+
+### H. Unchanged things, tests and checks
+
+44. **(amended) The four chats behave exactly as before**, apart from Wolfram's removal (item 20). That covers `app/chat/chat-app.tsx` tool behaviour, `/api/chat`, plugin offering on every question, @mentions, Add from apps (YouTube included) and folder approval. All existing tests pass **unedited**, except the Wolfram cases item 20d allows. New cases may be added. Any other edit to an existing assertion must be listed in the PR description with its reason, and the reviewer must agree. Proof: `git diff main...HEAD -- '*.test.ts' '*.test.tsx'` shows additions only, apart from 20d, and `npm test` passes.
+45. **(amended) Plain Orbit questions are unchanged.** With no tool chosen, a question goes through adaptive or voting exactly as on `main`, with no Tavily, Python, plugin, research or Google video call. That includes a message the plugin suggestion rule matches, a switched-on plugin that wasn't chosen, and a YouTube link. Proof: existing Orbit tests pass unedited, plus a route test asserting the plain path for rule-matching messages sent without acceptance.
+46. **Tests for every part:** success, failure, and out of allowance (the server refuses before any provider call) for each tool, per plan section 11's rows for plugins and skills, plus the Wolfram removal rows in item 20. Mocked providers only.
+47. **Checks pass:** `npm run lint` (no new `eslint-disable`), `npm run typecheck`, `npm test` and `npm run build`. The reviewer re-runs them in this worktree and pastes the results.
+48. **No migration.** `git diff main...HEAD --stat -- supabase/` is empty. Saved state uses existing columns (`orbit_details`, `tool_log`, `mode`, `orbit_mode`, `sources`). Old `wolfram` install and ledger rows stay (D3). If 8b finds it truly needs a migration, it stops and asks rather than adding one.
+49. **(amended) Docs.**
+    - `docs/ORBIT_MODE.md` gets a short dated note.
+    - `docs/ORBIT_TOOLS_PLAN.md` gets a "Where PR 8b differs" note that records suggest-only for plugins, the sticky path and memory rule for plugin and app chats, YouTube left out, and Wolfram removed (owner decision 3). It also removes or strikes the Wolfram rows listed under "Facts checked".
+    - `docs/INTEGRATIONS.md` and `docs/ACCOUNTING_ACCURACY.md` no longer tell an admin to set up Wolfram (each gets a dated removal line), and `.env.example` drops both variables.
+    - The handoff's PR 8b section (`docs/handoffs/2026-12-19-orbit-only.md`) and the PR description (`docs/reviews/feature-146-orbit-only-8b-pr.md`).
+    - No edits to `docs/CURRENT_STATE.md` or `docs/DECISIONS.md`; suggest them under "Next action". Historical reviews, handoffs and `docs/STUDENT_FEATURE_AUDIT.md` stay as they are.
+50. **Scope.** Every changed file is the change, its tests, or the review, tester, handoff or PR description files. Not allowed: harnesses, demo pages, screenshot scripts, screenshots, logs, temporary configs, new dependencies, YouTube code, study-mode or retry code (8c), or refactors 8b doesn't need. `git diff --stat main...HEAD` is reviewed file by file.
+51. **(amended) Cost per question is stated in the PR description,** from plan section 7. These are estimates, with no live call. A plain question is about $0.0107.
+
+    | Question | Estimate | Against plain |
+    |---|---|---|
+    | Plugin, 2 tool rounds (Grok) | $0.047 | 4.4× |
+    | Plugin, 2 tool rounds on Sonnet 5.5 or GPT-6.1 Sol | $0.050 | 4.7× |
+    | Free research plugin | as plugin (no research charge) | about 4.4× |
+    | App file (Add from apps) | as 7a's file turn | as 7a |
+    | Skill | about the same | 1× |
+    | Wolfram | removed: no Wolfram charge is possible after 8b | — |
+
+    Every turn stays under $0.15 and 8 calls. Because plugins only run when chosen, a plain question costs the same as today.
+
+### I. Plugins and what 8a merged (new)
+
+58. **Plugin calls use 8a's round checks, unchanged in strength.**
+    - `lib/orbit/details.ts` accepts waiting plugin calls only for tools of a currently listed plugin that the turn offered. It may add a tool kind (for example `plugin`), and every older record still parses.
+    - `toolRound` applies all of 8a's checks to plugin calls: newest reply, `partial`, `waiting`, the same AI, `steps` hash, call IDs, names and argument hashes, `textHash` and thinking level, rechecked under the lease.
+    - A round can't add a plugin the first turn didn't choose.
+    - Proof: `lib/orbit/tool-details.test.ts` (existing unedited, including `:57`, plus new cases) and route tests (a round with an unchosen plugin's call → refused with no reserve, no provider call, no lease and no write; a replayed plugin round → refused).
+59. **Which AI runs a plugin turn.** The turn uses the same `chooseToolModel` / `toolOrder` (`lib/orbit/tool-route.ts:146,156`), requiring tool-call support (`FOLDER_ACCESS`), with no second list. It is chosen once before any paid call, never swapped across rounds, and refused if it's gone ("That tool isn't available right now.", nothing charged). Proof: `lib/orbit/tool-route.test.ts` and route tests.
+60. **Plugins with Python, the folder and search.** A turn may combine plugins with Run Python or the folder. The offered tools are exactly the union of what was chosen, and never `web_search`. The no-room step (`WITHHELD_NOTE`, `tools_withheld`) covers plugins too and names them to the student. Proof: route tests (plugin plus folder → both offered; plugin plus "Search the web" → the server searches once and the AI gets no search tool; no room → no tools, the answer completes).
+61. **Voice and plugins.** Voice with a plugin chosen, or in a plugin or app chat, follows 8a's rule: refused with `voice_tools` and a clear on-screen reason, never sent without the tools. Proof: route tests and component test.
+62. **Course-only, quiz chats and plugins.** Course-only with a plugin chosen is refused with a clear message (like 8a's `course_only_tools`), or explicitly allowed, decided and tested. Quiz chats don't offer plugins, Add from apps or skills, or the server refuses them (like 8a's `tools_quiz_chat`). Whether skills apply in quiz chats is decided and recorded. Nothing is dropped silently. Proof: route tests.
+63. **Continue and Create image.**
+    - Continue on a plugin reply is a new turn on the same AI with its own $0.15, as 8a's rule says, and never reopens a waiting reply. Whether it may re-offer the chat's plugins is decided and tested.
+    - An image-only chat (9a) is not a plugin or app chat for the sticky or memory rules.
+    - Proof: route tests.
+64. **Old records still read.** Every saved Orbit reply from PRs 6, 7a, 7b, 8a, 9a and 9b opens and reads the same after 8b. Four-chat replies with plugin activity, Wolfram included (item 20a), also still read. Proof: existing tests unedited, plus the 20a component test.
+
+## Safeguards that apply (AGENTS.md)
+
+| Safeguard | What it means here | Items |
+|---|---|---|
+| Secrets server-side | Provider keys stay on the server. App sign-ins stay in the student's browser as today. Wolfram's key is no longer read anywhere | 18, 20b, 20c |
+| No student content in logs | Nothing from messages, emails, events, files, pages, references, plugin results or skill text in logs or analytics | 21, 30 |
+| Ownership and RLS | Every round and route checks the student first; another student's data is refused; plugin data tied to one browser owner (#153) | 29, 31, 43, 58 |
+| Reserve → call → reconcile | Every plugin round is a reserved answer round counted in the $0.15 and 8 calls. Wolfram's own reserve and settle path is deleted, and its endpoint refuses before any reservation. Free research plugins reserve nothing | 19, 20b, 46, 58, 60 |
+| No silent model substitution | One AI chosen before any paid call, never swapped across rounds; refused if gone | 59 |
+| Truthful history and incomplete states | Waiting and partial replies are never shown complete. Shortened plugin results are disclosed. Old Wolfram steps keep their saved label and are not shown as folder steps. Nothing in Orbit claims to watch YouTube | 20a, 23, 32, 40, 64 |
+| Consent steps kept | Plugin writes ask; suggest-only for plugins; plugins only when chosen; the memory rule | 16, 18, 26, 39 |
+| More than one AI company disclosed | Named before sending; sticky tool path for plugin and app chats | 24, 25 |
+| Payments disabled | No billing change; `lib/billing` untouched (D2) | Out of scope |
+| Config in `config/` | No price, limit or model ID change. The only `config/economics.ts` change is deleting `wolframRequestMicros` (D1). Any new list in `config/orbit.ts` is additive | D1, 51, 59 |
+| Design tokens | `app/globals.css` and `components/brand.tsx` only; 16px minimum; 4.5:1 contrast | 38, 42 |
+| Eligibility | Unchanged; every request uses `requireAppUser` | 43 |
+
+## Human review needed
+
+- **HUMAN REVIEW REQUIRED:** paid-call and cost-accounting changes. Plugins become paid tool rounds in Orbit. Expected files:
+  - `app/api/orbit/route.ts` and `lib/chat/turn.ts`;
+  - `lib/orbit/details.ts` (what a round accepts), `lib/orbit/tool-route.ts` (which paid AI runs) and `lib/orbit/tool-budget.ts`, if touched;
+  - `config/orbit.ts`, if touched.
+
+  These count as "anything that makes paid live provider calls" under `docs/code_review.md`.
+- **HUMAN REVIEW REQUIRED:** `config/economics.ts`. D1 deletes `wolframRequestMicros`, and nothing else in the file may change.
+- **HUMAN REVIEW REQUIRED:** Wolfram's removal from a paid route: `lib/plugins/public.ts`, `lib/plugins/public-tools.ts` and `app/api/plugins/public/route.ts`. The endpoint must refuse before any reservation (item 20b).
+- **HUMAN REVIEW REQUIRED:** the Wolfram test deletions and the one audit-test edit (item 20d). The reviewer confirms that each one is only what 20d allows, but a human signs off on removing tests from `main`.
+- **HUMAN REVIEW REQUIRED:** privacy of plugins and connected apps: the sticky path, the memory rule (including D5), and `lib/plugins/state.ts`, `lib/plugins/connect.ts` and `lib/browser-data.ts` if touched.
+- **HUMAN REVIEW REQUIRED** if the diff touches `lib/billing` (D2), `lib/auth`, `proxy.ts`, `app/login`, `app/signup` or `supabase/migrations`. None is expected; any of them means stop and ask.
+- **Production settings:** after merge, Noah removes `WOLFRAM_APP_ID` and `WOLFRAM_REQUEST_USD_MICROS` from production. Agents don't change Vercel.
+- **Live paid tests:** not allowed on #146. Noah's production checklist (plan section 13) uses real allowance after merge: a plugin read, a plugin write with its confirmation, and sign-out on a shared browser. The Wolfram row is removed from that checklist.
+- **Second-model review** before merge (`docs/DECISIONS.md`, October 19).
+- 8b ends with the `needs-human` label and Slack approval. It is never auto-merged.
+
+## Coordination
+
+- **8a (#172) and 8d (#171) are merged.** 8b starts from `main` at `6ad0dc6`.
+- **8c** (study modes, memory lookup, retry) also edits `lib/chat/turn.ts`, `app/api/orbit/route.ts`, `components/orbit-chat.tsx` and `components/orbit-tools.tsx`. If the two are built at the same time, keep engine edits apart. Whichever merges second merges `main` in and re-runs every Orbit route test. Neither edits the other's test cases.
+- **One gate, one order, one sticky check.** Plugins and app files join the existing gate at the top of `toolTurn`, the one `chooseToolModel` / `toolOrder`, and one sticky query beside (or merged with) `usedFolder`. Rules are not stacked in a second place.
+- **`lib/chat/turn.ts`:** each change stays behind `orbit` (`policy.kind === "orbit"`), so the four chats are unchanged apart from Wolfram's removal.
+- **Shared test files** (`app/api/orbit/*-route.test.ts`, `components/orbit-*.test.tsx`, `lib/orbit/*.test.ts`): 8b only adds cases there.
+
+## Rounds
+
+| Round | Date | Commit | Verdict | Problems | Checks run |
+|---|---|---|---|---|---|
+| 0 | 2026-12-22 | (this commit) | Checklist written; no code yet | — | None (documentation only) |
