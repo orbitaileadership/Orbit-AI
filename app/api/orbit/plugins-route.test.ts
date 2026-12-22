@@ -912,3 +912,77 @@ describe("merge fix round (#146 PR 8b): a retry's reply row that can't be saved,
     noCharge(calls);
   });
 });
+
+describe("second-model check (#146 PR 8b): a turn whose reply row can't be saved changes nothing", () => {
+  const conv = (chat: string) => s.fake!.db.conversations.find(c => c.id === chat)!;
+  /**
+   * The next insert of a reply row into messages reports an error. `commits` saves the row first, as an insert that
+   * reaches the database but loses its reply would; otherwise nothing is saved.
+   */
+  function failReplyInsert(commits = false) {
+    const from = s.fake!.client.from.bind(s.fake!.client);
+    let armed = true;
+    s.fake!.client.from = (t: string) => {
+      const q = from(t) as unknown as Record<string, unknown>;
+      if (t === "messages" && armed) {
+        const insert = (q.insert as (p: Record<string, unknown>) => { select: () => { single: () => Promise<unknown> } }).bind(q);
+        q.insert = (p: Record<string, unknown>) => {
+          if (p.role !== "assistant") return insert(p);
+          armed = false;
+          const failed = { select: () => failed, single: async () => { if (commits) await insert(p).select().single(); return { data: null, error: { message: "synthetic outage", code: "57P01" } }; } };
+          return failed;
+        };
+      }
+      return q as never;
+    };
+  }
+  it("finding 1: a Hints turn whose reply row can't be saved is refused and leaves the chat's saved study mode as it was", async () => {
+    const chat = await pluginChat();
+    const mode = conv(chat).mode, before = JSON.stringify(s.fake!.db.messages.filter(m => m.role === "assistant"));
+    expect(mode).not.toBe("hints");
+    vi.mocked(budget.reserve).mockClear(); const calls = s.args.length;
+    failReplyInsert();
+    const res = await POST(post({ conversationId: chat, content: "How do I start this proof?", mode: "hints" }));
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ error: "save_failed" });
+    expect(conv(chat).mode).toBe(mode);
+    expect(JSON.stringify(s.fake!.db.messages.filter(m => m.role === "assistant"))).toBe(before);
+    expect(s.fake!.db.ledger!.at(-1)).toMatchObject({ operation: "chat", state: "released" });
+    expect(s.args).toHaveLength(calls);
+  });
+  it("finding 1: the same Hints turn, saved normally, does save the study mode", async () => {
+    const chat = await pluginChat();
+    s.rounds = [answer("Start from the definition.")];
+    await events(await POST(post({ conversationId: chat, content: "How do I start this proof?", mode: "hints" })));
+    expect(conv(chat).mode).toBe("hints");
+  });
+  it("finding 2: a reply insert that commits but reports an error leaves no empty unfinished row next to the old reply", async () => {
+    const chat = await pluginChat();
+    const old = reply(), before = JSON.stringify(s.fake!.db.messages);
+    failReplyInsert(true);
+    const res = await POST(post({ conversationId: chat, retry: { replyId: old.id } }));
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ error: "save_failed" });
+    expect(JSON.stringify(s.fake!.db.messages)).toBe(before);
+    expect(parseToolDetails(reply().orbit_details)?.tools).toContain("plugin");
+    expect(s.fake!.db.ledger!.at(-1)).toMatchObject({ operation: "chat", state: "released" });
+  });
+  it("finding 2: if that row can't be removed either, only IDs and the error code are logged", async () => {
+    const chat = await pluginChat();
+    const old = reply();
+    failReplyInsert(true);
+    const from = s.fake!.client.from.bind(s.fake!.client);
+    s.fake!.client.from = (t: string) => {
+      const q = from(t) as unknown as Record<string, unknown>;
+      if (t === "messages") q.delete = () => { const failed = { eq: () => failed, then: (ok: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { message: "synthetic outage", code: "57P01" } }).then(ok) }; return failed; };
+      return q as never;
+    };
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const res = await POST(post({ conversationId: chat, retry: { replyId: old.id } }));
+    expect(res.status).toBe(503);
+    const logged = log.mock.calls.find(c => c[0] === "[orbit] unsaved reply not removed");
+    expect(logged?.[1]).toEqual({ conversationId: chat, replyId: expect.any(String), code: "57P01" });
+    expect(JSON.stringify(log.mock.calls)).not.toContain("Which repositories");
+    log.mockRestore();
+  });
+});

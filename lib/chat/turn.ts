@@ -807,7 +807,6 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
     }
   }
   if (retryAfterSeq !== null && !orbit) await supabase.from("messages").delete().eq("conversation_id", conversation.id).eq("role", "assistant").gt("seq", retryAfterSeq);
-  if (orbitModeToSave) await supabase.from("conversations").update({ mode: orbitModeToSave }).eq("id", conversation.id).eq("user_id", user.id);
 
   // ---- placeholder reply row (a tool run keeps adding to the same one), then stream
   const round = (run?.steps.length ?? 0) + 1;
@@ -844,6 +843,10 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
     // Second-model note 3 (#146 PR 8b): an Orbit turn whose reply row can't be saved is refused, with its reservation
     // given back. A retry's old reply (and the chat's plugin, app or folder marker on it) hasn't been touched yet.
     if (orbit && (placeholder.error || !placeholder.data)) {
+      // Second-model check (#146 PR 8b, finding 2): an insert can commit and still report an error. That row is
+      // removed again, so no empty unfinished reply is left next to the old one. Only IDs and the code are logged.
+      const removed = await supabase.from("messages").delete().eq("id", replyId).eq("conversation_id", conversation.id).eq("user_id", user.id);
+      if (removed.error) console.error("[orbit] unsaved reply not removed", { conversationId: conversation.id, replyId, code: removed.error.code ?? "unknown" });
       if (live) await settle(requestId, "released", 0, undefined, "save_failed");
       return json({ error: "save_failed", conversationId: conversation.id }, 503);
     }
@@ -864,6 +867,9 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
       return json({ error: "save_failed", conversationId: conversation.id }, 503);
     }
   }
+  // Second-model check (#146 PR 8b, finding 1): the Orbit study mode is saved only once the turn is committed (its
+  // reply row saved and, for a retry, the old replies replaced), so a turn refused above leaves the saved mode as it was.
+  if (orbitModeToSave) await supabase.from("conversations").update({ mode: orbitModeToSave }).eq("id", conversation.id).eq("user_id", user.id);
 
   const encoder = new TextEncoder();
   const stream = new ReadableStream({
