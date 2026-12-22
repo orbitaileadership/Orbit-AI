@@ -13,6 +13,8 @@ const s = vi.hoisted(() => ({
   // `hang` waits until the request's deadline signal fires (a slow provider), then throws what the signal says.
   rounds: [] as (StreamEvent | { fail: [code: string, status: number, started: boolean] } | { hang: true })[][], user: "u1", spent: 0,
   beforeYield: null as ((index: number) => void) | null, deadlineMs: 240_000, waitlisted: false, memory: false,
+  // Which turn-spend read fails (1 = the first in a request); 0 = none.
+  spendReads: 0, spendFailAt: 0,
 }));
 vi.mock("@/config/orbit", async orig => {
   const real = await orig<typeof import("@/config/orbit")>();
@@ -26,7 +28,7 @@ vi.mock("@/lib/auth/session", () => ({ getUserAccess: async () => ({ user: { id:
 vi.mock("@/lib/orbit/tool-budget", async orig => {
   const real = await orig<typeof import("@/lib/orbit/tool-budget")>();
   // The real ledger read, plus whatever this test says the turn has already spent.
-  return { ...real, readTurnSpend: async (...a: Parameters<typeof real.readTurnSpend>) => { const t = await real.readTurnSpend(...a); return Object.freeze({ ...t, micros: t.micros + s.spent }); } };
+  return { ...real, readTurnSpend: async (...a: Parameters<typeof real.readTurnSpend>) => { if (++s.spendReads === s.spendFailAt) throw new Error("synthetic ledger outage"); const t = await real.readTurnSpend(...a); return Object.freeze({ ...t, micros: t.micros + s.spent }); } };
 });
 vi.mock("@/lib/analytics/events", () => ({ trackEvent: vi.fn(async () => {}) }));
 vi.mock("@/lib/api", async orig => {
@@ -110,7 +112,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.stubEnv("ORBIT_MODE_ENABLED", "on"); vi.stubEnv("ORBIT_ADAPTIVE_ENABLED", "off"); vi.stubEnv("TAVILY_API_KEY", "synthetic-search-key");
   s.fake = fakeSupabase({ ledger: [] }); s.authError = null; s.live = true; s.gate = "ok"; s.claimed = true; s.args = []; s.rounds = []; s.user = "u1"; s.spent = 0;
-  s.beforeYield = null; s.deadlineMs = 240_000; s.waitlisted = false; s.memory = false;
+  s.beforeYield = null; s.deadlineMs = 240_000; s.waitlisted = false; s.memory = false; s.spendReads = 0; s.spendFailAt = 0;
   s.keys = { xai: true, anthropic: true, openai: true, google: true };
   s.rpc.mockImplementation(async (name: string) => ({ data: name === "claim_orbit_turn" ? s.claimed : null, error: null }));
   tavily.mockReset(); tavily.mockResolvedValue(Response.json({ results: [page] })); vi.stubGlobal("fetch", tavily);
@@ -421,6 +423,44 @@ describe("limits (items 4, 5, 32)", () => {
     expect(names(0)).toEqual([]);
     expect(ev.at(-1)).toMatchObject({ t: "done", status: "complete" });
     expect(reply().orbit_details).toMatchObject({ notices: expect.arrayContaining(["tools_withheld"]) });
+  });
+  /** A long Grok chat whose stored summary (left out of the early caps) pushes the built request past the tool cap. */
+  function longChatWithSummary() {
+    const chat = crypto.randomUUID();
+    s.fake!.db.conversations.push({ id: chat, user_id: "u1", orbit_mode: true, provider: "xai", mode: "chat", title: "Synthetic", summary: "Synthetic earlier study notes. ".repeat(1_000), summary_upto: -100, project_id: null });
+    for (let i = 0; i < 24; i++) s.fake!.db.messages.push({ id: crypto.randomUUID(), conversation_id: chat, user_id: "u1", seq: -60 + i, role: i % 2 ? "assistant" : "user", kind: "text", content: `Synthetic message ${i}. ${"Osmosis moves water. ".repeat(150)}`, status: "complete", attachment_ids: [] });
+    // Room for a request of about 15,000 tokens and a final answer after a tools round, and nothing more.
+    const grok = getModel("xai-default")!;
+    s.spent = TOOL_TURN_LIMIT_MICROS - reservationMicros(grok, 15_000, ORBIT.answerOutput) - reservationMicros(grok, 15_000 + 10_000, ORBIT.answerOutput);
+    return chat;
+  }
+  it("review round 2: the request as built leaves no room for a final answer after tools, so none are offered and the answer finishes", async () => {
+    const chat = longChatWithSummary();
+    s.rounds = [answer()];
+    const ev = await events(await POST(post({ content: "Calculate the mean of 3, 4 and 5", conversationId: chat, code: true })));
+    // Tools passed the early check (the tool cap was above 0), and only the room check before the call took them away.
+    expect(ev[0]).toMatchObject({ t: "meta", orbit: true, modelId: "xai-default" });
+    expect(s.args).toHaveLength(1);
+    expect(names(0)).toEqual([]);
+    expect(s.args[0].system).toContain("there wasn't room within this question's limit to use tools");
+    expect(s.args[0].system).toContain("Synthetic earlier study notes.");
+    expect(ev.at(-1)).toMatchObject({ t: "done", status: "complete" });
+    const notices = (reply().orbit_details as { notices: string[] }).notices;
+    expect(notices.filter(n => n === "tools_withheld")).toHaveLength(1);
+    expect(reply()).toMatchObject({ status: "complete" });
+    expect(reserves()).toHaveLength(1);
+    expect(s.fake!.db.ledger).toHaveLength(1);
+    // Four spend reads: tools decision, due summary, this room check, then the reservation check.
+    expect(s.spendReads).toBe(4);
+  });
+  it("review round 2: a ledger read that fails at that room check refuses before any charge", async () => {
+    const chat = longChatWithSummary();
+    s.spendFailAt = 3; // 1: tools decision, 2: the due summary, 3: the room check before a tools round
+    const res = await POST(post({ content: "Calculate the mean of 3, 4 and 5", conversationId: chat, code: true }));
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ error: "reserve_failed" });
+    noCharge(0);
+    expect(s.spendReads).toBe(3);
   });
   it("a short Grok chat gets tools on its second round", async () => {
     const { chat, replyId } = await firstRound({ code: true }, py);

@@ -162,6 +162,23 @@ describe("review and tester round 1 (items 8, 42; tester bugs 2-5)", () => {
     expect(chip("error")).toContain("Partly answered by Grok 4.7");
     expect(chip("complete")).toContain("Answered by Grok 4.7");
   });
+  it("review round 2: an error reply that wrote nothing doesn't say it was partly answered", () => {
+    const chip = (status: string, content: string) => renderToStaticMarkup(createElement(ToolChip, { details: waiting, status, content }));
+    expect(chip("error", "")).toContain("No answer from Grok 4.7");
+    expect(chip("error", "  ")).not.toContain("Partly answered");
+    expect(chip("error", "Let me check.")).toContain("Partly answered by Grok 4.7");
+    expect(chip("partial", "")).toContain("Partly answered by Grok 4.7");
+  });
+  it("tester round 2 (bug 6): a refused Python or folder round says Orbit couldn't finish, not to check files", () => {
+    const py = { search: false, python: true, folder: false }, folder = { search: false, python: false, folder: true };
+    expect(toolErrorText("bad_request", false, py)).toBe(TOOL_TEXT.couldntFinish);
+    expect(toolErrorText("bad_request", false, folder)).toBe(TOOL_TEXT.couldntFinish);
+    // A later round of a reply with data files attached is still not about the files.
+    expect(toolErrorText("bad_request", true, py, true)).toBe(TOOL_TEXT.couldntFinish);
+    // The first send with files keeps the files advice; a search turn keeps today's words.
+    expect(toolErrorText("bad_request", true, py)).toMatch(/attached files/);
+    expect(toolErrorText("bad_request")).toMatch(/attached files/);
+  });
   it("the no-room advice names only the tools that were on", () => {
     expect(noRoomText({ search: false, python: true, folder: false })).toBe(`${TOOL_TEXT.noRoom} Try a shorter question, or turn off Run Python.`);
     expect(noRoomText({ search: false, python: true, folder: true })).toBe(`${TOOL_TEXT.noRoom} Try a shorter question, or turn off Run Python or Folder.`);

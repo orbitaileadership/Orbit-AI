@@ -352,9 +352,11 @@ export function noRoomText(on: { search: boolean; python: boolean; folder: boole
 }
 /**
  * Pure: a tool turn's refusal or failure, in plain words. `files`: the question had files (#146 PR 7a). `on`: the tools
- * this send used (#146 PR 8a); without it, a search turn as before.
+ * this send used (#146 PR 8a); without it, a search turn as before. `round`: a later tool round of the same reply.
  */
-export function toolErrorText(code: unknown, files = false, on: { search: boolean; python: boolean; folder: boolean } = { search: true, python: false, folder: false }) {
+export function toolErrorText(code: unknown, files = false, on: { search: boolean; python: boolean; folder: boolean } = { search: true, python: false, folder: false }, round = false) {
+  // Tester round 2 (bug 6): a refused Python or folder round (stale, or its text changed) isn't about attached files.
+  if (code === "bad_request" && (round || (!files && (on.python || on.folder)))) return TOOL_TEXT.couldntFinish;
   if (files && (code === "orbit_turn_budget" || code === "orbit_call_limit" || code === "context_too_large")) return FILES_TOO_BIG_TEXT;
   if (code === "budget" || code === "orbit_turn_budget" || code === "orbit_call_limit") return code === "budget" ? TOOL_TEXT.allowance : noRoomText(on);
   if (code === "not_signed_in") return TOOL_TEXT.signIn;
@@ -658,12 +660,14 @@ export function ReplyEndNote({ message: m, last, disabled, onContinue }: { messa
   return null;
 }
 /** A tool turn's answer: which AI wrote it and whether it searched. No votes; one AI answered. */
-export function ToolChip({ details, status }: { details: ToolTurnDetails; status?: string }) {
+export function ToolChip({ details, status, content }: { details: ToolTurnDetails; status?: string; content?: string }) {
   const label = getModel(details.modelId)?.label ?? "One AI";
   const searched = details.search === "ok" || details.search === "empty";
   // Tester round 1 (bug 4): only a reply still being written says "Answering:". One that stopped (a round left waiting
-  // after a closed tab, Stop, a failed round) says it was only partly answered.
-  const who = details.demo ? `Demo reply from ${label}` : status === "complete" ? `Answered by ${label}` : status === undefined || status === "streaming" ? `Answering: ${label}` : `Partly answered by ${label}`;
+  // after a closed tab, Stop, a failed round) says it was only partly answered. Review round 2: an error reply with no
+  // text wasn't partly answered at all.
+  const who = details.demo ? `Demo reply from ${label}` : status === "complete" ? `Answered by ${label}` : status === undefined || status === "streaming" ? `Answering: ${label}`
+    : status === "error" && content !== undefined && !content.trim() ? `No answer from ${label}` : `Partly answered by ${label}`;
   return <p className="mb-3 inline-flex max-w-full items-center gap-2 rounded-full border border-line bg-surface-100 py-1 pl-1 pr-3 text-sm text-ink-muted">
     <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-surface-200"><ProviderLogo provider={details.provider} size={13} /></span>
     <span className="min-w-0 truncate"><span className="font-medium text-ink">{who}</span>{searched ? " · searched the web" : ""}</span>
@@ -691,7 +695,7 @@ export function LeadChip({ decision: raw, status, content }: { decision: OrbitDe
   const [open, setOpen] = useState(false);
   const decision = readOrbitDetails(raw);
   if (!decision) return null;
-  if (isToolDetails(decision)) return <ToolChip details={decision} status={status} />;
+  if (isToolDetails(decision)) return <ToolChip details={decision} status={status} content={content} />;
   if (isAdaptiveDetails(decision)) {
     const answered = !decision.demo && decision.status === "complete" && status === "complete" && Boolean(hideRememberMarkers(content).trim());
     return <AdaptiveActivityPanel run={decision} answered={answered} messageStatus={status}/>;
@@ -1063,7 +1067,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
           voiceRefusal(d.error);
           // A refused file turn in a new chat may already have saved the chat with the files in it: resend there.
           if(d.tool&&!active&&sentFiles.length&&typeof d.conversationId==="string")setActive(d.conversationId);
-          throw new OrbitSendError(d.tool||res.status===401?toolErrorText(d.error,withFiles||courseOnly,toolsOn):orbitErrorText(d.error,accepted?"finish":"start"));
+          throw new OrbitSendError(d.tool||res.status===401?toolErrorText(d.error,withFiles||courseOnly,toolsOn,steps.length>0):orbitErrorText(d.error,accepted?"finish":"start"));
         }
         if(!res.body)throw new OrbitSendError("The response connection could not be opened.");
         const turn=await readTurn(res.body,(ev:TurnEvent)=>event(ev));
