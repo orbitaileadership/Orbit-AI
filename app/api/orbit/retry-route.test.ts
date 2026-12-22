@@ -17,6 +17,8 @@ const s = vi.hoisted(() => ({
   onAnswer: null as (() => void) | null,
   // Refuse reservations for these operations (the allowance), or fail the next messages delete.
   refuse: [] as string[], failDelete: false,
+  // With failRestore, the update that puts an edited question back after a failed delete fails too.
+  failRestore: false, deleteFailed: false,
 }));
 vi.mock("@/lib/auth/session", () => ({ getUserAccess: async () => ({ user: { id: s.user }, access: "allowed" }) }));
 vi.mock("@/lib/analytics/events", () => ({ trackEvent: vi.fn(async () => {}) }));
@@ -24,10 +26,14 @@ vi.mock("@/lib/analytics/events", () => ({ trackEvent: vi.fn(async () => {}) }))
 function client() {
   const real = s.fake!.client;
   return { ...real, from: (table: string) => {
-    const q = real.from(table) as unknown as { delete: () => unknown };
+    const q = real.from(table) as unknown as { delete: () => unknown; update: (p: Row) => unknown };
     if (table === "messages" && s.failDelete) {
       const del = q.delete.bind(q);
-      q.delete = () => { s.failDelete = false; const r = del() as { then: unknown }; r.then = (ok: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { message: "synthetic delete failure" } }).then(ok); return r; };
+      q.delete = () => { s.failDelete = false; s.deleteFailed = true; const r = del() as { then: unknown }; r.then = (ok: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { message: "synthetic delete failure" } }).then(ok); return r; };
+    }
+    if (table === "messages" && s.failRestore && s.deleteFailed) {
+      const update = q.update.bind(q);
+      q.update = (p: Row) => { s.failRestore = false; s.deleteFailed = false; const r = update(p) as { maybeSingle: unknown }; r.maybeSingle = async () => ({ data: null, error: { code: "XX000", message: "synthetic restore failure" } }); return r; };
     }
     return q;
   } };
@@ -62,6 +68,14 @@ vi.mock("@/lib/providers", async () => {
     if (args.system?.includes("routing voter")) {
       yield { delta: JSON.stringify({ nominee: PROVIDERS[(PROVIDERS.indexOf(provider) + 1) % 4], collaborate: false, specialist: null }) };
       yield { finish: "stop" }; yield { usage: { input: 50, output: 10, reasoning: 0, cached: 0 } }; return;
+    }
+    // Adaptive Orbit's planner (review round 1, problem 5): a direct plan, so the next call is the adaptive answer.
+    const { DIRECT_PLANNER_SYSTEM } = await import("@/lib/orbit/direct-context");
+    if (args.system === DIRECT_PLANNER_SYSTEM) {
+      const { ADAPTIVE_ORBIT } = await import("@/config/orbit");
+      yield { delta: JSON.stringify({ version: ADAPTIVE_ORBIT.version, path: "direct", objective: "A synthetic objective", deliverable: "A synthetic answer", constraints: [], contextIds: [], evidenceIds: [],
+        assessment: { complexity: "simple", domain: "general", ambiguity: "low", information: "sufficient", capabilities: ["text"] }, tasks: [] }) };
+      yield { usage: { input: 60, output: 20, reasoning: 0, cached: 0 } }; yield { finish: "stop" }; return;
     }
     s.onAnswer?.();
     const round = s.rounds.shift() ?? [{ delta: "Synthetic new answer." }, { finish: "stop" }, { usage: { input: 100, output: 20, reasoning: 0, cached: 0 } }];
@@ -121,7 +135,7 @@ async function plainTurn(chat?: string) {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.stubEnv("ORBIT_MODE_ENABLED", "on"); vi.stubEnv("ORBIT_ADAPTIVE_ENABLED", "off"); vi.stubEnv("TAVILY_API_KEY", "synthetic-search-key");
-  s.fake = fakeSupabase({ ledger: [] }); s.live = true; s.claimed = true; s.args = []; s.rounds = []; s.user = "u1"; s.onAnswer = null; s.refuse = []; s.failDelete = false;
+  s.fake = fakeSupabase({ ledger: [] }); s.live = true; s.claimed = true; s.args = []; s.rounds = []; s.user = "u1"; s.onAnswer = null; s.refuse = []; s.failDelete = false; s.failRestore = false; s.deleteFailed = false;
   s.keys = { xai: true, anthropic: true, openai: true, google: true };
   s.rpc.mockImplementation(async (name: string) => ({ data: name === "claim_orbit_turn" ? s.claimed : null, error: null }));
   tavily.mockReset(); tavily.mockResolvedValue(Response.json({ results: [page] })); vi.stubGlobal("fetch", tavily);
@@ -440,5 +454,110 @@ describe("plain path: adaptive Orbit (demo, no provider call)", () => {
     expect(rest).toHaveLength(1);
     expect(rest[0].id).not.toBe(reply.id);
     expect(budget.reserve).not.toHaveBeenCalled();
+  });
+});
+
+describe("plain path: adaptive Orbit, live with mocked providers (item 36; review round 1, problems 4 and 5)", () => {
+  beforeEach(() => { vi.stubEnv("ORBIT_ADAPTIVE_ENABLED", "on"); });
+  const adaptiveAnswers = () => s.fake!.db.ledger!.filter(r => r.operation === "orbit_adaptive_answer");
+  it("the old reply goes only after the adaptive answer is reserved, and one new reply is left", async () => {
+    const { chat, question, reply } = await plainTurn();
+    expect(adaptiveAnswers()).toHaveLength(1);
+    let seen: { old: boolean; reserved: number } | null = null;
+    s.onAnswer = () => { seen = { old: s.fake!.db.messages.some(m => m.id === reply.id), reserved: adaptiveAnswers().length }; };
+    const ev = await events(await POST(post({ conversationId: chat, retry: { replyId: reply.id } })));
+    expect(ev.some(e => e.t === "replaced")).toBe(true);
+    expect(ev.at(-1)).toMatchObject({ t: "done", content: "Synthetic new answer." });
+    expect(seen).toEqual({ old: false, reserved: 2 });
+    expect(s.args.some(a => a.system?.includes("routing voter"))).toBe(false); // adaptive: no votes
+    const rest = after(chat, question.seq as number);
+    expect(rest).toHaveLength(1);
+    expect(rest[0].id).not.toBe(reply.id);
+    expect(newestQuestion(chat)).toMatchObject({ id: question.id, content: question.content });
+  });
+  it("the adaptive answer refused by the allowance keeps the old reply and question byte-for-byte", async () => {
+    const { chat, reply } = await plainTurn();
+    const saved = snapshot(), calls = s.args.length;
+    s.refuse = ["orbit_adaptive_answer"];
+    const ev = await events(await POST(post({ conversationId: chat, retry: { replyId: reply.id }, edit: true, content: "Explain respiration in one line" })));
+    expect(ev.at(-1)).toMatchObject({ t: "error", code: "budget" });
+    expect(ev.some(e => e.t === "replaced")).toBe(false);
+    expect(snapshot()).toBe(saved);
+    expect(s.args.length - calls).toBe(1); // the planner only: no votes, and the answer was never sent
+  });
+  it("a dispatch gate that refuses after the reservation keeps the old reply, and releases the reservation (problem 4)", async () => {
+    const { chat, reply } = await plainTurn();
+    const saved = snapshot();
+    // Each adaptive call checks the gate before its reservation and again after it: refuse the answer's second check.
+    let gates = 0;
+    vi.mocked(budget.adaptiveDispatchGate).mockImplementation(async () => (++gates === 4 ? "paused" : "ok"));
+    const ev = await events(await POST(post({ conversationId: chat, retry: { replyId: reply.id }, edit: true, content: "Explain respiration in one line" })));
+    expect(gates).toBe(4);
+    expect(ev.at(-1)).toMatchObject({ t: "error", code: "paused" });
+    expect(ev.some(e => e.t === "replaced")).toBe(false);
+    expect(snapshot()).toBe(saved);
+    expect(adaptiveAnswers().at(-1)).toMatchObject({ state: "released" });
+  });
+  it("a delete that fails releases the adaptive answer's reservation and keeps the old reply", async () => {
+    const { chat, reply } = await plainTurn();
+    const saved = snapshot();
+    let answered = 0;
+    s.onAnswer = () => { answered++; };
+    s.failDelete = true;
+    const ev = await events(await POST(post({ conversationId: chat, retry: { replyId: reply.id } })));
+    expect(ev.at(-1)).toMatchObject({ t: "error", code: "save_failed" });
+    expect(snapshot()).toBe(saved);
+    expect(adaptiveAnswers()).toHaveLength(2);
+    expect(adaptiveAnswers().at(-1)).toMatchObject({ state: "released" });
+    expect(answered).toBe(0); // reserved, never sent
+  });
+});
+
+describe("logs (item 30; review round 1, problem 5)", () => {
+  it("a failed retry or edit logs no question, edit or answer text", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const { chat, reply } = await searchTurn();
+      s.failDelete = true;
+      const res = await POST(post({ conversationId: chat, retry: { replyId: reply.id }, edit: true, content: "Synthetic private edit about my landlord" }));
+      expect(res.status).toBe(503);
+      // And a plain edit whose delete and put-back both fail (review round 1, suggestion 1): the put-back failure is
+      // checked and logged with IDs and a code only.
+      const plain = await plainTurn();
+      s.deleteFailed = false; s.failDelete = true; s.failRestore = true;
+      const ev = await events(await POST(post({ conversationId: plain.chat, retry: { replyId: plain.reply.id }, edit: true, content: "Synthetic private edit about my doctor" })));
+      expect(ev.at(-1)).toMatchObject({ t: "error", code: "save_failed" });
+      expect(spy).toHaveBeenCalledWith("[orbit] retry edit not restored", { conversationId: plain.chat, questionId: plain.question.id, code: "XX000" });
+      const logged = JSON.stringify(spy.mock.calls);
+      for (const text of ["landlord", "doctor", "synthetic library", "photosynthesis", "Synthetic first answer", "Synthetic first plain answer"]) expect(logged).not.toContain(text);
+    } finally { spy.mockRestore(); }
+  });
+});
+
+describe("long tool chats: the summary checkpoint (review round 1, problem 1)", () => {
+  it("rows older than the capped read and newer than the checkpoint are never summarized past, and the turn says so", async () => {
+    s.fake = fakeSupabase({ ledger: [] }, { messages: 60 });
+    const chat = await olderChat(80);
+    const conv = s.fake!.db.conversations.find(c => c.id === chat)!;
+    // An old checkpoint: rows 1–10 were summarized long ago, and rows 11 onward only exist beyond the newest-60 read.
+    conv.summary = "Synthetic old summary"; conv.summary_upto = 10;
+    const summary = await import("@/lib/chat/summary");
+    s.rounds = [[{ delta: "Synthetic newest answer." }, { finish: "stop" }, { usage }]];
+    const ev = await events(await POST(post({ conversationId: chat, content: "When does the synthetic library open?", web: true })));
+    expect(ev[0]).toMatchObject({ t: "meta", orbit: true, dropped: true, summaryIncomplete: true, summarized: false });
+    expect(ev.at(-1)).toMatchObject({ t: "done", status: "complete", content: "Synthetic newest answer." });
+    expect(summary.updateSummary).not.toHaveBeenCalled();
+    expect(conv.summary_upto).toBe(10);
+    expect(readOrbitDetails(newestReply(chat).orbit_details)).toMatchObject({ notices: expect.arrayContaining(["summary_skipped"]) });
+    // The newest question still reached the AI, told that older messages may be missing.
+    const last = s.args.at(-1)!;
+    expect(JSON.stringify(last.history)).toContain("synthetic library open");
+    expect(last.system).toContain("the summary was not brought up to date");
+  });
+  it("a chat whose read reaches past its checkpoint summarizes as before", async () => {
+    const chat = await olderChat(3);
+    const ev = await events(await POST(post({ conversationId: chat, content: "When does the synthetic library open?", web: true })));
+    expect(ev[0]).toMatchObject({ t: "meta", orbit: true, summaryIncomplete: false });
+    expect(readOrbitDetails(newestReply(chat).orbit_details)).not.toMatchObject({ notices: expect.arrayContaining(["summary_skipped"]) });
   });
 });

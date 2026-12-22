@@ -5,7 +5,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_THINKING_LEVEL } from "@/config/thinking";
-import { EditQuestion, isStudyMode, MemoryUpdated, practiseText, QuizProgress, quizRefusal, RetryButton, STUDY_TEXT, studyErrorText } from "./orbit-study-mode";
+import { EditQuestion, isStudyMode, MemoryUpdated, practiseText, QuizProgress, quizRefusal, RetryButton, STUDY_TEXT, studyChipLabel, studyErrorText } from "./orbit-study-mode";
 import { OrbitTools } from "./orbit-tools";
 import { RETRY_TEXT } from "@/lib/orbit/retry";
 
@@ -27,10 +27,20 @@ describe("Tools → Study mode (items 34, 38, 42)", () => {
     expect(html.match(/role="menuitemradio"/g)).toHaveLength(8);
     expect(html.match(/role="menuitemradio"[^>]*min-h-11/g)).toHaveLength(8);
   });
-  it("Quiz me is disabled with its reason where the server would refuse it", () => {
+  it("Quiz me is unavailable with its reason where the server would refuse it, and stays reachable by keyboard", () => {
     const html = tools({ study: { mode: "chat", onMode: noop, quizBlocked: STUDY_TEXT.quizPrivate } });
-    expect(html).toMatch(/disabled=""[^>]*>[\s\S]*?Quiz me/);
+    // Review round 1 (problem 3): aria-disabled (still focusable, so the arrow keys reach it), never disabled, and the
+    // reason is the item's description, not dimmed with opacity.
+    const quiz = html.match(/<button[^>]*role="menuitemradio"[^>]*>(?:(?!<\/button>)[\s\S])*?>Quiz me<[\s\S]*?<\/button>/)?.[0] ?? "";
+    expect(quiz).toContain('aria-disabled="true"');
+    expect(quiz).not.toContain('disabled=""');
+    const why = quiz.match(/aria-describedby="([^"]+)"/)?.[1];
+    expect(why).toBeTruthy();
+    expect(quiz).toMatch(new RegExp(`id="${why}"[^>]*class="[^"]*text-ink-muted[^"]*">Quiz me isn&#x27;t available`));
+    expect(quiz).not.toMatch(/[\s"]opacity-\d|aria-disabled:opacity/); // only the unused disabled: variant mentions opacity
     expect(html).toContain("available in chats with files, your folder or Only my course material.");
+    // Without a reason it is a plain radio item.
+    expect(tools({ study: { mode: "chat", onMode: noop, quizBlocked: null } })).not.toContain(`aria-disabled="true"`);
     expect(quizRefusal({ files: true, folder: false, courseOnly: false })).toBe(STUDY_TEXT.quizPrivate);
     expect(quizRefusal({ files: false, folder: true, courseOnly: false })).toBe(STUDY_TEXT.quizPrivate);
     expect(quizRefusal({ files: false, folder: false, courseOnly: true })).toBe(STUDY_TEXT.quizPrivate);
@@ -55,6 +65,11 @@ describe("quiz progress (item 35)", () => {
     expect(html).toContain(STUDY_TEXT.practise);
     expect(html).toContain("min-h-11");
     expect(practiseText(["mitosis", "meiosis"])).toBe("Quiz me again on what I missed: mitosis, meiosis.");
+  });
+  it("on a phone the To review list takes its own full-width line (tester round 1, bug 3)", () => {
+    const quiz = { asked: 3, correct: 1, concepts: { osmosis: { right: 0, wrong: 2 } } };
+    const html = renderToStaticMarkup(createElement(QuizProgress, { quiz, busy: false, onPractise: noop }));
+    expect(html).toMatch(/<span class="[^"]*\bbasis-full\b[^"]*\bsm:basis-auto\b[^"]*\bsm:flex-1\b[^"]*">To review:/);
   });
   it("with nothing missed it says so, and it is disabled while busy; nothing shows before a question", () => {
     const html = renderToStaticMarkup(createElement(QuizProgress, { quiz: { asked: 2, correct: 2, concepts: {} }, busy: true, onPractise: noop }));
@@ -89,6 +104,40 @@ describe("Try again, Regenerate and Edit (items 36, 41, 42)", () => {
     expect(html).toContain(`aria-label="${RETRY_TEXT.editLabel}"`);
     expect(html).toContain("min-h-11");
     expect(html).toContain(">Edit</button>");
+  });
+  it("the open edit box isn't hidden by the hover-only reveal; only the closed Edit button takes it (tester round 1, bug 1)", () => {
+    const closed = renderToStaticMarkup(createElement(EditQuestion, { text: "Synthetic question", maxChars: 15_000, disabled: false, onSave: noop, revealClass: "opacity-0 group-hover:opacity-100" }));
+    expect(closed).toMatch(/<button[^>]*class="[^"]*opacity-0 group-hover:opacity-100"[^>]*>Edit<\/button>/);
+    const source = readFileSync("components/orbit-chat.tsx", "utf8");
+    expect(source).toMatch(/<EditQuestion[^>]*revealClass=\{HOVER_REVEAL\}/);
+    expect(source).toMatch(/const HOVER_REVEAL = "opacity-0 [^"]*group-focus-within:opacity-100[^"]*max-md:opacity-100"/);
+  });
+  it("names the study mode that is on, by the message box (tester round 1, bug 5)", () => {
+    expect(studyChipLabel("explain")).toBe("Study mode: Explain");
+    expect(studyChipLabel("quiz")).toBe("Study mode: Quiz me");
+    expect(studyChipLabel("hints")).toBe("Study mode: Hints only");
+    expect(readFileSync("components/orbit-chat.tsx", "utf8")).toMatch(/studyMode!=="chat"&&<div[^>]*><SearchChip label=\{studyChipLabel\(studyMode\)\} removeLabel=\{STUDY_TEXT\.chipRemove\}[^>]*onRemove=\{\(\)=>chooseMode\("chat"\)\}/);
+  });
+  it("a retry keeps the old reply on screen until the server replaces it (tester round 1, bug 4)", () => {
+    const source = readFileSync("components/orbit-chat.tsx", "utf8");
+    // The old reply is marked, not removed, at click time; the placeholder comes in only when the turn is accepted.
+    expect(source).toContain('{...m,retryPending:true}');
+    expect(source).toMatch(/const acceptTurn=\(\)=>\{accepted=true;keepMode\(\);if\(retrying\)\{swap\(\);return;\}/);
+    expect(source).toContain("{m.retryPending&&<p role=\"status\"");
+    expect(RETRY_TEXT.trying).toBe("Trying again…");
+  });
+  it("Try again on a turn that saved no reply says it goes without Run Python and the folder", () => {
+    const source = readFileSync("components/orbit-chat.tsx", "utf8");
+    expect(source).toContain('setToolNote(retrying&&"questionId" in retrying.target&&(pythonOn||pythonOnce!==null||folderOn)?RETRY_TEXT.noTools:"");');
+    expect(RETRY_TEXT.noTools).toMatch(/without Run Python or the folder/);
+  });
+  it("a refusal for allowance shows Open Usage on plain sends and retries too (tester round 1, bug 6)", () => {
+    expect(readFileSync("components/orbit-chat.tsx", "utf8")).toContain('if(d.error==="budget")setUsageLink(true);');
+  });
+  it("Search the web isn't offered in a quiz chat (tester round 1, bug 7)", () => {
+    const source = readFileSync("components/orbit-chat.tsx", "utf8");
+    expect(source).toContain("onSearch={!quizHere?on=>chooseTool({searchOn:on}):undefined}");
+    expect(tools({})).not.toContain("Search the web");
   });
   it("8c's refusals have plain words", () => {
     expect(studyErrorText("orbit_retry_stale")).toBe(RETRY_TEXT.stale);

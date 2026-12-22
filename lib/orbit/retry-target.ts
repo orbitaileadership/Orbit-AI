@@ -73,8 +73,13 @@ export async function replaceForRetry(supabase: SupabaseClient, userId: string, 
   if (!target.replyIds.length) return true;
   const removed = await supabase.from("messages").delete().in("id", [...target.replyIds]).eq("conversation_id", conversationId).eq("user_id", userId).eq("role", "assistant");
   if (!removed.error) return true;
-  if (edit) await supabase.from("messages").update({ content: target.oldContent, ...(edit.web !== undefined ? { web_results: target.oldWeb } : {}) })
-    .eq("id", target.questionId).eq("conversation_id", conversationId).eq("user_id", userId);
+  if (edit) {
+    // Review round 1 (suggestion 1): if the old words can't be put back either, say so in the log (IDs and codes only,
+    // never the question). The turn is refused either way.
+    const restored = await supabase.from("messages").update({ content: target.oldContent, ...(edit.web !== undefined ? { web_results: target.oldWeb } : {}) })
+      .eq("id", target.questionId).eq("conversation_id", conversationId).eq("user_id", userId).select("id").maybeSingle();
+    if (restored.error || !restored.data) console.error("[orbit] retry edit not restored", { conversationId, questionId: target.questionId, code: restored.error?.code ?? "no_row" });
+  }
   return false;
 }
 

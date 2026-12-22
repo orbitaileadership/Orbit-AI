@@ -159,6 +159,9 @@ export async function POST(request: Request) {
   const {user,supabase} = auth;
   // #146 PR 8c: under the lease, the turn a retry replaces is still the chat's newest (item 62).
   if (retry) { const stale = await retryStale(supabase, user.id, retry); if (stale) { await release(); return stale; } }
+  // #146 PR 8c (review round 1, suggestion 2): Quiz me's files, folder and course-only check runs again under the lease,
+  // so a folder or file turn from another tab that finished after the first check can't send that chat to four AIs.
+  if (mode === "quiz" && body.conversationId) { const refused = await checkStudyMode(supabase, user.id, body, mode, id => usedFolder(supabase, user.id, id)); if (refused) { await release(); return refused; } }
   try {
     // Validate attachments before anything is saved, so a rejected file never leaves a chat or message behind.
     let attached;

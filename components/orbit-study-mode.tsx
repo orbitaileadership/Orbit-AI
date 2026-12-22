@@ -25,7 +25,11 @@ export const STUDY_TEXT = {
   manageLabel: "Manage memory in Settings",
   practise: "Practise what I missed",
   nothing: "Nothing to review yet — nice.",
+  chipRemove: "Switch back to Chat mode",
 } as const;
+
+/** Pure: the chip by the message box while a study mode other than Chat is on (item 34, tester round 1 bug 5). */
+export const studyChipLabel = (mode: StudyMode) => `Study mode: ${MODE_LABELS[mode].label}`;
 
 export const isStudyMode = (value: unknown): value is StudyMode => typeof value === "string" && (STUDY_MODES as string[]).includes(value);
 
@@ -61,12 +65,16 @@ export function StudyModeGroup({ mode, onMode, quizBlocked, itemClass }: { mode:
       <p role="presentation" id={`${id}-note`} className="px-2 pb-1 text-xs text-ink-muted">{STUDY_TEXT.note}</p>
       {STUDY_MODES.map((value) => {
         const blocked = value === "quiz" && mode !== "quiz" ? quizBlocked : null;
+        // Tester round 1 (bug 2): an unavailable Quiz me stays focusable (aria-disabled, not disabled), so the arrow keys
+        // reach it and a screen reader reads the reason as its description. Nothing is dimmed with opacity, so the reason
+        // keeps text-ink-muted's contrast (4.5:1 or better in both themes).
         return (
-          <button key={value} type="button" role="menuitemradio" aria-checked={mode === value} data-tools-item className={itemClass} disabled={Boolean(blocked)}
-            onClick={() => onMode(value)}>
+          <button key={value} type="button" role="menuitemradio" aria-checked={mode === value} data-tools-item className={`${itemClass} aria-disabled:cursor-not-allowed aria-disabled:hover:bg-transparent`}
+            aria-disabled={blocked ? true : undefined} aria-describedby={blocked ? `${id}-${value}-why` : undefined}
+            onClick={() => { if (!blocked) onMode(value); }}>
             <span className="min-w-0 flex-1">
-              <span className="block text-sm font-medium text-ink">{MODE_LABELS[value].label}</span>
-              <span className="block text-xs text-ink-muted">{blocked ?? MODE_LABELS[value].hint}</span>
+              <span className={`block text-sm font-medium ${blocked ? "text-ink-muted" : "text-ink"}`}>{MODE_LABELS[value].label}</span>
+              <span id={blocked ? `${id}-${value}-why` : undefined} className="block text-xs text-ink-muted">{blocked ?? MODE_LABELS[value].hint}</span>
             </span>
             {mode === value && <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden className="shrink-0 text-brand"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>}
           </button>
@@ -83,7 +91,8 @@ export function QuizProgress({ quiz, busy, onPractise }: { quiz: QuizState | nul
   return (
     <div role="status" className="mx-auto mb-2 flex max-w-3xl flex-wrap items-center gap-x-3 gap-y-1.5 rounded-2xl border border-line bg-surface-200 px-4 py-2.5 text-[16px]">
       <span className="font-medium tabular-nums">Score {quiz.correct}/{quiz.asked}</span>
-      <span className="min-w-0 flex-1 text-ink-muted">
+      {/* Tester round 1 (bug 3): on a phone the list takes its own full-width line instead of a narrow column. */}
+      <span className="min-w-0 basis-full text-ink-muted sm:basis-auto sm:flex-1">
         {toReview.length ? <>To review: {toReview.map((c) => (c.wrong > 1 ? `${c.concept} (missed ${c.wrong}×)` : c.concept)).join(", ")}</> : STUDY_TEXT.nothing}
       </span>
       {toReview.length > 0 && (
@@ -122,8 +131,10 @@ export function RetryButton({ status, disabled, onRetry }: { status: string | un
 /**
  * Edit on the newest question: the button, or the edit box with Save and send and Cancel. Escape cancels; focus goes
  * back to Edit when the box closes. Empty or too-long text is refused here, and the box stays (item 41).
+ * revealClass applies to the closed Edit button only (the hover-only reveal under the question); the open box is always
+ * fully visible (tester round 1, bug 1).
  */
-export function EditQuestion({ text, maxChars, disabled, onSave }: { text: string; maxChars: number; disabled: boolean; onSave: (text: string) => void }) {
+export function EditQuestion({ text, maxChars, disabled, onSave, revealClass = "" }: { text: string; maxChars: number; disabled: boolean; onSave: (text: string) => void; revealClass?: string }) {
   const [editing, setEditing] = useState(false), [draft, setDraft] = useState(text), [problem, setProblem] = useState<string | null>(null);
   const editButton = useRef<HTMLButtonElement>(null), box = useRef<HTMLTextAreaElement>(null), reopen = useRef(false);
   const errorId = useId();
@@ -132,7 +143,7 @@ export function EditQuestion({ text, maxChars, disabled, onSave }: { text: strin
   if (!editing) {
     return (
       <button ref={editButton} type="button" disabled={disabled} aria-label={RETRY_TEXT.editLabel} onClick={() => { setDraft(text); setEditing(true); }}
-        className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg px-2 text-sm font-medium text-ink-muted transition hover:bg-surface-200 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-40">
+        className={`inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg px-2 text-sm font-medium text-ink-muted transition hover:bg-surface-200 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-40 ${revealClass}`}>
         {RETRY_TEXT.edit}
       </button>
     );

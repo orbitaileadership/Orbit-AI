@@ -144,9 +144,11 @@ async function adaptiveCall(o: AdaptiveCallOptions): Promise<{ text: string; fin
     reserveKnown = true;
     if (!r.ok) throw new OrbitError(r.reason === "global_stop" ? "paused" : r.reason === "error" ? "reserve_failed" : r.reason);
     reserved = true;
-    // #146 PR 8c: a throw here is caught below: reserved and not dispatched, so the reservation is released.
-    if (onReserved) await onReserved();
     await gate();
+    // #146 PR 8c (review round 1, problem 4): the retry swap runs only after the last gate, immediately before dispatch,
+    // so a gate refusal (paused, no key, Stop, timeout) leaves the old reply as it was. A throw here is caught below:
+    // reserved and not dispatched, so the reservation is released.
+    if (onReserved) await onReserved();
     permit.dispatch(); dispatched = true;
     // Synchronous handoff: final callers can detach browser cancellation at this exact boundary.
     notify("running");

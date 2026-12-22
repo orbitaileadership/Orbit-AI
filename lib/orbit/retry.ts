@@ -88,4 +88,7 @@ export const RETRY_TEXT = {
   save: "Save and send",
   cancel: "Cancel",
   box: "Edit your question",
+  trying: "Trying again…",
+  // Try again on a turn that saved no reply: the screen can't tell which tools it used, so it is asked again without them.
+  noTools: "Trying again without Run Python or the folder. Turn them on in Tools and send again if you need them.",
 } as const;

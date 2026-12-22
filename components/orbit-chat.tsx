@@ -50,8 +50,8 @@ import { chatShortcut, SearchChats } from "@/components/search-chats";
 import { ExportMenu } from "@/components/export-menu";
 import { saveFile } from "@/lib/export/export";
 import * as manage from "@/components/orbit-manage";
-import { EditQuestion, isStudyMode, MemoryUpdated, QuizProgress, quizRefusal, RetryButton, STUDY_TEXT, studyErrorText } from "@/components/orbit-study-mode";
-import { orbitRetryBody, retryOffered, retryTargetFor, type RetryTarget } from "@/lib/orbit/retry";
+import { EditQuestion, isStudyMode, MemoryUpdated, QuizProgress, quizRefusal, RetryButton, STUDY_TEXT, studyChipLabel, studyErrorText } from "@/components/orbit-study-mode";
+import { orbitRetryBody, RETRY_TEXT, retryOffered, retryTargetFor, type RetryTarget } from "@/lib/orbit/retry";
 import type { StudyMode } from "@/lib/chat/context";
 import type { QuizState } from "@/lib/chat/quiz";
 import { claimSend, IMAGE_PRICE_MICROS, IMAGE_TEXT, imageModeAfterEdit, imageOutcome, isImageMessage, orbitImageBody, OrbitImageReply, sendTarget } from "@/components/orbit-image";
@@ -59,7 +59,8 @@ import { claimSend, IMAGE_PRICE_MICROS, IMAGE_TEXT, imageModeAfterEdit, imageOut
 type Message = { id: string; displayKey?: string; role: "user" | "assistant"; content: string; status?: string; model_id?: string; orbit_details?: OrbitDetails | null; attachments?: UploadedFile[];
   sources?: Source[] | null; finishReason?: string; notices?: readonly string[]; search?: string; kind?: string; imageUrl?: string | null; error?: string;
   activity?: Activity[]; // #146 PR 8a: Python runs and folder actions while the reply is written (this page only)
-  serverId?: string; remembered?: string[] }; // #146 PR 8c: a streamed question's saved ID; memories this reply saved
+  serverId?: string; remembered?: string[]; // #146 PR 8c: a streamed question's saved ID; memories this reply saved
+  retryPending?: boolean }; // #146 PR 8c: the old reply, still shown while Try again or Regenerate waits for the server
 type Chat = { id: string; title: string; projectId: string | null; sectionFolderId?: string | null; updatedAt?: string };
 const PHASES: Record<string,string> = {tool_python:"Running Python…",tool_folder:"Reading your folder…",tool_waiting:"Waiting for your OK…",tool_answering:"Orbit is answering…",tool_searching:"Searching the web…",preparing:"Preparing this turn…",planning:"Planning this request…",adaptive_summarizing:"Updating the conversation summary…",adaptive_working:"Working on coordinated tasks…",adaptive_verifying:"Checking a selected task…",adaptive_escalating:"Reworking one deficient task…",adaptive_synthesizing:"Integrating the accepted work…",adaptive_answering:"Answering directly…",voting:"Checking availability and collecting votes…",voting_without_google:"Google is unavailable. Three AIs are voting without it…",retrying_google:"Google is temporarily unavailable. Retrying its vote once…",summarizing:"Updating conversation context…",collaborating:"A specialist is contributing…",answering:"The lead is answering…"};
 /** Where the other AIs are: icons at the top right on a phone (AppSwitcher), the bar on the left on a computer (AppRail). */
@@ -639,6 +640,8 @@ export function searchOnceAfterEdit(searchOnce: string | null, edit: { text: str
 export function startingPhase(i: { web: boolean; live: boolean | undefined }): "tool_searching" | "preparing" {
   return i.web && i.live ? "tool_searching" : "preparing";
 }
+/** Under a question on a computer, Copy and the closed Edit button show on hover or focus (always on a phone). */
+const HOVER_REVEAL = "opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 max-md:opacity-100";
 /** The search chip in the composer (standing "Search the web" or "this message"), with a 44px × that turns it off. */
 export const SEARCH_ONCE_TEXT = "Search the web: this message";
 export function SearchChip({ label, removeLabel, onRemove, disabled }: { label: string; removeLabel: string; onRemove: () => void; disabled?: boolean }) {
@@ -1115,14 +1118,20 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
     const before=messages; // #146 PR 8c: what a refused retry puts back
     const userId=retrying?messages[questionAt].id:crypto.randomUUID(),localReply=crypto.randomUUID();let terminal=false,completed=false,accepted=false,responded=false,refused=false,serverReply:string|undefined;
     const streaming:Message={id:localReply,displayKey:localReply,role:"assistant",content:"",status:"streaming"};
-    if(retrying)setMessages(prev=>[...prev.slice(0,questionAt),{...prev[questionAt],content},streaming]);
+    // Tester round 1 (bug 4): a retry keeps the old question and reply on screen, marked "Trying again…", until the
+    // server says the old reply is replaced (`replaced`, or a tool turn's `meta`). Only then does the placeholder take
+    // its place, with anything the stream sent before (the vote's details). The two never both show as the answer.
+    let swapped=!retrying||"questionId" in retrying.target;const held:Partial<Message>={};
+    const swap=()=>{if(swapped)return;swapped=true;setMessages(prev=>[...prev.slice(0,questionAt),{...prev[questionAt],content},{...streaming,...held}]);};
+    if(retrying&&swapped)setMessages(prev=>[...prev.slice(0,questionAt),{...prev[questionAt],content},streaming]); // no saved reply to keep
+    else if(retrying)setMessages(prev=>prev.map((m,i)=>i>questionAt&&m.role==="assistant"?{...m,retryPending:true}:m));
     else setMessages(prev=>[...prev,{id:userId,displayKey:userId,role:"user",content,attachments:sentFiles},streaming]);
     // #146 PR 8c: the study mode goes with a send only when it changed (never with voice, Continue or a quiz start).
     const modeSent=!retrying&&!voice&&!continuing&&!startsQuiz&&studyMode!==savedMode?studyMode:undefined;
     const keepMode=()=>{if(modeSent){setSavedMode(modeSent);setQuizChat(modeSent==="quiz");}};
     const studyRefusal=(code:unknown)=>studyErrorText(code)??(retrying&&code==="orbit_tool_unavailable"?TOOL_TEXT.unavailable:null);
     const abort=new AbortController();controller.current=abort;
-    const patch=(change:Partial<Message>)=>setMessages(prev=>prev.map(m=>m.id===localReply||m.id===serverReply?{...m,...change}:m));
+    const patch=(change:Partial<Message>)=>swapped?setMessages(prev=>prev.map(m=>m.id===localReply||m.id===serverReply?{...m,...change}:m)):void Object.assign(held,change);
     // #146 PR 8c: the question's saved ID (for Edit and a retry with no saved reply), and what a finished reply saved.
     const markQuestion=(id:unknown)=>{if(typeof id==="string")setMessages(prev=>prev.map(m=>m.id===userId?{...m,serverId:id}:m));};
     const finished=(ev:{remembered?:unknown;quiz?:unknown})=>{
@@ -1139,12 +1148,14 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
     const web=retrying?retryTools.includes("web_search"):!courseOnly&&!quizNow&&searchForSend({searchOn,searchOnce:searchOnce!==null,quizStart:firstQuizTurn,continueReply,related});let toolPath=false;
     const toolsOn={search:web,python:code,folder:Boolean(link)};
     const voiceRefusal=(code:unknown)=>{if(voice){voiceText=voiceErrorText(code,{searchOn:web});composerText=voiceComposerText(code,{searchOn:web});}};
-    const offered=!retrying&&courseOnlyOffered({course:Boolean(course),on:courseOnly,quiz:quizNow||firstQuizTurn});setToolNote("");
+    const offered=!retrying&&courseOnlyOffered({course:Boolean(course),on:courseOnly,quiz:quizNow||firstQuizTurn});
+    // A retry of a turn that saved no reply can't know which tools it used, so it goes without Python and the folder: say so.
+    setToolNote(retrying&&"questionId" in retrying.target&&(pythonOn||pythonOnce!==null||folderOn)?RETRY_TEXT.noTools:"");
     setPhase(startingPhase({web,live:usage?.live}));
     // Once the server accepts the turn, an accepted suggestion has been used: the next message is plain again.
     // Tester round 3 (S5): like Stop, an error after Orbit confirmed the turn leaves the files on the saved question.
     const restoreAfter=()=>{const back=chipsToRestore({accepted,sent:sentFiles});if(back.length)setFiles(back);};
-    const acceptTurn=()=>{accepted=true;keepMode();if(retrying)return;setSearchOnce(prev=>searchOnceAfterSend(prev,{carriedWeb:web&&!related,accepted:true}));setPythonOnce(prev=>searchOnceAfterSend(prev,{carriedWeb:code&&!related,accepted:true}));};
+    const acceptTurn=()=>{accepted=true;keepMode();if(retrying){swap();return;}setSearchOnce(prev=>searchOnceAfterSend(prev,{carriedWeb:web&&!related,accepted:true}));setPythonOnce(prev=>searchOnceAfterSend(prev,{carriedWeb:code&&!related,accepted:true}));};
     try {
       let text="",chatId:string|null=active;
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- each server event is checked field by field
@@ -1186,7 +1197,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
         if(!res.ok){
           refused=true;
           const d=await res.json().catch(()=>({}));
-          if(d.error==="budget"&&(d.tool||voice))setUsageLink(true);
+          if(d.error==="budget")setUsageLink(true); // tester round 1 (bug 6): plain sends and retries too
           voiceRefusal(d.error);
           // A refused file turn in a new chat may already have saved the chat with the files in it: resend there.
           if(d.tool&&!active&&sentFiles.length&&typeof d.conversationId==="string")setActive(d.conversationId);
@@ -1364,14 +1375,16 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
     onArchive={()=>void archiveChat(c.id,"row")} onDelete={()=>void deleteChat(c.id,"row")}/></div>;
   const folderIcon=<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden className="shrink-0"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h3l1.5 1.5h4.5A1.5 1.5 0 0 1 14 6v5.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z" fill="none" stroke="currentColor" strokeWidth="1.3" /></svg>;
   // #146 PR 6 (fix round 6): search runs only when Search the web is on, or the suggestion is accepted for one message.
-  const searching=(searchOn||searchOnce!==null)&&!imageMode; // Create image (#146 PR 9a) doesn't search
-  const searchSuggest=!imageMode&&!courseOnly&&suggestSearch({input,searchOn:searching,disabled:busy||loading}); // no search suggestion while course-only is on (D3)
-  // #146 PR 8a: "Run Python for this?" never in a quiz chat, with course-only or in Create image; one suggestion at a time.
   const quizHere=studyMode==="quiz"||Boolean(active&&quizReadyIds.has(active)); // #146 PR 8c: the mode chosen now
+  const searching=(searchOn||searchOnce!==null)&&!imageMode; // Create image (#146 PR 9a) doesn't search
+  const searchSuggest=!imageMode&&!courseOnly&&!quizHere&&suggestSearch({input,searchOn:searching,disabled:busy||loading}); // no search suggestion while course-only is on (D3)
+  // #146 PR 8a: "Run Python for this?" never in a quiz chat, with course-only or in Create image; one suggestion at a time.
   // #146 PR 8c: Study mode in Tools, and Try again / Regenerate / Edit on the newest turn (lib/orbit/retry.ts).
   const chooseMode=(mode:StudyMode)=>{
     setStudyMode(mode);
-    if(mode==="quiz"){const any=searchOn||searchOnce!==null||pythonOn||pythonOnce!==null||folderOn||courseOnly;setSearchOn(false);setSearchOnce(null);resetTools();setCourseOnly(false);setToolNote(any?STUDY_TEXT.quizTools:"");}
+    // Tester round 1 (bug 5): the note also says why Regenerate and Edit went away.
+    if(mode==="quiz"){const any=searchOn||searchOnce!==null||pythonOn||pythonOnce!==null||folderOn||courseOnly;setSearchOn(false);setSearchOnce(null);resetTools();setCourseOnly(false);setToolNote([any?STUDY_TEXT.quizTools:"",messages.length?RETRY_TEXT.quiz:""].filter(Boolean).join(" "));}
+    else setToolNote("");
     messageBox.current?.focus();
   };
   const studyTools=modeLocked||Boolean(active&&quizReadyIds.has(active))?undefined:{mode:studyMode,onMode:chooseMode,quizBlocked:quizRefusal({files:chatHasFiles||files.length>0,folder:folderChat||folderOn,courseOnly})};
@@ -1433,12 +1446,14 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
           {!pythonOn&&pythonOnce!==null&&<SearchChip label={PYTHON_TEXT.once} removeLabel={PYTHON_TEXT.removeOnce} disabled={busy} onRemove={()=>{setPythonOnce(null);messageBox.current?.focus();}}/>}
           {folderOn&&folderLink&&<SearchChip label={FOLDER_TEXT.chip(folderLink.name)} removeLabel={FOLDER_TEXT.remove(folderLink.name)} disabled={busy} onRemove={()=>{setFolderOn(false);messageBox.current?.focus();}}/>}
         </div>}
-        {searching&&<div className="mb-1 flex flex-wrap gap-2 pt-1">
+        {/* Tester round 1 (bug 7): a quiz chat never searches, so Search the web isn't offered or shown there. */}
+        {searching&&!quizHere&&<div className="mb-1 flex flex-wrap gap-2 pt-1">
           {searchOn
             ? <SearchChip label="Search the web" removeLabel="Turn off Search the web" disabled={busy} onRemove={()=>{setSearchOnce(null);turnOffSearch(setSearchOn,messageBox.current);}}/>
             : <SearchChip label={SEARCH_ONCE_TEXT} removeLabel="Don't search the web for this message" disabled={busy} onRemove={()=>turnOffSearch(()=>setSearchOnce(null),messageBox.current)}/>}
         </div>}
         {courseOnly&&<div className="mb-1 flex flex-wrap gap-2 pt-1"><SearchChip label={COURSE_ONLY_TEXT.chip} removeLabel={COURSE_ONLY_TEXT.remove} disabled={busy} onRemove={()=>{chooseTool({courseOnly:false});messageBox.current?.focus();}}/></div>}
+        {studyTools&&studyMode!=="chat"&&<div className="mb-1 flex flex-wrap gap-2 pt-1"><SearchChip label={studyChipLabel(studyMode)} removeLabel={STUDY_TEXT.chipRemove} disabled={busy} onRemove={()=>chooseMode("chat")}/></div>}
         {imageMode&&<div className="mb-1 flex flex-wrap gap-2 pt-1"><SearchChip label={IMAGE_TEXT.mode} removeLabel={IMAGE_TEXT.removeMode} disabled={busy} onRemove={()=>chooseImage(false)}/></div>}
         {(files.length>0||uploading)&&<div className="mb-2 flex flex-wrap gap-2 pt-1">
           {files.map(f=><FileChip key={f.id} name={f.name} kind={f.kind} state={f.status} detail={fileNote(f)} touch onOpen={()=>setPreviewFileId(f.id)} onRemove={busy?undefined:()=>removeFile(f.id)}/>)}
@@ -1455,7 +1470,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
           className="max-h-52 w-full resize-none bg-transparent py-1.5 text-base text-ink outline-none placeholder:text-ink-subtle disabled:opacity-60"/>
         <div className="mt-1 flex items-center gap-1.5">
           <input ref={picker} type="file" multiple hidden aria-label="Add files or images" onChange={e=>void attach(e.target.files)}/>
-          <OrbitTools disabled={busy||loading} thinking={thinkingLevel} onThinking={setThinkingLevel} search={searchOn} onSearch={on=>chooseTool({searchOn:on})}
+          <OrbitTools disabled={busy||loading} thinking={thinkingLevel} onThinking={setThinkingLevel} search={searchOn} onSearch={!quizHere?on=>chooseTool({searchOn:on}):undefined}
             courseOnly={courseOnly} onCourseOnly={offerCourseOnly?on=>chooseTool({courseOnly:on}):undefined}
             image={imageMode} onImage={chooseImage} canImage={!files.length&&!uploading}
             python={pythonOn} onPython={pythonSupported&&!quizHere?on=>chooseCodeTool({pythonOn:on}):undefined}
@@ -1591,8 +1606,9 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
                 const unsaved=manage.unsavedFiles(m.attachments,courseFiles.ids);
                 return unsaved.length>0&&<button type="button" disabled={savingFiles||busy} onClick={()=>void saveToCourse(unsaved.map(f=>f.id))}
                   className="inline-flex min-h-11 items-center px-2 text-sm font-medium text-ink-muted underline-offset-4 hover:text-ink hover:underline disabled:opacity-40">{manage.saveFilesLabel(unsaved.length,course.name)}</button>;
-              })()}{(m.content||(idx===lastQuestion&&retryTarget))&&<div className="flex items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 max-md:opacity-100">{m.content&&<CopyButton text={m.content}/>}
-                {idx===lastQuestion&&retryTarget&&!isImageMessage(messages[messages.length-1])&&<EditQuestion text={m.content} maxChars={ORBIT.messageChars} disabled={busy||loading} onSave={text=>retry(text)}/>}</div>}</div>
+              })()}{(m.content||(idx===lastQuestion&&retryTarget))&&<div className="flex w-full flex-wrap items-center justify-end gap-0.5">{m.content&&<div className={HOVER_REVEAL}><CopyButton text={m.content}/></div>}
+                {/* Tester round 1 (bug 1): only the closed Edit button is hover-only; the open edit box always shows. */}
+                {idx===lastQuestion&&retryTarget&&!isImageMessage(messages[messages.length-1])&&<EditQuestion text={m.content} maxChars={ORBIT.messageChars} disabled={busy||loading} revealClass={HOVER_REVEAL} onSave={text=>retry(text)}/>}</div>}</div>
               : isImageMessage(m) ? <article key={m.displayKey??m.id} className="msg-in mb-8 min-w-0">
                 <OrbitImageReply m={m} last={idx===messages.length-1} disabled={busy||loading} onRetry={()=>void createImage(m.content,m.id)}/>
               </article>
@@ -1608,6 +1624,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
                 {/* #146 PR 8a: Python runs and folder actions (the four chats' component), with Apply / Skip and Run again. */}
                 {m.activity?.length?<FolderActivity items={m.activity} onDecide={(id,ok)=>approvals.current.get(id)?.(ok)} onRun={pythonSupported?rerunPython:undefined}/>:null}
                 {m.status==="streaming"&&m.content&&(phase==="tool_python"||phase==="tool_folder"||phase==="tool_waiting")&&<p role="status" aria-live="polite" className="orbit-shimmer py-2 text-[16px] font-medium">{PHASES[phase]}</p>}
+                {m.retryPending&&<p role="status" aria-live="polite" className="orbit-shimmer py-2 text-[16px] font-medium">{RETRY_TEXT.trying}</p>}
                 <ReplyEndNote message={m} last={idx===messages.length-1} disabled={busy||loading} onContinue={()=>void send(CONTINUE_TEXT,{continueReply:true})}/>
                 {m.status!=="streaming"&&m.sources&&m.sources.length>0&&<SourceList sources={m.sources}/>}
                 {m.status!=="streaming"&&(()=>{const lines=[...(m.notices??(m.orbit_details&&isToolDetails(m.orbit_details)?m.orbit_details.notices:[])).map(n=>TOOL_NOTICE_TEXT[n]),SEARCH_STATE_TEXT[m.search??(m.orbit_details&&isToolDetails(m.orbit_details)?m.orbit_details.search??"":"")],...(m.orbit_details&&isToolDetails(m.orbit_details)?m.orbit_details.pagesRead??[]:[]).map(pagesReadText)].filter(Boolean);

@@ -12,6 +12,8 @@ const s = vi.hoisted(() => ({
   args: [] as { provider: string; system?: string; history: { role?: string; content?: string }[] }[],
   rounds: [] as StreamEvent[][],
   memory: false, memories: 0, extraCalls: 0, failLookupRead: false, armed: false,
+  // Review round 1 (problem 5): spend already made in the turn (micros), and what the lookup's own check was given.
+  extraMicros: 0, lookupCheck: null as null | { spend: number; call: number; headroom: number },
 }));
 vi.mock("@/lib/auth/session", () => ({ getUserAccess: async () => ({ user: { id: s.user }, access: "allowed" }) }));
 vi.mock("@/lib/analytics/events", () => ({ trackEvent: vi.fn(async () => {}) }));
@@ -20,10 +22,14 @@ vi.mock("@/lib/orbit/tool-budget", async orig => {
   // The real ledger read, plus calls the turn has already made. With failLookupRead, the read right after the lookup's
   // bound is worked out (the lookup's own check) fails as if the ledger were down.
   return { ...real, lookupBoundMicros: () => { s.armed = true; return real.lookupBoundMicros(); },
+    checkCall: (spend: Parameters<typeof real.checkCall>[0], call: number, headroom?: number) => {
+      if (call === real.lookupBoundMicros()) s.lookupCheck = { spend: spend.micros, call, headroom: headroom ?? 0 };
+      return real.checkCall(spend, call, headroom);
+    },
     readTurnSpend: async (...a: Parameters<typeof real.readTurnSpend>) => {
       if (s.armed && s.failLookupRead) { s.armed = false; throw new real.ToolBudgetError("orbit_budget_unreadable"); }
       s.armed = false;
-      const t = await real.readTurnSpend(...a); return Object.freeze({ ...t, calls: t.calls + s.extraCalls }); } };
+      const t = await real.readTurnSpend(...a); return Object.freeze({ ...t, calls: t.calls + s.extraCalls, micros: t.micros + s.extraMicros }); } };
 });
 vi.mock("@/lib/api", async orig => {
   const real = await orig<typeof import("@/lib/api")>();
@@ -94,6 +100,7 @@ beforeEach(() => {
   vi.stubEnv("SMART_MEMORY_ENABLED", "off"); vi.stubEnv("OPENAI_API_KEY", "synthetic-openai-key");
   s.fake = fakeSupabase({ ledger: [], profiles: [{ user_id: "u1", memory_enabled: true }], context_embeddings: [] });
   s.live = true; s.claimed = true; s.args = []; s.rounds = []; s.user = "u1"; s.memory = false; s.memories = 0; s.extraCalls = 0; s.failLookupRead = false; s.armed = false;
+  s.extraMicros = 0; s.lookupCheck = null;
   s.rpc.mockImplementation(async (name: string) => ({ data: name === "claim_orbit_turn" ? s.claimed : null, error: null }));
   net.mockReset();
   net.mockImplementation(async (url: string) => String(url).includes("api.openai.com")
@@ -273,5 +280,123 @@ describe("older-message lookup on tool turns (item 28, D4)", () => {
     expect(await res.json()).toMatchObject({ error: "reserve_failed" });
     expect((s.fake!.db.ledger ?? []).filter(r => r.operation === "chat")).toHaveLength(0);
     expect(embeddings()).toHaveLength(0);
+  });
+});
+
+describe("folder chats: retry, edit and memory (items 25, 26; review round 1, problem 5)", () => {
+  const voters = () => s.args.filter(a => a.system?.includes("routing voter")).length;
+  async function folderTurn() {
+    s.rounds = [[{ delta: "Your folder has notes." }, { finish: "stop" }, { usage }]];
+    const ev = await events(await POST(post({ content: "What's in my folder?", folder: { name: "Synthetic notes" } })));
+    expect(ev.at(-1)).toMatchObject({ t: "done", status: "complete" });
+    const chat = ev[0].conversationId as string;
+    const reply = s.fake!.db.messages.filter(m => m.conversation_id === chat && m.role === "assistant").at(-1)!;
+    return { chat, reply, provider: s.args.at(-1)!.provider };
+  }
+  it("Regenerate and Edit stay on the tool path with the same AI, and no voter is called", async () => {
+    const first = await folderTurn();
+    const ev = await events(await POST(post({ conversationId: first.chat, retry: { replyId: first.reply.id }, folder: { name: "Synthetic notes" } })));
+    expect(ev[0]).toMatchObject({ t: "meta", orbit: true, modelId: first.reply.model_id });
+    expect(ev.at(-1)).toMatchObject({ t: "done", status: "complete" });
+    expect(s.args.at(-1)!.provider).toBe(first.provider);
+    const second = s.fake!.db.messages.filter(m => m.conversation_id === first.chat && m.role === "assistant").at(-1)!;
+    const edited = await events(await POST(post({ conversationId: first.chat, retry: { replyId: second.id }, edit: true, content: "Which notes are in my folder?", folder: { name: "Synthetic notes" } })));
+    expect(edited[0]).toMatchObject({ t: "meta", orbit: true, modelId: first.reply.model_id });
+    expect(edited.at(-1)).toMatchObject({ t: "done", status: "complete" });
+    expect(s.args.at(-1)!.provider).toBe(first.provider);
+    expect(voters()).toBe(0);
+  });
+  it("a retry with memory on and a remember line saves no memory and names none", async () => {
+    const first = await folderTurn();
+    s.memory = true;
+    s.rounds = [[{ delta: "Your folder has notes. [[remember: Keeps notes in a synthetic folder]]" }, { finish: "stop" }, { usage }]];
+    const ev = await events(await POST(post({ conversationId: first.chat, retry: { replyId: first.reply.id }, folder: { name: "Synthetic notes" } })));
+    expect(ev.at(-1)).toMatchObject({ t: "done", status: "complete" });
+    expect(ev.at(-1).remembered).toBeUndefined();
+    expect(ev.some(e => e.remembered !== undefined)).toBe(false);
+    expect(personal.saveMemories).not.toHaveBeenCalled();
+    expect(voters()).toBe(0);
+  });
+});
+
+describe("older-message lookup: budget, rounds and folder chats (item 28; review round 1, problem 5)", () => {
+  const on = () => { vi.stubEnv("SMART_MEMORY_ENABLED", "on"); s.memory = true; s.memories = 13; };
+  const ask = async (body: object = {}) => { s.rounds = [[{ delta: "Synthetic answer." }, { finish: "stop" }, { usage }]]; return events(await POST(post({ content: "When does the synthetic library open?", web: true, ...body }))); };
+  it("a turn near its $0.15 skips the lookup and still completes, with one answer reservation", async () => {
+    on();
+    await ask();
+    expect(embeddings()).toHaveLength(1);
+    const check = s.lookupCheck!;
+    expect(check).not.toBeNull();
+    // Spend so far leaves room for the answer but not for the lookup as well.
+    const { TOOL_TURN_LIMIT_MICROS } = await import("@/lib/orbit/tool-budget");
+    s.extraMicros = TOOL_TURN_LIMIT_MICROS - (check.spend + check.call + check.headroom) + 1;
+    const before = (s.fake!.db.ledger ?? []).length;
+    const ev = await ask();
+    expect(ev.at(-1)).toMatchObject({ t: "done", status: "complete" });
+    const turn = (s.fake!.db.ledger ?? []).slice(before);
+    expect(turn.filter(r => r.operation === "embedding")).toHaveLength(0);
+    expect(turn.filter(r => r.operation === "chat")).toHaveLength(1);
+  });
+  it("a two-round Python turn makes one embedding in the whole turn", async () => {
+    on();
+    const py = { id: "call_py_1", name: "run_python", args: { code: "print(4)" } };
+    s.rounds = [[{ delta: "Let me check." }, { toolCall: py }, { usage }]];
+    const first = await events(await POST(post({ content: "Work out 2 + 2", code: true })));
+    const chat = first[0].conversationId as string, replyId = first[0].replyId as string;
+    expect(embeddings()).toHaveLength(1);
+    s.rounds = [[{ delta: "2 + 2 is 4." }, { finish: "stop" }, { usage }]];
+    const second = await events(await POST(post({ conversationId: chat, run: { replyId, steps: [{ text: "Let me check.", calls: [py], results: [{ id: py.id, name: py.name, output: "4", status: "ok" }] }] }, code: true })));
+    expect(second.at(-1)).toMatchObject({ t: "done", status: "complete" });
+    expect(embeddings()).toHaveLength(1);
+    expect((embeddings()[0].metadata as Meta).parentRequestId).toBe(replyId);
+  });
+  it("a later turn in a folder chat, sent without the folder, makes no embedding", async () => {
+    on();
+    s.rounds = [[{ delta: "Your folder has notes." }, { finish: "stop" }, { usage }]];
+    const first = await events(await POST(post({ content: "What's in my folder?", folder: { name: "Synthetic notes" } })));
+    const chat = first[0].conversationId as string;
+    const ev = await ask({ conversationId: chat });
+    expect(ev[0]).toMatchObject({ t: "meta", orbit: true });
+    expect(ev.at(-1)).toMatchObject({ t: "done", status: "complete" });
+    expect(embeddings()).toHaveLength(0);
+    expect(net.mock.calls.some(c => String(c[0]).includes("api.openai.com"))).toBe(false);
+  });
+  it("a failed lookup logs no question, memory or excerpt text, and the answer still comes", async () => {
+    on();
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      net.mockImplementation(async (url: string) => String(url).includes("api.openai.com") ? new Response("synthetic embedding outage", { status: 500 }) : Response.json({ results: [page] }));
+      s.rounds = [[{ delta: "Synthetic answer." }, { finish: "stop" }, { usage }]];
+      const ev = await events(await POST(post({ content: "When does the synthetic library open for my private essay?", web: true })));
+      expect(ev.at(-1)).toMatchObject({ t: "done", status: "complete" });
+      expect(net.mock.calls.some(c => String(c[0]).includes("api.openai.com"))).toBe(true);
+      const logged = JSON.stringify(spy.mock.calls);
+      for (const text of ["private essay", "synthetic library", "Synthetic memory", "The synthetic library opens"]) expect(logged).not.toContain(text);
+    } finally { spy.mockRestore(); }
+  });
+});
+
+describe("Quiz me under the lease (review round 1, suggestion 2)", () => {
+  it("a folder turn that finished after the first check is caught under the lease, with nothing saved", async () => {
+    // Real saved details of a folder reply, from a folder turn in another chat.
+    s.rounds = [[{ delta: "Your folder has notes." }, { finish: "stop" }, { usage }]];
+    const other = (await events(await POST(post({ content: "What's in my folder?", folder: { name: "Synthetic notes" } }))))[0].conversationId as string;
+    const details = s.fake!.db.messages.find(m => m.conversation_id === other && m.role === "assistant")!.orbit_details;
+    const chat = chatRow(), calls = s.args.length, releases = s.rpc.mock.calls.filter(c => c[0] === "release_orbit_turn").length;
+    // The first check (before the lease) sees a plain chat; the folder reply lands while the lease is being claimed.
+    s.rpc.mockImplementation(async (name: string) => {
+      if (name === "claim_orbit_turn" && !s.fake!.db.messages.some(m => m.conversation_id === chat)) {
+        s.fake!.db.messages.push({ id: crypto.randomUUID(), conversation_id: chat, user_id: "u1", role: "assistant", content: "Synthetic folder reply", status: "complete", kind: "text", seq: 1,
+          orbit_details: details });
+      }
+      return { data: name === "claim_orbit_turn" ? s.claimed : null, error: null };
+    });
+    const res = await POST(post({ conversationId: chat, content: "Quiz me", mode: "quiz" }));
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: "orbit_quiz_private" });
+    expect(conv(chat).mode).toBe("chat");
+    expect(s.args).toHaveLength(calls);
+    expect(s.rpc.mock.calls.filter(c => c[0] === "release_orbit_turn")).toHaveLength(releases + 1);
   });
 });

@@ -264,6 +264,18 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
   const historyQuery = supabase.from("messages").select("id, seq, role, content, status, kind, attachment_ids, model_id").eq("conversation_id", conversation.id);
   const { data: historyRows } = orbit ? await historyQuery.order("seq", { ascending: false }).limit(ORBIT_TOOLS.historyRows) : await historyQuery.order("seq");
   const rawRows = orbit ? [...(historyRows ?? [])].reverse() : historyRows;
+  // #146 PR 8c (review round 1, problem 1): when that read is cut short (the row cap, or the database's own reply cap),
+  // rows older than it may never have been summarized. If any saved row sits between the summary's checkpoint and the
+  // oldest row read, the summary is not moved past them (it would claim to cover rows it never read) and the turn says
+  // older messages may be missing. One bounded read; a read that fails counts as a gap. Like the plain path's
+  // canSummarize (app/api/orbit/route.ts).
+  let orbitHistoryGap = false;
+  if (orbit && rawRows?.length) {
+    let unread = supabase.from("messages").select("id").eq("conversation_id", conversation.id).lt("seq", rawRows[0].seq);
+    if (conversation.summary_upto != null) unread = unread.gt("seq", conversation.summary_upto);
+    const { data: older, error: olderError } = await unread.limit(1);
+    orbitHistoryGap = Boolean(olderError) || Boolean(older?.length);
+  }
   // Saved replies keep their hidden "Related" line (lib/chat/related.ts); it never goes back to a model, a summary or
   // retrieval, all of which read these rows.
   // #146 PR 9a: in Orbit, a created image stays in the history as a neutral marker (lib/orbit/image-marker.ts), never
@@ -573,7 +585,12 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
   // ---- long chat: fold messages that no longer fit into a running summary (live only; charged like any call).
   // The summary is only sent when older messages are actually left out (a bigger model may see them all).
   let summary: string | null = null;
-  if (ctx.dropped) {
+  if (orbitHistoryGap) {
+    // The saved summary still covers what it covered; nothing newer is folded in past the unread rows.
+    summary = conversation.summary;
+    orbitNotices.push("summary_skipped");
+    promptBase.notes.push("Older messages in this chat were left out of this request and the summary was not brought up to date, so it may not cover them. Don't claim to remember them.");
+  } else if (ctx.dropped) {
     summary = conversation.summary;
     const droppedRows = rows.slice(0, rows.length - ctx.turns.length);
     let summaryFits = true;
@@ -623,8 +640,8 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
       ...rows.filter(r=>!keptIds.has(r.id)).reverse().map(r=>({id:r.id,kind:"message" as const,content:r.content}))]}) : {block:"",count:0};
   if (retrieval.count) await trackEvent(user.id,"context_retrieved",{count:retrieval.count,live},conversation.id,`retrieved:${requestId}`);
   // Disclose incomplete summary coverage, including budget failures and gradual backlog processing.
-  let summaryIncomplete = false;
-  if (ctx.dropped) {
+  let summaryIncomplete = orbitHistoryGap;
+  if (ctx.dropped && !orbitHistoryGap) {
     const {data: checkpoint} = await supabase.from("conversations").select("summary_upto").eq("id",conversation.id).maybeSingle();
     const lastDropped = rows[rows.length-ctx.turns.length-1]?.seq;
     summaryIncomplete = lastDropped!=null && (checkpoint?.summary_upto==null || checkpoint.summary_upto<lastDropped);
@@ -793,7 +810,7 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
 
       send({
         t: "meta", conversationId: conversation.id, title: conversation.title, userMessageId, replyId, modelId: model.id,
-        dropped: ctx.dropped, toolContextCompacted, summaryIncomplete, summarized: Boolean(ctx.dropped && summary), mode: conversation.mode, courseOnly: conversation.course_only,
+        dropped: ctx.dropped || orbitHistoryGap, toolContextCompacted, summaryIncomplete, summarized: Boolean(ctx.dropped && summary && !orbitHistoryGap), mode: conversation.mode, courseOnly: conversation.course_only,
         attachmentIds: linked, ...(webSkipped ? { webSkipped: true } : {}), ...(orbit ? { orbit: true, notices: orbitDetails("running").notices, demo: !live, details: orbitDetails("running") } : {}),
       });
 

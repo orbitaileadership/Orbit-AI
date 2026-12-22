@@ -6,6 +6,7 @@ Part of #146
 - In a quiz chat, see their **score and what to review**, and tap **Practise what I missed** for another round on the missed topics.
 - See **"Memory updated"** under an Orbit answer that saved something about them, with **Manage** to open Settings → Memory.
 - **Try again** an answer that didn't finish, **Regenerate** a finished one, or **Edit** their last question and send it again. Only the newest turn, never in quiz chats or on images. If Orbit can't take the new try (for example, out of allowance), the old question and answer stay exactly as they were.
+- See which study mode is on from a chip by the message box, and turn it off there.
 - In long chats, Orbit's tool answers (search, files, Python, folder) can now look up **older messages** when the student has memory turned on and the server allows it.
 
 ## What changed
@@ -27,6 +28,12 @@ Part of #146
 - New `components/orbit-study-mode.tsx`: Study mode group, quiz progress, Memory updated, Regenerate / Try again, Edit with Save and send and Cancel. All 44px targets, 16px text, design tokens only.
 - `components/orbit-chat.tsx`, `components/orbit-tools.tsx`: call sites. `app/chat/chat-app.tsx`: one `onMemory` prop line.
 
+**Fix round 1 (reviewer round 1 and tester round 1)**
+- Long tool chats: if saved messages sit between the summary's checkpoint and the oldest message Orbit read, the summary isn't moved past them, and the answer says older messages may be missing (`lib/chat/turn.ts`).
+- Adaptive Orbit: an old reply is removed only after the last dispatch check, right before the answer is sent (`lib/orbit/call.ts`).
+- Quiz me's private-chat check runs again under the one-turn lease (`app/api/orbit/route.ts`). A failed put-back of an edited question is checked and logged with IDs and a code only (`lib/orbit/retry-target.ts`).
+- Screen: the open Edit box no longer fades out on a computer; an unavailable Quiz me is reachable by keyboard and its reason is readable (4.5:1 or better); the quiz panel wraps on a phone; a study-mode chip; Regenerate keeps the old answer, marked "Trying again…", until Orbit replaces it; Search the web isn't offered in quiz chats; Open Usage shows on any allowance refusal; Try again with Python or the folder on says when it goes without them.
+
 **Docs**: `docs/ORBIT_MODE.md` dated note; `docs/ORBIT_TOOLS_PLAN.md` "Where PR 8 differs" line; handoff PR 8c section.
 
 ## Cost per question (estimates from plan section 7, no live call)
@@ -37,21 +44,26 @@ Part of #146
 
 ## How it was tested
 
-- `npm run lint`: pass. `npm run typecheck`: pass. `npm test`: 230 files, 2,844 tests pass. `npm run build`: pass. Local, synthetic data, `LIVE_MODELS` off, mocked providers, Tavily and embeddings.
-- New tests: `app/api/orbit/retry-route.test.ts` (tool, voting and adaptive paths: reserve before delete, one reply after the question, refused retries byte-for-byte, delete failure releases, edit search, thinking level, other student 404, stale, busy, quiz chats, waiting-reply round, long chats with a row cap), `app/api/orbit/study-memory-route.test.ts` (modes, Quiz me refusals, locked mode, GET fields, Memory updated, lookup), `lib/orbit/retry.test.ts`, `components/orbit-study-retry.test.tsx`. No existing test edited.
-- Phone and desktop: not yet (student-tester next).
+- Fix round 1: `npm run lint`: pass. `npm run typecheck`: pass. `npm test`: 231 files, 2,867 tests pass. `npm run build`: pass. Local, synthetic data, `LIVE_MODELS` off, mocked providers, Tavily and embeddings; no paid call.
+- New tests: `app/api/orbit/retry-route.test.ts` (tool, voting and adaptive paths: reserve before delete, one reply after the question, refused retries byte-for-byte, delete failure releases, edit search, thinking level, other student 404, stale, busy, quiz chats, waiting-reply round, long chats with a row cap), `app/api/orbit/study-memory-route.test.ts` (modes, Quiz me refusals, locked mode, GET fields, Memory updated, lookup), `lib/orbit/retry.test.ts`, `components/orbit-study-retry.test.tsx`. No test from `main` edited.
+- Fix round 1 added 21 tests: adaptive retries with mocked live providers (swap after the reservation, allowance refusal and a late dispatch refusal keep the old turn byte-for-byte, a failed delete releases the reservation), folder-chat retry and edit (tool path, same AI, no voting, no memory saved), the lookup near $0.15, across two Python rounds and in folder chats, logs during failed retries and lookups (no student text), the summary checkpoint with a row cap, and Quiz me under the lease. Each server test was checked to fail with its fix reverted.
+- Student-tester round 1 (375×812 and 1280×800, light and dark): 7 bugs (1 major: the Edit box faded out; 6 minor), all fixed in fix round 1. Signed-out use, another student's chat, offline, stale tabs and long chats passed. Round 2 re-test: pending.
 
 ## Reviewer verdict
 
-Pending. Review file: `docs/reviews/feature-146-orbit-only-8c.md`.
+Round 1: CHANGES_REQUESTED, HUMAN REVIEW REQUIRED (9 problems, all fixed in fix round 1). Round 2: pending. Review file: `docs/reviews/feature-146-orbit-only-8c.md`.
 
 ## HUMAN REVIEW REQUIRED
 
-- Paid-call and delete paths: the reserve-before-delete swap on both Orbit paths, the lookup's reservation, and edits' searches (items 28, 36, 58, 60–63). Needs the second-model review (item 68) and Noah or Jake.
+- Paid-call, delete and context paths: the reserve-before-delete swap on both Orbit paths, the lookup's reservation, edits' searches, and the long-chat summary checkpoint (items 28, 36, 58, 60–63). Quiz me's private-chat check, before and under the lease. Needs the second-model review (item 68) and Noah or Jake.
 
 ## Not verified yet
 
-- Phone (375×812) and desktop (1280×800) by the student-tester; staging; signed-in checks; real costs; "Memory updated" and the lookup with live models.
+- The fix round's screens at 375×812 and 1280×800 (student-tester round 2); staging; signed-in checks; real costs; "Memory updated" and the lookup with live models.
+
+## Follow-up
+
+- Open Usage for an allowance refusal that arrives in the plain path's stream (`error: budget`), not only as an HTTP 402. It predates this PR.
 
 ## Rollback
 
