@@ -81,6 +81,12 @@ export async function loadOrbitFolder(userId: string): Promise<{ approvalMode: A
 /** Pure: whether a saved reply in this chat used the student's folder (its Orbit details name it). */
 export const usedFolder = (messages: readonly { role: string; orbit_details?: unknown }[]) =>
   messages.some(m => { if (m.role !== "assistant") return false; const d = readOrbitDetails(m.orbit_details); return Boolean(d && isToolDetails(d) && d.tools.includes("folder")); });
+/**
+ * Pure (tester bug 7): whether an opened chat is a folder chat. The saved rows the screen gets are only the newest ones,
+ * so the server's own answer (usedFolder, from every saved reply) counts too.
+ */
+export const folderChatFromLoad = (data: { messages: readonly { role: string; orbit_details?: unknown }[]; usedFolder?: unknown }) =>
+  data.usedFolder === true || usedFolder(data.messages);
 /** Pure: a data file Python can read (lib/code/tools.ts DATA_FILE), attached now and not failed. */
 export const hasDataFile = (files: readonly { name: string; status?: string }[]) => files.some(f => f.status !== "failed" && DATA_FILE.test(f.name));
 /**
@@ -780,6 +786,8 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
   const [usage,setUsage]=useState<{live:boolean;allowance:number;spent:number;reserved:number;available?:number;typical?:Record<string,number>}|null>(null);
   const [usageLink,setUsageLink]=useState(false);
   // #146 PR 7a: the one AI that would read the files now, and who has read this chat's files (GET ?tools=files).
+  // The chat id the server says has used the folder (tester bug 7); compared with active, so another chat never inherits it.
+  const [savedFolderChat,setSavedFolderChat]=useState<string|null>(null);
   const [fileAI,setFileAI]=useState<{files:AIName|null;pages:boolean;readers:AIName[];quiz?:boolean;quizRefused?:boolean;scans?:{ai:AIName|null};query:string}|null>(null);
   const [memoryOn,setMemoryOn]=useState(false), [dragging,setDragging]=useState(false);
   // #146 PR 9b: voice. Only the student's press starts the microphone (dictation or Talk with Orbit).
@@ -881,7 +889,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
   const fileKey=files.filter(f=>f.status==="ready"||f.status==="needs_ocr").map(f=>f.id).join(",");
   const chatHasFiles=Boolean(active)&&messages.some(m=>m.attachments?.length);
   // #146 PR 8a: a chat that has used the folder (saved replies say so): sticky tool turns, no voice, no automatic memory.
-  const folderChat=Boolean(active)&&usedFolder(messages);
+  const folderChat=Boolean(active)&&(usedFolder(messages)||savedFolderChat===active);
   const pythonChosen=pythonSupported&&(pythonOn||pythonOnce!==null);
   // The one AI that would read the folder, or Python's data files, is named before sending (7a's line and preview).
   const toolsPreview=folderOn||folderChat||(pythonChosen&&(hasDataFile(files)||hasDataFile(messages.flatMap(m=>m.attachments??[]))));
@@ -907,7 +915,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
     try {
       const res=await fetch(`/api/orbit?conversationId=${id}`);if(!res.ok)throw new Error();
       const data=await res.json();if(token!==view.current)return;
-      setCourse(data.course??null);setCourseOnly(data.courseOnly===true&&data.quiz!==true);setQuizChat(data.quiz===true);setActive(id);setMessages(data.messages.map((message:Message)=>({...message,orbit_details:readOrbitDetails(message.orbit_details)})));setDropped(data.olderMessages);setDecision(null);
+      setCourse(data.course??null);setCourseOnly(data.courseOnly===true&&data.quiz!==true);setQuizChat(data.quiz===true);setActive(id);setSavedFolderChat(folderChatFromLoad(data)?id:null);setMessages(data.messages.map((message:Message)=>({...message,orbit_details:readOrbitDetails(message.orbit_details)})));setDropped(data.olderMessages);setDecision(null);
       setQuizReadyIds(previous=>{const next=new Set(previous);if(data.quizStartReady)next.add(id);else next.delete(id);return next;});
       if(data.quizStartReady&&data.course?.id&&!preserveInput)void fetch(`/api/courses/${data.course.id}/quiz?conversationId=${id}`)
         .then(r=>r.ok?r.json():null).then(saved=>{if(saved?.prompt&&token===view.current)setInput(current=>current||saved.prompt);}).catch(()=>{});

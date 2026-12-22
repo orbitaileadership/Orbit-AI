@@ -473,7 +473,8 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
   // history, which the providers refuse without the tool definitions (and dropping them changes the cached prefix). The
   // same definitions go with the request, with tool choice "none", and count as input like offered ones. Orbit only.
   const heldTools = () => (orbit && !tools && orbitChosen.length && stepsUsed > 0 ? orbitChosen : undefined);
-  const heldToolTokens = () => { const held = heldTools(); return held ? estimateTokens(JSON.stringify(held)) : 0; };
+  // With the same 400-token safety allowance as offered tools (second-model suggestion), so the reservation covers them.
+  const heldToolTokens = () => { const held = heldTools(); return held ? estimateTokens(JSON.stringify(held)) + 400 : 0; };
   let offeredToolSchemaTokens = tools ? estimateTokens(JSON.stringify(tools)) : 0;
   let toolSafetyAllowanceTokens = tools ? 400 : 0;
   let offeredToolAllowanceTokens = offeredToolSchemaTokens + toolSafetyAllowanceTokens;

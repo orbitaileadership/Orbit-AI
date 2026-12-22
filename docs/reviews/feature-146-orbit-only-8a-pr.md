@@ -16,7 +16,8 @@ Part of #146
 **Browser**
 - `lib/chat/tool-loop.ts`: one shared step runner for Python, the folder and approvals.
 - `components/orbit-chat.tsx`, `components/orbit-tools.tsx`: Tools items, chips, the suggestion, the folder dialog and permission step (focus returns to Tools when it closes), status lines, activity under the reply, the privacy and memory lines, Talk with Orbit off with a reason that shows on screen when tapped. A reply that stopped says "Partly answered by …" and "This answer didn't finish."; the "no room" message names only the tools that were on.
-- `components/folder-activity.tsx` (shared with the four chats): Apply, Skip, the steps toggle and Python's Edit & run / Run / Cancel are now 44px tall there too.
+- `components/folder-activity.tsx` (shared with the four chats): Apply, Skip, the steps toggle and Python's Edit & run / Run / Cancel are now 44px tall there too, and a failed step's reason now wraps onto its own line instead of being cut off (the four chats get both).
+- `lib/folder/browser-fs.ts` (shared with the four chats): the folder reconnect message says "Connect the folder again and retry." in both places.
 - `app/chat/chat-app.tsx` (the four chats) is unchanged.
 
 **Docs**: `docs/ORBIT_MODE.md` (dated note), `docs/ORBIT_TOOLS_PLAN.md` ("Where PR 8 differs", stale #153 lines corrected), the handoff.
@@ -34,15 +35,16 @@ Every question stays under $0.15 and 8 calls; long folder jobs stop early with a
 
 ## How it was tested
 
-- Fix round 3: `npm run lint` pass (no new `eslint-disable`), `npm run typecheck` pass, `npm test` 220 files / 2,726 tests pass, `npm run build` pass. Local, synthetic data, `LIVE_MODELS` off, mocked providers; no live or paid call.
+- Fix round 4: `npm run lint` pass (no new `eslint-disable`), `npm run typecheck` pass, `npm test` 222 files / 2,732 tests pass, `npm run build` pass. Local, synthetic data, `LIVE_MODELS` off, mocked providers; no live or paid call.
 - New: `app/api/orbit/python-folder-route.test.ts` (rounds, every refusal with no charge including changed or over-long AI text, lease, ledger IDs, AI gone, a failed round resent, each round's own 240-second deadline, GET after round 1, a CSV and a scanned PDF with Run Python, limits including the last room check before a tools round (tools withheld and the answer finishes; a failed ledger read refuses with no charge), folder chat, memory, voice, course-only, quiz, preview) and `components/orbit-python-folder.test.tsx`; added cases in the details, budget, route-rule, tool-loop and Tools tests. No existing test was edited.
 - Phone (375×812) and desktop (1280×800), light and dark, round 1 (`docs/reviews/feature-146-orbit-only-8a-tester.md`): Tools menu, chips, suggestion, folder connect and permission prompt, course-only, privacy lines, signed out, offline, two students on one browser, another student's chat, and stubbed rounds (Python, folder approve/skip by keyboard, Stop, network failure) passed, with no sideways scroll.
 - Tester findings, all minor, all fixed in fix round 1: focus lost after the folder dialog; Apply / Skip and the steps toggle under 44px; Talk with Orbit's reason not visible on a phone; "Answering:" on a reply that stopped; the "no room" message mentioning search in Python or folder turns.
 - Tester round 2 (same sizes and themes, at `bc525f1`): all five confirmed fixed (focus back on Tools after the folder dialog by keyboard and mouse; every activity button 44px in Orbit and in the ChatGPT chat; Talk with Orbit shows its reason on tap and by keyboard and doesn't open voice; "Partly answered by …" with "This answer didn't finish." on a reloaded waiting reply, Stop, a network failure and an error reply with text; the no-room message names only the tools that were on). The round-text seal held in the browser and by direct API (changed, dropped or over-long text, added provider data, no hash, another thinking level, another student: all 400 with nothing changed; the correct echo finished). One new minor bug, fixed in fix round 2: a refused Python or folder round said "Check the attached files (up to 3)"; it now says "Orbit couldn't finish. Try again." The tester's test for it passes unchanged.
+- Tester round 3 (at `b79687d`): two new minor bugs, fixed in fix round 4. In a folder chat with more than 50 later questions the screen forgot it was a folder chat (Talk with Orbit looked available and was then refused, and the one-AI and no-memory lines were missing); the chat's load now says whether it used the folder. A failed folder step's reason was cut off on phones; it now wraps. The tester's test passes; its decision line calls the screen's new check.
 
 ## Reviewer verdict
 
-Round 1: CHANGES_REQUESTED (the browser could write the AI's latest-round text; three missing route and component proofs). All fixed in fix round 1. Round 2: CHANGES_REQUESTED (no code defect; the new room check before a tools round had no test). Fixed in fix round 2 with two route tests, plus the suggested chip wording for an error reply with no text. Round 3: PASS, HUMAN REVIEW REQUIRED (`docs/reviews/feature-146-orbit-only-8a.md`). Its optional suggestion (a test that tells the room check's ledger read from the reservation's) was added in fix round 3.
+Round 1: CHANGES_REQUESTED (the browser could write the AI's latest-round text; three missing route and component proofs). All fixed in fix round 1. Round 2: CHANGES_REQUESTED (no code defect; the new room check before a tools round had no test). Fixed in fix round 2 with two route tests, plus the suggested chip wording for an error reply with no text. Round 3: PASS, HUMAN REVIEW REQUIRED (`docs/reviews/feature-146-orbit-only-8a.md`). Its optional suggestion (a test that tells the room check's ledger read from the reservation's) was added in fix round 3. Round 4: PASS, HUMAN REVIEW REQUIRED; its nits (this note on shared changes, an unreachable thinking-level comparison removed) are done in fix round 4.
 
 ## Second-model review
 
@@ -54,7 +56,7 @@ Review of `ebed7c7`: CHANGES_REQUESTED, five findings, all fixed in fix round 3 
 - **Low: the folder-chat check could miss the folder reply in a very long chat** (the database's 1,000-row cap) and send the chat to voting with memory on. It now asks only for replies that used the folder (`app/api/orbit/route.ts`; the test database helper gains `contains`).
 - **Nit:** the folder access message no longer says "the + menu" (Orbit has it under Tools).
 
-Re-check by the second model: pending.
+Re-check by the second model of fix round 3: PASS. Its two suggestions are done in fix round 4: the files preview's list of AIs that read the chat now uses bounded, filtered queries (it could miss folder replies past 1,000 rows), and tool definitions sent with tool choice "none" carry the same 400-token safety allowance in the reservation as offered tools.
 
 ## HUMAN REVIEW REQUIRED
 
@@ -65,6 +67,7 @@ Re-check by the second model: pending.
 ## Not verified yet
 
 - Demo mode never asks for tools, so real rounds are proven only by tests. Python and folder activity shows only while the page is open; after a reload it isn't shown under the reply yet (known limit, follow-up). No live Python or folder run (live tests aren't allowed on #146). Not deployed or checked in staging.
+- Follow-up outside this PR (older than it, all chats): the engine's history load reads only the oldest 1,000 rows of a chat over 1,000 messages; a separate task has been suggested.
 - Next: Noah's production checklist after merge (CSV chart with Run again; folder read then write; sign-out).
 
 ## Rollback

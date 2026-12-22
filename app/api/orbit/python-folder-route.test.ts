@@ -655,7 +655,8 @@ describe("second-model review of ebed7c7", () => {
       // The definitions count as input in the reservation, beside the earlier round's call and result.
       const meta = reserves()[1][5] as { usageContext: { toolTokens: number; offeredToolCount: number } };
       expect(meta.usageContext.offeredToolCount).toBe(0);
-      expect(meta.usageContext.toolTokens).toBe(fitToolContext([step([py]) as Step], CONTEXT.toolInputTokens)!.tokens + estimateTokens(JSON.stringify(CODE_TOOLS)));
+      // Second-model suggestion (fix round 4): with the same 400-token safety allowance as offered tools.
+      expect(meta.usageContext.toolTokens).toBe(fitToolContext([step([py]) as Step], CONTEXT.toolInputTokens)!.tokens + estimateTokens(JSON.stringify(CODE_TOOLS)) + 400);
     });
   it("finding 2: a tool call the AI makes anyway on a withheld round is never run; the reply ends unfinished", async () => {
     const ev = await withheldSecondRound("anthropic", "anthropic-default", [{ delta: "Let me run it again." }, { toolCall: { ...py, id: "call_py_2" } }, { finish: "tool_calls" }, { usage }]);
@@ -702,5 +703,48 @@ describe("second-model review of ebed7c7", () => {
     const ev = await events(await POST(post({ content: "And osmosis?", conversationId: chat })));
     expect(ev[0]).toMatchObject({ t: "meta", orbit: true });
     expect(personal.saveMemories).not.toHaveBeenCalled();
+  });
+});
+
+describe("fix round 4: long folder chats", () => {
+  const plain = (chat: string, seq: number, role: "user" | "assistant" = "assistant") =>
+    ({ id: crypto.randomUUID(), conversation_id: chat, user_id: "u1", seq, role, kind: "text", content: `Synthetic line ${seq}`, status: "complete", attachment_ids: [], orbit_details: null, model_id: role === "assistant" ? "xai-default" : null });
+
+  it("tester bug 7: GET says a chat used the folder even when the folder reply is older than the rows it returns", async () => {
+    s.rounds = [answer()];
+    await events(await POST(post({ content: "List my synthetic notes", folder: { name: "Synthetic notes" } })));
+    const chat = reply().conversation_id as string;
+    const later = Array.from({ length: ORBIT.contextRows }, (_, i) => plain(chat, 10_000 + i, i % 2 ? "assistant" : "user"));
+    s.fake = fakeSupabase({ ...s.fake!.db, messages: [...s.fake!.db.messages, ...later] }, { messages: ORBIT.contextRows });
+    const body = await (await GET(new Request(`http://x/api/orbit?conversationId=${chat}`))).json();
+    expect(body.usedFolder).toBe(true);
+    expect(JSON.stringify(body.messages)).not.toContain('"folder"'); // the rows alone no longer show it
+    expect(budget.reserve).toHaveBeenCalledTimes(1); // the GET costs nothing
+  });
+
+  it("tester bug 7: GET says a plain chat, however long, has not used the folder", async () => {
+    s.rounds = [answer()];
+    await events(await POST(post({ content: "What is osmosis?" })));
+    const chat = s.fake!.db.messages.at(-1)!.conversation_id as string;
+    const later = Array.from({ length: ORBIT.contextRows }, (_, i) => plain(chat, 10_000 + i, i % 2 ? "assistant" : "user"));
+    s.fake = fakeSupabase({ ...s.fake!.db, messages: [...s.fake!.db.messages, ...later] }, { messages: ORBIT.contextRows });
+    expect((await (await GET(new Request(`http://x/api/orbit?conversationId=${chat}`))).json()).usedFolder).toBe(false);
+  });
+
+  it("second-model suggestion: the readers preview finds the folder reply past the first 1,000 rows", async () => {
+    s.rounds = [answer()];
+    await events(await POST(post({ content: "List my synthetic notes", folder: { name: "Synthetic notes" } })));
+    const chat = reply().conversation_id as string;
+    // 1,000 older plain rows come first; the database returns at most 1,000 rows a query, oldest first.
+    const older = Array.from({ length: 1_000 }, (_, i) => plain(chat, -2_000 + i));
+    s.fake = fakeSupabase({ ...s.fake!.db, messages: [...older, ...s.fake!.db.messages] }, { messages: 1_000 });
+    // A new fake numbers its rows from 1 again: move its counter past the saved rows so later messages come after them.
+    await s.fake.client.from("messages").insert([{ role: "skip" }, { role: "skip" }, { role: "skip" }]);
+    s.fake.db.messages = s.fake.db.messages.filter(m => m.role !== "skip");
+    s.keys.xai = false;
+    s.rounds = [answer()];
+    await events(await POST(post({ content: "And osmosis?", conversationId: chat })));
+    const preview = await (await GET(new Request(`http://x/api/orbit?tools=files&tools_on=1&conversationId=${chat}`))).json();
+    expect(preview.readers).toEqual([{ label: "Grok 4.7", company: "xAI" }, { label: "Claude Sonnet 5.5", company: "Anthropic" }]);
   });
 });

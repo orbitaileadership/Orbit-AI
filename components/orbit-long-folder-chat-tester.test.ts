@@ -13,7 +13,7 @@ vi.mock("@/lib/api", async orig => {
 });
 
 import { GET } from "@/app/api/orbit/route";
-import { usedFolder } from "./orbit-chat";
+import { folderChatFromLoad } from "./orbit-chat";
 
 const chat = "00000000-0000-4000-8000-000000000146";
 const folderDetails = { version: ORBIT_TOOLS.version, modelId: "xai-default", provider: "xai", demo: false, tools: ["folder"], status: "complete", rounds: 1, waiting: [], notices: [] };
@@ -31,8 +31,9 @@ function seed(laterExchanges: number) {
 async function screenSeesFolderChat() {
   const res = await GET(new Request(`http://x/api/orbit?conversationId=${chat}`));
   expect(res.status).toBe(200);
-  const body = await res.json() as { messages: { role: string; orbit_details?: unknown }[] };
-  return usedFolder(body.messages);
+  const body = await res.json() as { messages: { role: string; orbit_details?: unknown }[]; usedFolder?: unknown };
+  // Fix round 4: the screen decides with folderChatFromLoad (the rows it got, or the server's usedFolder flag).
+  return folderChatFromLoad(body);
 }
 
 describe("a long folder chat is still a folder chat on the screen (tester R3)", () => {

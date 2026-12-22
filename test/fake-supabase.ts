@@ -40,6 +40,8 @@ export function fakeSupabase(tables: Record<string, Row[]> = {}, rowCaps: Record
     eq(c: string, v: unknown) { this.uses([c]); this.filters.push((r) => (c.includes("->>") ? (r[c.split("->>")[0]] as Record<string,unknown>|undefined)?.[c.split("->>")[1]] : r[c]) === v); return this; }
     lt(c:string,v:string){this.filters.push(r=>String(r[c])<v);return this;}
     gt(c: string, v: number) { this.filters.push((r) => (r[c] as number) > v); return this; }
+    // neq; "{}" is Postgres's empty array, so neq("col", "{}") keeps rows whose array has items (null never matches)
+    neq(c: string, v: unknown) { this.uses([c]); this.filters.push((r) => (v === "{}" ? Array.isArray(r[c]) && (r[c] as unknown[]).length > 0 : r[c] != null && r[c] !== v)); return this; }
     in(c: string, vs: unknown[]) { this.filters.push((r) => vs.includes(r[c])); return this; }
     // jsonb containment (@>): every key, and every array item, of v is in the column's value
     contains(c: string, v: unknown) { this.uses([c]); this.filters.push((r) => jsonContains(r[c], v)); return this; }

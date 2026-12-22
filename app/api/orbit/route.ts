@@ -8,7 +8,7 @@ import { attachmentContext, AttachmentError } from "@/lib/orbit/attachments";
 import { conversationScope } from "@/lib/courses/conversation-scope";
 import { courseContext } from "@/lib/courses/context";
 import { ADAPTIVE_ORBIT, ADAPTIVE_PLANNERS, ORBIT, orbitMessageTooLong } from "@/config/orbit";
-import { FOLDER_ACCESS, getModel, PDF_INPUT, PROVIDERS, type ProviderId, type ModelOption } from "@/config/models";
+import { FOLDER_ACCESS, getModel, MODELS, PDF_INPUT, PROVIDERS, type ProviderId, type ModelOption } from "@/config/models";
 import { requireAppUser, json, isUuid, dbError } from "@/lib/api";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { apiKeyFor, isLive } from "@/lib/providers";
@@ -61,6 +61,10 @@ export async function GET(request: Request) {
     ? await auth.supabase.from("files").select("id,name,kind,status,error").eq("user_id",auth.user.id).in("id",fileIds)
     : {data:[],error:null};
   if(attachedError)return dbError(attachedError,"load_failed");
+  // #146 PR 8a (tester bug 7): whether this chat has used the folder, from all its saved replies (the same filtered query
+  // as POST), so a folder chat longer than the rows above still shows as one (no voice, one AI, no memories).
+  const folderUsed=await usedFolder(auth.supabase,auth.user.id,id);
+  if(folderUsed==="load_failed")return json({error:"load_failed"},500);
   const byId=new Map((attached??[]).map(file=>[file.id,file]));
   const course=conv.project_id?(await auth.supabase.from("projects").select("id,name").eq("id",conv.project_id).maybeSingle()).data:null;
   const imageUrls=await signedImageUrls(auth.supabase,auth.user.id,rows??[]); // #146 PR 9a
@@ -68,7 +72,7 @@ export async function GET(request: Request) {
     quizStartReady:conv.mode==="quiz"&&(conv.study_config as {start_state?:string}|null)?.start_state==="ready",
     // #146 PR 7b: the chat's saved "Only my course material" setting, and whether it is a quiz chat (not offered there).
     // A quiz chat keeps the plain quiz path whatever is saved, so it reads as off there (review round 1, problem 5).
-    courseOnly:conv.course_only===true&&conv.mode!=="quiz",quiz:conv.mode==="quiz"});
+    courseOnly:conv.course_only===true&&conv.mode!=="quiz",quiz:conv.mode==="quiz",usedFolder:folderUsed});
 }
 
 export async function POST(request: Request) {
@@ -540,19 +544,29 @@ async function filesPreview(request: Request, auth: AppUser): Promise<Response> 
     if (saved.length || tools) {
       // Replies that read this chat's files: tool-turn replies after the first message with files. Saved model IDs only.
       // #146 PR 8a: or, in a chat that has used the folder, tool-turn replies from the first folder reply on.
-      const { data: rows, error } = await auth.supabase.from("messages").select("seq,role,model_id,orbit_details,attachment_ids").eq("conversation_id", conversationId).order("seq", { ascending: true });
-      if (error) return dbError(error, "load_failed");
-      const firstFile = (rows ?? []).find(r => r.role === "user" && ((r.attachment_ids ?? []) as string[]).length)?.seq;
-      const firstFolder = (rows ?? []).find(r => { const d = r.role === "assistant" ? readOrbitDetails(r.orbit_details) : null; return Boolean(d && isToolDetails(d) && d.tools.includes("folder")); })?.seq;
-      const first = firstFile === undefined ? firstFolder : firstFolder === undefined ? firstFile : Math.min(firstFile, firstFolder);
-      const byProvider = new Map<string, { label: string; company: string }>();
-      for (const r of rows ?? []) {
-        const details = readOrbitDetails(r.orbit_details);
-        const model = r.model_id ? getModel(r.model_id) : undefined;
-        if (first === undefined || r.role !== "assistant" || r.seq < first || !model || !details || !isToolDetails(details)) continue;
-        byProvider.set(model.provider, { label: model.label, company: COMPANY[model.provider] });
+      // Second-model review: bounded, filtered queries (never every row oldest first, which the row cap cuts short in a
+      // long chat): the first message with files, the first folder reply, then each company's earliest tool reply from there.
+      const firstOf = (q: ReturnType<typeof messageRows>) => q.order("seq", { ascending: true }).limit(1).maybeSingle();
+      const messageRows = () => auth.supabase.from("messages").select("seq,model_id,orbit_details").eq("conversation_id", conversationId).eq("user_id", auth.user.id);
+      const [fileRow, folderRow] = await Promise.all([
+        firstOf(messageRows().eq("role", "user").neq("attachment_ids", "{}")),
+        firstOf(messageRows().eq("role", "assistant").contains("orbit_details", { tools: ["folder"] })),
+      ]);
+      if (fileRow.error || folderRow.error) return json({ error: "load_failed" }, 500);
+      const starts = [fileRow.data?.seq, folderRow.data?.seq].filter((n): n is number => typeof n === "number");
+      if (starts.length) {
+        const first = Math.min(...starts);
+        const earliest = await Promise.all(PROVIDERS.map(provider => {
+          const ids = MODELS.filter(m => m.provider === provider).map(m => m.id);
+          return firstOf(messageRows().eq("role", "assistant").in("model_id", ids).gt("seq", first - 1).contains("orbit_details", { version: ORBIT_TOOLS.version }));
+        }));
+        if (earliest.some(r => r.error)) return json({ error: "load_failed" }, 500);
+        readers = earliest.flatMap(r => {
+          const details = readOrbitDetails(r.data?.orbit_details);
+          const model = r.data?.model_id ? getModel(r.data.model_id) : undefined;
+          return r.data && model && details && isToolDetails(details) ? [{ seq: r.data.seq as number, label: model.label, company: COMPANY[model.provider] }] : [];
+        }).sort((a, b) => a.seq - b.seq).map(({ label, company }) => ({ label, company }));
       }
-      readers = [...byProvider.values()];
     }
   }
   const fresh = await ownFiles(auth.supabase, auth.user.id, ids, conversationId);
@@ -835,7 +849,9 @@ async function toolRound(request: Request, auth: AppUser, body: RoundBody, start
   // Under the lease: the reply is still waiting for this very round (same calls, text, earlier rounds and AI), or the
   // round is refused with the lease given back and nothing reserved, called or written.
   const recheck = await checkReply().catch(() => json({ error: "load_failed", tool: true }, 500));
-  if (recheck instanceof Response || recheck.modelId !== details.modelId || recheck.thinkingLevel !== details.thinkingLevel) {
+  // checkReply already ties both reads' thinking level to the request's (so that comparison could never fail and is
+  // gone); the AI is kept as a guard, since it is read from the saved reply each time.
+  if (recheck instanceof Response || recheck.modelId !== details.modelId) {
     await release();
     return recheck instanceof Response ? recheck : bad();
   }
