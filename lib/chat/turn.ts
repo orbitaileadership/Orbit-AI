@@ -474,7 +474,9 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
   // same definitions go with the request, with tool choice "none", and count as input like offered ones. Orbit only.
   const heldTools = () => (orbit && !tools && orbitChosen.length && stepsUsed > 0 ? orbitChosen : undefined);
   // With the same 400-token safety allowance as offered tools (second-model suggestion), so the reservation covers them.
-  const heldToolTokens = () => { const held = heldTools(); return held ? estimateTokens(JSON.stringify(held)) + 400 : 0; };
+  // Fix round 5: the usage record lists that 400 under toolSafetyAllowanceTokens, as it does for offered tools.
+  const heldToolSafetyTokens = () => (heldTools() ? 400 : 0);
+  const heldToolTokens = () => { const held = heldTools(); return held ? estimateTokens(JSON.stringify(held)) + heldToolSafetyTokens() : 0; };
   let offeredToolSchemaTokens = tools ? estimateTokens(JSON.stringify(tools)) : 0;
   let toolSafetyAllowanceTokens = tools ? 400 : 0;
   let offeredToolAllowanceTokens = offeredToolSchemaTokens + toolSafetyAllowanceTokens;
@@ -649,7 +651,7 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
     contextTarget,historyDropped:ctx.dropped,retrievedCount:retrieval.count,
     usageContext:usageContext({userMessageId,question,turns:ctx.turns,system,
       toolTokens:runTokens+offeredToolAllowanceTokens+heldToolTokens(),
-      offeredToolCount:tools?.length ?? 0,offeredToolSchemaTokens,toolSafetyAllowanceTokens,
+      offeredToolCount:tools?.length ?? 0,offeredToolSchemaTokens,toolSafetyAllowanceTokens:toolSafetyAllowanceTokens+heldToolSafetyTokens(),
       visualTokens:[...images.values()].flat().length*IMAGE_TOKENS+material.visualTokens,
       hasFiles:material.hasFiles,hasTools:Boolean(tools?.length||run?.steps.length),retry:Boolean(retry),continuation:Boolean(run)})};
 

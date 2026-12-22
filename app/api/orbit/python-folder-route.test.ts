@@ -79,7 +79,7 @@ import { TOOL_TURN_LIMIT_MICROS } from "@/lib/orbit/tool-budget";
 import type { Step } from "@/lib/folder/run";
 import { reservationMicros } from "@/lib/chat/context";
 import { getModel } from "@/config/models";
-import { ORBIT } from "@/config/orbit";
+import { ORBIT, ORBIT_TOOLS } from "@/config/orbit";
 import { CONTEXT } from "@/config/context";
 import { CODE_TOOLS } from "@/lib/code/tools";
 import { estimateTokens } from "@/lib/chat/context";
@@ -653,10 +653,13 @@ describe("second-model review of ebed7c7", () => {
       expect(ev.at(-1)).toMatchObject({ t: "done", status: "complete" });
       expect(reply().orbit_details).toMatchObject({ status: "complete", notices: expect.arrayContaining(["tools_withheld"]) });
       // The definitions count as input in the reservation, beside the earlier round's call and result.
-      const meta = reserves()[1][5] as { usageContext: { toolTokens: number; offeredToolCount: number } };
+      const meta = reserves()[1][5] as { usageContext: { toolTokens: number; offeredToolCount: number; offeredToolSchemaTokens: number; toolSafetyAllowanceTokens: number } };
       expect(meta.usageContext.offeredToolCount).toBe(0);
       // Second-model suggestion (fix round 4): with the same 400-token safety allowance as offered tools.
       expect(meta.usageContext.toolTokens).toBe(fitToolContext([step([py]) as Step], CONTEXT.toolInputTokens)!.tokens + estimateTokens(JSON.stringify(CODE_TOOLS)) + 400);
+      // Second-model check (fix round 5): and the usage record lists that 400 as the allowance, as offered tools do.
+      expect(meta.usageContext.toolSafetyAllowanceTokens).toBe(400);
+      expect(meta.usageContext.offeredToolSchemaTokens).toBe(0);
     });
   it("finding 2: a tool call the AI makes anyway on a withheld round is never run; the reply ends unfinished", async () => {
     const ev = await withheldSecondRound("anthropic", "anthropic-default", [{ delta: "Let me run it again." }, { toolCall: { ...py, id: "call_py_2" } }, { finish: "tool_calls" }, { usage }]);
@@ -746,5 +749,26 @@ describe("fix round 4: long folder chats", () => {
     await events(await POST(post({ content: "And osmosis?", conversationId: chat })));
     const preview = await (await GET(new Request(`http://x/api/orbit?tools=files&tools_on=1&conversationId=${chat}`))).json();
     expect(preview.readers).toEqual([{ label: "Grok 4.7", company: "xAI" }, { label: "Claude Sonnet 5.5", company: "Anthropic" }]);
+  });
+
+  it("second-model check (fix round 5): an unreadable earliest reply doesn't hide a company; each is labelled with its latest AI", async () => {
+    s.rounds = [answer()];
+    await events(await POST(post({ content: "List my synthetic notes", folder: { name: "Synthetic notes" } })));
+    const first = reply();
+    const chat = first.conversation_id as string;
+    const at = (seq: number, model_id: string, orbit_details: unknown) => ({ ...first, id: crypto.randomUUID(), seq, model_id, orbit_details });
+    const broken = { version: ORBIT_TOOLS.version, synthetic: "not a tool record" };
+    s.fake!.db.messages.push(
+      // Claude's earliest replies after the folder reply can't be read; a later one can, then a later Haiku one.
+      ...Array.from({ length: ORBIT_TOOLS.readerRows }, (_, i) => at(5_000 + i, "anthropic-default", broken)),
+      at(6_000, "anthropic-default", first.orbit_details),
+      at(7_000, "anthropic-haiku-5-5", first.orbit_details),
+      // Grok answers later with the same model; a company whose only replies are unreadable stays out.
+      at(8_000, "xai-default", first.orbit_details),
+      at(9_000, "openai-default", broken),
+    );
+    const preview = await (await GET(new Request(`http://x/api/orbit?tools=files&tools_on=1&conversationId=${chat}`))).json();
+    // First-answer order (Grok answered the folder turn first), each company labelled with its latest valid reply's AI.
+    expect(preview.readers).toEqual([{ label: "Grok 4.7", company: "xAI" }, { label: "Claude Haiku 5.5", company: "Anthropic" }]);
   });
 });

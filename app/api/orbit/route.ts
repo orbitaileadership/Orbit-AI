@@ -545,7 +545,9 @@ async function filesPreview(request: Request, auth: AppUser): Promise<Response> 
       // Replies that read this chat's files: tool-turn replies after the first message with files. Saved model IDs only.
       // #146 PR 8a: or, in a chat that has used the folder, tool-turn replies from the first folder reply on.
       // Second-model review: bounded, filtered queries (never every row oldest first, which the row cap cuts short in a
-      // long chat): the first message with files, the first folder reply, then each company's earliest tool reply from there.
+      // long chat): the first message with files, the first folder reply, then a few of each company's earliest and
+      // latest tool replies from there (ORBIT_TOOLS.readerRows). A company is named when any of those rows is a valid tool
+      // reply: in the order of its first valid one, labelled with its latest valid one's AI, as before PR 8a.
       const firstOf = (q: ReturnType<typeof messageRows>) => q.order("seq", { ascending: true }).limit(1).maybeSingle();
       const messageRows = () => auth.supabase.from("messages").select("seq,model_id,orbit_details").eq("conversation_id", conversationId).eq("user_id", auth.user.id);
       const [fileRow, folderRow] = await Promise.all([
@@ -556,15 +558,19 @@ async function filesPreview(request: Request, auth: AppUser): Promise<Response> 
       const starts = [fileRow.data?.seq, folderRow.data?.seq].filter((n): n is number => typeof n === "number");
       if (starts.length) {
         const first = Math.min(...starts);
-        const earliest = await Promise.all(PROVIDERS.map(provider => {
-          const ids = MODELS.filter(m => m.provider === provider).map(m => m.id);
-          return firstOf(messageRows().eq("role", "assistant").in("model_id", ids).gt("seq", first - 1).contains("orbit_details", { version: ORBIT_TOOLS.version }));
-        }));
-        if (earliest.some(r => r.error)) return json({ error: "load_failed" }, 500);
-        readers = earliest.flatMap(r => {
-          const details = readOrbitDetails(r.data?.orbit_details);
-          const model = r.data?.model_id ? getModel(r.data.model_id) : undefined;
-          return r.data && model && details && isToolDetails(details) ? [{ seq: r.data.seq as number, label: model.label, company: COMPANY[model.provider] }] : [];
+        const toolReplies = (provider: string, ascending: boolean) => messageRows().eq("role", "assistant")
+          .in("model_id", MODELS.filter(m => m.provider === provider).map(m => m.id)).gt("seq", first - 1)
+          .contains("orbit_details", { version: ORBIT_TOOLS.version }).order("seq", { ascending }).limit(ORBIT_TOOLS.readerRows);
+        const found = await Promise.all(PROVIDERS.map(p => Promise.all([toolReplies(p, true), toolReplies(p, false)])));
+        if (found.some(pair => pair.some(r => r.error))) return json({ error: "load_failed" }, 500);
+        const valid = (rows: { seq: number; model_id: string | null; orbit_details: unknown }[] | null) => (rows ?? []).flatMap(r => {
+          const details = readOrbitDetails(r.orbit_details);
+          const model = r.model_id ? getModel(r.model_id) : undefined;
+          return model && details && isToolDetails(details) ? [{ seq: r.seq, model }] : [];
+        });
+        readers = found.flatMap(([early, late]) => {
+          const rows = [...valid(early.data), ...valid(late.data)].sort((a, b) => a.seq - b.seq);
+          return rows.length ? [{ seq: rows[0].seq, label: rows.at(-1)!.model.label, company: COMPANY[rows[0].model.provider] }] : [];
         }).sort((a, b) => a.seq - b.seq).map(({ label, company }) => ({ label, company }));
       }
     }

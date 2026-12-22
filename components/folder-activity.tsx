@@ -161,11 +161,13 @@ function StepsSummary({ items }: { items: Activity[] }) {
       {shown && (
         <ul className="ml-1.5 mt-1.5 space-y-1 border-l border-line pl-3">
           {items.map((a) => (
-            <li key={a.id} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-ink-muted">
-              <span aria-hidden className={`h-1.5 w-1.5 shrink-0 rounded-full ${a.status === "ok" ? "bg-success" : a.status === "error" ? "bg-danger" : a.status === "running" ? "animate-pulse bg-ice" : "bg-ink-subtle"}`} />
-              <span className="min-w-0 truncate">{a.label.replace(/^[^·]+·\s*/, "")}</span>
-              <span className="shrink-0 text-ink-subtle">· {STATUS_TEXT[a.status]}</span>
-              {a.status === "error" && a.detail && <span className="min-w-0 basis-full whitespace-normal break-words pl-3.5 text-danger">— {a.detail}</span>}
+            <li key={a.id} className="flex min-w-0 flex-col gap-0.5 text-xs text-ink-muted">
+              <span data-step-row className="flex min-w-0 items-center gap-2">
+                <span aria-hidden className={`h-1.5 w-1.5 shrink-0 rounded-full ${a.status === "ok" ? "bg-success" : a.status === "error" ? "bg-danger" : a.status === "running" ? "animate-pulse bg-ice" : "bg-ink-subtle"}`} />
+                <span className="min-w-0 truncate">{a.label.replace(/^[^·]+·\s*/, "")}</span>
+                <span className="shrink-0 text-ink-subtle">· {STATUS_TEXT[a.status]}</span>
+              </span>
+              {a.status === "error" && a.detail && <span className="min-w-0 whitespace-normal break-words pl-3.5 text-danger">— {a.detail}</span>}
             </li>
           ))}
         </ul>
@@ -282,15 +284,17 @@ export function FolderActivity({ items, onDecide, onRun }: { items: Activity[]; 
             </div>
           </li>
         ) : (
-          <li key={a.id} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-ink-muted">
-            {pluginOfTool(a.name) ? (
-              <span className={a.status === "running" ? "animate-pulse" : ""}><AppLogo id={pluginOfTool(a.name)!} size={16} /></span>
-            ) : (
-              <span aria-hidden className={`h-1.5 w-1.5 shrink-0 rounded-full ${a.status === "ok" ? "bg-success" : a.status === "error" ? "bg-danger" : a.status === "running" ? "animate-pulse bg-ice" : "bg-ink-subtle"}`} />
-            )}
-            <span className="min-w-0 truncate">{a.label}</span>
-            <span className="shrink-0 text-ink-subtle">· {STATUS_TEXT[a.status]}</span>
-            {a.status === "error" && a.detail && <span className="min-w-0 basis-full whitespace-normal break-words pl-3.5 text-danger">— {a.detail}</span>}
+          <li key={a.id} className="flex min-w-0 flex-col gap-0.5 text-xs text-ink-muted">
+            <span data-step-row className="flex min-w-0 items-center gap-2">
+              {pluginOfTool(a.name) ? (
+                <span className={`shrink-0 ${a.status === "running" ? "animate-pulse" : ""}`}><AppLogo id={pluginOfTool(a.name)!} size={16} /></span>
+              ) : (
+                <span aria-hidden className={`h-1.5 w-1.5 shrink-0 rounded-full ${a.status === "ok" ? "bg-success" : a.status === "error" ? "bg-danger" : a.status === "running" ? "animate-pulse bg-ice" : "bg-ink-subtle"}`} />
+              )}
+              <span className="min-w-0 truncate">{a.label}</span>
+              <span className="shrink-0 text-ink-subtle">· {STATUS_TEXT[a.status]}</span>
+            </span>
+            {a.status === "error" && a.detail && <span className="min-w-0 whitespace-normal break-words pl-3.5 text-danger">— {a.detail}</span>}
           </li>
         ),
       )}

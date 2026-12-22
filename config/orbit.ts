@@ -89,6 +89,9 @@ export const ORBIT_TOOLS = Object.freeze({
   // Both read images and PDF pages (config/models.ts PDF_INPUT). It ignores the thinking level and answers in at most
   // VOICE_MAX_OUTPUT tokens (lib/chat/turn.ts). Existing IDs only; no price, limit or model change.
   voiceModels: Object.freeze(["anthropic-haiku-5-5", "openai-luna"] as const),
+  // #146 PR 8a: the files/folder preview reads at most this many of a company's earliest and latest tool replies to name
+  // it among the AIs that read the chat's files, so one unreadable row doesn't hide a company that has valid ones.
+  readerRows: 5,
 });
 
 /** #146 PR 9a: Create image in Orbit. Only OpenAI makes Orbit's images (docs/ORBIT_TOOLS_PLAN.md section 5; the issue's
