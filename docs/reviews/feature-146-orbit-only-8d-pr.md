@@ -42,19 +42,21 @@ None of this calls an AI or uses the student's allowance. Signed out, each actio
 
 - `npm run lint`: pass
 - `npm run typecheck`: pass
-- `npm test`: 218 files, 2,607 tests pass (new: `components/orbit-chat-manage.test.tsx`, `app/api/import/route.orbit.test.ts`, 6 cases in `app/api/conversations/[id]/route.test.ts`; no existing test edited)
+- `npm test`: 218 files, 2,608 tests pass (new: `components/orbit-chat-manage.test.tsx`, `app/api/import/route.orbit.test.ts`, 6 cases in `app/api/conversations/[id]/route.test.ts`; no existing test edited)
 - `npm run build`: pass
 - Covered by tests: rename (save, empty, same, failure, offline, signed out), move targets and placement, archive and delete requests and words, save to course (all, some failed, signed out), export with more than 100 messages, hidden markers removed, image line with no link, incomplete answers marked, load failure and 401, the shortcut rule with Orbit shown and hidden, 44px and disabled states, shared component defaults, Orbit import rows, duplicates, ownership, signed out, no AI or allowance call.
-- Phone (375×812) and desktop (1280×800): _to be filled_
+- Phone (375×812, 320×640) and desktop (1280×800), light and dark, by the student-tester in headless Chrome with synthetic accounts and demo replies (no live or paid calls). Round 1 tried every action on both sizes, keyboard and focus, signed-out use, offline, and another student's chat IDs (all 404). Round 2 re-checked the fixes and repeated the round 1 list: all pass.
 - Student-tester round 1 found 3 bugs, all fixed in fix round 1:
   - Phone: the Export menu opened off the left edge. It now opens to the right of its button.
   - Phone: an open chat scrolled sideways and the last app icon was cut off. On phones the header Archive is now a 44px icon (named "Archive chat"), with slightly tighter spacing, so the row fits 375px.
   - Course-tree rename: Escape didn't cancel, and a later click saved the abandoned name. Escape now restores the old name and returns focus to the row, and the box is 16px so iPhones don't zoom. This box is shared, so the four chats get the same fix.
+  - Student-tester round 2 confirmed all three fixed and found 1 minor bug: on a 320px-wide phone an open chat still scrolled sideways and the Grok icon was off screen (already over 320 on `main`). Fixed in fix round 2: below 360px the app icons move to a second line in the header, and the Export menu opens leftward there. Measured afterwards at 320, 352, 359, 360, 375 and 1280 wide: no sideways scroll, the Export menu on screen, Export, Archive and Delete still 44px. 360px and up look as before.
+  - Reviewer round 2: a successful save to course cleared an upload error shown under the chat. Fixed: it now clears only its own earlier error, with a test.
   - Also from the review and the tester's notes: Search chats no longer lists chats in archived courses; save to course offline says "Check your connection"; an export or header error under the chat clears after a later action succeeds.
 
 ### Reviewer verdict
 
-_to be filled_ (`docs/reviews/feature-146-orbit-only-8d.md`)
+Round 1 and round 2: CHANGES_REQUESTED, each item fixed (rounds 1 and 2 above). Final verdict: _to be filled_ (`docs/reviews/feature-146-orbit-only-8d.md`)
 
 ### Human review required
 
@@ -62,7 +64,7 @@ None expected: no paid call, no migration, no auth or billing file.
 
 ### Not verified yet
 
-Browser checks (tester), staging and a signed-in production check after merge.
+The 320px fix was measured by the updater only (the tester may re-check it). Real phone hardware and iOS Safari, screen readers, staging, and a signed-in production check after merge.
 
 ### Rollback
 

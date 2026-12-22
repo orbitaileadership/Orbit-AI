@@ -823,9 +823,9 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
   const fetcher:manage.Fetcher=(url,init)=>fetch(url,init);
   // A management failure shown under the chat (header archive or delete, export, save to course) goes away after a
   // later action succeeds. Only that text is cleared, never a send or upload error shown since.
-  const [manageError,setManageError]=useState("");
+  const [manageError,setManageError]=useState<string|null>(null);
   const showManageError=(text:string)=>{setManageError(text);setError(text);};
-  const clearManageError=()=>{const old=manageError;setManageError("");if(old)setError(current=>current===old?"":current);};
+  const clearManageError=()=>{const old=manageError;setManageError(null);setError(current=>manage.errorAfterManageSuccess(current,old));};
   async function archiveChat(id:string|null=active,from:"header"|"row"="header") {
     if(!id||busy||loading)return;
     setLoading(true);
@@ -1046,7 +1046,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
     const result=await manage.saveFilesToCourse(fetcher,ids,target);
     setSavingFiles(false);
     setCourseFiles(prev=>prev?.course===target.id?{course:target.id,ids:new Set([...prev.ids,...result.saved])}:prev);
-    if(result.ok){setError("");setManageError("");setNote(result.text);}else{setNote("");showManageError(result.text);}
+    if(result.ok){clearManageError();setNote(result.text);}else{setNote("");showManageError(result.text);}
   }
   /** #146 PR 8d: the whole chat (every saved message, from GET /api/conversations/:id), never while a turn runs. */
   function exportChat(format:manage.ExportFormat){
@@ -1258,11 +1258,14 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
         <button onClick={()=>setSidebar(true)} className="rounded-md p-1 text-ink-muted hover:text-ink md:hidden" aria-label="Open menu"><svg viewBox="0 0 16 16" width="18" height="18" aria-hidden><path d="M2.5 4h11M2.5 8h11M2.5 12h11" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round"/></svg></button>
         <span className="hidden items-center gap-2 text-lg sm:flex">Orbit</span>
         {/* #146 PR 8d: on a 375px phone Export, Archive, Delete and the five app icons must fit one row, so Archive is an
-            icon there, the gaps are tighter, and the phone Export menu opens to the right of its button (it sits on the left). */}
-        <div className="ml-auto flex items-center gap-0.5 sm:gap-1">
+            icon there, the gaps are tighter, and the phone Export menu opens to the right of its button (it sits on the left).
+            Fix round 2: below 360px (max-[360px] means width < 360, e.g. a 320px phone) an open chat's row can't fit, so the
+            app icons take a second line, right-aligned, and Export (then near the right end) opens its menu leftward. */}
+        <div className="ml-auto flex items-center gap-0.5 max-[360px]:min-w-0 max-[360px]:flex-1 max-[360px]:flex-wrap max-[360px]:justify-end max-[360px]:gap-y-1 sm:gap-1">
           {/* #146 PR 8d: the whole chat as a file (every saved message). 44px, like Archive and Delete beside it. */}
           {canExport&&<>
-            <div className="sm:hidden"><ExportMenu compact touch align="left" label={manage.MANAGE_TEXT.export} options={exportOptions} disabled={busy||loading}/></div>
+            <div className="min-[360px]:hidden"><ExportMenu compact touch align="right" label={manage.MANAGE_TEXT.export} options={exportOptions} disabled={busy||loading}/></div>
+            <div className="hidden min-[360px]:block sm:hidden"><ExportMenu compact touch align="left" label={manage.MANAGE_TEXT.export} options={exportOptions} disabled={busy||loading}/></div>
             <div className="hidden sm:block"><ExportMenu touch align="right" label={manage.MANAGE_TEXT.export} options={exportOptions} disabled={busy||loading}/></div>
           </>}
           {active&&<button disabled={busy||loading} onClick={()=>void archiveChat()} aria-label="Archive chat" title="Archive chat" className="grid h-11 w-11 place-items-center whitespace-nowrap rounded-full text-sm text-ink-muted hover:bg-surface-200 disabled:opacity-40 sm:flex sm:w-auto sm:items-center sm:px-3">
@@ -1270,7 +1273,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
             <span className="hidden sm:inline">Archive chat</span></button>}
           {active&&<button disabled={busy||loading} onClick={()=>void deleteChat()} aria-label="Delete chat" title="Delete chat" className="grid h-11 w-11 place-items-center rounded-full text-ink-muted hover:bg-surface-200 hover:text-danger disabled:opacity-40">
             <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden><path d="M3 4h10M6.5 4V2.5h3V4M5 4l.6 9h4.8L11 4" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"/></svg></button>}
-          <AppSwitcher active="orbit" dots={dots} onOrbit={()=>{}} onProvider={onSelectProvider}/>
+          <div className={active?"contents max-[360px]:flex max-[360px]:basis-full max-[360px]:justify-end":"contents"}><AppSwitcher active="orbit" dots={dots} onOrbit={()=>{}} onProvider={onSelectProvider}/></div>
         </div>
       </header>
       {empty ? <div className="flex flex-1 flex-col items-center justify-center-safe overflow-y-auto px-4 pb-[8vh] pt-2 *:shrink-0 [@media(max-height:44rem)]:pb-4">

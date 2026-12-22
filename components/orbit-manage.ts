@@ -97,6 +97,11 @@ export function placeAfterMove(target: string | null, courses: readonly Place[],
 export function unsavedFiles<T extends { id: string; status?: string }>(files: readonly T[] | undefined, saved: ReadonlySet<string>): T[] {
   return (files ?? []).filter(f => f.status !== "failed" && !saved.has(f.id));
 }
+/**
+ * Pure: the error under the chat after a management action succeeds. Only the management text it showed last is
+ * cleared; a send or upload error shown since (for example "couldn't upload" from attach) stays.
+ */
+export const errorAfterManageSuccess = (current: string, manageError: string | null) => manageError !== null && current === manageError ? "" : current;
 /** One PATCH /api/files/:id per file. Says which were saved and what the student reads. */
 export async function saveFilesToCourse(f: Fetcher, ids: readonly string[], course: Place): Promise<{ ok: boolean; saved: string[]; text: string }> {
   const statuses = await Promise.all(ids.map(id => f(`/api/files/${id}`, patch({ projectId: course.id })).then(r => r.status).catch(() => null)));

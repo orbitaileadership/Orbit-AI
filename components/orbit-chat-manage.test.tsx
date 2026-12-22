@@ -1,6 +1,7 @@
 // #146 PR 8d: managing Orbit chats. The repository has no DOM test environment, so this checks the pure helpers, the
 // requests they make (through a recording fetch), and the static render of the shared components and the Orbit screen.
 // Synthetic names only.
+import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
@@ -127,6 +128,23 @@ describe("5. save a chat's files to its course", () => {
     const mixed = recorder(url => (url.endsWith("f2") ? null : 409));
     expect((await manage.saveFilesToCourse(mixed.fetcher, ["f1", "f2"], { id: "bio", name: "Bio" })).text).toBe("Couldn't save some files. Try again.");
     expect((await manage.saveFilesToCourse(recorder(401).fetcher, ["f1"], { id: "bio", name: "Bio" })).text).toBe("Please sign in again.");
+  });
+
+  it("round 2: a successful save clears only its own old error, never an upload failure shown since", async () => {
+    const upload = "That file couldn't be uploaded. Try again.";
+    const failedSave = (await manage.saveFilesToCourse(recorder(409).fetcher, ["f1"], { id: "bio", name: "Bio" })).text;
+    // The save failed, then a file failed to upload: the upload error is on screen and survives a later save.
+    expect(manage.errorAfterManageSuccess(upload, failedSave)).toBe(upload);
+    expect(manage.errorAfterManageSuccess(upload, null)).toBe(upload);
+    // The save's own earlier failure still goes away.
+    expect(manage.errorAfterManageSuccess(failedSave, failedSave)).toBe("");
+    expect(manage.errorAfterManageSuccess("", failedSave)).toBe("");
+    // Orbit's save success goes through clearManageError, with no blanket setError("").
+    const orbit = readFileSync(new URL("./orbit-chat.tsx", import.meta.url), "utf8");
+    const save = orbit.slice(orbit.indexOf("async function saveToCourse("), orbit.indexOf("function exportChat("));
+    expect(save).toContain("if(result.ok){clearManageError();");
+    expect(save).not.toContain('setError("")');
+    expect(orbit).toContain("setError(current=>manage.errorAfterManageSuccess(current,old))");
   });
 });
 
