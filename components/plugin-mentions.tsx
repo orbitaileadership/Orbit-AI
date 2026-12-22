@@ -5,7 +5,8 @@ import { AppLogo } from "./app-logos";
 
 // @-mentions: "@GitHub" in the message box makes the AI use that plugin for this message. Moved unchanged from the four
 // chats (app/chat/chat-app.tsx) by #146 PR 8b so Orbit uses the same logic, menu and chips. `touch` (Orbit) only makes
-// the chips 44px tall; the four chats render exactly as before.
+// the chips 44px tall; the four chats render exactly as before. Fix round 1 added option ids and mentionAria (the
+// highlighted option for screen readers), used by both screens.
 
 export type Mention = { query: string; at: number; index: number };
 
@@ -37,14 +38,27 @@ export function mentionKey(key: string, mention: Mention | null, count: number):
   return mention && key === "Escape" ? "close" : null;
 }
 
-export function MentionMenu({ mention, options, installedCount, onPick, onBrowse }: {
-  mention: Mention; options: readonly PluginInfo[]; installedCount: number; onPick: (id: PluginId) => void; onBrowse: () => void;
+/** #146 PR 8b fix round 1: the id of an option in the list, for the message box's aria-activedescendant. */
+export const mentionOptionId = (listId: string, id: PluginId) => `${listId}-${id}`;
+
+/**
+ * Pure (#146 PR 8b fix round 1): what the message box tells a screen reader while the list is open: which list it
+ * controls and which option is highlighted (the options aren't focused; focus stays in the box). Nothing when closed.
+ */
+export function mentionAria(listId: string, mention: Mention | null, options: readonly PluginInfo[]): { "aria-controls"?: string; "aria-autocomplete"?: "list"; "aria-activedescendant"?: string } {
+  if (!mention) return {};
+  const on = options[mention.index];
+  return { "aria-controls": listId, "aria-autocomplete": "list", ...(on ? { "aria-activedescendant": mentionOptionId(listId, on.id) } : {}) };
+}
+
+export function MentionMenu({ mention, options, installedCount, onPick, onBrowse, listId = "plugin-mentions" }: {
+  mention: Mention; options: readonly PluginInfo[]; installedCount: number; onPick: (id: PluginId) => void; onBrowse: () => void; listId?: string;
 }) {
   return (
-    <div role="listbox" aria-label="Plugins" className="model-menu absolute bottom-full left-0 z-40 mb-2 w-72 rounded-2xl border border-line bg-composer p-1.5 shadow-menu">
+    <div id={listId} role="listbox" aria-label="Plugins" className="model-menu absolute bottom-full left-0 z-40 mb-2 w-72 rounded-2xl border border-line bg-composer p-1.5 shadow-menu">
       <p className="px-3 pb-1 pt-1.5 text-xs font-medium text-ink-subtle">Use a plugin</p>
       {options.map((p, i) => (
-        <button key={p.id} type="button" role="option" aria-selected={i === mention.index} onMouseDown={(e) => { e.preventDefault(); onPick(p.id); }}
+        <button key={p.id} id={mentionOptionId(listId, p.id)} type="button" role="option" aria-selected={i === mention.index} onMouseDown={(e) => { e.preventDefault(); onPick(p.id); }}
           className={`flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left ${i === mention.index ? "bg-surface-300" : "hover:bg-surface-200"}`}>
           <AppLogo id={p.id} size={24} framed />
           <span className="min-w-0 flex-1"><span className="block text-sm font-medium">{p.name}</span><span className="block truncate text-xs text-ink-subtle">{p.tagline}</span></span>

@@ -227,10 +227,11 @@ function EmailDraftCard({ a, onDecide }: { a: Activity & { email: EmailFields };
       <label className={row}><span className="w-14 shrink-0 text-ink-muted">Subject</span><input value={f.subject} onChange={set("subject")} className={`${input} font-medium`} aria-label="Subject" placeholder={replying ? "Re: the original subject" : ""} /></label>
       <textarea value={f.body} onChange={set("body")} aria-label="Email text" rows={Math.min(14, Math.max(4, f.body.split("\n").length + 1))}
         className="block w-full resize-y bg-transparent px-3 py-2.5 text-sm leading-relaxed outline-none" />
-      <div className="flex items-center gap-2 border-t border-line px-3 py-2.5">
+      {/* #146 PR 8b fix round 1: Send / Don't send (and the action card's buttons below) are 44px, in Orbit and the four chats. */}
+      <div className="flex flex-wrap items-center gap-2 border-t border-line px-3 py-2.5">
         <button type="button" disabled={(!draftOnly && !replying && !f.to.trim()) || !f.body.trim()} onClick={() => onDecide(a.id, true, edited ? { ...f } : undefined)}
-          className="rounded-full bg-brand px-4 py-1.5 text-sm font-medium text-on-brand disabled:opacity-50">{draftOnly ? "Save draft" : "Send"}</button>
-        <button type="button" onClick={() => onDecide(a.id, false)} className="rounded-full border border-line-strong px-4 py-1.5 text-sm font-medium hover:bg-surface-300">{draftOnly ? "Cancel" : "Don't send"}</button>
+          className="min-h-11 rounded-full bg-brand px-4 py-1.5 text-sm font-medium text-on-brand disabled:opacity-50">{draftOnly ? "Save draft" : "Send"}</button>
+        <button type="button" onClick={() => onDecide(a.id, false)} className="min-h-11 rounded-full border border-line-strong px-4 py-1.5 text-sm font-medium hover:bg-surface-300">{draftOnly ? "Cancel" : "Don't send"}</button>
       </div>
     </li>
   );
@@ -262,8 +263,8 @@ function ActionCard({ a, onDecide }: { a: Activity & { action: ActionDraft }; on
         </label>
       ))}
       <div className="flex items-center gap-2 px-3 py-2.5">
-        <button type="button" disabled={empty} onClick={() => onDecide(a.id, true, edited ? vals : undefined)} className={`rounded-full px-4 py-1.5 text-sm font-medium disabled:opacity-50 ${a.action.danger ? "bg-danger text-surface-000" : "bg-brand text-on-brand"}`}>{a.action.confirm}</button>
-        <button type="button" onClick={() => onDecide(a.id, false)} className="rounded-full border border-line-strong px-4 py-1.5 text-sm font-medium hover:bg-surface-300">Cancel</button>
+        <button type="button" disabled={empty} onClick={() => onDecide(a.id, true, edited ? vals : undefined)} className={`min-h-11 rounded-full px-4 py-1.5 text-sm font-medium disabled:opacity-50 ${a.action.danger ? "bg-danger text-surface-000" : "bg-brand text-on-brand"}`}>{a.action.confirm}</button>
+        <button type="button" onClick={() => onDecide(a.id, false)} className="min-h-11 rounded-full border border-line-strong px-4 py-1.5 text-sm font-medium hover:bg-surface-300">Cancel</button>
       </div>
     </li>
   );
@@ -286,7 +287,7 @@ export function FolderActivity({ items, onDecide, onRun }: { items: Activity[]; 
             </div>
             <div className="mt-3 flex flex-wrap items-start gap-2">
               <PluginConnect compact plugin={PLUGIN_BY_ID.get(a.connect)!} onConnected={() => onDecide(a.id, true)} />
-              <button type="button" onClick={() => onDecide(a.id, false)} className="rounded-full border border-line-strong px-3.5 py-1.5 text-sm font-medium hover:bg-surface-300">Not now</button>
+              <button type="button" onClick={() => onDecide(a.id, false)} className="min-h-11 rounded-full border border-line-strong px-3.5 py-1.5 text-sm font-medium hover:bg-surface-300">Not now</button>
             </div>
           </li>
         ) : a.status === "waiting" && a.email ? (

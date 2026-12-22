@@ -385,3 +385,62 @@ describe("Wolfram is gone from Orbit (item 20)", () => {
     noCharge(0);
   });
 });
+
+// #146 PR 8b fix round 1 (reviewer findings 8, 9 and 11): new cases only.
+describe("fix round 1: saved steps, shortened results and the allowance on plugin turns", () => {
+  it("finding 8: GET returns each reply's saved steps (tool_log), so a reopened plugin reply shows what GitHub did", async () => {
+    const { chat, replyId } = await firstRound({ plugins: ["github"] }, gh);
+    s.rounds = [answer("You have two synthetic repositories.")];
+    await events(await POST(post({ conversationId: chat, plugins: ["github"], run: { replyId, steps: [step([gh])] } })));
+    const data = await (await GET(new Request(`http://x/api/orbit?conversationId=${chat}`))).json();
+    const saved = data.messages.find((m: { id: string }) => m.id === replyId);
+    expect(saved.toolLog).toEqual([expect.objectContaining({ name: gh.name, status: "ok" })]);
+    expect(saved).not.toHaveProperty("tool_log");
+    expect(data.messages.find((m: { role: string }) => m.role === "user")).not.toHaveProperty("toolLog");
+  });
+  it("finding 8: an old chat's saved Wolfram|Alpha step is still returned to read, and the chat opens normally", async () => {
+    const chat = crypto.randomUUID(), old = crypto.randomUUID();
+    s.fake!.db.conversations.push({ id: chat, user_id: "u1", orbit_mode: true, provider: "openai", mode: "chat", title: "Old Orbit Wolfram chat", summary: null, summary_upto: null, project_id: null });
+    s.fake!.db.messages.push({ id: old, conversation_id: chat, user_id: "u1", seq: 1, role: "assistant", kind: "text", content: "It is x^3/3.", status: "complete", attachment_ids: [], orbit_details: null,
+      tool_log: [{ name: "wolfram_query", label: 'Computed "integrate x^2"', status: "ok" }] });
+    const res = await GET(new Request(`http://x/api/orbit?conversationId=${chat}`));
+    expect(res.status).toBe(200);
+    const data = await res.json();
+    expect(data.messages[0]).toMatchObject({ id: old, content: "It is x^3/3.", toolLog: [{ name: "wolfram_query", label: 'Computed "integrate x^2"', status: "ok" }] });
+    expect(s.args).toHaveLength(0);
+    // The messages query names tool_log (a database without the column fails the read as not set up, 503).
+    s.fake = fakeSupabase({ ...s.fake!.db }, {}, { missingColumns: ["tool_log"] });
+    expect((await GET(new Request(`http://x/api/orbit?conversationId=${chat}`))).status).toBe(503);
+  });
+  it("finding 8: another student's chat is still not found, steps and all", async () => {
+    const { chat } = await firstRound({ plugins: ["github"] }, gh);
+    s.user = "u2";
+    expect((await GET(new Request(`http://x/api/orbit?conversationId=${chat}`))).status).toBe(404);
+  });
+  it("finding 9: an over-long plugin result is shortened, and results_shortened is saved on the reply", async () => {
+    const { chat, replyId } = await firstRound({ plugins: ["github"] }, gh);
+    s.rounds = [answer()];
+    const long = { ...step([gh]), results: [result(gh, "synthetic-repository-row,".repeat(5_000))] };
+    const done = await events(await POST(post({ conversationId: chat, plugins: ["github"], run: { replyId, steps: [long] } })));
+    expect(done.at(-1)).toMatchObject({ t: "done", status: "complete" });
+    expect(reply().orbit_details).toMatchObject({ notices: expect.arrayContaining(["results_shortened"]), plugins: ["github"] });
+  });
+  it("finding 11: out of allowance, a plugin turn is refused before any provider call, with nothing saved as complete", async () => {
+    vi.mocked(budget.reserve).mockResolvedValueOnce({ ok: false, reason: "budget" } as never);
+    const res = await POST(post({ content: "Which repositories do I have?", plugins: ["github"] }));
+    expect(res.status).toBe(402);
+    expect(await res.json()).toMatchObject({ error: "budget", tool: true });
+    expect(s.args).toHaveLength(0);
+    expect(s.fake!.db.messages.some(m => m.role === "assistant" && m.status === "complete")).toBe(false);
+  });
+  it("finding 11: out of allowance on round 2, the plugin round is refused before any provider call", async () => {
+    const { chat, replyId } = await firstRound({ plugins: ["github"] }, gh);
+    s.args = [];
+    vi.mocked(budget.reserve).mockResolvedValueOnce({ ok: false, reason: "budget" } as never);
+    const res = await POST(post({ conversationId: chat, plugins: ["github"], run: { replyId, steps: [step([gh])] } }));
+    const text = await res.text();
+    expect(text).toContain("budget");
+    expect(s.args).toHaveLength(0);
+    expect(reply().status).not.toBe("complete");
+  });
+});

@@ -660,7 +660,7 @@ PR 1, run locally on December 19, 2026:
 ## PR 8b: plugins, skills and connected apps in Orbit; Wolfram removed
 
 - Date / owner: December 22, 2026 / updater subagent for the #146 feature session; Noah or Jake approve (needs-human).
-- Status: implemented, awaiting student-tester and reviewer rounds. Not pushed, not deployed.
+- Status: fix round 1 done (reviewer round 1 CHANGES_REQUESTED, findings 1–15; tester round 1 bugs 1–8). Awaiting tester round 2 and reviewer round 2. Not pushed, not deployed.
 - Task and acceptance criteria: `docs/reviews/feature-146-orbit-only-8b.md` (round 0 checklist, items 16–26, 29–32, 38–51, 58–64, D1–D7).
 - Repository / branch / exact commit or PR: `feature/146-orbit-only-8b`, first build commit on top of `78699c6` (see `git log`). PR description draft: `docs/reviews/feature-146-orbit-only-8b-pr.md`.
 - Working tree: clean after the commit.
@@ -681,12 +681,18 @@ PR 1, run locally on December 19, 2026:
   - `components/plugins-page.plugins-audit.test.tsx`: removed only `"Wolfram|Alpha"` from the name list, and the word "Wolfram" from the test title and the `:5` comment.
   - `lib/orbit/tool-details.test.ts:57` and `lib/chat/tool-loop.test.ts:100-101` are unedited and pass.
 - Checks actually run (local, synthetic, mocked providers; LIVE_MODELS off): `npm run lint` clean (0 warnings), `npm run typecheck` pass, `npm test` 229 files / 2,847 tests pass, `npm run build` pass. No browser check yet (student-tester next).
+- Fix round 1 (December 22, 2026):
+  - Fixed: the plugin chooser and Add from apps render outside the composer form (blocker: nested form reloaded the page); the plugin voice reason; picking a chat, New chat or a course closes the Plugins page; opening it closes the phone drawer and focuses Back after the opening dialog closes; Orbit's Plugins page says suggest-only and hides YouTube's Try asking (`orbit` prop on `PluginsPage`; the four chats unchanged); "Using <app>…" follows the running call; write-card and action-card buttons are 44px (shared with the four chats; also 8a bug 2); `GET /api/orbit` returns `tool_log` as `toolLog` and reopened replies show their steps read-only, old Wolfram steps included; nits (duplicate comment, blank line in `toolRound`, orphaned `EMAIL_TOOLS` comment, the ORBIT_TOOLS_PLAN Wolfram note).
+  - Decided (feature session): Plugins and the @ list are hidden while Only my course material is on, and turning it on clears chosen plugins with a note; the shared @mention list gets option ids and `aria-activedescendant` (the four chats too); plugin choices stay per chat and screen-only (forgotten on reload), as designed; skills aren't sent on voice or Continue, recorded in `docs/ORBIT_TOOLS_PLAN.md`; the "Used tools" wording for Python-only runs in the four chats is listed in the PR description; the Gmail suggestion wording is a follow-up.
+  - Tests added (new cases only): `components/orbit-plugins-r1.test.tsx`; GET saved steps, `results_shortened` and two out-of-allowance cases in `app/api/orbit/plugins-route.test.ts`; two four-chat Wolfram cases appended to `app/api/chat/route.test.ts`. The tester's `components/orbit-plugins-tester.test.tsx` passes unedited.
+  - Checks: `npm run lint` clean, `npm run typecheck` pass, `npm test` 231 files / 2,872 tests pass, `npm run build` pass. Only checked locally; no browser run by the updater.
 - Database state: no migration. Old `wolfram` install rows and ledger rows stay unused (D3). `lib/billing` untouched (D2).
 - Release state: not deployed.
 - Known risks or unverified behavior: connector sign-ins (Google, Microsoft, Notion) can't be verified here without test accounts; plugin runs in the browser are covered by unit tests only so far; live answer quality and real costs with plugins are not checked (live tests not allowed on #146).
 - Rollback/recovery: revert the PR's squash commit. No data change to undo.
 - Next action and owner:
-  - Feature session: student-tester round (375×812 and 1280×800), then reviewer.
+  - Feature session: student-tester round 2 (375×812 and 1280×800: add a GitHub README from Add from apps and check "One AI reads this", the app-file memory line and a saved `tools: ["app"]`; the write card at 375px; Settings → Plugins & skills focus; a reopened plugin chat's steps), then reviewer round 2.
+  - Follow-up issue (feature session): the Gmail suggestion misses wording like "Email my prof…".
   - Noah, after merge: remove `WOLFRAM_APP_ID` and `WOLFRAM_REQUEST_USD_MICROS` from production (D4).
   - Suggested shared-doc changes (not made here): `docs/CURRENT_STATE.md` should say Orbit has plugins, skills and Add from apps, and that Wolfram|Alpha is removed; `docs/DECISIONS.md` could record owner decision 3 (Wolfram removed) and the suggest-only plugin rule.
 - Authorization still needed: needs-human approval (paid tool rounds, `config/economics.ts`, the paid-route removal, test deletions, plugin and app privacy) and a second-model review before merge.

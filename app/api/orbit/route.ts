@@ -55,7 +55,9 @@ export async function GET(request: Request) {
   const {data:conv,error} = await auth.supabase.from("conversations").select("id,project_id,mode,study_config,course_only").eq("id",id).eq("user_id",auth.user.id).eq("orbit_mode",true).maybeSingle();
   if (error) return dbError(error,"load_failed");
   if (!conv) return json({error:"not_found"},404);
-  const {data:rows,error:loadError} = await auth.supabase.from("messages").select("id,role,kind,image_path,content,status,model_id,orbit_details,seq,attachment_ids,sources")
+  // #146 PR 8b fix round 1: with each reply's saved steps (tool_log), so a reopened reply still shows what Python, the
+  // folder or an app did, read-only (as the four chats do, app/api/conversations/[id]/route.ts).
+  const {data:rows,error:loadError} = await auth.supabase.from("messages").select("id,role,kind,image_path,content,status,model_id,orbit_details,seq,attachment_ids,sources,tool_log")
     .eq("conversation_id",id).order("seq",{ascending:false}).limit(ORBIT.contextRows);
   if (loadError) return dbError(loadError,"load_failed");
   const fileIds=[...new Set((rows??[]).flatMap(row=>(row.attachment_ids??[]) as string[]))];
@@ -73,7 +75,7 @@ export async function GET(request: Request) {
   const byId=new Map((attached??[]).map(file=>[file.id,file]));
   const course=conv.project_id?(await auth.supabase.from("projects").select("id,name").eq("id",conv.project_id).maybeSingle()).data:null;
   const imageUrls=await signedImageUrls(auth.supabase,auth.user.id,rows??[]); // #146 PR 9a
-  return json({course,messages:(rows??[]).reverse().map(({image_path,...row})=>({...row,...(image_path?{imageUrl:imageUrls.get(image_path)??null}:{}),orbit_details:readOrbitDetails(row.orbit_details),attachments:((row.attachment_ids??[]) as string[]).map(fileId=>byId.get(fileId)).filter(Boolean)})),olderMessages:(rows?.length??0)>=ORBIT.contextRows,
+  return json({course,messages:(rows??[]).reverse().map(({image_path,tool_log,...row})=>({...row,...(Array.isArray(tool_log)&&tool_log.length?{toolLog:tool_log}:{}),...(image_path?{imageUrl:imageUrls.get(image_path)??null}:{}),orbit_details:readOrbitDetails(row.orbit_details),attachments:((row.attachment_ids??[]) as string[]).map(fileId=>byId.get(fileId)).filter(Boolean)})),olderMessages:(rows?.length??0)>=ORBIT.contextRows,
     quizStartReady:conv.mode==="quiz"&&(conv.study_config as {start_state?:string}|null)?.start_state==="ready",
     // #146 PR 7b: the chat's saved "Only my course material" setting, and whether it is a quiz chat (not offered there).
     // A quiz chat keeps the plain quiz path whatever is saved, so it reads as off there (review round 1, problem 5).
@@ -842,7 +844,6 @@ async function toolRound(request: Request, auth: AppUser, body: RoundBody, start
   if (body.content !== undefined || body.attachmentIds !== undefined || body.voice !== undefined || body.continueReply !== undefined ||
     body.startQuiz !== undefined || body.projectId !== undefined || body.courseOnly !== undefined || (body.web !== undefined && body.web !== false) ||
     body.appFiles !== undefined || body.mentions !== undefined || // #146 PR 8b: files and @mentions belong to the message, not a round
-
     (body.code !== undefined && typeof body.code !== "boolean") || (body.thinkingLevel !== undefined && !isThinkingLevel(body.thinkingLevel))) return bad();
   const folderName = folderChoice(body.folder);
   const roundPlugins = orbitPluginChoice(body.plugins); // #146 PR 8b: must match the turn's saved plugins, below

@@ -52,7 +52,7 @@ import { pluginConfigured } from "@/lib/plugins/connect";
 import { runPluginTool } from "@/lib/plugins/run";
 import { runPluginCall } from "@/lib/plugins/step";
 import { appSources } from "@/components/app-sources";
-import { MentionChips, MentionMenu, mentionAt, mentionKey, mentionOptions, withoutMention } from "@/components/plugin-mentions";
+import { MentionChips, MentionMenu, mentionAria, mentionAt, mentionKey, mentionOptions, withoutMention } from "@/components/plugin-mentions";
 import { activeSkills, SAVE_FAILED, useExtensions } from "@/lib/plugins/state";
 import { claimBrowserData } from "@/lib/browser-data";
 import { NotionDialog, YouTubeDialog, ZoteroDialog } from "@/components/connector-dialogs";
@@ -139,8 +139,6 @@ function errorText(code: string, label: string, appName: string): string {
 }
 
 // Starter suggestions under the empty-chat composer (like the apps' prompt chips), tuned for studying.
-// Actions shown as an editable email (To, Cc, Subject, text) before the student confirms.
-
 const STARTERS: { label: string; icon: string; text: string; mode?: StudyMode; upload?: boolean }[] = [
   { label: "Explain a concept", icon: "💡", text: "", mode: "explain" },
   { label: "Quiz me", icon: "🎯", text: "", mode: "quiz" },
@@ -1382,6 +1380,7 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
   const textarea = (
     <textarea
       data-composer
+      {...mentionAria("plugin-mentions", mention, mentionList)} // #146 PR 8b fix round 1: the highlighted option, for screen readers
       value={input}
       onChange={(e) => {
         setInput(e.target.value);
@@ -1542,7 +1541,7 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
     {(orbitMode || orbitLoaded) && <div hidden={!orbitMode}>
       <OrbitChat pluginsRequest={orbitPlugins} onUsage={() => setSettingsOpen("usage")}
         extensions={{ ext: extensions.ext, skills: activeSkills(extensions.ext),
-          page: ({ tab, onTry }) => <PluginsPage key={tab} ext={extensions} appName="Orbit" initialTab={tab} isAdmin={isAdmin} onTry={onTry} /> }} visible={orbitMode} dots={railDots} onActivity={setOrbitDot} userId={userId} onCourses={onCourses} courseLaunch={courseLaunch?.provider === "orbit" ? courseLaunch : null}
+          page: ({ tab, onTry }) => <PluginsPage key={tab} ext={extensions} appName="Orbit" orbit initialTab={tab} isAdmin={isAdmin} onTry={onTry} /> }} visible={orbitMode} dots={railDots} onActivity={setOrbitDot} userId={userId} onCourses={onCourses} courseLaunch={courseLaunch?.provider === "orbit" ? courseLaunch : null}
         account={(compact) => <AccountMenu compact={compact} isAdmin={isAdmin} email={email} onSettings={() => setSettingsOpen("general")} signOut={signOut} />}
         onSelectProvider={(p) => { setOrbitMode(false); pickProvider(p); }} />
     </div>}

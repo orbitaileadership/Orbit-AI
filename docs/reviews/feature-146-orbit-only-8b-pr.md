@@ -5,7 +5,8 @@ Part of #146
 - **Use their plugins in Orbit, when they choose to.** In Orbit, Tools → Plugins picks plugins for the open chat. Typing @ picks one for a single message, as in the other chats. When a switched-on plugin clearly fits ("What's on my calendar?"), Orbit offers "Use <app> for this?". A plugin is never used without one of these. One AI answers and uses the plugin, inside the question's $0.15 and 8 calls. Anything that changes something in an app (sending an email, adding an event) still shows the card and waits for the student's OK.
 - **Have their skills apply in Orbit**, with no extra cost. Skills don't apply in quiz chats.
 - **Add files from their apps** (Drive, OneDrive, GitHub, mail, calendars, Notion, Zotero) from Orbit's Tools menu, using the same pickers as the other chats. YouTube isn't offered in Orbit, and nothing in Orbit says it watches videos.
-- **Open the Plugins page without leaving Orbit.** This works from Tools, from the @ list and from Settings → Plugins & skills. Back returns to the same Orbit chat, and "Try asking" starts a new Orbit chat.
+- **Open the Plugins page without leaving Orbit.** This works from Tools, from the @ list and from Settings → Plugins & skills. On a phone the menu closes and focus lands on "Back to chat". Back returns to the same Orbit chat, and picking another chat or New chat leaves the page too. "Try asking" starts a new Orbit chat. Inside Orbit the page says Orbit is suggest-only, and YouTube offers no "Try asking" there.
+- **See later what an app did.** A reopened Orbit reply still shows its steps ("Used GitHub · 1 step", a Python run, or an old Wolfram step as "Used tools"), read-only.
 - **Keep app content private to one AI.** A chat that has used a plugin or app files stays with one AI (like folder chats). It doesn't offer voice, and Orbit doesn't save memories from it automatically.
 - **Wolfram|Alpha is gone from the whole app.** Old chats that used it still open, and their old Wolfram steps still show their saved labels.
 
@@ -33,6 +34,16 @@ Part of #146
 - Chips: "Plugin: X" for the chat, "X: this message" for an accepted suggestion, and @mention chips. While a plugin runs, the status reads "Using X…". "Waiting for your OK…" is announced. Stop, a failure or closing the screen declines a write that is still waiting.
 - The composer's AI line and memory line also cover plugins and app files.
 
+**Fix round 1** (reviewer findings 1–15 and the tester's bugs 1–8)
+- `components/orbit-chat.tsx`: the plugin chooser and Add from apps list now render outside the composer `<form>` (a nested form in the GitHub and Zotero dialogs submitted natively and reloaded the page). Talk with Orbit gives the plugin reason in plugin and app chats. Picking a chat, New chat or a course closes the Plugins page. Opening the page closes the phone drawer and focuses "Back to chat" once the Settings or Tools dialog has closed (`focusAfterDialogClose` in `components/orbit-plugins.tsx`). "Using <app>…" follows the call that is running (`callPhase`). A reopened reply shows its saved steps (`savedActivity`). Tools → Plugins and the @ list are hidden while Only my course material is on, and turning it on clears chosen plugins with a short note.
+- `app/api/orbit/route.ts`: `GET` selects `tool_log` and returns it as `toolLog` on each reply, as the four chats' `GET /api/conversations/[id]` does.
+- `components/plugins-page.tsx`: an `orbit` prop (Orbit passes it; the four chats don't). With it, "Use in chats" says Orbit is suggest-only and YouTube's "Try asking" is hidden. The four chats' page is unchanged.
+
+**Small changes the four chats get too (fix round 1)**
+- `components/folder-activity.tsx`: Send, Don't send, Save draft, an action card's confirm and Cancel, and Not now are now 44px (`min-h-11`), and the email card's buttons wrap instead of overflowing at 375px. This also covers 8a's tester bug 2.
+- `components/folder-activity.tsx` (from the first build): only folder tools count as "your folder". So a run that used only Python, or an old Wolfram step, now reads "Used tools" in the four chats instead of "Used your folder". This is a wording correction.
+- `components/plugin-mentions.tsx` and `app/chat/chat-app.tsx`: the @mention list gets an `id` and option ids, and the message box gets `aria-controls`, `aria-autocomplete="list"` and `aria-activedescendant`, so a screen reader hears which plugin is highlighted. Keys work as before.
+
 **Wolfram removal**
 - `lib/plugins/catalog.ts`: removed the entry, the `"wolfram"` PluginId, the `"server"` auth kind and the label.
 - `lib/plugins/public.ts` and `public-tools.ts`: removed the paid call, its reservation and settle, `serverPluginsReady`, and `wolfram_query` from `PUBLIC_TOOLS`. `runPublicTool` also refuses any tool that isn't listed.
@@ -53,7 +64,7 @@ Wolfram lines that remain (`git grep -n -i wolfram`):
 
 - `npm run lint`: clean, with no new `eslint-disable`.
 - `npm run typecheck`: passes.
-- `npm test`: 229 files and 2,847 tests pass.
+- `npm test`: 231 files and 2,872 tests pass (fix round 1).
 - `npm run build`: passes.
 - All of this ran locally with mocked providers and synthetic data, with LIVE_MODELS off and no live calls.
 
@@ -84,7 +95,13 @@ Tests from main deleted or edited (item 20d, **HUMAN REVIEW REQUIRED**):
   The import line gained `isPublicTool` and `PUBLIC_TOOLS` for the new case.
 - `components/plugins-page.plugins-audit.test.tsx`: removed `"Wolfram|Alpha"` from the name list, and the word "Wolfram" from the title and the `:5` comment.
 
-Phone and desktop checks: not run yet; the student-tester round is next.
+Fix round 1 tests (new cases only):
+- `components/orbit-plugins-tester.test.tsx` (the tester's, unedited): no form inside the composer form. It now passes.
+- `components/orbit-plugins-r1.test.tsx`: the voice reason, closing and opening the Plugins page (drawer and Back focus), the suggest-only copy and no YouTube Try asking in Orbit (the four chats unchanged), "Using <app>…" in a two-plugin round, 44px write-card buttons, saved steps on a reopened reply (including an old Wolfram step), plugins hidden with course-only, and the @ list's ids for screen readers.
+- `app/api/orbit/plugins-route.test.ts`: GET returns saved steps (and an old Wolfram step), another student's chat stays 404, an over-long plugin result saves `results_shortened`, and out of allowance a plugin turn or round is refused before any provider call.
+- `app/api/chat/route.test.ts` (two new cases appended, none edited): a stale four-chat run carrying a `wolfram_query` step is refused with no reservation and no provider call, and a later question in a chat with an old Wolfram step offers no `wolfram_query`.
+
+Phone and desktop checks (student-tester round 1, `docs/reviews/feature-146-orbit-only-8b-tester.md`): 8 bugs (1 blocker, 7 minor), all fixed in fix round 1. Nothing leaked between students, and no Wolfram call was possible. The fixes still need the tester's second round at 375×812 and 1280×800, in particular adding a GitHub README from Add from apps, and the write card at 375px.
 
 ## Cost per question (estimates from plan section 7, no live call)
 
@@ -101,7 +118,13 @@ Every turn stays under $0.15 and 8 calls. Plugins run only when chosen, so a pla
 
 ## Reviewer verdict
 
-Pending. The review file is `docs/reviews/feature-146-orbit-only-8b.md`.
+Round 1: CHANGES_REQUESTED, with HUMAN REVIEW REQUIRED. Findings 1–15 are addressed in fix round 1; round 2 is pending. The review file is `docs/reviews/feature-146-orbit-only-8b.md`.
+
+## Kept as designed, and follow-ups
+
+- Choices under Tools → Plugins are for the open chat only and are forgotten after a reload or another chat (screen state, like Run Python and Folder in 8a; no migration). The chat itself stays on one AI.
+- Skills aren't sent on voice turns or on Continue; recorded in `docs/ORBIT_TOOLS_PLAN.md`.
+- Follow-up: the Gmail suggestion rule misses natural wording such as "Email my prof asking for an extension".
 
 ## HUMAN REVIEW REQUIRED
 
@@ -114,7 +137,7 @@ Pending. The review file is `docs/reviews/feature-146-orbit-only-8b.md`.
 
 ## Not verified yet
 
-- Phone and desktop browser checks (student-tester).
+- Phone and desktop browser checks of the fix round 1 changes (student-tester round 2).
 - Real connector sign-ins (Google, Microsoft, Notion); these need test accounts.
 - Live answer quality and costs with plugins; live tests aren't allowed on #146.
 - Staging.

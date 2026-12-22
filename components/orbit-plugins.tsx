@@ -36,6 +36,7 @@ export const ORBIT_PLUGIN_TEXT = {
   using: (name: string) => `Using ${name}…`,
   quiz: "Plugins and Add from apps aren't available in quiz chats. Turn plugins off in Tools.",
   courseOnly: "Plugins can't be used with Only my course material. Turn one of them off and send again.",
+  courseOff: "Plugins are off while Only my course material is on.",
   voice: "Voice isn't available while a plugin is chosen, or in a chat that has used plugins or apps.",
   noRoomName: "Plugins",
   pageBack: "Back to chat",
@@ -88,6 +89,12 @@ export function suggestPlugin(i: { input: string; options: readonly PluginInfo[]
  * only when neither does, so a message never shows two.
  */
 export const withPluginSuggestion = (shown: "python" | "search" | null, plugin: PluginId | null): "python" | "search" | "plugin" | null => shown ?? (plugin ? "plugin" : null);
+
+/**
+ * Pure (#146 PR 8b fix round 1): whether Tools → Plugins and the @ list are offered: never in a quiz chat, and not while
+ * Only my course material is on (the server refuses plugins there, so they aren't offered only to be refused on send).
+ */
+export const pluginsOffered = (i: { quiz: boolean; courseOnly: boolean }) => !i.quiz && !i.courseOnly;
 
 /** Pure: the plugins a send carries: the chat's, the @mentions and an accepted suggestion, each once, in Tools order. */
 export function pluginsForSend(i: { chat: readonly PluginId[]; mentions: readonly PluginId[]; once: PluginId | null; options: readonly PluginInfo[]; blocked?: boolean }): { plugins: PluginId[]; mentions: PluginId[] } {
@@ -185,6 +192,22 @@ export function OrbitAppsPicker({ open, onClose, onPicked, onError }: { open: bo
     <GitHubDialog open={dialog === "github"} onClose={() => setDialog(null)} onPicked={onPicked} />
     <OneDriveDialog open={dialog === "onedrive"} onClose={() => setDialog(null)} onPicked={onPicked} />
   </>;
+}
+
+/**
+ * #146 PR 8b fix round 1: focus the Plugins page's Back button once the dialog that opened it (Settings, Tools →
+ * Plugins) has closed. Closing a modal dialog puts focus back on its opener, and Settings does it again in its close
+ * handler, so this focuses on the next task and once more just after the next dialog close within a second. Returns a
+ * function that stops waiting.
+ */
+export function focusAfterDialogClose(doc: Pick<Document, "addEventListener" | "removeEventListener">, focus: () => void,
+  later: (run: () => void, ms: number) => unknown = (run, ms) => setTimeout(run, ms)): () => void {
+  const onClose = () => { later(focus, 0); };
+  const stop = () => doc.removeEventListener("close", onClose, { capture: true });
+  doc.addEventListener("close", onClose, { capture: true, once: true });
+  later(focus, 0);
+  later(stop, 1000);
+  return stop;
 }
 
 /**

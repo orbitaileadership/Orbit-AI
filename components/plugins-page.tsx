@@ -26,7 +26,17 @@ const SECTIONS: { title: string; filter: (p: PluginInfo) => boolean }[] = [
 ];
 const SHOWN = new Set(["Popular", "Research", "Developer", "Files", "Mail & calendar", "Notes & library"]);
 
-export function PluginsPage({ ext, appName, onTry, initialTab = "plugins", isAdmin = false }: { ext: Ext; appName: string; isAdmin?: boolean; onTry: (prompt: string) => void; initialTab?: "plugins" | "skills" }) {
+/**
+ * #146 PR 8b fix round 1: what a plugin's sheet says inside Orbit, which is suggest-only (a switched-on plugin is used
+ * only when the student chooses it), and whether its "Try asking" is offered there (YouTube needs Gemini's chat, so not
+ * in Orbit). The four chats (orbit false) keep their wording and every Try asking.
+ */
+export const ORBIT_PAGE_TEXT = {
+  use: "Orbit is suggest-only: it uses this plugin only when you choose it in Tools → Plugins, @mention it, or accept a suggestion.",
+} as const;
+export const tryAskingShown = (p: Pick<PluginInfo, "id">, orbit: boolean) => !(orbit && p.id === "youtube");
+
+export function PluginsPage({ ext, appName, onTry, initialTab = "plugins", isAdmin = false, orbit = false }: { ext: Ext; appName: string; isAdmin?: boolean; onTry: (prompt: string) => void; initialTab?: "plugins" | "skills"; orbit?: boolean }) {
   const [tab, setTab] = useState<"plugins" | "skills">(initialTab);
   const [scope, setScope] = useState<"public" | "personal">("public");
   const [q, setQ] = useState("");
@@ -257,7 +267,7 @@ export function PluginsPage({ ext, appName, onTry, initialTab = "plugins", isAdm
 
       {open && (
         <PluginSheet plugin={PLUGINS.find((p) => p.id === open)!} ext={ext} status={status[open] ?? "no"} pending={pending} onClose={() => { setOpen(null); setPending(null); }}
-          onChanged={() => void refresh()} onTry={(t) => { setOpen(null); onTry(t); }} onToast={setToast} isAdmin={isAdmin} />
+          onChanged={() => void refresh()} onTry={(t) => { setOpen(null); onTry(t); }} onToast={setToast} isAdmin={isAdmin} orbit={orbit} />
       )}
       {skillOpen && (
         <SkillSheet skill={skillOpen === "new" ? null : skillOpen} ext={ext} onClose={() => setSkillOpen(null)} onToast={setToast}
@@ -425,8 +435,8 @@ function Sheet({ onClose, children, label, busy = false }: { onClose: () => void
   );
 }
 
-export function PluginSheet({ plugin: p, ext, status, pending = null, onClose, onChanged, onTry, onToast, isAdmin = false }: {
-  isAdmin?: boolean; plugin: PluginInfo; ext: Ext; status: Status; pending?: Promise<boolean> | null; onClose: () => void; onChanged: () => void; onTry: (t: string) => void; onToast: (t: string) => void;
+export function PluginSheet({ plugin: p, ext, status, pending = null, onClose, onChanged, onTry, onToast, isAdmin = false, orbit = false }: {
+  isAdmin?: boolean; orbit?: boolean; plugin: PluginInfo; ext: Ext; status: Status; pending?: Promise<boolean> | null; onClose: () => void; onChanged: () => void; onTry: (t: string) => void; onToast: (t: string) => void;
 }) {
   const row = ext.ext.plugins.find((x) => x.id === p.id);
   const isInstalled = Boolean(row);
@@ -486,20 +496,20 @@ export function PluginSheet({ plugin: p, ext, status, pending = null, onClose, o
 
       {isInstalled && configured && p.tools.length > 0 && (
         <label className="mt-6 flex cursor-pointer items-center justify-between gap-3 rounded-2xl bg-surface-100 px-4 py-3 text-sm">
-          <span>Use in chats<span className="block text-xs text-ink-subtle">The AI uses it when it helps. Type @ to pick it for a message.</span></span>
+          <span>Use in chats<span className="block text-xs text-ink-subtle">{orbit ? ORBIT_PAGE_TEXT.use : "The AI uses it when it helps. Type @ to pick it for a message."}</span></span>
           <input type="checkbox" checked={row?.enabled !== false} disabled={busy} onChange={(e) => { const on = e.target.checked; void saved(() => ext.enablePlugin(p.id, on)); }} className="h-5 w-9 shrink-0 cursor-pointer appearance-none rounded-full bg-surface-300 transition before:block before:h-4 before:w-4 before:translate-x-0.5 before:rounded-full before:bg-surface-000 before:shadow before:transition checked:bg-brand checked:before:translate-x-[18px]" />
         </label>
       )}
       {p.note && <p className="mt-3 text-center text-xs text-ink-subtle">{p.note}</p>}
 
-      <Section title="Try asking">
+      {tryAskingShown(p, orbit) && <Section title="Try asking">
         <div className="flex flex-wrap gap-2">
           {p.examples.map((e) => (
             <button key={e} type="button" onClick={() => onTry(e)} disabled={!configured || (!isInstalled && p.tools.length > 0)}
               className="rounded-full border border-line px-3.5 py-1.5 text-left text-sm hover:bg-surface-200 disabled:opacity-50" title={isInstalled ? "Start a chat with this" : "Install first"}>{e}</button>
           ))}
         </div>
-      </Section>
+      </Section>}
       <p className="mt-5 text-xs leading-relaxed text-ink-subtle">{p.permissions.join(" · ")}. Your sign-in stays in this browser.</p>
       {isInstalled && (
         <button type="button" disabled={busy} onClick={async () => { if (!(await saved(() => ext.installPlugin(p.id, false)))) return; await disconnect(p); onChanged(); onToast(`${p.name} uninstalled`); onClose(); }}

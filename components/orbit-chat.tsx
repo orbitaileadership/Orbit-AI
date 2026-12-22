@@ -8,7 +8,7 @@ import { claimBrowserData } from "@/lib/browser-data";
 import { loadApprovalMode, loadFolder, permission, runFolderTool, saveApprovalMode, saveFolder, type ApprovalMode, type FolderLink } from "@/lib/folder/browser-fs";
 import { codeSupported, resultForModel, runPython, type RunFile, type RunResult } from "@/lib/code/runner";
 import { DATA_FILE } from "@/lib/code/tools";
-import type { Step } from "@/lib/folder/run";
+import type { Step, ToolLogEntry } from "@/lib/folder/run";
 import { isFolderTool } from "@/lib/folder/tools";
 import { INLINE_INDEX_BYTES } from "@/config/files";
 import { ArchivedChats } from "./archived-chats";
@@ -42,8 +42,8 @@ import { hideRelatedMarkers } from "@/lib/chat/related";
 import { downloadDataFile, loadDataFiles, readTurn, runToolStep, type TurnEvent } from "@/lib/chat/tool-loop";
 import { PLUGIN_BY_ID, pluginOfTool, type PluginId } from "@/lib/plugins/catalog";
 import { runPluginTool } from "@/lib/plugins/run";
-import { MentionChips, MentionMenu, mentionAt, mentionKey, mentionOptions, withoutMention, type Mention } from "@/components/plugin-mentions";
-import { type OrbitExtensions, OrbitAppsPicker, OrbitPluginChooser, OrbitPluginsPane, ORBIT_PLUGIN_TEXT, orbitPluginOptions, pluginErrorText, pluginPhaseText, pluginsForSend, PluginSuggestion, suggestPlugin, withPluginSuggestion } from "@/components/orbit-plugins";
+import { MentionChips, MentionMenu, mentionAria, mentionAt, mentionKey, mentionOptions, withoutMention, type Mention } from "@/components/plugin-mentions";
+import { type OrbitExtensions, focusAfterDialogClose, OrbitAppsPicker, pluginsOffered, OrbitPluginChooser, OrbitPluginsPane, ORBIT_PLUGIN_TEXT, orbitPluginOptions, pluginErrorText, pluginPhaseText, pluginsForSend, PluginSuggestion, suggestPlugin, withPluginSuggestion } from "@/components/orbit-plugins";
 import { asksForPython, COMPANY, CONTINUE_MESSAGE, orbitToolRoute } from "@/lib/orbit/tool-route";
 import { VoiceButton } from "@/components/voice-button";
 import { VoiceMode, type VoiceSendResult } from "@/components/voice-mode";
@@ -58,7 +58,7 @@ import { claimSend, IMAGE_PRICE_MICROS, IMAGE_TEXT, imageModeAfterEdit, imageOut
 
 type Message = { id: string; displayKey?: string; role: "user" | "assistant"; content: string; status?: string; model_id?: string; orbit_details?: OrbitDetails | null; attachments?: UploadedFile[];
   sources?: Source[] | null; finishReason?: string; notices?: readonly string[]; search?: string; kind?: string; imageUrl?: string | null; error?: string;
-  activity?: Activity[] }; // #146 PR 8a: Python runs and folder actions while the reply is written (this page only)
+  activity?: Activity[] }; // #146 PR 8a: Python runs and folder actions while the reply is written; PR 8b fix round 1: and as saved, when reopened
 type Chat = { id: string; title: string; projectId: string | null; sectionFolderId?: string | null; updatedAt?: string };
 const PHASES: Record<string,string> = {tool_python:"Running Python…",tool_folder:"Reading your folder…",tool_waiting:"Waiting for your OK…",tool_answering:"Orbit is answering…",tool_searching:"Searching the web…",preparing:"Preparing this turn…",planning:"Planning this request…",adaptive_summarizing:"Updating the conversation summary…",adaptive_working:"Working on coordinated tasks…",adaptive_verifying:"Checking a selected task…",adaptive_escalating:"Reworking one deficient task…",adaptive_synthesizing:"Integrating the accepted work…",adaptive_answering:"Answering directly…",voting:"Checking availability and collecting votes…",voting_without_google:"Google is unavailable. Three AIs are voting without it…",retrying_google:"Google is temporarily unavailable. Retrying its vote once…",summarizing:"Updating conversation context…",collaborating:"A specialist is contributing…",answering:"The lead is answering…"};
 /** Where the other AIs are: icons at the top right on a phone (AppSwitcher), the bar on the left on a computer (AppRail). */
@@ -103,6 +103,17 @@ export const usedApps = (messages: readonly { role: string; orbit_details?: unkn
 /** Pure (#146 PR 8b): an opened chat is a plugin or app chat when the server says so (usedApps) or its rows do. */
 export const appsChatFromLoad = (data: { messages: readonly { role: string; orbit_details?: unknown }[]; usedApps?: unknown }) =>
   data.usedApps === true || usedApps(data.messages);
+/**
+ * Pure (#146 PR 8b fix round 1): a reopened reply's saved steps (GET /api/orbit `toolLog`, from tool_log), shown
+ * read-only as the four chats show theirs: Python runs, folder steps and app steps, including an old Wolfram|Alpha step
+ * (it reads "Used tools"). Only finished states are kept, so a saved step never shows a card that waits for an answer.
+ */
+export function savedActivity(replyId: string, log: unknown): Activity[] | undefined {
+  if (!Array.isArray(log)) return undefined;
+  const steps = log.filter((t): t is ToolLogEntry => Boolean(t) && typeof t === "object" && typeof t.name === "string" && typeof t.label === "string");
+  return steps.length ? steps.map((t, i) => ({ id: `${replyId}-${i}`, name: t.name, label: t.label, status: t.status === "ok" || t.status === "declined" ? t.status : "error",
+    ...(typeof t.code === "string" ? { code: t.code } : {}), ...(typeof t.output === "string" ? { stdout: t.output } : {}), ...(Array.isArray(t.links) ? { links: t.links } : {}) })) : undefined;
+}
 /** Pure: a data file Python can read (lib/code/tools.ts DATA_FILE), attached now and not failed. */
 export const hasDataFile = (files: readonly { name: string; status?: string }[]) => files.some(f => f.status !== "failed" && DATA_FILE.test(f.name));
 /**
@@ -143,6 +154,8 @@ export function orbitRunBody(i: { conversationId: string; replyId: string; steps
 export const toolStepPhase = (calls: readonly { name: string }[]) => calls.some(c => c.name === "run_python") ? "tool_python"
   // #146 PR 8b: "Using <app>…" while a plugin call runs.
   : calls.some(c => pluginOfTool(c.name)) ? `tool_plugin:${pluginOfTool(calls.find(c => pluginOfTool(c.name))!.name)}` : "tool_folder";
+/** Pure (#146 PR 8b fix round 1): the status line for the one call that is running now ("Using Wikipedia…" while Wikipedia runs). */
+export const callPhase = (name: string) => name === "run_python" ? "tool_python" : pluginOfTool(name) ? `tool_plugin:${pluginOfTool(name)}` : "tool_folder";
 /** Pure: every call is to a tool this send chose (Python, or the folder while connected); anything else ends the reply as unfinished. */
 export const callsAllowed = (calls: readonly { name: string }[], i: { code: boolean; folder: boolean; plugins?: readonly PluginId[] }) =>
   calls.length > 0 && calls.every(c => c.name === "run_python" ? i.code : pluginOfTool(c.name) ? Boolean(i.plugins?.includes(pluginOfTool(c.name)!)) : isFolderTool(c.name) && i.folder);
@@ -507,9 +520,10 @@ export const showListen = (m: { status?: string; content: string }) => m.status 
  * transcribing (fix round 1: one microphone at a time, and Send keeps its room at 375px); disabled while busy and in
  * quiz chats.
  */
-export function voiceButtonState(i: { supported: boolean; busy: boolean; loading: boolean; quiz: boolean; dictation: "idle" | "recording" | "working"; tools?: boolean }): { show: boolean; disabled: boolean; reason: string | null } {
+export function voiceButtonState(i: { supported: boolean; busy: boolean; loading: boolean; quiz: boolean; dictation: "idle" | "recording" | "working"; tools?: boolean; plugins?: boolean }): { show: boolean; disabled: boolean; reason: string | null } {
   // #146 PR 8a: also disabled while Run Python or the folder is on, or in a chat that has used the folder.
-  return { show: i.supported && i.dictation === "idle", disabled: i.busy || i.loading || i.quiz || Boolean(i.tools) || i.dictation !== "idle", reason: i.quiz ? VOICE_TEXT.quiz : i.tools ? VOICE_TOOLS_TEXT : null };
+  // #146 PR 8b (fix round 1): and while a plugin is chosen, or in a plugin or app chat, with the plugin reason.
+  return { show: i.supported && i.dictation === "idle", disabled: i.busy || i.loading || i.quiz || Boolean(i.tools) || Boolean(i.plugins) || i.dictation !== "idle", reason: i.quiz ? VOICE_TEXT.quiz : i.tools ? VOICE_TOOLS_TEXT : i.plugins ? ORBIT_PLUGIN_TEXT.voice : null };
 }
 /**
  * Pure (#146 PR 8a, tester round 1 bug 3): a Talk with Orbit button that is off for a reason (a quiz chat, Run Python or
@@ -818,6 +832,9 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
   const [pluginOnce,setPluginOnce]=useState<{id:PluginId;text:string}|null>(null), [appFileIds,setAppFileIds]=useState<ReadonlySet<string>>(new Set());
   const [chooserOpen,setChooserOpen]=useState(false), [appsOpen,setAppsOpen]=useState(false), [pluginsPage,setPluginsPage]=useState<"plugins"|"skills"|null>(null);
   const [savedAppsChat,setSavedAppsChat]=useState<string|null>(null), [seenPluginsRequest,setSeenPluginsRequest]=useState(0);
+  // #146 PR 8b fix round 1: each opening of the Plugins page moves focus to its Back button once the dialog that opened it has closed.
+  const [backFocus,setBackFocus]=useState(0);
+  useEffect(()=>{if(!backFocus)return;return focusAfterDialogClose(document,()=>document.querySelector<HTMLElement>("[data-orbit-plugins-back]")?.focus());},[backFocus]);
   const draftEdits=useRef(new Map<string,Record<string,string>>());
   const [fileAI,setFileAI]=useState<{files:AIName|null;pages:boolean;readers:AIName[];quiz?:boolean;quizRefused?:boolean;scans?:{ai:AIName|null};query:string}|null>(null);
   const [memoryOn,setMemoryOn]=useState(false), [dragging,setDragging]=useState(false);
@@ -969,11 +986,11 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
   },[savedFilesCourse]);
   async function openChat(id:string,preserveInput=false) {
     if(!preserveInput)cancelLaunch();
-    const token=++view.current;setFiles([]);setLoading(true);setSidebar(false);setError("");setNote("");setUsageLink(false);setSearchOn(false);setSearchOnce(null);setImageMode(false);setToolNote("");resetTools();if(!preserveInput)setInput("");
+    const token=++view.current;setFiles([]);setLoading(true);setSidebar(false);setPluginsPage(null);setError("");setNote("");setUsageLink(false);setSearchOn(false);setSearchOnce(null);setImageMode(false);setToolNote("");resetTools();if(!preserveInput)setInput("");
     try {
       const res=await fetch(`/api/orbit?conversationId=${id}`);if(!res.ok)throw new Error();
       const data=await res.json();if(token!==view.current)return;
-      setCourse(data.course??null);setCourseOnly(data.courseOnly===true&&data.quiz!==true);setQuizChat(data.quiz===true);setActive(id);setSavedFolderChat(folderChatFromLoad(data)?id:null);setSavedAppsChat(appsChatFromLoad(data)?id:null);setMessages(data.messages.map((message:Message)=>({...message,orbit_details:readOrbitDetails(message.orbit_details)})));setDropped(data.olderMessages);setDecision(null);
+      setCourse(data.course??null);setCourseOnly(data.courseOnly===true&&data.quiz!==true);setQuizChat(data.quiz===true);setActive(id);setSavedFolderChat(folderChatFromLoad(data)?id:null);setSavedAppsChat(appsChatFromLoad(data)?id:null);setMessages(data.messages.map(({toolLog,...message}:Message&{toolLog?:unknown})=>{const activity=savedActivity(message.id,toolLog);return {...message,orbit_details:readOrbitDetails(message.orbit_details),...(activity?{activity}:{})};}));setDropped(data.olderMessages);setDecision(null);
       setQuizReadyIds(previous=>{const next=new Set(previous);if(data.quizStartReady)next.add(id);else next.delete(id);return next;});
       if(data.quizStartReady&&data.course?.id&&!preserveInput)void fetch(`/api/courses/${data.course.id}/quiz?conversationId=${id}`)
         .then(r=>r.ok?r.json():null).then(saved=>{if(saved?.prompt&&token===view.current)setInput(current=>current||saved.prompt);}).catch(()=>{});
@@ -1003,7 +1020,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
     if(courseLaunch.conversationId){void openChatRef.current(courseLaunch.conversationId,true);return;}
     view.current++;setActive(null);setMessages([]);setDecision(null);setDropped(false);setLoading(false);setCourseOnly(false);setQuizChat(false);setToolNote("");setPythonOn(false);setFolderOn(false);
   },[courseLaunch]);
-  function newChat(){cancelLaunch();setCourseOnly(false);setQuizChat(false);setToolNote("");setSearchOn(false);setSearchOnce(null);setImageMode(false);resetTools();setUsageLink(false);setFiles([]);setCourse(draftFolder??folderFilter);view.current++;setLoading(false);setActive(null);setMessages([]);setDecision(null);setDropped(false);setError("");setNote("");setSidebar(false);}
+  function newChat(){cancelLaunch();setPluginsPage(null);setCourseOnly(false);setQuizChat(false);setToolNote("");setSearchOn(false);setSearchOnce(null);setImageMode(false);resetTools();setUsageLink(false);setFiles([]);setCourse(draftFolder??folderFilter);view.current++;setLoading(false);setActive(null);setMessages([]);setDecision(null);setDropped(false);setError("");setNote("");setSidebar(false);}
   // #146 PR 8d: archive and delete work on any Orbit chat (header: the open one; row menu: any). A failure shows where
   // it was asked: the header's under the chat, the row menu's in the sidebar. A 401 asks the student to sign in again.
   const fetcher:manage.Fetcher=(url,init)=>fetch(url,init);
@@ -1102,8 +1119,8 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
     // text or a raw code, so it still reads right after the voice screen closes.
     const showError=(text:string)=>{if(text)shown=voiceText??text;setError(text&&composerText?composerText:text);};
     if(voice&&(busy||loading||sendLock.current))return {error:VOICE_TEXT.wait};
-    if(voice&&(pythonOn||folderOn||folderChat))return {error:VOICE_TOOLS_TEXT};
-    if(voice&&(pluginsChosen||appsChat))return {error:ORBIT_PLUGIN_TEXT.voice}; // #146 PR 8b: the server refuses it too // #146 PR 8a: the server refuses it too
+    if(voice&&(pythonOn||folderOn||folderChat))return {error:VOICE_TOOLS_TEXT}; // #146 PR 8a: the server refuses it too
+    if(voice&&(pluginsChosen||appsChat))return {error:ORBIT_PLUGIN_TEXT.voice}; // #146 PR 8b: the server refuses it too
     // A Related question or Continue is sent on its own: the typed draft and attached files stay as they are.
     const content=(asked??input).trim();if((!content&&(asked!==undefined||!files.length))||busy||loading||sendLock.current)return;
     // #146 PR 9a: only Tools → "Create image" sends to /api/images; no typed words ever do.
@@ -1198,10 +1215,11 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
         // A call to a tool this send didn't choose (or the folder after it went away) ends the reply as unfinished.
         const chat=toolPath&&typeof turn.replyId==="string"?chatId:null;
         if(!chat||!callsAllowed(turn.calls,{code,folder:Boolean(link),plugins})){terminal=true;patch({status:"partial"});showError(TOOL_TEXT.couldntFinish);break;}
-        setPhase(toolStepPhase(turn.calls));
+        // Fix round 1: the status line follows the call that is running (callPhase), not the round's first plugin.
+        let runningPhase=toolStepPhase(turn.calls);setPhase(runningPhase);
         const results=await runToolStep(turn.calls,{
           signal:abort.signal, newId:()=>crypto.randomUUID(),
-          activity:(id,base,change)=>setMessages(prev=>prev.map(m=>m.id!==localReply&&m.id!==serverReply?m:{...m,activity:m.activity?.some(a=>a.id===id)?m.activity.map(a=>a.id===id?{...a,...change}:a):[...(m.activity??[]),{...base,...change}]})),
+          activity:(id,base,change)=>{if(change.status==="running"){runningPhase=callPhase(base.name);setPhase(runningPhase);}setMessages(prev=>prev.map(m=>m.id!==localReply&&m.id!==serverReply?m:{...m,activity:m.activity?.some(a=>a.id===id)?m.activity.map(a=>a.id===id?{...a,...change}:a):[...(m.activity??[]),{...base,...change}]}));},
           python:code?async(src,signal)=>{const got=await loadDataFiles(dataFiles,dataCache,signal,(id,sig)=>downloadDataFile(id,sig,INLINE_INDEX_BYTES));return {result:await runPython(src,got.files,signal),missing:got.missing};}:undefined,
           folder:link?{run:(name,args,dryRun)=>runFolderTool(link,name,args,dryRun),approvalMode,onDenied:()=>setFolderOnline(false)}:undefined,
           // #146 PR 8b: only the chosen plugins, with the student's own sign-in; actions wait for their OK (edits kept).
@@ -1209,7 +1227,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
           approve:(id,signal)=>new Promise<boolean>(resolve=>{
             if(signal.aborted){resolve(false);return;}
             setPhase("tool_waiting");
-            const done=(ok:boolean)=>{approvals.current.delete(id);signal.removeEventListener("abort",stopped);setPhase(toolStepPhase(turn.calls));resolve(ok);};
+            const done=(ok:boolean)=>{approvals.current.delete(id);signal.removeEventListener("abort",stopped);setPhase(runningPhase);resolve(ok);};
             const stopped=()=>done(false);
             approvals.current.set(id,done);signal.addEventListener("abort",stopped,{once:true});
           }),
@@ -1349,13 +1367,13 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
   };
   // A quiz chat (the voice preview's answer, a quiz ready to start, or the chat's saved mode from #146 PR 7b): no voice.
   const voiceQuiz=quizChat||Boolean(active&&((voicePreview?.chat===active&&voicePreview.quiz)||quizReadyIds.has(active)));
-  const talk=voiceButtonState({supported:voiceSupported,busy,loading,quiz:voiceQuiz,dictation,tools:pythonOn||folderOn||privateChat||pluginsChosen});
+  const talk=voiceButtonState({supported:voiceSupported,busy,loading,quiz:voiceQuiz,dictation,tools:pythonOn||folderOn||folderChat,plugins:appsChat||pluginsChosen}); // #146 PR 8b fix round 1: each with its own reason
   const talkMode=talkButtonMode(talk,{busy,loading,dictating:dictation!=="idle"});
   if(talkWhy!==null&&talkWhy!==talk.reason)setTalkWhy(null); // the reason went away or changed: hide it until the next tap
   const previewAI=voicePreview?.voice??null;
   const answeredAI=newestReply&&newestReply.id!==voiceBaseline&&newestReply.status!=="streaming"?replyAI(newestReply.model_id):null;
   const empty=!messages.length&&!loading;
-  const openFolder=(folder:{id:string;name:string;parent_course_id?:string|null})=>{cancelLaunch();setCourseOnly(false);setQuizChat(false);setToolNote("");setSearchOnce(null);setImageMode(false);resetTools();view.current++;setSidebar(false);setLoading(false);setError("");setFolderFilter({id:folder.parent_course_id??folder.id,name:courseGroups.find(c=>c.id===folder.parent_course_id)?.name??folder.name});setCourse({id:folder.id,name:folder.name});setDraftFolder(folder.parent_course_id?{id:folder.id,name:folder.name}:null);setActive(null);setMessages([]);setInput("");setDecision(null);setDropped(false);};
+  const openFolder=(folder:{id:string;name:string;parent_course_id?:string|null})=>{cancelLaunch();setCourseOnly(false);setQuizChat(false);setToolNote("");setSearchOnce(null);setImageMode(false);resetTools();view.current++;setSidebar(false);setPluginsPage(null);setLoading(false);setError("");setFolderFilter({id:folder.parent_course_id??folder.id,name:courseGroups.find(c=>c.id===folder.parent_course_id)?.name??folder.name});setCourse({id:folder.id,name:folder.name});setDraftFolder(folder.parent_course_id?{id:folder.id,name:folder.name}:null);setActive(null);setMessages([]);setInput("");setDecision(null);setDropped(false);};
   // #146 PR 8d: the row menu on every Orbit chat (course tree and Chats): rename, move, archive, delete. 44px.
   const targets=manage.moveTargets(courseGroups,courseFolders,archivedCourseIds);
   const rowMenu=(c:Chat)=><div data-orbit-chat-menu={c.id} className="shrink-0 pr-0.5"><ChatRowMenu touch disabled={busy||loading} title={c.title||"Untitled"} folders={targets}
@@ -1379,7 +1397,10 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
     // #146 PR 8a: course-only also turns Run Python and the folder off (and the other way round, chooseCodeTool).
     const tools="courseOnly" in change?exclusiveCourseTools({courseOnly,pythonOn,pythonOnce:pythonOnce!==null,folderOn},change):null;
     if(tools){setPythonOn(tools.pythonOn);setFolderOn(tools.folderOn);if(tools.clearPythonOnce)setPythonOnce(null);}
-    setCourseOnly(next.courseOnly);setSearchOn(next.searchOn);if(next.clearSearchOnce)setSearchOnce(null);setToolNote([next.note,tools?.note].filter(Boolean).join(" "));};
+    // #146 PR 8b fix round 1: and the chosen plugins, which are hidden while it is on (the server refuses them).
+    const pluginsOff="courseOnly" in change&&change.courseOnly&&pluginsChosen;
+    if(pluginsOff){setChatPlugins([]);setMentions([]);setMention(null);setPluginOnce(null);}
+    setCourseOnly(next.courseOnly);setSearchOn(next.searchOn);if(next.clearSearchOnce)setSearchOnce(null);setToolNote([next.note,tools?.note,pluginsOff?ORBIT_PLUGIN_TEXT.courseOff:""].filter(Boolean).join(" "));};
   const chooseCodeTool=(change:{pythonOn:boolean}|{folderOn:boolean})=>{const next=exclusiveCourseTools({courseOnly,pythonOn,pythonOnce:pythonOnce!==null,folderOn},change);
     setCourseOnly(next.courseOnly);setPythonOn(next.pythonOn);setFolderOn(next.folderOn);if("pythonOn" in change&&!change.pythonOn)setPythonOnce(null);setToolNote(next.note);};
   const acceptPythonSuggestion=()=>{const next=exclusiveCourseTools({courseOnly,pythonOn,pythonOnce:false,folderOn},{pythonOn:false});setToolNote(next.note);setPythonOnce(input.trim());messageBox.current?.focus();};
@@ -1398,7 +1419,8 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
   // #146 PR 8b: @mentions (the four chats' logic and menu), the Plugins page inside Orbit, and Add from apps.
   const mentionList=mentionOptions(pluginOptions,mentions,mention);
   const pickMention=(id:PluginId)=>{if(!mention)return;setInput(prev=>withoutMention(prev,mention));setMentions(prev=>prev.includes(id)?prev:[...prev,id]);setMention(null);requestAnimationFrame(()=>messageBox.current?.focus());};
-  const openPluginsPage=(tab:"plugins"|"skills")=>{setChooserOpen(false);setAppsOpen(false);setMention(null);setPluginsPage(tab);};
+  // Fix round 1: it also closes the phone drawer (as the four chats' openPlugins does) and focuses Back.
+  const openPluginsPage=(tab:"plugins"|"skills")=>{setChooserOpen(false);setAppsOpen(false);setMention(null);setSidebar(false);setPluginsPage(tab);setBackFocus(n=>n+1);};
   const closePluginsPage=()=>{setPluginsPage(null);requestAnimationFrame(()=>(document.querySelector<HTMLElement>("[data-orbit-tools]:not(:disabled)")??messageBox.current)?.focus());};
   if(pluginsRequest&&pluginsRequest.n!==seenPluginsRequest){setSeenPluginsRequest(pluginsRequest.n);openPluginsPage(pluginsRequest.tab);}
   const searchModel=searchAI?getModel(searchAI.modelId):undefined;
@@ -1430,7 +1452,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
           {pluginOnce!==null&&!chatPlugins.includes(pluginOnce.id)&&(()=>{const name=PLUGIN_BY_ID.get(pluginOnce.id)?.name??pluginOnce.id;return <SearchChip label={ORBIT_PLUGIN_TEXT.once(name)} removeLabel={ORBIT_PLUGIN_TEXT.removeOnce(name)} disabled={busy} onRemove={()=>{setPluginOnce(null);messageBox.current?.focus();}}/>;})()}
         </div>}
         <MentionChips touch mentions={mentions} onRemove={id=>{setMentions(prev=>prev.filter(x=>x!==id));messageBox.current?.focus();}}/>
-        {mention&&<MentionMenu mention={mention} options={mentionList} installedCount={pluginOptions.length} onPick={pickMention} onBrowse={()=>openPluginsPage("plugins")}/>}
+        {mention&&<MentionMenu listId="orbit-plugin-mentions" mention={mention} options={mentionList} installedCount={pluginOptions.length} onPick={pickMention} onBrowse={()=>openPluginsPage("plugins")}/>}
         {(pythonChosen||(folderOn&&folderLink))&&<div className="mb-1 flex flex-wrap gap-2 pt-1">
           {pythonOn&&<SearchChip label={PYTHON_TEXT.chip} removeLabel={PYTHON_TEXT.remove} disabled={busy} onRemove={()=>{chooseCodeTool({pythonOn:false});messageBox.current?.focus();}}/>}
           {!pythonOn&&pythonOnce!==null&&<SearchChip label={PYTHON_TEXT.once} removeLabel={PYTHON_TEXT.removeOnce} disabled={busy} onRemove={()=>{setPythonOnce(null);messageBox.current?.focus();}}/>}
@@ -1449,12 +1471,12 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
         </div>}
         {showFileLine&&preview&&<FilesPrivacyNote ai={preview.files} pages={preview.pages} readers={chatHasFiles||privateChat?preview.readers:[]} memory={memoryOn&&files.length>0} quiz={preview.quiz?{refused:preview.quizRefused===true}:undefined}
           folder={folderOn||privateChat||pluginsChosen||files.some(f=>appFileIds.has(f.id))?{memory:memoryOn}:undefined}/>}
-        <textarea ref={messageBox} aria-label="Message Orbit" placeholder={imageMode?IMAGE_TEXT.placeholder:empty?"Ask Orbit anything":"Reply to Orbit…"} maxLength={ORBIT.messageChars}
+        <textarea ref={messageBox} aria-label="Message Orbit" {...mentionAria("orbit-plugin-mentions",mention,mentionList)} placeholder={imageMode?IMAGE_TEXT.placeholder:empty?"Ask Orbit anything":"Reply to Orbit…"} maxLength={ORBIT.messageChars}
           onPaste={e=>{const pasted=Array.from(e.clipboardData.files),t=e.currentTarget;
             const action=pasteAction({files:pasted.length,text:e.clipboardData.getData("text"),length:input.length,selected:t.selectionEnd-t.selectionStart});
             if(action==="files"){e.preventDefault();void attach(pasted);}else if(action==="too_long")setError(TOO_LONG_TEXT);}} rows={empty?2:1} value={input} disabled={busy||loading}
           onBlur={()=>setTimeout(()=>setMention(null),150)}
-          onChange={e=>{const text=e.target.value;setInput(text);setMention(quizHere?null:mentionAt(text,e.target.selectionStart??text.length));setPluginOnce(prev=>prev&&searchOnceAfterEdit(prev.text,{text,replaced:false})!==null?prev:null);setSearchOnce(prev=>searchOnceAfterEdit(prev,{text,replaced:false}));setPythonOnce(prev=>searchOnceAfterEdit(prev,{text,replaced:false}));setImageMode(on=>imageModeAfterEdit(on,{text,replaced:false}));}} onInput={e=>{const t=e.currentTarget;t.style.height="auto";t.style.height=`${Math.min(t.scrollHeight,200)}px`;}}
+          onChange={e=>{const text=e.target.value;setInput(text);setMention(pluginsOffered({quiz:quizHere,courseOnly})?mentionAt(text,e.target.selectionStart??text.length):null);setPluginOnce(prev=>prev&&searchOnceAfterEdit(prev.text,{text,replaced:false})!==null?prev:null);setSearchOnce(prev=>searchOnceAfterEdit(prev,{text,replaced:false}));setPythonOnce(prev=>searchOnceAfterEdit(prev,{text,replaced:false}));setImageMode(on=>imageModeAfterEdit(on,{text,replaced:false}));}} onInput={e=>{const t=e.currentTarget;t.style.height="auto";t.style.height=`${Math.min(t.scrollHeight,200)}px`;}}
           onKeyDown={e=>{const key=mentionKey(e.key,mention,mentionList.length);if(key==="close"){e.preventDefault();setMention(null);return;}
             if(key&&mention){e.preventDefault();if("pick" in key)pickMention(mentionList[key.pick].id);else setMention({...mention,index:key.index});return;}
             if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();void send();}}}
@@ -1467,7 +1489,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
             python={pythonOn} onPython={pythonSupported&&!quizHere?on=>chooseCodeTool({pythonOn:on}):undefined}
             folder={folderOn&&folderLink?folderLink.name:null} onFolder={!quizHere?openFolderTool:undefined}
             onApps={!quizHere?()=>setAppsOpen(true):undefined} canApps={!uploading&&!imageMode&&files.length<ORBIT.maxAttachments}
-            plugins={chatPlugins.map(id=>PLUGIN_BY_ID.get(id)?.name??id)} onPlugins={!quizHere&&extensions?()=>setChooserOpen(true):undefined}
+            plugins={chatPlugins.map(id=>PLUGIN_BY_ID.get(id)?.name??id)} onPlugins={pluginsOffered({quiz:quizHere,courseOnly})&&extensions?()=>setChooserOpen(true):undefined}
             canAddFiles={!uploading&&!imageMode&&files.length<ORBIT.maxAttachments} onAddFiles={()=>picker.current?.click()}
             addFilesHint={addFilesHint({imageMode,count:files.length})}
             course={course} onClearCourse={active?undefined:()=>{setCourse(null);setCourseOnly(false);setFolderFilter(null);setDraftFolder(null);}}/>
@@ -1496,8 +1518,6 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
       <FolderDialog open={folderDialog} link={folderLink} needsPermission={Boolean(folderLink)&&!folderOnline} onClose={()=>setFolderDialog(false)}
         onLinked={linkFolder} onReconnect={()=>void reconnectFolder()} onDisconnect={unlinkFolder}
         approvalMode={approvalMode} onApprovalMode={m=>{setApprovalMode(m);saveApprovalMode(m);}}/>
-      <OrbitPluginChooser open={chooserOpen} options={pluginOptions} chosen={chatPlugins} onChange={setChatPlugins} onOpenPage={()=>openPluginsPage("plugins")} onClose={()=>setChooserOpen(false)}/>
-      <OrbitAppsPicker open={appsOpen} onClose={()=>setAppsOpen(false)} onPicked={list=>void attach(list,true)} onError={setError}/>
     </form>
   );
 
@@ -1633,6 +1653,10 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
       </>}
     </main>
     <DocumentPreview fileId={previewFileId} onClose={()=>setPreviewFileId(null)}/>
+    {/* #146 PR 8b fix round 1: outside the composer <form>, because the app pickers have their own forms (a nested form
+        submitted natively and reloaded the page). */}
+    <OrbitPluginChooser open={chooserOpen} options={pluginOptions} chosen={chatPlugins} onChange={setChatPlugins} onOpenPage={()=>openPluginsPage("plugins")} onClose={()=>setChooserOpen(false)}/>
+    <OrbitAppsPicker open={appsOpen} onClose={()=>setAppsOpen(false)} onPicked={list=>void attach(list,true)} onError={setError}/>
     {/* #146 PR 9b: the existing voice screen, for Orbit: one AI, named truthfully; refusals are shown on it. */}
     {voiceOpen&&<VoiceMode open onClose={closeVoice} appName="Orbit" modelLabel={voiceAIText(previewAI,answeredAI)} reply={voiceReply(messages)}
       onSend={sendByVoice} onStop={()=>controller.current?.abort()} hint={course?.name} size="large"
