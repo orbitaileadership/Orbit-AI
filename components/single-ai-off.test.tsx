@@ -338,9 +338,34 @@ describe("R2-2: the message box gets focus after the render that shows it commit
   it("new and show bump a counter; an effect on it focuses; archiving or deleting the open old chat does too (source)", () => {
     const orbit = readFileSync("components/orbit-chat.tsx", "utf8");
     expect(orbit).toContain('if(kind==="new"&&!busy&&!loading)newChat();setBoxFocus(n=>n+1);};});');
-    expect(orbit).toContain("useEffect(()=>{if(boxFocus)messageBox.current?.focus();},[boxFocus]);");
+    expect(orbit).toContain("boxFocused.current=boxFocus;if(!busy)messageBox.current?.focus();},[boxFocus,loading,busy]);"); // fix round 3
     expect(orbit.match(/if\(id===olderOpenId\)\{onShowOrbit\?\.\(\);setBoxFocus\(n=>n\+1\);\}/g)).toHaveLength(2);
-    const answer = orbit.slice(orbit.indexOf("answerRequest.current=kind=>"), orbit.indexOf("useEffect(()=>{if(boxFocus)"));
+    const answer = orbit.slice(orbit.indexOf("answerRequest.current=kind=>"), orbit.indexOf("const boxFocused=useRef(0);"));
     expect(answer).not.toContain("requestAnimationFrame");
+  });
+});
+
+// Fix round 3 (reviewer round 3, R3-1 and R3-2).
+describe("R3-1: focus after archiving or deleting the open old chat waits for loading, once", () => {
+  it("the effect waits for loading, handles each request once, and never focuses during a running turn (source)", () => {
+    const orbit = readFileSync("components/orbit-chat.tsx", "utf8");
+    expect(orbit).toContain("useEffect(()=>{if(!boxFocus||boxFocus===boxFocused.current||loading)return;boxFocused.current=boxFocus;if(!busy)messageBox.current?.focus();},[boxFocus,loading,busy]);");
+    expect(orbit).not.toContain("useEffect(()=>{if(boxFocus)messageBox.current?.focus();},[boxFocus]);");
+    expect(orbit).toContain("const boxFocused=useRef(0);");
+  });
+});
+
+describe("R3-2: an old chat in a standalone folder shows its folder chip", () => {
+  it("openOlder reads that app's folders once when the list loader never ran for it; a failure leaves no chip (source)", () => {
+    const app = readFileSync("app/chat/chat-app.tsx", "utf8");
+    const open = app.slice(app.indexOf("function openOlder("), app.indexOf("newChatRef.current = () => newChat();"));
+    expect(open).toContain("if (convs[p] === null && !olderProjects.current.has(p)) {");
+    expect(open).toContain("olderProjects.current.add(p);");
+    expect(open).toContain("void fetch(`/api/projects?provider=${p}`)");
+    expect(open).toContain("if (!r.ok) return;");
+    expect(open).toContain("setProjects((prev) => ({ ...prev, [p]: data.projects ?? [] }));");
+    expect(open).toContain("}).catch(() => {});");
+    // Only openOlder (switch off) adds it; the switch-on paths keep main's list loader.
+    expect(app.match(/olderProjects\.current/g)).toHaveLength(2);
   });
 });

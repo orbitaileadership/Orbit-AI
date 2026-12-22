@@ -1606,7 +1606,11 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
   const answerRequest=useRef<(kind:"new"|"search"|"show")=>void>(()=>{});
   useEffect(()=>{answerRequest.current=kind=>{if(kind==="search"){if(!busy&&!loading)setSearchOpen(true);return;}if(kind==="new"&&!busy&&!loading)newChat();setBoxFocus(n=>n+1);};});
   // Fix round 2: focus the message box once the render that shows it (a new chat's composer, or Orbit again) commits.
-  useEffect(()=>{if(boxFocus)messageBox.current?.focus();},[boxFocus]);
+  // Fix round 3: the box is disabled while a chat loads (archive, delete), so a request waits until loading ends. Each
+  // request is handled once (boxFocused); one made during a running turn is dropped (the box stays disabled until the
+  // turn ends, which could be long after), so a later loading or busy change never moves focus.
+  const boxFocused=useRef(0);
+  useEffect(()=>{if(!boxFocus||boxFocus===boxFocused.current||loading)return;boxFocused.current=boxFocus;if(!busy)messageBox.current?.focus();},[boxFocus,loading,busy]);
   useEffect(()=>{if(request)answerRequest.current(request.kind);},[request]);
   const loadMoreOlder=async()=>{
     const from=olderNext;if(from===null||olderMore==="loading")return;

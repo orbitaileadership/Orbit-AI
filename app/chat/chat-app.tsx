@@ -248,6 +248,7 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
   const [olderRetry, setOlderRetry] = useState(0);
   const [titleFocus, setTitleFocus] = useState(0);
   const titleRef = useRef<HTMLHeadingElement>(null);
+  const olderProjects = useRef(new Set<ProviderId>()); // fix round 3: apps whose folders an old chat has read
   useEffect(() => { if (titleFocus) requestAnimationFrame(() => titleRef.current?.focus()); }, [titleFocus]);
   const [mention, setMention] = useState<{ query: string; at: number; index: number } | null>(null);
   const [isMac, setIsMac] = useState(false);
@@ -659,6 +660,16 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
     setOlderLoadFailed(null);
     setOrbitMode(false);
     setTitleFocus((n) => n + 1); // fix round 1: focus moves to the chat's title heading
+    // Fix round 3: the chat's folder chip needs this app's folders. The list loader never runs for an app whose chats
+    // came from Orbit, so read them once here (owner-filtered, no model call). A failed read leaves no chip, no retry.
+    if (convs[p] === null && !olderProjects.current.has(p)) {
+      olderProjects.current.add(p);
+      void fetch(`/api/projects?provider=${p}`).then(async (r) => {
+        if (!r.ok) return;
+        const data = await r.json();
+        setProjects((prev) => ({ ...prev, [p]: data.projects ?? [] }));
+      }).catch(() => {});
+    }
   }
   newChatRef.current = () => newChat();
   function newChat() {
