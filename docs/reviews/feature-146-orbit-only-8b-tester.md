@@ -1,0 +1,135 @@
+# Student-tester report: feature/146-orbit-only-8b (#146 PR 8b), round 1
+
+Part of #146. Tested December 22, 2026 on `feature/146-orbit-only-8b` at `65dd98c`, in the worktree `/home/user/Orbit-AI-8b`, with `next dev -p 3048` (stopped afterwards). Local Supabase. Two synthetic accounts: `student8b1@example.test` (A) and `student8b2@example.test` (B). `LIVE_MODELS` off, demo replies only, no paid or live model call. Browser: headless Chrome through Playwright at 375×812 and 1280×800, light and dark.
+
+**8 bugs found:** 1 blocker, 7 minor. Nothing leaked between students, no Wolfram call was possible, and nothing was sent or written without the student's choice.
+
+## What was faked or stubbed
+
+- **Tool rounds (stubbed).** Demo replies never ask for tools, so a Playwright route answered `POST /api/orbit`. Round 1 went to the real server (a real demo tool turn, so the conversation and reply IDs are real) and its answer was replaced with `meta` plus `tool_calls`. Later rounds got `done`, a never-ending response (for Stop), or a network abort. The route recorded every round body the screen sent.
+- **Plugin calls (real, from the browser).** GitHub ran for real against `api.github.com` (public repo `octocat/Hello-World`). Wikipedia and arXiv went through the real `POST /api/plugins/public`, but the server can't reach them from here, so they returned 502 "The service didn't respond. Try again." That shows the failure path, not a real lookup.
+- **Gmail write card.** Gmail can only be chosen when Google is set up, so the second dev run used a fake `NEXT_PUBLIC_GOOGLE_CLIENT_ID` (set in the environment of that one process only; `.env.local` unchanged). The AI's `gmail_send` call was stubbed. Accepting it opened Google's sign-in pop-up, which fails here (invalid client).
+- **Seeded rows (direct database inserts, user A only):** two four-chat chats with a saved `wolfram_query` step in `tool_log` (one alone, one mixed with a folder step and a GitHub step), an Orbit chat with a Wolfram `tool_log` step, an Orbit chat whose newest reply is `partial` and waiting on `wolfram_query`, an Orbit chat with a saved GitHub plugin step, the course "CHEM 1301 Synthetic" with a course-only chat and a quiz chat, and `memory_enabled = true` on A's profile.
+
+The harness scripts, screenshots and dev logs are in `/tmp/claude-0/s/782726663303/scratchpad/pr8b-r1/` (screenshots in `shots/`). None of them is in the repository.
+
+## Bugs
+
+### 1. Add from apps → GitHub or Zotero reloads the whole page and loses the typed message (blocker)
+
+- **Where:** Orbit composer, Tools → Add from apps, at both sizes. `OrbitAppsPicker` is rendered inside the composer `<form>` (`components/orbit-chat.tsx:1500`, just before `</form>` at `:1501`), and its dialogs contain their own `<form>` (`components/github-dialog.tsx:131`, `components/connector-dialogs.tsx:148,250,257`, `components/mail-dialog.tsx:107`, `components/onedrive-dialog.tsx:83`). The browser console shows React's "In HTML, `<form>` cannot be a descendant of `<form>`. This will cause a hydration error." on every Orbit load, and the Next dev overlay shows "2 Issues". `main` has no nested form here (FolderDialog has none).
+- **Steps:**
+  1. Sign in as a new student. Orbit opens.
+  2. Type "Explain this repo to me" in the message box.
+  3. Tools → Add from apps → GitHub.
+  4. Type `octocat/Hello-World` and press Enter, or tap Open. (Same with Zotero: paste any key and press Enter or Connect.)
+- **Expected:** the GitHub dialog lists the repository's files so the student can add README (it does in the ChatGPT chat).
+- **Actual:** the browser does a native GET submit to `/?` and reloads the app. The dialog is gone, the typed message is gone, and no file is added. Seen 4 of 4 times (GitHub and Zotero, Enter and button, 375 and 1280). So no Add from apps source that works locally can add a file in Orbit, and item 23 can't pass. Google Drive (a picker, no form) wasn't reachable here.
+- **Test (fails now):** `components/orbit-plugins-tester.test.tsx` ("has no form inside the composer form…").
+- **Screenshots:** `shots/apps-github-1280.png` (after the reload), `shots/nested-GitHub-click-1280.png`, `shots/nested-Zotero-enter-1280.png`.
+
+### 2. Talk with Orbit gives the folder reason in a plugin chat (minor)
+
+- **Where:** `voiceButtonState` in `components/orbit-chat.tsx:512` always uses `VOICE_TOOLS_TEXT` (`:74`). 8b passes plugins and plugin chats into it as `tools` (`talk=voiceButtonState({…tools:pythonOn||folderOn||privateChat||pluginsChosen})`), but `ORBIT_PLUGIN_TEXT.voice` is never shown there.
+- **Steps:**
+  1. In Orbit, type `@wiki`, press Enter to add the Wikipedia chip. Or open a chat that has used a plugin.
+  2. Tap the greyed-out Talk with Orbit button.
+- **Expected:** "Voice isn't available while a plugin is chosen, or in a chat that has used plugins or apps."
+- **Actual:** "Voice isn't available while Run Python or Folder is on, or in a chat that has used your folder." The student never turned on Python or a folder. Seen at both sizes. The server refusal is correct (409 `voice_tools`).
+- **Screenshots:** `shots/voice-mention-375-dark.png`, `shots/voice-pluginchat-1280.png`.
+
+### 3. The Plugins page stays on screen after picking another chat or New chat (minor)
+
+- **Where:** `pluginsPage` in `components/orbit-chat.tsx`. `openChat`, `newChat` and the sidebar never clear it (only Back and "Try asking" do).
+- **Steps:**
+  1. Tools → Plugins → Open Plugins page.
+  2. Pick any chat in the sidebar, or press New chat.
+- **Expected:** the chosen chat (or a new chat) shows.
+- **Actual:** the Plugins page stays. The chat loads behind it, and the student only sees it after pressing "Back to chat". To a student it looks like the sidebar is broken.
+- **Screenshots:** `shots/plugins-page-then-sidebar-chat.png`, `shots/plugins-page-then-newchat.png`.
+
+### 4. Settings → Plugins & skills on a phone leaves the sidebar drawer open over the page, and focus lands on the account button (minor)
+
+- **Where:** `openPluginsPage` in `components/orbit-chat.tsx` (near `:1400`) doesn't close the Orbit sidebar (`setSidebar(false)`), unlike the four chats' `openPlugins` (`app/chat/chat-app.tsx:226`). The Settings dialog then returns focus to its opener, so the Back button's `autoFocus` is lost.
+- **Steps:**
+  1. At 375×812, open the menu (☰), tap the account button, then Settings → Plugins & skills.
+- **Expected:** the Plugins page is in view, with focus on "Back to chat".
+- **Actual:** the drawer still covers most of the page, and the student has to close it first. At both sizes `document.activeElement` is the account ("S") button, not Back. Back itself works: it returns to the same chat with focus on Tools.
+- **Screenshot:** `shots/settings-plugins-375.png`.
+
+### 5. Orbit's Plugins page promises what Orbit doesn't do (minor)
+
+- **Where:** the shared plugin details on `components/plugins-page.tsx`, shown inside Orbit.
+- **Steps and actual:**
+  1. Open the Plugins page from Orbit and open Wikipedia (installed). It says "Use in chats: The AI uses it when it helps. Type @ to pick it for a message." In Orbit a switched-on plugin is never used on its own (suggest-only).
+  2. Open YouTube. Its "Try asking" is "Summarize this lecture: https://youtu.be/…". Tapping it puts that prompt in a new **Orbit** chat, even though Orbit can't watch videos (D6: "never says Orbit can watch videos"). The page does say "Works in Gemini chats".
+- **Expected:** in Orbit the copy says Orbit uses a plugin only when chosen, and YouTube's Try asking isn't offered (or opens Gemini).
+- **Screenshots:** `shots/plugins-youtube-detail.png`, `shots/yt-try-asking-orbit.png`, `shots/wiki-dialog-1280.png`.
+
+### 6. Orbit chats lose their tool activity when reopened (minor; predates 8b, now covers plugins)
+
+- **Where:** `GET /api/orbit` selects `id,role,kind,image_path,content,status,model_id,orbit_details,seq,attachment_ids,sources` (`app/api/orbit/route.ts:58`). There is no `tool_log`, although `lib/chat/turn.ts:840` saves it for every round.
+- **Steps:**
+  1. Open the seeded Orbit chat "Orbit GitHub saved activity" (its reply has `tool_log` "Opened octocat/Hello-World"). Or open the seeded "Old Orbit Wolfram chat".
+- **Expected:** the reply shows "Used GitHub · 1 step" (or "Used tools" with `Computed "integrate x^2"`), as the four chats do.
+- **Actual:** no activity line at all, only the answer. During a live turn "Used GitHub and Wikipedia · 2 steps" shows, then it's gone after a reload. A student can't check later which apps Orbit used, or that an email was sent after they confirmed it. Nothing breaks: both Wolfram chats open and read normally.
+- **Screenshots:** `shots/seed-Orbit_GitHub_saved_activity-1280.png`, `shots/seed-Old_Orbit_Wolfram_chat-375-dark.png`.
+
+### 7. "Using GitHub…" stays on while another plugin runs (minor)
+
+- **Where:** `toolStepPhase` in `components/orbit-chat.tsx:143-145` names the first plugin in the round, and the phase is set once per round.
+- **Steps (stubbed round):** choose GitHub and Wikipedia in Tools → Plugins. The AI asks for `github_repo_overview` and then `wikipedia_search` in one round (Wikipedia slowed to 2.5 s).
+- **Expected:** "Using Wikipedia…" while Wikipedia runs.
+- **Actual:** "Using GitHub…" for the whole round.
+
+### 8. The Send and Don't send buttons on a plugin write are under 44px (minor; same component as 8a bug 2)
+
+- **Where:** the confirmation card from `components/folder-activity.tsx`, reused for Orbit plugin writes.
+- **Steps (stubbed `gmail_send`):** choose Gmail in Tools → Plugins and ask "Email my prof asking for an extension".
+- **Actual:** Send is 71×36 and Don't send is 38 tall, at both sizes. On a phone the bottom of the card also slightly overlaps the composer's top edge, but the buttons can still be tapped. Everything else on the card is right: "Waiting for your OK…" is announced, To, Subject and body are editable (emoji and accents kept), Don't send sends the declined result to the AI, and Stop while waiting ends the reply with no second round.
+- **Screenshots:** `shots/write-card-accept-375-dark.png`, `shots/write-card-decline-1280.png`.
+
+## Small things noticed (not counted as bugs)
+
+- "Email my prof asking for an extension" doesn't suggest Gmail: the rule needs "my email", "gmail" or "email to/from/about". Natural student wording often misses it.
+- Plugins chosen under Tools → Plugins ("for this chat") are forgotten after a reload or after switching chats. The chat stays sticky on one AI, but a follow-up is sent with no plugin.
+- In a course-only chat, Tools still lets you choose a plugin. It is refused only after sending, with a clear message and the text kept.
+- The @mention list doesn't tell a screen reader which option is highlighted: the message box has no `aria-activedescendant`, `aria-controls` or `aria-expanded`, and the options aren't focusable. This is the four chats' component, moved unchanged. Arrow keys, Enter, Tab and Escape all work.
+
+## What passed
+
+Both sizes, light and dark, with no sideways scroll on any screen checked (`scrollWidth - clientWidth = 0`).
+
+- **Tools order (D7):** Add files, Add from apps, Search the web, (Only my course material), Create image, Run Python, Folder, Plugins, then Thinking level. Plugins shows "None", or "On: GitHub, Wikipedia" with a tick. A quiz chat offers neither Add from apps nor Plugins, shows no @ list and no suggestion.
+- **Plugin chooser:** it lists only installed, set-up plugins with tools (GitHub, Wikipedia, arXiv; Gmail only with Google set up), as 44px checkboxes with `aria-checked`. Done and Escape return focus to Tools. "Open Plugins page" opens the page inside Orbit. The chips "Plugin: GitHub" are 44px, with "Stop using GitHub in this chat" as their label.
+- **@mention:** `@` lists the installed plugins, and typing narrows them ("ar" → arXiv). ArrowDown and Enter pick one, Escape closes the list, and focus stays in the box. The 44px chip "Wikipedia ✕" appears. With no plugins it says "No plugins installed yet. Browse plugins". The send carries `plugins` and `mentions`.
+- **"Use Wikipedia for this?":** it shows for "What does Wikipedia say about osmosis?" (44px), never together with the search suggestion. Accepting it keeps focus in the box and shows "Wikipedia: this message ×". The send carries `plugins:["wikipedia"]` once. Without accepting, nothing is sent with plugins. Double-clicking it gives one chip, and double-clicking Send sends one request.
+- **Plugin turns:** GitHub read the real public repo, and "Using GitHub…" was announced. Wikipedia and arXiv failures showed "Used Wikipedia · 1 step · 1 failed" and the answer still finished. Round 2 carried exactly the turn's plugins. "One AI reads this: Grok 4.7 (xAI)." and, with memory on, "Orbit doesn't save memories from chats that use your folder or apps." showed before sending and in the plugin chat.
+- **Stop and network failures:** Stop mid-round gave "This answer didn't finish." and "Stopped locally. A dispatched answer may still finish and use allowance…". A network drop on round 2 gave "The connection dropped before Orbit finished…". Offline on round 1 gave "You're offline or the connection dropped. Your message wasn't sent. Try again.", kept the text and the chip, and the retry worked. No spinner was left running.
+- **Plugins page inside Orbit:** Back returns to the same chat with focus on Tools (at both sizes, keyboard only). "Try asking" (Wikipedia) starts a new Orbit chat with the prompt in the box and focus there. There is no Wolfram listing, and no "Admin: set WOLFRAM_APP_ID", in Orbit or in the ChatGPT chat.
+- **Add from apps list:** no YouTube. GitHub and Zotero are enabled. Google Drive, OneDrive, Outlook, Outlook Calendar, Gmail, Google Calendar and Notion say "Coming soon". Escape returns focus to Tools. (Picking a file fails: bug 1.)
+- **Skills:** Citation formatter and an own skill ("Pirate tutor ⚓ éèà", with a marker phrase and an emoji) were sent as `skills` with an Orbit question. The marker phrase never appeared in the dev log. A demo reply can't show the answer following a skill, and the prompt isn't visible from the browser.
+- **Course-only:** a plugin in a course-only chat is refused with "Plugins can't be used with Only my course material. Turn one of them off and send again.", and the text is kept.
+- **Old Wolfram chats:** the four-chat chats open normally. The Wolfram-only one shows "Used tools · 1 step" with `Computed "2+2"`. The mixed one shows "Used GitHub and your folder · 3 steps", listing the Wolfram step with its label. There is no Run again, Retry, Connect or Install control. The Orbit chat waiting on `wolfram_query` opens as "[Incomplete answer]", and a follow-up works. A round naming `wolfram_query` gets 400.
+- **API checks (curl, ledger rows 0 before and after):**
+  - `POST /api/plugins/public` with `wolfram_query`: 400 when signed in, 401 when signed out.
+  - `GET /api/plugins/public`: `{"ready":[]}` when signed in, 401 when signed out.
+  - `PUT /api/extensions` with `wolfram`: 400.
+  - `POST /api/orbit` with `plugins:["wolfram"]`, `["youtube"]`, duplicate plugins, a mention that isn't chosen, an unknown `appFiles` ID, or Continue with plugins: 400.
+  - `startQuiz` with plugins: 400 `tools_quiz_chat`. Voice with plugins, or voice in a plugin chat: 409 `voice_tools`. Course-only with plugins: 400 `course_only_tools`.
+  - `GET /api/orbit` reports `usedApps:true` for a real plugin chat.
+- **Signed out:** `/api/orbit` (GET and POST), `/api/orbit?tools=files`, `/api/extensions`, `/api/plugins/public` and `/api/conversations/<id>` all return 401. `/chat` redirects to `/login`.
+- **Another student:** B gets 404 for A's Orbit chat (GET, POST with plugins, voice, `?tools=files`) and for A's four-chat chat, and 400 for a round on A's reply. On a shared browser, after A signs out, `orbit.extensions` is cleared. B then sees "Plugins: None", no @ options, no suggestion, no skills sent and none of A's chats.
+- **Four chats regression:** @GitHub picks a 32px chip as before, and every installed plugin is still sent on every question with `mentions:["github"]`. Add from apps still lists YouTube, and GitHub's Open works with no reload.
+
+## Not checked, and why
+
+- **Real answers following a skill, and real plugin rounds chosen by an AI:** need live models (not allowed on #146).
+- **Wikipedia, arXiv, Semantic Scholar and Crossref results:** the server can't reach them from this sandbox (502). Only the failure path was seen.
+- **Signed-out app ("Sign in to <app> again to use it."), Google, Microsoft and Notion pickers, Google Drive in Add from apps:** need real OAuth clients and test accounts. With a fake Google client, accepting a Gmail write opened Google's error pop-up and returned "The student closed Google's permission window, so nothing was changed."
+- **The app-file memory rule (D5) and "One AI reads this" for an app file:** blocked by bug 1 (no app file could be attached).
+- **Out of allowance and the no-room message for plugins:** demo replies can't reach the limits.
+
+## Test files
+
+- Added `components/orbit-plugins-tester.test.tsx`. It fails now (bug 1).
