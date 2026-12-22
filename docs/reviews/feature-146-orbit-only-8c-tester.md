@@ -358,3 +358,110 @@ Tested December 22, 2026 at HEAD `64967da` (fix round 2). Same setup as rounds 1
 
 ## Test files changed
 - `components/orbit-study-tester.test.tsx`: added "tester round 3", which checks that every in-stream error branch offers Open Usage for a budget error. It passes.
+
+# Round 4
+
+Branch `feature/146-orbit-only-8c` at 7a5e695. Dev server on port 3049 through safe-env (LIVE_MODELS off, demo replies, no paid calls). Synthetic accounts student8c1 and student8c2@example.test. Headless Chrome (Playwright) at 1280×800 and 375×812, light and dark. Scratch files, harnesses and screenshots: `/tmp/claude-0/s/782726663303/scratchpad/pr8c-r4/` (not committed).
+
+**3 bugs found** (all minor). One correction to round 3 comes first.
+
+## Correction to round 3 (R3-1)
+
+R3-1 can't happen through the normal screen.
+- While any request is pending, every chat row, New chat, Search chats, Archived chats and the course tree are disabled (`disabled={busy||loading}`, `components/orbit-chat.tsx` lines 1547-1577). Ctrl K does nothing either.
+- In round 3 my harness clicked a disabled row. Playwright waited for the row to be enabled, so the click really landed *after* the refusal had already shown in the first chat. Opening the other chat then cleared that alert. The "missing message" came from my harness, not the app.
+- Today, a slow refusal always shows in the chat it was sent from. For example, "This chat changed. Reload it to try again.", Open Usage for 402, and the database unchanged (checked at 1280 light and 375 dark).
+- Switching to ChatGPT on the left rail and back to Orbit doesn't change the open Orbit chat. The refusal and Open Usage are there on return (1280 light, 375 dark).
+
+The round 3 fix only runs if a chat switch happens while a request is pending. To test it anyway, I forced the switch by calling the disabled row's React `onClick` directly.
+
+## R3-1 fix, re-checked with a forced switch
+
+Checked at 1280 and 375, in light and dark (24 runs). Each case was held 3–4.5 s in a page fetch wrapper. The forced switch went to chat B, or to B and then C.
+
+| Case | Other chat | Back in chat A | Second return |
+|---|---|---|---|
+| Edit, held 409 | nothing | "While you were in another chat, your last request here didn't go through. This chat changed. Reload it to try again."; the Edit box is open and focused with the typed words (emoji and accents kept) | no alert, box closed |
+| Edit, held 402, B then C | nothing | the same prefix and the allowance text; Open Usage; the Edit box is open with the words | no alert |
+| Plain follow-up, offline after 3 s | nothing | the prefix and "You're offline or the connection dropped…"; the words are back in the empty message box | no alert |
+| Plain follow-up, held 402, B then C | nothing | the prefix, the allowance text, Open Usage; the words are back in the message box | no alert |
+| Regenerate, offline after 4.5 s, B then C | nothing | the prefix and the offline text | no alert |
+| **Regenerate, in-stream `meta` then `error: budget`** | **chat A's alert and Open Usage show on chat B, and A is marked current in the list** | nothing | nothing (see R4-1) |
+
+In all runs the rows of A, B and C were byte-identical in the database, and there was no sideways scroll. Screenshots: `shots/a1-back-edit-402-B-then-C-375-dark.png`, `shots/a1-other-regen-budget-stream-1280.png`.
+
+## Bugs
+
+### R4-1: A stream `meta` that arrives after a chat switch takes over the open chat (minor: only reachable with a forced switch today)
+- **Where:** `components/orbit-chat.tsx`, the `ev.t==="meta"` branches (about lines 1188–1193) call `setActive(ev.conversationId)` with no `away()` check. Seen at 1280 and 375, in light and dark.
+- **Steps:**
+  1. Open chat A, then press Regenerate. The stream is held 3 s, then sends `meta` for A and `error: budget`.
+  2. While it is held, switch to chat B. This needs a forced switch, because the rows are disabled.
+  3. Wait for the stream, then type "R4 follow-up typed on chat B screen 🧪" and send it.
+- **Expected:** B stays B. The refusal is kept for A and shown only in A.
+- **Actual:**
+  - B's messages stay on screen, but A is marked current in the list.
+  - A's alert, "While you were in another chat, your last request here didn't go through. Your remaining allowance could not cover the next step…", and Open Usage show on B.
+  - The follow-up typed on B's screen was saved in **chat A** (A +2 rows, B +0), while the screen still showed B.
+  - Returning to A shows no alert.
+- **Why minor:** chat switching is disabled while a request is pending, so a student can't get here today. If rows are ever enabled during a request, this sends messages to the wrong chat. Then it is major.
+- **Test:** none added. It needs a DOM test environment.
+
+### R4-2: A refused Edit throws away the typed words when the student stayed in the chat (minor)
+- **Where:** an Orbit chat, both sizes and themes. `components/orbit-chat.tsx`, `setMessages(before)` on a refused retry. `EditQuestion` closes on Save.
+- **Steps:**
+  1. Send a question and wait for the reply.
+  2. Press Edit, type "R4 in-place edit words ✨", then press Save and send.
+  3. The server refuses with one of:
+     - 402 budget;
+     - 409;
+     - a stream error before `replaced`;
+     - offline;
+     - Stop;
+     - the new 503 `history_unavailable` on a tool chat.
+- **Expected:** like the away case, the Edit box reopens with the typed words, so "Try again shortly" means pressing Save again.
+- **Actual:**
+  - The old question and reply come back exactly (correct), with the right alert.
+  - The edited words are nowhere on screen or in any text box, so the student has to type the edit again.
+  - The away case reopens the box with the words, so the two paths behave differently.
+- **Test:** none added. It needs a DOM test environment.
+
+### R4-3: Disabled chat rows look enabled (minor, older than 8c)
+- **Where:** the Orbit sidebar, most visible on the phone menu at 375 dark (`shots/a2-rows-disabled-375-dark.png`).
+- **Steps:**
+  1. Start any slow request.
+  2. Open the menu and tap another chat.
+- **Expected:** the rows look unavailable, or a short note says to wait or press Stop.
+- **Actual:** the rows keep full contrast and nothing happens when tapped. New chat is dimmed, but the rows are not.
+
+## History read failure (new 503), checked in the browser
+- **How:** a temporary restrictive RLS policy on `messages`, scoped to one synthetic tool chat (the SEARCHCHAT chat on Grok). It raised an error only for the engine's history select: `attachment_ids` and `model_id`, without `image_path`. It was dropped straight after; 0 policies and 0 functions were left.
+- **Regenerate and Edit:** the request returned 503. The alert read "Orbit couldn't read this chat's earlier messages, so no answer was started and nothing was charged. Try again shortly." The old question and reply stayed on screen, and the rows were byte-identical in the database.
+  - Checked at 1280 light, 1280 dark and 375 dark. No sideways scroll.
+  - There were no ledger rows, but this is a demo run, so "nothing charged" isn't really tested here.
+  - Screenshot: `shots/a3-edit-375-dark.png`.
+- **A plain follow-up in that chat** went to the voting path, not the tool turn. The guard didn't apply, and it was answered normally.
+- **After restoring access:** Regenerate replaced the reply. There was one question and one reply, the old reply ID was gone, and the AI was still Grok.
+
+## Quick regression (all pass)
+- **Held Edit in one chat** (round 3 b1 script), at 1280 light and 375 dark.
+  - 402, 409, a stream error, offline and Stop each restored the screen exactly, with the right alert. The database was unchanged.
+  - A held success showed the edited words throughout and saved one question and one reply.
+- **One reply per retry:** a double-clicked Regenerate (375 dark) left one question and one reply with a new ID, and no alert.
+- **Another student:** student 2 got 404 on student 1's plain chat and tool chat for each of these, and both chats were unchanged:
+  - retry by reply and by question;
+  - edit (both shapes);
+  - a follow-up;
+  - `mode`;
+  - `GET`.
+  Opening `/?c=<id>` showed none of student 1's text.
+- **Signed out:** POST retry, edit and send, and `GET`, returned 401. `/orbit` redirects to `/login`, and `/?c=<id>` shows the public landing page with no chat text.
+
+## Not checked, and why
+- **Live models.** A real budget refusal or history failure under live calls; LIVE_MODELS stayed off.
+- **R3-1 through the normal screen.** It can't be reached, because rows are disabled while busy. Only the forced switch was tested.
+- **The folder retry.** The folder picker can't be driven headless.
+- **Screen reader output.**
+
+## Test files changed
+None this round. R4-1 and R4-2 need a DOM test environment, which the repository's component tests don't use.
