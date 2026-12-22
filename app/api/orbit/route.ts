@@ -393,7 +393,10 @@ async function toolModel(live: boolean, thinkingLevel?: ThinkingLevel, files: re
  * folder), never from the browser. An image-only or plain chat hasn't. "load_failed" when it can't be read.
  */
 async function usedFolder(supabase: AppUser["supabase"], userId: string, conversationId: string): Promise<boolean | "load_failed"> {
-  const found = await supabase.from("messages").select("orbit_details").eq("conversation_id", conversationId).eq("user_id", userId).eq("role", "assistant");
+  // Second-model review, finding 4: only replies whose saved details name the folder (jsonb containment), so the row cap
+  // on a long chat can't leave the folder reply out. The parse below still decides.
+  const found = await supabase.from("messages").select("orbit_details").eq("conversation_id", conversationId).eq("user_id", userId).eq("role", "assistant")
+    .contains("orbit_details", { tools: ["folder"] });
   if (found.error) return "load_failed";
   return (found.data ?? []).some(r => { const d = readOrbitDetails(r.orbit_details); return Boolean(d && isToolDetails(d) && d.tools.includes("folder")); });
 }
@@ -787,23 +790,32 @@ async function toolRound(request: Request, auth: AppUser, body: RoundBody, start
   const owned = await supabase.from("conversations").select("id,mode,course_only").eq("id", body.conversationId).eq("user_id", user.id).eq("orbit_mode", true).maybeSingle();
   if (owned.error) return json({ error: "load_failed", tool: true }, 500);
   if (!owned.data || owned.data.mode === "quiz" || owned.data.course_only === true) return bad();
-  const last = await supabase.from("messages").select("id,role,status,model_id,orbit_details").eq("conversation_id", body.conversationId).eq("user_id", user.id).order("seq", { ascending: false }).limit(1).maybeSingle();
-  if (last.error) return json({ error: "load_failed", tool: true }, 500);
-  const details = readOrbitDetails(last.data?.orbit_details);
-  if (!last.data || last.data.id !== run.replyId || last.data.role !== "assistant" || last.data.status !== "partial" || !details || !isToolDetails(details) ||
-    details.status !== "waiting" || !details.waiting.length || last.data.model_id !== details.modelId || !details.steps || stepsHash(steps.slice(0, -1)) !== details.steps) return bad();
-  const latest = steps.at(-1)!;
-  if (latest.calls.length !== details.waiting.length || new Set(latest.calls.map(c => c.id)).size !== latest.calls.length ||
-    !latest.calls.every((c, i) => c.id === details.waiting[i].id && c.name === details.waiting[i].name && callHash(c) === details.waiting[i].argsHash)) return bad();
-  // Review round 1, problem 1: the latest round's text (and its calls' provider data) must be exactly what the server
-  // streamed, so the browser can't put other words, or more of them, in the AI's mouth. A record without the hash is refused.
-  if (!details.textHash || roundTextHash(latest.text, latest.calls) !== details.textHash) return bad();
-  // The thinking level stays the one the turn started with (saved), never changed between rounds.
-  if (body.thinkingLevel !== details.thinkingLevel) return bad();
-  // The tools come from what the turn chose (saved), not the browser: the folder's name must be there exactly when the
-  // turn used the folder, and Python only when it chose Python.
-  const codeOn = details.tools.includes("run_python"), folderOn = details.tools.includes("folder");
-  if (folderOn !== (folderName !== null) || (body.code === true && !codeOn)) return bad();
+  // The reply must still be waiting for exactly this round. Checked here and again once the lease is held (second-model
+  // review, finding 1): a replay that passed while another copy of the round was running is refused after that copy ends.
+  const checkReply = async () => {
+    const last = await supabase.from("messages").select("id,role,status,model_id,orbit_details").eq("conversation_id", body.conversationId).eq("user_id", user.id).order("seq", { ascending: false }).limit(1).maybeSingle();
+    if (last.error) return json({ error: "load_failed", tool: true }, 500);
+    const details = readOrbitDetails(last.data?.orbit_details);
+    if (!last.data || last.data.id !== run.replyId || last.data.role !== "assistant" || last.data.status !== "partial" || !details || !isToolDetails(details) ||
+      details.status !== "waiting" || !details.waiting.length || last.data.model_id !== details.modelId || !details.steps || stepsHash(steps.slice(0, -1)) !== details.steps) return bad();
+    const latest = steps.at(-1)!;
+    if (latest.calls.length !== details.waiting.length || new Set(latest.calls.map(c => c.id)).size !== latest.calls.length ||
+      !latest.calls.every((c, i) => c.id === details.waiting[i].id && c.name === details.waiting[i].name && callHash(c) === details.waiting[i].argsHash)) return bad();
+    // Review round 1, problem 1: the latest round's text (and its calls' provider data) must be exactly what the server
+    // streamed, so the browser can't put other words, or more of them, in the AI's mouth. A record without the hash is refused.
+    if (!details.textHash || roundTextHash(latest.text, latest.calls) !== details.textHash) return bad();
+    // The thinking level stays the one the turn started with (saved), never changed between rounds.
+    if (body.thinkingLevel !== details.thinkingLevel) return bad();
+    // The tools come from what the turn chose (saved), not the browser: the folder's name must be there exactly when the
+    // turn used the folder, and Python only when it chose Python.
+    const codeOn = details.tools.includes("run_python"), folderOn = details.tools.includes("folder");
+    if (folderOn !== (folderName !== null) || (body.code === true && !codeOn)) return bad();
+    return details;
+  };
+  const checked = await checkReply();
+  if (checked instanceof Response) return checked;
+  const details = checked;
+  const codeOn = details.tools.includes("run_python");
   // The same AI, rechecked; if it is gone the round is refused with nothing charged and no other AI called.
   const model = getModel(details.modelId);
   const thinkingLevel = details.thinkingLevel;
@@ -820,6 +832,13 @@ async function toolRound(request: Request, auth: AppUser, body: RoundBody, start
   if (!claimed) return json({ error: "orbit_busy", tool: true }, 409);
   let released = false;
   const release = async () => { if (released) return; released = true; await admin.rpc("release_orbit_turn", { p_user_id: user.id, p_request_id: turnId }); };
+  // Under the lease: the reply is still waiting for this very round (same calls, text, earlier rounds and AI), or the
+  // round is refused with the lease given back and nothing reserved, called or written.
+  const recheck = await checkReply().catch(() => json({ error: "load_failed", tool: true }, 500));
+  if (recheck instanceof Response || recheck.modelId !== details.modelId || recheck.thinkingLevel !== details.thinkingLevel) {
+    await release();
+    return recheck instanceof Response ? recheck : bad();
+  }
   const input: ChatTurnInput = {
     body: { conversationId: body.conversationId, ...(codeOn ? { code: true } : {}) },
     startedAt, provider: model.provider, homeProvider: model.provider, model, retry: false, edit: false, folderName,

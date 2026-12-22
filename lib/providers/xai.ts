@@ -27,7 +27,7 @@ function toMessages(t: ChatTurn): object[] {
 export const xai: ProviderAdapter = {
   id: "xai",
 
-  async *stream({ model, system, history, maxOutput, apiKey, signal, tools, cacheKey, thinkingLevel }) {
+  async *stream({ model, system, history, maxOutput, apiKey, signal, tools, toolChoice, cacheKey, thinkingLevel }) {
     const res = await fetch("https://api.x.ai/v1/chat/completions", {
       method: "POST",
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json", ...(cacheKey ? { "x-grok-conv-id": cacheKey } : {}) },
@@ -39,6 +39,7 @@ export const xai: ProviderAdapter = {
           ...normalizeTurns(history).flatMap(toMessages),
         ],
         ...(tools?.length ? { tools: tools.map((t) => ({ type: "function", function: toolSchema(t) })) } : {}),
+        ...(tools?.length && toolChoice === "none" ? { tool_choice: "none" } : {}),
         max_tokens: maxOutput,
         stream: true,
         stream_options: { include_usage: true },

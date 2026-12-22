@@ -8,7 +8,7 @@ type Meta = Record<string, unknown>;
 const s = vi.hoisted(() => ({
   fake: null as ReturnType<typeof import("@/test/fake-supabase").fakeSupabase> | null,
   authError: null as Response | null, live: true, keys: { xai: true, anthropic: true, openai: true, google: true } as Record<string, boolean>,
-  gate: "ok" as string, claimed: true, rpc: vi.fn(), args: [] as { provider: string; maxOutput: number; thinkingLevel?: string; system?: string; tools?: { name: string }[]; history: { role?: string; content?: string; toolResults?: { output: string }[] }[]; signal?: AbortSignal }[],
+  gate: "ok" as string, claimed: true, rpc: vi.fn(), args: [] as { provider: string; maxOutput: number; thinkingLevel?: string; system?: string; tools?: { name: string }[]; toolChoice?: string; history: { role?: string; content?: string; toolResults?: { output: string }[] }[]; signal?: AbortSignal }[],
   // A round is the events one provider call streams. `fail` throws a ProviderError there; `beforeYield` runs before each event.
   // `hang` waits until the request's deadline signal fires (a slow provider), then throws what the signal says.
   rounds: [] as (StreamEvent | { fail: [code: string, status: number, started: boolean] } | { hang: true })[][], user: "u1", spent: 0,
@@ -80,6 +80,10 @@ import type { Step } from "@/lib/folder/run";
 import { reservationMicros } from "@/lib/chat/context";
 import { getModel } from "@/config/models";
 import { ORBIT } from "@/config/orbit";
+import { CONTEXT } from "@/config/context";
+import { CODE_TOOLS } from "@/lib/code/tools";
+import { estimateTokens } from "@/lib/chat/context";
+import { fitToolContext } from "@/lib/chat/tool-context";
 
 const usage = { input: 100, output: 20, reasoning: 0, cached: 0 };
 const page = { title: "Synthetic library news", url: "https://example.org/news", content: "The synthetic library opens at 9." };
@@ -462,6 +466,16 @@ describe("limits (items 4, 5, 32)", () => {
     noCharge(0);
     expect(s.spendReads).toBe(3);
   });
+  it("review round 3 suggestion: the room check (read 3) and the reservation check (read 4) are separate reads, each refusing before any charge", async () => {
+    // If the room check were gone, read 4 would never happen and this would answer instead of refusing.
+    const chat = longChatWithSummary();
+    s.spendFailAt = 4;
+    const res = await POST(post({ content: "Calculate the mean of 3, 4 and 5", conversationId: chat, code: true }));
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ error: "reserve_failed" });
+    noCharge(0);
+    expect(s.spendReads).toBe(4);
+  });
   it("a short Grok chat gets tools on its second round", async () => {
     const { chat, replyId } = await firstRound({ code: true }, py);
     s.rounds = [asks({ ...py, id: "call_py_2" })];
@@ -585,5 +599,108 @@ describe("who reads the folder is named before sending (items 24, 25)", () => {
     expect(later.files).toMatchObject({ company: "Anthropic" });
     expect(later.readers.map((r: { company: string }) => r.company).sort()).toEqual(["Anthropic", "xAI"]);
     expect(budget.reserve).toHaveBeenCalledTimes(2); // the two answers; the previews cost nothing
+  });
+});
+
+describe("second-model review of ebed7c7", () => {
+  it("finding 1: a replayed round that passed its checks while the first copy ran is refused under the lease, with no charge, call or write", async () => {
+    const { chat, replyId } = await firstRound({ code: true }, py);
+    const body = { conversationId: chat, run: { replyId, steps: [step([py])] }, code: true };
+    // Copy B stalls at the lease, after its early checks passed on the waiting reply; copy A then runs the round to the end.
+    let reached!: () => void, open!: () => void;
+    const atLease = new Promise<void>(r => { reached = r; }), gate = new Promise<void>(r => { open = r; });
+    let stall = true;
+    s.rpc.mockImplementation(async (name: string) => {
+      if (name === "claim_orbit_turn" && stall) { stall = false; reached(); await gate; }
+      return { data: name === "claim_orbit_turn" ? s.claimed : null, error: null };
+    });
+    const b = POST(post(body));
+    await atLease;
+    s.rounds = [answer()];
+    const a = await events(await POST(post(body)));
+    expect(a.at(-1)).toMatchObject({ t: "done", status: "complete" });
+    const messages = JSON.stringify(s.fake!.db.messages), ledger = JSON.stringify(s.fake!.db.ledger);
+    expect(reserves()).toHaveLength(2); expect(s.args).toHaveLength(2);
+    open();
+    const res = await b;
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "bad_request", tool: true });
+    expect(reserves()).toHaveLength(2); expect(s.args).toHaveLength(2);
+    expect(JSON.stringify(s.fake!.db.messages)).toBe(messages);
+    expect(JSON.stringify(s.fake!.db.ledger)).toBe(ledger);
+    expect(reply()).toMatchObject({ id: replyId, status: "complete" });
+    expect(claims()).toBe(3); expect(releases()).toBe(3); // B gave its lease back
+  });
+
+  /** Round 1 on this AI with tools; then only room for a plain final answer, so round 2's tools are withheld. */
+  async function withheldSecondRound(provider: string, id: string, round2: StreamEvent[]) {
+    s.keys = { xai: false, anthropic: false, openai: false, google: false, [provider]: true };
+    const { chat, replyId } = await firstRound({ code: true }, py);
+    expect(s.args[0].provider).toBe(provider);
+    expect(s.args[0].toolChoice).toBeUndefined();
+    s.spent = TOOL_TURN_LIMIT_MICROS - reservationMicros(getModel(id)!, 12_000, ORBIT.answerOutput);
+    s.rounds = [round2];
+    return events(await POST(post({ conversationId: chat, run: { replyId, steps: [step([py])] }, code: true })));
+  }
+  it.each([["xai", "xai-default"], ["anthropic", "anthropic-default"], ["openai", "openai-default"]])(
+    "finding 2: a later round with tools withheld on %s still sends the tools, with tool choice none, counted as input", async (provider, id) => {
+      const ev = await withheldSecondRound(provider, id, answer());
+      expect(s.args).toHaveLength(2);
+      expect(s.args[1].provider).toBe(provider);
+      expect(names(1)).toEqual(["run_python"]);
+      expect(s.args[1].toolChoice).toBe("none");
+      expect(s.args[1].system).toContain("there wasn't room within this question's limit to use tools");
+      expect(ev.at(-1)).toMatchObject({ t: "done", status: "complete" });
+      expect(reply().orbit_details).toMatchObject({ status: "complete", notices: expect.arrayContaining(["tools_withheld"]) });
+      // The definitions count as input in the reservation, beside the earlier round's call and result.
+      const meta = reserves()[1][5] as { usageContext: { toolTokens: number; offeredToolCount: number } };
+      expect(meta.usageContext.offeredToolCount).toBe(0);
+      expect(meta.usageContext.toolTokens).toBe(fitToolContext([step([py]) as Step], CONTEXT.toolInputTokens)!.tokens + estimateTokens(JSON.stringify(CODE_TOOLS)));
+    });
+  it("finding 2: a tool call the AI makes anyway on a withheld round is never run; the reply ends unfinished", async () => {
+    const ev = await withheldSecondRound("anthropic", "anthropic-default", [{ delta: "Let me run it again." }, { toolCall: { ...py, id: "call_py_2" } }, { finish: "tool_calls" }, { usage }]);
+    expect(s.args[1].toolChoice).toBe("none");
+    expect(ev.some(e => e.t === "tool_calls")).toBe(false);
+    expect(ev.at(-1)).toMatchObject({ t: "done", status: "partial" });
+    expect(reply()).toMatchObject({ status: "partial" });
+    expect(parseToolDetails(reply().orbit_details)).toMatchObject({ status: "partial", waiting: [], finishReason: "unknown" });
+    expect(reserves()).toHaveLength(2);
+  });
+  it("finding 2: a first round with no room for tools still sends none (no tool history to keep)", async () => {
+    s.keys.xai = false;
+    s.spent = TOOL_TURN_LIMIT_MICROS - reservationMicros(getModel("anthropic-default")!, 12_000, ORBIT.answerOutput);
+    await events(await POST(post({ content: "Calculate the mean of 3, 4 and 5", code: true })));
+    expect(names(0)).toEqual([]);
+    expect(s.args[0].toolChoice).toBeUndefined();
+  });
+
+  it("finding 3: large file reads shortened to fit still leave tools on the next round", async () => {
+    const reads = [1, 2, 3, 4].map(n => ({ id: `call_rd_${n}`, name: "read_file", args: { path: `notes-${n}.md` } }));
+    const { chat, replyId } = await firstRound({ folder: { name: "Synthetic notes" } }, ...reads);
+    // Four reads at the size limit: far past the request's limit as sent by the browser, within it once shortened.
+    const big = { ...step(reads), results: reads.map(c => result(c, "Synthetic lecture line about osmosis. ".repeat(1_600))) };
+    expect(estimateTokens(JSON.stringify([big]))).toBeGreaterThan(CONTEXT.maximumInputTokens);
+    s.rounds = [asks(list)];
+    const ev = await events(await POST(post({ conversationId: chat, run: { replyId, steps: [big] }, folder: { name: "Synthetic notes" } })));
+    expect(names(1)).toEqual(FOLDER_TOOLS.map(t => t.name));
+    expect(s.args[1].toolChoice).toBeUndefined();
+    expect(ev.at(-1)).toMatchObject({ t: "tool_calls", calls: [expect.objectContaining({ name: "list_files" })] });
+    const details = parseToolDetails(reply().orbit_details)!;
+    expect(details).toMatchObject({ status: "waiting", notices: expect.arrayContaining(["results_shortened"]) });
+    expect(details.notices).not.toContain("tools_withheld");
+  });
+
+  it("finding 4: a long chat whose folder reply is past the first 1,000 replies is still a folder chat (no memory saved)", async () => {
+    s.memory = true;
+    s.rounds = [answer()];
+    await events(await POST(post({ content: "List my synthetic notes", folder: { name: "Synthetic notes" } })));
+    const chat = reply().conversation_id as string;
+    // 1,000 older plain replies come first; the database returns at most 1,000 rows a query.
+    const older = Array.from({ length: 1_000 }, (_, i) => ({ id: crypto.randomUUID(), conversation_id: chat, user_id: "u1", seq: -2_000 + i, role: "assistant", kind: "text", content: `Synthetic reply ${i}`, status: "complete", attachment_ids: [], orbit_details: null }));
+    s.fake = fakeSupabase({ ...s.fake!.db, messages: [...older, ...s.fake!.db.messages] }, { messages: 1_000 });
+    s.rounds = [answer("Sure. [[remember: Synthetic student studies biology]]")];
+    const ev = await events(await POST(post({ content: "And osmosis?", conversationId: chat })));
+    expect(ev[0]).toMatchObject({ t: "meta", orbit: true });
+    expect(personal.saveMemories).not.toHaveBeenCalled();
   });
 });

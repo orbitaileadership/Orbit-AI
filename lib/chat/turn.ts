@@ -25,7 +25,7 @@ import { domainOf, searchKey, searchQuery, webSearch, type WebResult } from "@/l
 import { applyResults, mergeQuiz, parseQuiz, quizContext, type QuizState } from "@/lib/chat/quiz";
 import { hideRelatedMarkers, parseRelated, relatedMarker } from "@/lib/chat/related";
 import { ADAPTERS, apiKeyFor, liveFor } from "@/lib/providers";
-import { ProviderError, type ChatTurn, type StreamEvent, type ToolCall, type Usage, type FinishReason } from "@/lib/providers/types";
+import { ProviderError, type ChatTurn, type StreamEvent, type ToolCall, type Usage, type FinishReason, type StreamArgs } from "@/lib/providers/types";
 import { FOLDER_TOOLS, folderPrompt, MAX_CALLS_PER_STEP, MAX_TOOL_STEPS } from "@/lib/folder/tools";
 import { CODE_TOOLS, codePrompt } from "@/lib/code/tools";
 import { isPluginId, pluginPrompt, pluginTools, type PluginId } from "@/lib/plugins/catalog";
@@ -443,7 +443,9 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
   // once, before round 1) and never plugins (8b). A voice turn offers no tools (the route refuses voice with these).
   const orbitChosen = orbit && !voice ? [...(codeOn ? CODE_TOOLS : []), ...(folderName ? FOLDER_TOOLS : [])] : [];
   // The tool results already in this request; the rest of CONTEXT.toolInputTokens is the room a final answer must keep.
-  const priorRunTokens = run ? estimateTokens(JSON.stringify(run.steps)) : 0;
+  // Second-model review, finding 3: measured as sent, after results are shortened to fit CONTEXT.toolInputTokens (below),
+  // so one large result doesn't take tools away from a request that would fit.
+  const priorRunTokens = run ? fitToolContext(run.steps, CONTEXT.toolInputTokens)?.tokens ?? estimateTokens(JSON.stringify(run.steps)) : 0;
   const toolHeadroom = Math.max(0, CONTEXT.toolInputTokens - priorRunTokens);
   let orbitInputCap = Infinity, plainCap = Infinity, toolsWithheld = false;
   if (orbit && live) {
@@ -467,6 +469,11 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
   const offered = orbit ? (toolsWithheld ? [] : orbitChosen) : [...(automaticSearch ? SEARCH_TOOLS : []), ...(codeOn ? CODE_TOOLS : []), ...(folderName ? FOLDER_TOOLS : []), ...pluginTools(pluginIds)];
   let tools = offered.length && stepsUsed < MAX_TOOL_STEPS && !voice ? offered : undefined;
   const toolAllowance = () => (tools ? estimateTokens(JSON.stringify(tools)) + 400 : 0);
+  // Second-model review, finding 2: a later Orbit round whose tools are withheld still has tool calls and results in its
+  // history, which the providers refuse without the tool definitions (and dropping them changes the cached prefix). The
+  // same definitions go with the request, with tool choice "none", and count as input like offered ones. Orbit only.
+  const heldTools = () => (orbit && !tools && orbitChosen.length && stepsUsed > 0 ? orbitChosen : undefined);
+  const heldToolTokens = () => { const held = heldTools(); return held ? estimateTokens(JSON.stringify(held)) : 0; };
   let offeredToolSchemaTokens = tools ? estimateTokens(JSON.stringify(tools)) : 0;
   let toolSafetyAllowanceTokens = tools ? 400 : 0;
   let offeredToolAllowanceTokens = offeredToolSchemaTokens + toolSafetyAllowanceTokens;
@@ -485,7 +492,7 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
     offeredToolSchemaTokens = 0; toolSafetyAllowanceTokens = 0; offeredToolAllowanceTokens = toolAllowance();
   };
   const inputCeiling = Math.min(model.contextTokens - model.maxOutputTokens, CONTEXT.maximumInputTokens);
-  const fixedFor = () => estimateTokens([systemPrompt(promptBase), activeStudyInstructions?.prompt, folderText, orbit?.systemNote].filter(Boolean).join("\n\n")) + imageCount * IMAGE_TOKENS + material.visualTokens + offeredToolAllowanceTokens;
+  const fixedFor = () => estimateTokens([systemPrompt(promptBase), activeStudyInstructions?.prompt, folderText, orbit?.systemNote].filter(Boolean).join("\n\n")) + imageCount * IMAGE_TOKENS + material.visualTokens + offeredToolAllowanceTokens + heldToolTokens();
   let fixedTokens = fixedFor();
   // #146 PR 8a (item 5, step 3): if even the question, instructions and tool results so far don't fit with room for a
   // final answer, no tools are offered (before any scanned pages are left out for room).
@@ -604,7 +611,7 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
   const systemFor = () => [systemPrompt({ ...promptBase, summary, retrieved:retrieval.block, imagesShown: imagesSent > 0 || material.images.length > 0 }), activeStudyInstructions?.prompt, folderText, orbit?.systemNote].filter(Boolean).join("\n\n");
   let system = systemFor();
   // Tool definitions count as input too (~1.5k tokens for all of them).
-  const inputFor = () => ctx.tokens + runTokens + offeredToolAllowanceTokens + estimateTokens(system) + [...images.values()].flat().length * IMAGE_TOKENS + material.visualTokens;
+  const inputFor = () => ctx.tokens + runTokens + offeredToolAllowanceTokens + heldToolTokens() + estimateTokens(system) + [...images.values()].flat().length * IMAGE_TOKENS + material.visualTokens;
   let inputTokens = inputFor();
   // #146 PR 8a (review round 1): the request as built (summary, history, tool results) must still leave room for a final
   // answer after a tools round. If it doesn't, no tools are offered, so this answer is the last and still finishes.
@@ -620,9 +627,11 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
   }
   // Video duration cannot be inferred from a URL. Count the complete request before paid generation;
   // fail closed on unavailable/malformed counts rather than fall back to a fixed-duration estimate.
+  // What the provider request carries: the offered tools, or (finding 2) the withheld ones with tool choice "none".
+  const requestTools = (): Pick<StreamArgs, "tools" | "toolChoice"> => { const held = heldTools(); return held ? { tools: held, toolChoice: "none" } : { tools }; };
   if (videos.length && live && apiKey) {
     try {
-      const count = await ADAPTERS[provider].countTokens?.({ model, system, history: turns, tools, fast: voice,
+      const count = await ADAPTERS[provider].countTokens?.({ model, system, history: turns, ...requestTools(), fast: voice,
         maxOutput: voice ? Math.min(model.maxOutputTokens, VOICE_MAX_OUTPUT) : model.maxOutputTokens,
         apiKey, signal: AbortSignal.timeout(15_000) });
       if (count == null || !Number.isSafeInteger(count) || count <= 0) throw new Error("invalid_token_count");
@@ -638,7 +647,7 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
   const callMetadata = {conversationId:conversation.id,userMessageId,parentRequestId:replyId,provider,operation:"chat" as const,inputEstimate:inputTokens,
     contextTarget,historyDropped:ctx.dropped,retrievedCount:retrieval.count,
     usageContext:usageContext({userMessageId,question,turns:ctx.turns,system,
-      toolTokens:runTokens+offeredToolAllowanceTokens,
+      toolTokens:runTokens+offeredToolAllowanceTokens+heldToolTokens(),
       offeredToolCount:tools?.length ?? 0,offeredToolSchemaTokens,toolSafetyAllowanceTokens,
       visualTokens:[...images.values()].flat().length*IMAGE_TOKENS+material.visualTokens,
       hasFiles:material.hasFiles,hasTools:Boolean(tools?.length||run?.steps.length),retry:Boolean(retry),continuation:Boolean(run)})};
@@ -743,9 +752,12 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
       let finish:FinishReason="stop";
       const calls: ToolCall[] = [];
       let failure: ProviderError | null = null;
+      // Finding 2: a tool call made anyway while tools are withheld is never run; the reply ends unfinished.
+      const held = Boolean(heldTools());
+      let strayCall = false;
       try {
         const events = live
-          ? ADAPTERS[provider].stream({ model, system, history: turns, maxOutput, apiKey: apiKey!, signal: deadline ?? AbortSignal.timeout(240_000), tools, fast: voice, cacheKey: cacheKeyFor(user.id, conversation.id), ...(orbit?.thinkingLevel && !voice ? { thinkingLevel: orbit.thinkingLevel } : {}) })
+          ? ADAPTERS[provider].stream({ model, system, history: turns, maxOutput, apiKey: apiKey!, signal: deadline ?? AbortSignal.timeout(240_000), ...requestTools(), fast: voice, cacheKey: cacheKeyFor(user.id, conversation.id), ...(orbit?.thinkingLevel && !voice ? { thinkingLevel: orbit.thinkingLevel } : {}) })
           : mockStream(model.label, history, ctx.dropped, allSources, conversation.mode);
         for await (const ev of events) {
           if (ev.delta) {
@@ -756,6 +768,7 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
             send({ t: "delta", v });
           }
           // Orbit keeps only calls to the tools it offered (#146 PR 8a); the four chats are unchanged.
+          if (ev.toolCall && held) strayCall = true;
           if (ev.toolCall && tools && calls.length < MAX_CALLS_PER_STEP && (!orbit || tools.some((t) => t.name === ev.toolCall!.name))) calls.push(ev.toolCall);
           if (ev.usage) usage = ev.usage;
           if(ev.finish) finish=ev.finish;
@@ -770,7 +783,8 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
       if(!failure && finish==="blocked" && !text.trim()) text="The model did not provide an answer to this request.";
       const stopped = clientGone && !failure;
       const finalText = stopped ? shown : text;
-      const incomplete=finish==="length" || finish==="unknown";
+      if (held && finish === "tool_calls") strayCall = true;
+      const incomplete=finish==="length" || finish==="unknown" || strayCall;
       const wantsTools = !failure && !stopped && !incomplete && finish!=="blocked" && calls.length > 0;
       let status = failure ? "error" : stopped || wantsTools || incomplete ? "partial" : "complete";
       // References only point at passages that were really sent: made-up [S#] markers are removed from the saved text.
@@ -793,7 +807,7 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
       const ground = grounding(allSources, sources);
       // The same details are saved and streamed, so the live reply matches the reloaded one (chip, "didn't finish").
       // A cut-off reply keeps why it stopped, so a reload shows "reached its length limit" and Continue (review round 2).
-      const savedFinish: ToolFinishReason | undefined = !failure && !stopped && status === "partial" && (finish === "length" || finish === "unknown") ? finish : undefined;
+      const savedFinish: ToolFinishReason | undefined = !failure && !stopped && status === "partial" && (finish === "length" || finish === "unknown") ? finish : !failure && !stopped && strayCall ? "unknown" : undefined;
       const roundText = text.slice(priorText.length).trim(); // what the tool_calls event below sends
       const savedDetails = orbit ? orbitDetails(failure ? "failed" : wantsTools ? "waiting" : status === "complete" ? "complete" : "partial", wantsTools ? calls : [], savedFinish, roundText) : null;
       await supabase.from("messages").update({ content: savedText, status, ...(study?.cards.length && status==="complete" ? {study_cards:study.cards}:{}), sources: ground === "none" ? null : sources,

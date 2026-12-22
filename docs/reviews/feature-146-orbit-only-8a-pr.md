@@ -34,7 +34,7 @@ Every question stays under $0.15 and 8 calls; long folder jobs stop early with a
 
 ## How it was tested
 
-- Fix round 2: `npm run lint` pass (no new `eslint-disable`), `npm run typecheck` pass, `npm test` 219 files / 2,709 tests pass, `npm run build` pass. Local, synthetic data, `LIVE_MODELS` off, mocked providers; no live or paid call.
+- Fix round 3: `npm run lint` pass (no new `eslint-disable`), `npm run typecheck` pass, `npm test` 220 files / 2,726 tests pass, `npm run build` pass. Local, synthetic data, `LIVE_MODELS` off, mocked providers; no live or paid call.
 - New: `app/api/orbit/python-folder-route.test.ts` (rounds, every refusal with no charge including changed or over-long AI text, lease, ledger IDs, AI gone, a failed round resent, each round's own 240-second deadline, GET after round 1, a CSV and a scanned PDF with Run Python, limits including the last room check before a tools round (tools withheld and the answer finishes; a failed ledger read refuses with no charge), folder chat, memory, voice, course-only, quiz, preview) and `components/orbit-python-folder.test.tsx`; added cases in the details, budget, route-rule, tool-loop and Tools tests. No existing test was edited.
 - Phone (375×812) and desktop (1280×800), light and dark, round 1 (`docs/reviews/feature-146-orbit-only-8a-tester.md`): Tools menu, chips, suggestion, folder connect and permission prompt, course-only, privacy lines, signed out, offline, two students on one browser, another student's chat, and stubbed rounds (Python, folder approve/skip by keyboard, Stop, network failure) passed, with no sideways scroll.
 - Tester findings, all minor, all fixed in fix round 1: focus lost after the folder dialog; Apply / Skip and the steps toggle under 44px; Talk with Orbit's reason not visible on a phone; "Answering:" on a reply that stopped; the "no room" message mentioning search in Python or folder turns.
@@ -42,11 +42,19 @@ Every question stays under $0.15 and 8 calls; long folder jobs stop early with a
 
 ## Reviewer verdict
 
-Round 1: CHANGES_REQUESTED (the browser could write the AI's latest-round text; three missing route and component proofs). All fixed in fix round 1. Round 2: CHANGES_REQUESTED (no code defect; the new room check before a tools round had no test). Fixed in fix round 2 with two route tests, plus the suggested chip wording for an error reply with no text. Round 3 pending (`docs/reviews/feature-146-orbit-only-8a.md`).
+Round 1: CHANGES_REQUESTED (the browser could write the AI's latest-round text; three missing route and component proofs). All fixed in fix round 1. Round 2: CHANGES_REQUESTED (no code defect; the new room check before a tools round had no test). Fixed in fix round 2 with two route tests, plus the suggested chip wording for an error reply with no text. Round 3: PASS, HUMAN REVIEW REQUIRED (`docs/reviews/feature-146-orbit-only-8a.md`). Its optional suggestion (a test that tells the room check's ledger read from the reservation's) was added in fix round 3.
 
 ## Second-model review
 
-_to be filled_.
+Review of `ebed7c7`: CHANGES_REQUESTED, five findings, all fixed in fix round 3 (the tests for findings 1–4 fail on the old code):
+
+- **High: a replayed round could be charged and run twice.** A second copy of the same round could pass its checks while the first was running, then take the lease after it and buy another round. The reply is now checked again once the lease is held; a stale copy is refused with the lease given back and nothing charged, called or written (`app/api/orbit/route.ts`). Test: the two copies interleaved.
+- **Medium: a later round with no room for tools sent no tool definitions** while its history held tool calls (Claude refuses that). Orbit now sends the same definitions with tool choice "none" (Grok, GPT-6.1 Sol, Claude Sonnet 5.5, Gemini), counts them in the estimate and reservation, and a tool call made anyway is never run: the answer ends as "didn't finish" (`lib/chat/turn.ts`, `lib/providers/*`; the four chats never set it). Tests per provider.
+- **Low: one large tool result took tools away** although the shortened request fit. It is now measured after shortening (`lib/chat/turn.ts`).
+- **Low: the folder-chat check could miss the folder reply in a very long chat** (the database's 1,000-row cap) and send the chat to voting with memory on. It now asks only for replies that used the folder (`app/api/orbit/route.ts`; the test database helper gains `contains`).
+- **Nit:** the folder access message no longer says "the + menu" (Orbit has it under Tools).
+
+Re-check by the second model: pending.
 
 ## HUMAN REVIEW REQUIRED
 

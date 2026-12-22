@@ -389,7 +389,7 @@ export async function runFolderTool(link: FolderLink, name: string, args: Record
   } catch (e) {
     if (e instanceof ToolError) return { ok: false, error: e.message };
     const n = (e as DOMException)?.name;
-    if (n === "NotAllowedError" || n === "SecurityError") return { ok: false, error: "The browser didn't allow access to the folder. Reconnect it from the + menu." };
+    if (n === "NotAllowedError" || n === "SecurityError") return { ok: false, error: "The browser didn't allow access to the folder. Connect the folder again and retry." };
     if (n === "NotFoundError") return { ok: false, error: "Not found (the folder may have been moved or renamed)." };
     return { ok: false, error: `Couldn't do that (${n ?? "unknown error"}).` };
   }

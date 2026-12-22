@@ -24,7 +24,7 @@ function toInput(t: ChatTurn): object[] {
 export const openai: ProviderAdapter = {
   id: "openai",
 
-  async *stream({ model, system, history, maxOutput, apiKey, signal, tools, fast, cacheKey, thinkingLevel }) {
+  async *stream({ model, system, history, maxOutput, apiKey, signal, tools, toolChoice, fast, cacheKey, thinkingLevel }) {
     const call = (lowEffort: boolean, useCacheKey = true) => fetch("https://api.openai.com/v1/responses", {
       method: "POST",
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
@@ -34,6 +34,7 @@ export const openai: ProviderAdapter = {
         instructions: system,
         input: normalizeTurns(history).flatMap(toInput),
         ...(tools?.length ? { tools: tools.map((t) => ({ type: "function", ...toolSchema(t), strict: false })) } : {}),
+        ...(tools?.length && toolChoice === "none" ? { tool_choice: "none" } : {}),
         max_output_tokens: maxOutput,
         stream: true,
         store: false,
