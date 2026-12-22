@@ -85,10 +85,12 @@ Wolfram lines that remain (`git grep -n -i wolfram`):
 
 ## How it was tested
 
-- `npm run lint`: clean, with no new `eslint-disable`.
+Final checks, run on the PR head (December 22, 2026; `origin/main` at `6ad0dc6`, the merge base, so no merge was needed):
+
+- `npm run lint`: clean (0 warnings), with no new `eslint-disable`.
 - `npm run typecheck`: passes.
-- `npm test`: 235 files and 2,902 tests pass (fix round 6).
-- `npm run build`: passes.
+- `npm test`: 235 files and 2,902 tests pass.
+- `npm run build`: passes (one existing warning: no fallback font for Google Sans).
 - All of this ran locally with mocked providers and synthetic data, with LIVE_MODELS off and no live calls.
 
 New tests:
@@ -169,7 +171,11 @@ Every turn stays under $0.15 and 8 calls. Plugins run only when chosen, so a pla
 
 ## Reviewer verdict
 
-Round 1: CHANGES_REQUESTED, with HUMAN REVIEW REQUIRED. Findings 1–15 were addressed in fix round 1. Round 2 found no code defects and waited for the tester's round 2, whose one bug is fixed in fix round 2. Round 3: CHANGES_REQUESTED for one defect (the plugin and app check failed open on replies that no longer pass the strict check), fixed in fix round 3 together with 8a's folder check. Round 4 found no code defects and waited for the tester's round 4, which confirmed R3-1 fixed. Round 5: PASS, with HUMAN REVIEW REQUIRED, on `011e9d8`. The second-model review then found the three problems fixed in fix round 4. Round 6 found one defect (R6-1, the skills check refusing questions that fit in a new chat), fixed in fix round 5 with the tester's round 5 bugs. Round 7: PASS, with HUMAN REVIEW REQUIRED, on `1046b73`. The second-model re-check then passed, and flagged two small gaps (app files left in the chat when saving fails after they were added; app files in an existing quiz chat not refused), both fixed in fix round 6. The review file is `docs/reviews/feature-146-orbit-only-8b.md`.
+Round 1: CHANGES_REQUESTED, with HUMAN REVIEW REQUIRED. Findings 1–15 were addressed in fix round 1. Round 2 found no code defects and waited for the tester's round 2, whose one bug is fixed in fix round 2. Round 3: CHANGES_REQUESTED for one defect (the plugin and app check failed open on replies that no longer pass the strict check), fixed in fix round 3 together with 8a's folder check. Round 4 found no code defects and waited for the tester's round 4, which confirmed R3-1 fixed. Round 5: PASS, with HUMAN REVIEW REQUIRED, on `011e9d8`. The second-model review then found the three problems fixed in fix round 4. Round 6 found one defect (R6-1, the skills check refusing questions that fit in a new chat), fixed in fix round 5 with the tester's round 5 bugs. Round 7: PASS, with HUMAN REVIEW REQUIRED, on `1046b73`. The second-model re-check then passed, and flagged two small gaps (app files left in the chat when saving fails after they were added; app files in an existing quiz chat not refused), both fixed in fix round 6. Round 8 (on `b9f8c8c`, fix round 6 and tester round 6): PASS, with HUMAN REVIEW REQUIRED kept.
+
+Second-model review: the first review found three problems (fixed in fix round 4). Its re-check at `1046b73` passed, with the two small gaps fixed in fix round 6; reviewer round 8 covered that delta.
+
+The review file is `docs/reviews/feature-146-orbit-only-8b.md`.
 
 ## Kept as designed, and follow-ups
 
@@ -192,7 +198,7 @@ Round 1: CHANGES_REQUESTED, with HUMAN REVIEW REQUIRED. Findings 1–15 were add
 - Wolfram removed from a paid route: `lib/plugins/public.ts`, `lib/plugins/public-tools.ts`, `app/api/plugins/public/route.ts`.
 - The test deletions and the audit-test edit listed above.
 - Privacy of plugins and apps: the sticky path (including fix round 3's change to 8a's `usedFolder`, and fix round 4's privacy marks kept through rounds and saved on app-file questions), the memory rule (D5), the plain path's new `skills_too_long` refusal, fix round 5's deletion of a just-created chat on early refusals, and `lib/plugins/state.ts` and `lib/plugins/connect.ts` (Wolfram lines only).
-- Fix round 6's unlinking of app files on the two failed saves, and the quiz-chat refusal of app files.
+- Fix round 6's unlinking of app files on the two failed saves, and the quiz-chat refusal of app files (`lib/chat/turn.ts`, `app/api/orbit/route.ts`).
 - The second-model re-check passed; its two gaps are fixed in fix round 6, which the human reviewer should look at.
 
 ## Not verified yet
@@ -209,3 +215,5 @@ After merge, Noah removes `WOLFRAM_APP_ID` and `WOLFRAM_REQUEST_USD_MICROS` from
 Revert the squash commit. There is no migration and no data change to undo. Old `wolfram` install and ledger rows were never touched.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
+https://claude.ai/code/session_01FCUyNGHFTXWuWS5F67wavg

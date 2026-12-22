@@ -660,9 +660,9 @@ PR 1, run locally on December 19, 2026:
 ## PR 8b: plugins, skills and connected apps in Orbit; Wolfram removed
 
 - Date / owner: December 22, 2026 / updater subagent for the #146 feature session; Noah or Jake approve (needs-human).
-- Status: fix round 6 done (the second-model re-check's two gaps). Reviewer round 7 PASS (HUMAN REVIEW REQUIRED) at `1046b73`; tester round 6 at `1046b73` found no bugs; the second-model re-check passed and flagged the two gaps fixed in fix round 6. Before that: fix round 5 (reviewer round 6 R6-1; tester round 5 R5-1 and R5-2). Fix round 4 (second-model review: the app marker lost on tool rounds, app files linked before any marker, skills overflowing the plain path) before it. Reviewer round 5 PASS (HUMAN REVIEW REQUIRED) was on `011e9d8`, before fix round 4; the feature session decides the next review round. Earlier: fix round 3 (reviewer round 3 finding 1; tester round 3 bug R3-1); fix round 2 (tester round 2 bug R2-1; reviewer round 2 found no code defects); fix round 1 (reviewer round 1 CHANGES_REQUESTED, findings 1–15; tester round 1 bugs 1–8). Awaiting the feature session's next tester/reviewer round. Not pushed, not deployed.
+- Status: PR opened, `needs-human`, auto-merge off; waiting for Noah or Jake. Reviewer round 8 PASS (HUMAN REVIEW REQUIRED) at `b9f8c8c` (fix round 6); tester round 6 at `1046b73` found no bugs; the second-model re-check at `1046b73` passed, and its two gaps are fixed in fix round 6. Earlier rounds: fix rounds 1–5 below. Pushed, not deployed.
 - Task and acceptance criteria: `docs/reviews/feature-146-orbit-only-8b.md` (round 0 checklist, items 16–26, 29–32, 38–51, 58–64, D1–D7).
-- Repository / branch / exact commit or PR: `feature/146-orbit-only-8b`, first build commit on top of `78699c6` (see `git log`). PR description draft: `docs/reviews/feature-146-orbit-only-8b-pr.md`.
+- Repository / branch / exact commit or PR: `feature/146-orbit-only-8b`, on top of `origin/main` `6ad0dc6` (the merge base). PR description: `docs/reviews/feature-146-orbit-only-8b-pr.md`; the PR number is in the feature session's report and on the issue.
 - Working tree: clean after the commit.
 - What changed and why (brief):
   - Orbit: plugins only when chosen (Tools → Plugins for the chat, @mention, or an accepted "Use <app> for this?"), through 8a's tool rounds and checks. Skills apply with no extra call. Tools → Add from apps (no YouTube). The Plugins page opens inside Orbit (Tools → Plugins, the @mention list, Settings → Plugins & skills). Plugin and app chats are sticky (one AI), refuse voice and save no memories.
@@ -717,12 +717,13 @@ PR 1, run locally on December 19, 2026:
   - Gap 2 (`app/api/orbit/route.ts`, the existing-chat quiz check): `appFiles` in an existing quiz chat is refused with 400 `tools_quiz_chat` like plugins, before any lease, reservation or write (it fell to the plain path, which ignores `appFiles`).
   - Tests added: four cases in `app/api/orbit/plugins-route.test.ts` (re-read fails: unlinked and `load_failed`, and with a failing unlink still `load_failed`; question insert fails: new app files unlinked, an earlier chat file kept, `save_failed`; app files in a quiz chat: `tools_quiz_chat`, no claim, no reserve, no message, file not linked). With the two code changes stashed, the three cases that check them fail. No test from `main` edited.
   - Checks: `npm run lint` clean, `npm run typecheck` pass, `npm test` 235 files / 2,902 tests pass, `npm run build` pass. Local only, LIVE_MODELS off, no paid call. No browser run by the updater (server-only change).
+- Final checks (December 22, 2026, on the PR head; `origin/main` unchanged at `6ad0dc6`; LIVE_MODELS off, local, mocked providers): `npm run lint` clean (0 warnings), `npm run typecheck` pass, `npm test` 235 files / 2,902 tests pass, `npm run build` pass (one existing warning: no fallback font for Google Sans). Only checked locally; no staging.
 - Database state: no migration. Old `wolfram` install rows and ledger rows stay unused (D3). `lib/billing` untouched (D2).
-- Release state: not deployed.
+- Release state: pushed and PR opened with `needs-human`; not merged, not deployed.
 - Known risks or unverified behavior: connector sign-ins (Google, Microsoft, Notion) can't be verified here without test accounts; plugin runs in the browser are covered by unit tests only so far; live answer quality and real costs with plugins are not checked (live tests not allowed on #146).
 - Rollback/recovery: revert the PR's squash commit. No data change to undo.
 - Next action and owner:
-  - Feature session: the reviewer's check of fix round 6 if it wants one, then the PR with `needs-human`, no auto-merge, waiting for Noah or Jake.
+  - Noah or Jake: review the HUMAN REVIEW REQUIRED list in the PR and reply `approve` in the Slack post's thread (or merge on GitHub if commits are pushed after the post). Feature session: tick PR 8b in #146 once merged.
   - Follow-up, already on `main` (tester round 6): at 375×812 Escape doesn't close the open sidebar drawer; the × does. Not changed in this PR.
   - Follow-up issue (feature session): the Gmail suggestion misses wording like "Email my prof…".
   - Follow-ups the reviewer recorded in round 5 (not blocking, later PRs):
@@ -734,4 +735,4 @@ PR 1, run locally on December 19, 2026:
   - Possible follow-up from fix round 4: a `files` source column (a migration, needs-human) would let the server tell app files from uploads without the question's marker.
   - Noah, after merge: remove `WOLFRAM_APP_ID` and `WOLFRAM_REQUEST_USD_MICROS` from production (D4).
   - Suggested shared-doc changes (not made here): `docs/CURRENT_STATE.md` should say Orbit has plugins, skills and Add from apps, and that Wolfram|Alpha is removed; `docs/DECISIONS.md` could record owner decision 3 (Wolfram removed) and the suggest-only plugin rule.
-- Authorization still needed: needs-human approval (paid tool rounds, `config/economics.ts`, the paid-route removal, test deletions, plugin and app privacy); the second-model re-check passed, and its two gaps are fixed in fix round 6 for the human reviewer to look at.
+- Authorization still needed: needs-human approval from Noah or Jake (paid tool rounds, `config/economics.ts`, the paid-route removal, test deletions, plugin and app privacy, fix round 6's unlinking and quiz refusal); the second-model re-check passed, and reviewer round 8 passed fix round 6. After merge, Noah removes `WOLFRAM_APP_ID` and `WOLFRAM_REQUEST_USD_MICROS` from production env.
