@@ -12,6 +12,19 @@ export function matchChats(chats: ChatRow[], q: string): ChatRow[] {
   return chats.filter((c) => words.every((w) => norm(c.title || "Untitled").includes(w))).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
+/**
+ * Pure: the shared shortcuts. ⌘/Ctrl+K opens Search chats, ⌘/Ctrl+Shift+O starts a new chat. `enabled` is false while
+ * the screen holding the listener is hidden (#146 PR 8d: the four chats' listener while Orbit is shown), so a hidden
+ * screen never opens its dialog or clears its draft.
+ */
+export function chatShortcut(e: { metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; key: string }, enabled = true): "search" | "new" | null {
+  if (!enabled || !(e.metaKey || e.ctrlKey) || typeof e.key !== "string") return null;
+  const key = e.key.toLowerCase();
+  if (!e.shiftKey && key === "k") return "search";
+  if (e.shiftKey && key === "o") return "new";
+  return null;
+}
+
 const when = (iso: string) => {
   const d = new Date(iso);
   if (Number.isNaN(+d)) return "";

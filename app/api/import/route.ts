@@ -6,6 +6,8 @@ import { cleanChats } from "@/lib/import/history";
 // POST /api/import { provider, source: "chatgpt" | "claude", chats: ImportedChat[] } → { imported, duplicates }
 // Saves chats from a ChatGPT/Claude export into one Orbit app (Settings → Import). The browser parses the export and
 // sends it in batches; nothing calls a model, so it's free. Re-importing the same export skips chats already saved.
+// #146 PR 8d: provider "orbit" saves them as Orbit chats, the way a new Orbit chat is saved (app/api/orbit/route.ts):
+// provider "openai", orbit_mode true, model "openai-default". The de-duplication key (user_id, import_key) is unchanged.
 export const maxDuration = 60;
 
 export async function POST(request: Request) {
@@ -13,14 +15,16 @@ export async function POST(request: Request) {
   if ("error" in auth) return auth.error;
   const { user, supabase } = auth;
   const body = (await request.json().catch(() => null)) as { provider?: unknown; source?: unknown; chats?: unknown } | null;
-  if (!body || !isProvider(body.provider) || (body.source !== "chatgpt" && body.source !== "claude")) return json({ error: "bad_request" }, 400);
+  const orbit = body?.provider === "orbit";
+  if (!body || (!orbit && !isProvider(body.provider)) || (body.source !== "chatgpt" && body.source !== "claude")) return json({ error: "bad_request" }, 400);
+  const app = orbit ? { provider: "openai", model_id: "openai-default", orbit_mode: true } : { provider: body.provider, model_id: defaultModelFor(body.provider as never) };
   const chats = cleanChats(body.chats);
   if (!chats) return json({ error: "bad_request" }, 400);
   if (!chats.length) return json({ imported: 0, duplicates: 0 });
 
   // Chats (duplicates of an earlier import are skipped by the unique import_key).
   const rows = chats.map((c) => ({
-    user_id: user.id, provider: body.provider, model_id: defaultModelFor(body.provider as never), title: c.title,
+    user_id: user.id, ...app, title: c.title,
     imported_from: body.source, import_key: c.key,
     ...(c.createdAt ? { created_at: c.createdAt } : {}), updated_at: c.updatedAt ?? c.createdAt ?? new Date().toISOString(),
   }));
@@ -44,6 +48,6 @@ export async function POST(request: Request) {
       return dbError(e, "save_failed");
     }
   }
-  await trackEvent(user.id, "feature_used", { feature: `import_${body.source}`, provider: body.provider, count: idFor.size });
+  await trackEvent(user.id, "feature_used", { feature: `import_${body.source}`, provider: orbit ? "orbit" : (body.provider as string), count: idFor.size });
   return json({ imported: idFor.size, duplicates: chats.length - idFor.size });
 }
