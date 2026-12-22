@@ -111,11 +111,14 @@ export async function POST(request: Request) {
     if (prepared instanceof Response) return prepared;
     ({ body, retry } = prepared);
   }
-  if (mode !== undefined) { const refused = await checkStudyMode(auth.supabase, auth.user.id, body, mode, id => usedFolder(auth.supabase, auth.user.id, id)); if (refused) return refused; }
+  // Merge of #146 PR 8b and 8c: Quiz me (the four-AI plain quiz path) is refused in a chat that has used a plugin or files
+  // from Add from apps too, as in a folder chat (privateChat, below: fails closed when either can't be read).
+  if (mode !== undefined) { const refused = await checkStudyMode(auth.supabase, auth.user.id, body, mode, id => privateChat(auth.supabase, auth.user.id, id)); if (refused) return refused; }
   // #146 PR 8a: Run Python and the folder are never offered in a quiz, so a quiz start with them is refused.
   if (body && typeof body === "object" && body.startQuiz === true && (body.code !== undefined || body.folder !== undefined)) return json({ error: "tools_quiz_chat", tool: true }, 400);
-  // #146 PR 8b: nor are plugins or files from Add from apps.
-  if (body && typeof body === "object" && body.startQuiz === true && (body.plugins !== undefined || body.mentions !== undefined || body.appFiles !== undefined)) return json({ error: "tools_quiz_chat", tool: true }, 400);
+  // #146 PR 8b: nor are plugins or files from Add from apps. Merge with #146 PR 8c: nor with Quiz me chosen on this
+  // message (the plain quiz path would drop them), refused before any read, write or charge.
+  if (body && typeof body === "object" && (body.startQuiz === true || mode === "quiz") && (body.plugins !== undefined || body.mentions !== undefined || body.appFiles !== undefined)) return json({ error: "tools_quiz_chat", tool: true }, 400);
   // #146 PR 9b: voice is a boolean, and never starts a quiz. Refused here, before any read, write or charge.
   if (body && typeof body === "object" && body.voice !== undefined && (typeof body.voice !== "boolean" || (body.voice && body.startQuiz === true))) return json({ error: "bad_request", tool: true }, 400);
   // #146 PR 7b: "Only my course material" is a boolean, and never starts a quiz (D2). Refused before any read or charge.
@@ -170,7 +173,7 @@ export async function POST(request: Request) {
   if (retry) { const stale = await retryStale(supabase, user.id, retry); if (stale) { await release(); return stale; } }
   // #146 PR 8c (review round 1, suggestion 2): Quiz me's files, folder and course-only check runs again under the lease,
   // so a folder or file turn from another tab that finished after the first check can't send that chat to four AIs.
-  if (mode === "quiz" && body.conversationId) { const refused = await checkStudyMode(supabase, user.id, body, mode, id => usedFolder(supabase, user.id, id)); if (refused) { await release(); return refused; } }
+  if (mode === "quiz" && body.conversationId) { const refused = await checkStudyMode(supabase, user.id, body, mode, id => privateChat(supabase, user.id, id)); if (refused) { await release(); return refused; } }
   try {
     // Validate attachments before anything is saved, so a rejected file never leaves a chat or message behind.
     let attached;
@@ -507,6 +510,16 @@ async function usedApps(supabase: AppUser["supabase"], userId: string, conversat
   return found.some(r => (r.data ?? []).length > 0);
 }
 
+/**
+ * Merge of #146 PR 8b and 8c: whether this chat has used the folder, a plugin or files from Add from apps (the chats that
+ * stay on one AI). "load_failed" when either can't be read, so Quiz me is never allowed on a failed read.
+ */
+async function privateChat(supabase: AppUser["supabase"], userId: string, conversationId: string): Promise<boolean | "load_failed"> {
+  const [folder, apps] = await Promise.all([usedFolder(supabase, userId, conversationId), usedApps(supabase, userId, conversationId)]);
+  if (folder === "load_failed" || apps === "load_failed") return "load_failed";
+  return folder || apps;
+}
+
 /** #146 PR 8a: the folder the screen chose: a name only (never a path or file list), or null. undefined = malformed. */
 function folderChoice(value: unknown): string | null | undefined {
   if (value === undefined) return null;
@@ -748,6 +761,12 @@ async function toolTurn(request: Request, auth: AppUser, body: ToolBody, started
   const plugins = orbitPluginChoice(body.plugins), mentions = plugins && orbitMentionChoice(body.mentions, plugins);
   const appFiles = appFileChoice(body.appFiles, Array.isArray(body.attachmentIds) ? body.attachmentIds as string[] : []);
   if (!plugins || !mentions || !appFiles) return json({ error: "bad_request", tool: true }, 400);
+  // Merge of #146 PR 8b and 8c: a retry or edit deletes the replies it replaces, which may hold the chat's only app,
+  // plugin or folder marker. The new reply keeps every such kind they name (keepKinds, as a tool round does), so the chat
+  // stays on one AI with no voice and no memories. A plugin kind needs the plugins it names (lib/orbit/details.ts), so a
+  // replaced plugin reply whose plugins can't run again (its saved details no longer parse) is refused, never dropped.
+  const retryKinds = retry?.target.privateKinds ?? [];
+  if (retryKinds.includes("plugin") && !plugins.length) return json({ error: "orbit_tool_unavailable", tool: true }, 503);
   const codeOn = body.code === true, chosenTools = codeOn || folderName !== null || plugins.length > 0;
   // Voice offers no tools: it is refused with them, never sent without them. Continue continues text only (and doesn't
   // re-offer plugins, 8b decision).
@@ -914,6 +933,7 @@ async function toolTurn(request: Request, auth: AppUser, body: ToolBody, started
     kind: "orbit", ...(thinkingLevel && !retryVoice && supportsThinkingLevel(model.apiModel) ? { thinkingLevel } : {}),
     maxOutputTokens: voice ? Math.min(ORBIT.answerOutput, VOICE_MAX_OUTPUT) : ORBIT.answerOutput,
     deadline: startedAt + ADAPTIVE_ORBIT.deadlineMs, afterStream: release, ...(folderChat ? { folderChat: true } : {}), ...(appFiles.length ? { appFiles: true as const } : {}),
+    ...(retryKinds.length ? { keepKinds: retryKinds } : {}),
     // Scanned course files in scope: any whose pages aren't sent is named to the AI and noticed to the student.
     ...(courseOnly && course.some(isCourseScan) ? { courseScans: course.filter(isCourseScan).map(f => ({ id: f.id, name: f.name })) } : {}),
     // Continue passed its checks above: the AI gets the full instruction; the saved question stays "Continue".

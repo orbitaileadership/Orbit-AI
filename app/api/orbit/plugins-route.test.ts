@@ -752,3 +752,111 @@ describe("fix round 6: refusals after app files are linked unlink them; quiz cha
     noCharge(0);
   });
 });
+
+describe("merge with #146 PR 8c: Try again, Regenerate and Edit in plugin and app chats", () => {
+  const getChat = async (chat: string) => (await GET(new Request(`http://x/api/orbit?conversationId=${chat}`))).json();
+  const appFile = (id: string) => ({ id, user_id: "u1", name: "synthetic.txt", kind: "document", status: "ready", mime: "text/plain", char_count: 40, page_count: 1, size_bytes: 40,
+    conversation_id: null, project_id: null, storage_path: `u1/${id}`, text_content: "Synthetic notes about osmosis.", created_at: new Date().toISOString() });
+  async function appChat() {
+    const a = crypto.randomUUID();
+    s.fake!.db.files.push(appFile(a));
+    s.rounds = [answer("Done.")];
+    await events(await POST(post({ content: "Summarize this", attachmentIds: [a], appFiles: [a] })));
+    return { chat: reply().conversation_id as string, replyId: reply().id as string };
+  }
+  it("Regenerate in an app-files chat: still an apps chat (the new reply keeps the app kind), no memory saved, voice still refused", async () => {
+    s.memory = true;
+    const { chat, replyId } = await appChat();
+    // The question's own app marker is taken away here, so only the reply being replaced marks the chat: the new reply
+    // must keep it (keepKinds), or deleting the old reply would make this a plain chat.
+    const question = s.fake!.db.messages.find(m => m.conversation_id === chat && m.role === "user")!;
+    expect(question.orbit_details).toEqual(APP_FILES_MARKER);
+    question.orbit_details = null;
+    s.rounds = [answer("Again. [[remember: Synthetic student likes osmosis]]")];
+    const ev = await events(await POST(post({ conversationId: chat, retry: { replyId } })));
+    expect(ev[0]).toMatchObject({ t: "meta", orbit: true });
+    expect(ev.at(-1)).toMatchObject({ t: "done", status: "complete" });
+    const fresh = reply();
+    expect(fresh.id).not.toBe(replyId);
+    expect(s.fake!.db.messages.some(m => m.id === replyId)).toBe(false);
+    expect((parseToolDetails(fresh.orbit_details)?.tools ?? [])).toContain("app");
+    expect(personal.saveMemories).not.toHaveBeenCalled();
+    expect((await getChat(chat)).usedApps).toBe(true);
+    // One AI answered the retry (the same one), never four votes.
+    expect(s.args).toHaveLength(2);
+    expect(s.args[1].provider).toBe(s.args[0].provider);
+    vi.mocked(budget.reserve).mockClear(); const calls = s.args.length;
+    const voiceRetry = await POST(post({ conversationId: chat, retry: { replyId: fresh.id }, voice: true }));
+    expect(voiceRetry.status).toBe(400);
+    const voice = await POST(post({ content: "What is osmosis?", voice: true, conversationId: chat }));
+    expect(voice.status).toBe(409);
+    expect(await voice.json()).toEqual({ error: "voice_tools", tool: true });
+    noCharge(calls);
+  });
+  it("Edit in an app-files chat keeps the question's app marker and saves no memory", async () => {
+    s.memory = true;
+    const { chat, replyId } = await appChat();
+    s.rounds = [answer("Edited. [[remember: Synthetic student likes cells]]")];
+    const ev = await events(await POST(post({ conversationId: chat, retry: { replyId }, edit: true, content: "Summarize this in one line" })));
+    expect(ev.at(-1)).toMatchObject({ t: "done", status: "complete" });
+    const question = s.fake!.db.messages.find(m => m.conversation_id === chat && m.role === "user")!;
+    expect(question).toMatchObject({ content: "Summarize this in one line", orbit_details: APP_FILES_MARKER });
+    expect((parseToolDetails(reply().orbit_details)?.tools ?? [])).toContain("app");
+    expect(personal.saveMemories).not.toHaveBeenCalled();
+  });
+  it("Regenerate of a plugin reply runs the saved plugin again on the same AI, keeps the plugin kind and saves no memory", async () => {
+    s.memory = true;
+    const chat = await pluginChat();
+    const old = reply(), author = parseToolDetails(old.orbit_details)!;
+    expect(author.plugins).toEqual(["github"]);
+    s.rounds = [answer("Listed again. [[remember: Synthetic student likes repos]]")];
+    const ev = await events(await POST(post({ conversationId: chat, retry: { replyId: old.id }, skills: [skill] })));
+    expect(ev.at(-1)).toMatchObject({ t: "done", status: "complete" });
+    expect(s.args.at(-1)!.provider).toBe(author.provider);
+    expect(names(s.args.length - 1)).toEqual(expect.arrayContaining(toolNames("github")));
+    expect(s.args.at(-1)!.system).toContain("SYNTHETIC-SKILL"); // the student's skills come with the retry
+    const fresh = parseToolDetails(reply().orbit_details)!;
+    expect(fresh).toMatchObject({ plugins: ["github"], modelId: author.modelId });
+    expect(fresh.tools).toContain("plugin");
+    expect(personal.saveMemories).not.toHaveBeenCalled();
+    expect((await getChat(chat)).usedApps).toBe(true);
+  });
+  it("a retry never takes a new plugin choice, @mention or app files from the browser (400, no charge)", async () => {
+    const chat = await pluginChat();
+    const id = reply().id as string;
+    vi.mocked(budget.reserve).mockClear(); const calls = s.args.length;
+    for (const extra of [{ plugins: ["notion"] }, { mentions: ["github"] }, { appFiles: [crypto.randomUUID()] }]) {
+      const res = await POST(post({ conversationId: chat, retry: { replyId: id }, ...extra }));
+      expect(res.status).toBe(400);
+    }
+    noCharge(calls);
+  });
+  it("a replaced plugin reply whose plugins can't run again (it no longer parses) is refused, never turned into a plain chat", async () => {
+    const chat = await pluginChat();
+    const saved = reply();
+    saved.orbit_details = { ...(saved.orbit_details as object), plugins: ["wolfram"] };
+    const before = JSON.stringify(s.fake!.db.messages);
+    vi.mocked(budget.reserve).mockClear(); const calls = s.args.length;
+    const res = await POST(post({ conversationId: chat, retry: { replyId: saved.id } }));
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ error: "orbit_tool_unavailable", tool: true });
+    expect(JSON.stringify(s.fake!.db.messages)).toBe(before);
+    noCharge(calls);
+  });
+  it("Quiz me is refused in a plugin or app chat, and with a plugin or app files on the message", async () => {
+    const chat = await pluginChat();
+    const inChat = await POST(post({ content: "Quiz me on this", conversationId: chat, mode: "quiz" }));
+    expect(inChat.status).toBe(409);
+    expect(await inChat.json()).toMatchObject({ error: "orbit_quiz_private" });
+    const { chat: apps } = await appChat();
+    const inApps = await POST(post({ content: "Quiz me on this", conversationId: apps, mode: "quiz" }));
+    expect(inApps.status).toBe(409);
+    vi.mocked(budget.reserve).mockClear(); const calls = s.args.length;
+    for (const extra of [{ plugins: ["github"] }, { mentions: ["github"] }, { appFiles: [crypto.randomUUID()] }]) {
+      const res = await POST(post({ content: "Quiz me on osmosis", mode: "quiz", ...extra }));
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ error: "tools_quiz_chat" });
+    }
+    noCharge(calls);
+  });
+});

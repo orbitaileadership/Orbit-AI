@@ -1506,7 +1506,9 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
     else setToolNote("");
     messageBox.current?.focus();
   };
-  const studyTools=modeLocked||Boolean(active&&quizReadyIds.has(active))?undefined:{mode:studyMode,onMode:chooseMode,quizBlocked:quizRefusal({files:chatHasFiles||files.length>0,folder:folderChat||folderOn,courseOnly})};
+  const studyTools=modeLocked||Boolean(active&&quizReadyIds.has(active))?undefined:{mode:studyMode,onMode:chooseMode,quizBlocked:quizRefusal({files:chatHasFiles||files.length>0,folder:folderChat||folderOn,courseOnly})
+    // Merge of #146 PR 8b and 8c: nor in a chat that has used plugins or Add from apps, or with a plugin chosen (one AI only).
+    ??(appsChat||pluginsChosen?ORBIT_PLUGIN_TEXT.quiz:null)};
   const replySaved=(m:{id:string;displayKey?:string})=>m.displayKey===undefined||m.id!==m.displayKey;
   const retryTarget=busy||loading||!active||studyMode==="quiz"||quizChat?null:retryTargetFor(messages,replySaved);
   const lastQuestion=messages.findLastIndex(m=>m.role==="user");

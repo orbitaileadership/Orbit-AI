@@ -169,6 +169,31 @@ Phone and desktop checks (`docs/reviews/feature-146-orbit-only-8b-tester.md`):
 
 Every turn stays under $0.15 and 8 calls. Plugins run only when chosen, so a plain question costs the same as today.
 
+## Merged with PR 8c
+
+PR 8c (#174: study modes, Memory updated, the older-message lookup, Try again, Regenerate and Edit) merged into `main` first, so this branch now has `origin/main` `f54b7bd` merged in (merge commit `46dc127`, then one follow-up commit; no rebase or force-push).
+
+What students get from the two together:
+- Try again, Regenerate and Edit work in plugin, app and folder chats and keep those chats' rules: one AI, no voice, no automatic memories. A regenerated plugin answer uses the same plugin again, on the same AI. The student's skills still apply.
+- Quiz me (which sends the chat to all four AIs) isn't offered in a chat that has used plugins or Add from apps, as in folder chats.
+
+How the conflicts were resolved (both PRs' behaviour kept):
+- `app/api/orbit/route.ts`: both PRs' imports; the chat load returns 8b's `usedApps` and 8c's study mode and quiz progress; on the plain path 8b's "remove a just-created chat on an early refusal" now also covers 8c's mode save, and the lead prompt carries both 8c's study-mode text and 8b's skills (so the skills-too-long check measures the real prompt); on the tool path 8c's quiz-mode rule and 8b's plugin/app rules sit side by side.
+- `lib/chat/turn.ts`: imports only; 8c's retry (reserve before delete), history read and files-for-retry merged cleanly next to 8b's privacy marks, app-file unlinking and memory rule.
+- `components/orbit-tools.tsx`: Plugins right after Folder, then Study mode.
+- `components/orbit-chat.tsx`, `app/chat/chat-app.tsx`: both PRs' props, resets, chat load and send logic.
+- `docs/ORBIT_MODE.md`, the handoff: both PRs' sections.
+
+Where the two PRs met, and what was fixed:
+- **Fixed:** a retry deleted the old reply and the new one didn't carry the "app" or "plugin" mark, so a chat whose only mark was that reply became a plain chat again (voice, memories, four AIs). The new reply now keeps every app, plugin and folder mark the replaced replies had (read without the strict check, so it fails closed). A plugin reply runs again with its saved plugins; one whose plugins can't run again is refused (503 `orbit_tool_unavailable`), never sent without them.
+- **Fixed:** a retry takes no new plugins, @mentions or app files from the browser (400); it carries the student's skills.
+- **Fixed:** Quiz me was allowed in plugin and app chats; it's now refused there (409 `orbit_quiz_private`), and with plugins, @mentions or app files on the message (400 `tools_quiz_chat`). The screen disables it with the plugins' quiz text.
+- **Already held:** voice on a retry is refused (400); a retry in these chats stays on one AI and saves no memories; an edit keeps the question's app mark; the retry re-reads the chat's files.
+
+New tests (appended to `app/api/orbit/plugins-route.test.ts`; no test from `main` edited, including 8c's): Regenerate in an app-files chat (still an apps chat, no memory, voice refused); Edit in an app-files chat; Regenerate of a plugin reply; a retry with new plugins, mentions or app files refused; an unrunnable plugin reply's retry refused; Quiz me refused in plugin and app chats.
+
+Checks after the merge (local, live models off): `npm run lint` clean, `npm run typecheck` pass, `npm test` 241 files / 3,035 tests pass, `npm run build` pass. Not yet re-checked in a browser.
+
 ## Reviewer verdict
 
 Round 1: CHANGES_REQUESTED, with HUMAN REVIEW REQUIRED. Findings 1–15 were addressed in fix round 1. Round 2 found no code defects and waited for the tester's round 2, whose one bug is fixed in fix round 2. Round 3: CHANGES_REQUESTED for one defect (the plugin and app check failed open on replies that no longer pass the strict check), fixed in fix round 3 together with 8a's folder check. Round 4 found no code defects and waited for the tester's round 4, which confirmed R3-1 fixed. Round 5: PASS, with HUMAN REVIEW REQUIRED, on `011e9d8`. The second-model review then found the three problems fixed in fix round 4. Round 6 found one defect (R6-1, the skills check refusing questions that fit in a new chat), fixed in fix round 5 with the tester's round 5 bugs. Round 7: PASS, with HUMAN REVIEW REQUIRED, on `1046b73`. The second-model re-check then passed, and flagged two small gaps (app files left in the chat when saving fails after they were added; app files in an existing quiz chat not refused), both fixed in fix round 6. Round 8 (on `b9f8c8c`, fix round 6 and tester round 6): PASS, with HUMAN REVIEW REQUIRED kept.
@@ -200,12 +225,14 @@ The review file is `docs/reviews/feature-146-orbit-only-8b.md`.
 - Privacy of plugins and apps: the sticky path (including fix round 3's change to 8a's `usedFolder`, and fix round 4's privacy marks kept through rounds and saved on app-file questions), the memory rule (D5), the plain path's new `skills_too_long` refusal, fix round 5's deletion of a just-created chat on early refusals, and `lib/plugins/state.ts` and `lib/plugins/connect.ts` (Wolfram lines only).
 - Fix round 6's unlinking of app files on the two failed saves, and the quiz-chat refusal of app files (`lib/chat/turn.ts`, `app/api/orbit/route.ts`).
 - The second-model re-check passed; its two gaps are fixed in fix round 6, which the human reviewer should look at.
+- The merge with PR 8c: retry and edit in plugin, app and folder chats (the kept privacy marks and the refused unrunnable plugin retry, `lib/orbit/retry-target.ts`, `app/api/orbit/route.ts`), and Quiz me refused in plugin and app chats.
 
 ## Not verified yet
 
 - Fix rounds 4 and 5 in a browser (route and unit tests only so far): an app file with Run Python over several rounds, then voice and the no-memory line; a skills-too-long refusal on the screen, with no empty chat left; voice right after a refused app-file send.
 - Real connector sign-ins (Google, Microsoft, Notion); these need test accounts.
 - Live answer quality and costs with plugins; live tests aren't allowed on #146.
+- The merge with PR 8c in a browser: Regenerate, Try again and Edit in a plugin chat and an app-files chat, and Quiz me disabled there, at 375×812 and 1280×800.
 - Staging.
 
 After merge, Noah removes `WOLFRAM_APP_ID` and `WOLFRAM_REQUEST_USD_MICROS` from production.
