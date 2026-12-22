@@ -902,3 +902,57 @@ HUMAN REVIEW REQUIRED:
 - the Wolfram test deletions in `lib/plugins/public.test.ts`, and the audit-test edit in `components/plugins-page.plugins-audit.test.tsx`.
 
 Noah or Jake reviews it on the needs-human PR, and a second-model review is needed before merge. Commits pushed after the Slack post need a person to merge on GitHub.
+
+### Round 10 — 2026-12-22 — commit 0815a9e — PASS (HUMAN REVIEW REQUIRED kept)
+
+Scope of this round: `git diff 498c5e7..0815a9e`, the merge fix round (R9-1, second-model merge notes 1 and 3, round 9's suggested test).
+
+**Scope check** (`git diff --stat 498c5e7..0815a9e`, 8 files): `components/orbit-chat.tsx`, `components/orbit-plugins.tsx`, `components/orbit-study-mode.tsx`, `lib/chat/turn.ts` (the fixes); `components/orbit-plugins-r9.test.tsx` (new test) and `app/api/orbit/plugins-route.test.ts` (two appended cases); the handoff and PR description. No harnesses, screenshots, logs, configs or dependencies. Every file belongs. No test from `main` is edited: `git diff --name-status origin/main...HEAD` shows none of 8c's tests (`app/api/orbit/retry-route.test.ts`, `components/orbit-study-retry.test.tsx`, `lib/orbit/retry.test.ts`) changed.
+
+**1. R9-1, Quiz me's reason: met.**
+- `components/orbit-chat.tsx:1515` now calls `pluginQuizBlock({used:appsChat,chosen:pluginsChosen})` (`components/orbit-plugins.tsx:108`). A chat that has used plugins or Add from apps gets `quizUsed` ("Quiz me isn't available in chats that have used plugins or Add from apps.", `:39`). "Turn plugins off in Tools" shows only when plugins are chosen but not yet used, which is the only case where that advice works. Both texts are true. If a chat has files and plugins, `quizRefusal` still wins with `quizPrivate`, which is also true.
+- `STUDY_TEXT.quizPrivate` (`components/orbit-study-mode.tsx:21`) keeps 8c's sentence word for word and adds "The same goes for chats that have used plugins or Add from apps." The server's `orbit_quiz_private` does cover those chats (`privateChat`, `app/api/orbit/route.ts:517-521`). It's short and readable. 8c's `components/orbit-study-retry.test.tsx:41` (`toContain` of the first sentence) and `:155` pass unedited.
+
+**2. Note 1, the retry plugin note: met.** `orbit-chat.tsx:1264` sets `retryPluginNote(...)` after 8c's `RETRY_TEXT.noTools` line, only for a `questionId` target (no saved reply) with plugins chosen. The `tools` flag uses the same condition as 8c's note, so the combined text names Python and the folder exactly when 8c's would have. `:1381` clears it in `finally` via `isRetryPluginNote` (`orbit-plugins.tsx:119`), next to 8c's clear. The note is truthful, because `prepareRetry` refuses `plugins`/`mentions` on any retry (`lib/orbit/retry-target.ts:116`) and a no-reply retry has no saved plugins.
+
+**3. Note 3, the `lib/chat/turn.ts` reorder: met.**
+- Order: reserve (`:781-797`), then the placeholder insert (`:839-843`), then `replaceForRetry` (`:850-857`). The delete still happens only after the reservation, as 8c required.
+- Reservation release: a failed insert gives `settle(..., "released", ..., "save_failed")` and a 503 (`:846-849`). A failed `replaceForRetry` removes the new row and then releases (`:857-865`). No path after `reserve` leaves the reservation open. The provider isn't called on either path, because the stream starts after `:867`.
+- Two rows at once: `replaceForRetry` deletes only `target.replyIds`, read before the turn. The new `replyId` isn't among them, so the new row can't delete itself. Usage comes from the ledger (one reservation), not from message rows, so nothing is double-counted. Memory and quiz state run after the stream, by which point the old row is gone, and quiz retries are refused anyway (D5). The Orbit lease stops a concurrent turn. Only a reload in another tab during the few milliseconds between insert and delete could show the empty partial row next to the old reply, and the next load corrects it. Not a defect.
+- Logging: `console.error("[orbit] retry reply not removed", { conversationId, replyId, code })` has IDs and an error code only, with no content.
+- "Any Orbit turn whose reply can't be saved is refused": gated on `orbit &&`, so the four chats keep their old behaviour (insert result still ignored, `:839`). The tool-round path (`run`) only updates and is unchanged. For a first Orbit turn this is more honest than before: the old code streamed an answer into a row that didn't exist, so it disappeared on reload. A leftover row from a failed removal is an unfinished reply after the newest question, so the next retry's `replyIds` picks it up. It's recoverable.
+- 8c's retry tests from `main` pass unedited (`app/api/orbit/retry-route.test.ts`, `lib/orbit/retry.test.ts`, `components/orbit-study-retry.test.tsx`, in the full run and in a focused run, 152 of 152 across those plus the two touched test files).
+
+**4. Tests fail without their fix: met.** Verified in a scratch copy outside the repository (`git archive HEAD`):
+- `lib/chat/turn.ts` restored to `498c5e7`: `plugins-route.test.ts` "second-model note 3" fails. Also with only the new placeholder refusal removed (reorder kept): it fails.
+- `:176` under-lease check switched from `privateChat` to `usedFolder` (8c's original): "Quiz me is refused under the lease…" fails.
+- `components/orbit-chat.tsx` and `components/orbit-study-mode.tsx` restored to `498c5e7`: 3 of 7 cases in `components/orbit-plugins-r9.test.tsx` fail (the screen wiring, the server text and the note placement). The 4 pure-helper cases still pass, since the helpers live in `orbit-plugins.tsx`. That's expected.
+
+**Problems.** No defects.
+
+Suggestions (not blocking):
+1. `lib/chat/turn.ts:810`: `orbitModeToSave` is written before the placeholder insert, so a new turn refused at `:846` keeps its new study mode. Retries can't carry a mode, so this only affects a first turn during a database failure. Harmless, but the mode save could move after the insert later.
+2. `components/orbit-chat.tsx:365`: `save_failed` reads "The answer could not be fully saved. Refresh to check…" For the new pre-call refusals no answer was made. This is existing text that 8c's retry refusal already uses. A follow-up could word it for "nothing was sent".
+3. Carried over: second-model merge note 2 (a plugin retry drops @mentions) is recorded as a follow-up in the handoff and PR.
+
+**Checks run** (in place at 0815a9e, through `safe-env.sh`, `LIVE_MODELS=off`, no paid calls):
+- `npm run lint`: exit 0.
+- `npm run typecheck`: exit 0.
+- `npm test`: exit 0, 242 files, 3,044 tests passed.
+- `npm run build`: exit 0.
+- Mutation runs as in item 4, in a scratch copy outside the repository.
+
+**Student tester, decision:** the tester couldn't run (local Supabase can't start: the Docker Hub data limit is exhausted). The `code_review.md` tester item is therefore **not verifiable here** for the merge delta. It is not met, and it isn't claimed. I'm not blocking on it, for three reasons:
+- the delta a student sees is two copy strings and one transient note, all pinned by markup and source tests;
+- the server changes are covered by route tests that fail without them;
+- 8b (tester round 6) and 8c were each browser-checked before the merge, and this PR can't auto-merge: it is `needs-human`.
+
+The PR's "Not verified yet" section records it correctly (`docs/reviews/feature-146-orbit-only-8b-pr.md`, "No browser check after the merge…", listing the flows and both sizes). It must stay there until the tester runs. The human approver should know the merge hasn't been seen in a browser. Run the tester before approval if local Supabase becomes available.
+
+**Checklist status:** every item is met in code and tests, and the post-merge browser check is recorded as not verified yet.
+
+HUMAN REVIEW REQUIRED:
+- `lib/chat/turn.ts` (this round: the Orbit retry's save-then-delete order after reservation, the release on both failures, and the new refusal of any Orbit turn whose reply row can't be saved);
+- unchanged from round 9: `config/economics.ts`, `app/api/orbit/route.ts`, `lib/orbit/details.ts`, `lib/orbit/plugins.ts`, `lib/orbit/retry-target.ts`, `lib/plugins/public.ts`, `lib/plugins/public-tools.ts`, `app/api/plugins/public/route.ts`, `lib/plugins/state.ts`, `lib/plugins/connect.ts`, the Wolfram test deletions in `lib/plugins/public.test.ts`, and the audit-test edit in `components/plugins-page.plugins-audit.test.tsx`.
+
+Noah or Jake reviews it on the needs-human PR, and a second-model check of this round's `turn.ts` change is advised before merge. Commits pushed after the Slack post need a person to merge on GitHub.
