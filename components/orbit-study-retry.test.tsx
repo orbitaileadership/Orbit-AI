@@ -134,6 +134,16 @@ describe("Try again, Regenerate and Edit (items 36, 41, 42)", () => {
   it("a refusal for allowance shows Open Usage on plain sends and retries too (tester round 1, bug 6)", () => {
     expect(readFileSync("components/orbit-chat.tsx", "utf8")).toContain('if(d.error==="budget")setUsageLink(true);');
   });
+  it("a stream budget error shows Open Usage too: a retry before it's accepted, a plain send, a tool send (tester round 2, R2-3)", () => {
+    const source = readFileSync("components/orbit-chat.tsx", "utf8");
+    expect(source).toContain('else if(ev.t==="error"&&retrying&&!accepted){terminal=true;refused=true;setMessages(before);if(ev.code==="budget")setUsageLink(true);');
+    expect(source).toContain('else if(ev.t==="error"&&toolPath){terminal=true;if(ev.code==="budget")setUsageLink(true);');
+    expect(source).toContain('else if(ev.t==="error"){terminal=true;if(ev.code==="budget")setUsageLink(true);');
+  });
+  it("the no-tools note is cleared when the send ends, and only that note (tester round 2, R2-2)", () => {
+    const source = readFileSync("components/orbit-chat.tsx", "utf8");
+    expect(source).toContain("setToolNote(prev=>prev===RETRY_TEXT.noTools?\"\":prev);");
+  });
   it("Search the web isn't offered in a quiz chat (tester round 1, bug 7)", () => {
     const source = readFileSync("components/orbit-chat.tsx", "utf8");
     expect(source).toContain("onSearch={!quizHere?on=>chooseTool({searchOn:on}):undefined}");

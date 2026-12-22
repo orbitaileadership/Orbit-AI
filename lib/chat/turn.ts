@@ -262,16 +262,21 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
   // #146 PR 8c: Orbit reads its newest rows (then puts them in order), so a chat longer than the database's 1,000-row
   // reply still sends its newest question and replies. The four chats keep their read (a separate task).
   const historyQuery = supabase.from("messages").select("id, seq, role, content, status, kind, attachment_ids, model_id").eq("conversation_id", conversation.id);
-  const { data: historyRows } = orbit ? await historyQuery.order("seq", { ascending: false }).limit(ORBIT_TOOLS.historyRows) : await historyQuery.order("seq");
+  // Review round 2 (suggestion 2): Orbit's read also names the owner, on top of RLS ("own messages": user_id = auth.uid()).
+  const { data: historyRows } = orbit ? await historyQuery.eq("user_id", user.id).order("seq", { ascending: false }).limit(ORBIT_TOOLS.historyRows) : await historyQuery.order("seq");
   const rawRows = orbit ? [...(historyRows ?? [])].reverse() : historyRows;
   // #146 PR 8c (review round 1, problem 1): when that read is cut short (the row cap, or the database's own reply cap),
   // rows older than it may never have been summarized. If any saved row sits between the summary's checkpoint and the
   // oldest row read, the summary is not moved past them (it would claim to cover rows it never read) and the turn says
   // older messages may be missing. One bounded read; a read that fails counts as a gap. Like the plain path's
   // canSummarize (app/api/orbit/route.ts).
+  // Review round 2 (suggestion 3): no read is needed when the summary already reaches the row just before the oldest row
+  // read: seq is a whole number, so no row can sit between them. A read shorter than ORBIT_TOOLS.historyRows is NOT taken
+  // as the whole chat: the database's own reply cap can be lower than historyRows, and then a short read still leaves
+  // older rows unread.
   let orbitHistoryGap = false;
-  if (orbit && rawRows?.length) {
-    let unread = supabase.from("messages").select("id").eq("conversation_id", conversation.id).lt("seq", rawRows[0].seq);
+  if (orbit && rawRows?.length && !(conversation.summary_upto != null && conversation.summary_upto >= rawRows[0].seq - 1)) {
+    let unread = supabase.from("messages").select("id").eq("conversation_id", conversation.id).eq("user_id", user.id).lt("seq", rawRows[0].seq);
     if (conversation.summary_upto != null) unread = unread.gt("seq", conversation.summary_upto);
     const { data: older, error: olderError } = await unread.limit(1);
     orbitHistoryGap = Boolean(olderError) || Boolean(older?.length);

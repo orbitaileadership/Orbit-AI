@@ -34,6 +34,10 @@ Part of #146
 - Quiz me's private-chat check runs again under the one-turn lease (`app/api/orbit/route.ts`). A failed put-back of an edited question is checked and logged with IDs and a code only (`lib/orbit/retry-target.ts`).
 - Screen: the open Edit box no longer fades out on a computer; an unavailable Quiz me is reachable by keyboard and its reason is readable (4.5:1 or better); the quiz panel wraps on a phone; a study-mode chip; Regenerate keeps the old answer, marked "Trying again…", until Orbit replaces it; Search the web isn't offered in quiz chats; Open Usage shows on any allowance refusal; Try again with Python or the folder on says when it goes without them.
 
+**Fix round 2 (tester round 2 and reviewer round 2)**
+- Screen (`components/orbit-chat.tsx`): while a Regenerate or Edit waits, the edited question shows at once above the old answer marked "Trying again…" (a refusal still puts everything back exactly); the "Trying again without Run Python or the folder" note goes away when the try ends; Open Usage also shows when the allowance refusal arrives inside the reply stream (retries, plain sends and tool sends).
+- Long tool chats (`lib/chat/turn.ts`): the history and older-message checks also filter by the student's ID, on top of database row security. The older-message check is skipped when the summary already reaches the oldest message read; a short read is not taken as the whole chat, because the database's own reply cap can be smaller than Orbit's.
+
 **Docs**: `docs/ORBIT_MODE.md` dated note; `docs/ORBIT_TOOLS_PLAN.md` "Where PR 8 differs" line; handoff PR 8c section.
 
 ## Cost per question (estimates from plan section 7, no live call)
@@ -47,11 +51,13 @@ Part of #146
 - Fix round 1: `npm run lint`: pass. `npm run typecheck`: pass. `npm test`: 231 files, 2,867 tests pass. `npm run build`: pass. Local, synthetic data, `LIVE_MODELS` off, mocked providers, Tavily and embeddings; no paid call.
 - New tests: `app/api/orbit/retry-route.test.ts` (tool, voting and adaptive paths: reserve before delete, one reply after the question, refused retries byte-for-byte, delete failure releases, edit search, thinking level, other student 404, stale, busy, quiz chats, waiting-reply round, long chats with a row cap), `app/api/orbit/study-memory-route.test.ts` (modes, Quiz me refusals, locked mode, GET fields, Memory updated, lookup), `lib/orbit/retry.test.ts`, `components/orbit-study-retry.test.tsx`. No test from `main` edited.
 - Fix round 1 added 21 tests: adaptive retries with mocked live providers (swap after the reservation, allowance refusal and a late dispatch refusal keep the old turn byte-for-byte, a failed delete releases the reservation), folder-chat retry and edit (tool path, same AI, no voting, no memory saved), the lookup near $0.15, across two Python rounds and in folder chats, logs during failed retries and lookups (no student text), the summary checkpoint with a row cap, and Quiz me under the lease. Each server test was checked to fail with its fix reverted.
-- Student-tester round 1 (375×812 and 1280×800, light and dark): 7 bugs (1 major: the Edit box faded out; 6 minor), all fixed in fix round 1. Signed-out use, another student's chat, offline, stale tabs and long chats passed. Round 2 re-test: pending.
+- Fix round 2: `npm run lint`: pass. `npm run typecheck`: pass. `npm test`: 231 files, 2,874 tests pass. `npm run build`: pass. Added route tests for a failed older-message check (disclosed as missing history), the skip when the summary is current, and a capped short read that still checks; each fails with its fix reverted.
+- Student-tester round 1 (375×812 and 1280×800, light and dark): 7 bugs (1 major: the Edit box faded out; 6 minor), all fixed in fix round 1. Signed-out use, another student's chat, offline, stale tabs and long chats passed.
+- Student-tester round 2: every round 1 fix passed; 3 minor bugs (old question shown while an Edit waited, the no-tools note staying, no Open Usage for an in-stream allowance refusal), all fixed in fix round 2. Round 3 re-test: pending.
 
 ## Reviewer verdict
 
-Round 1: CHANGES_REQUESTED, HUMAN REVIEW REQUIRED (9 problems, all fixed in fix round 1). Round 2: pending. Review file: `docs/reviews/feature-146-orbit-only-8c.md`.
+Round 1: CHANGES_REQUESTED, HUMAN REVIEW REQUIRED (9 problems, all fixed in fix round 1). Round 2: tester re-check outstanding, 4 suggestions (3 done in fix round 2; render tests not added, as the repository has no DOM test setup). Round 3: pending. Review file: `docs/reviews/feature-146-orbit-only-8c.md`.
 
 ## HUMAN REVIEW REQUIRED
 
@@ -59,11 +65,7 @@ Round 1: CHANGES_REQUESTED, HUMAN REVIEW REQUIRED (9 problems, all fixed in fix 
 
 ## Not verified yet
 
-- The fix round's screens at 375×812 and 1280×800 (student-tester round 2); staging; signed-in checks; real costs; "Memory updated" and the lookup with live models.
-
-## Follow-up
-
-- Open Usage for an allowance refusal that arrives in the plain path's stream (`error: budget`), not only as an HTTP 402. It predates this PR.
+- Fix round 2's screens at 375×812 and 1280×800 (student-tester round 3); staging; signed-in checks; real costs; "Memory updated" and the lookup with live models.
 
 ## Rollback
 

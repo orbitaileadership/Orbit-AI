@@ -19,6 +19,8 @@ const s = vi.hoisted(() => ({
   refuse: [] as string[], failDelete: false,
   // With failRestore, the update that puts an edited question back after a failed delete fails too.
   failRestore: false, deleteFailed: false,
+  // Review round 2: the history-gap read (messages before the oldest row read): counted, and failed when asked.
+  gapReads: 0, failGapRead: false,
 }));
 vi.mock("@/lib/auth/session", () => ({ getUserAccess: async () => ({ user: { id: s.user }, access: "allowed" }) }));
 vi.mock("@/lib/analytics/events", () => ({ trackEvent: vi.fn(async () => {}) }));
@@ -34,6 +36,15 @@ function client() {
     if (table === "messages" && s.failRestore && s.deleteFailed) {
       const update = q.update.bind(q);
       q.update = (p: Row) => { s.failRestore = false; s.deleteFailed = false; const r = update(p) as { maybeSingle: unknown }; r.maybeSingle = async () => ({ data: null, error: { code: "XX000", message: "synthetic restore failure" } }); return r; };
+    }
+    if (table === "messages") {
+      const q2 = q as unknown as { lt: (c: string, v: unknown) => unknown; limit: () => unknown };
+      const lt = q2.lt.bind(q2);
+      q2.lt = (c: string, v: unknown) => {
+        s.gapReads++;
+        if (s.failGapRead) q2.limit = () => ({ then: (ok: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { code: "57014", message: "synthetic read failure" } }).then(ok) });
+        return lt(c, v);
+      };
     }
     return q;
   } };
@@ -135,7 +146,7 @@ async function plainTurn(chat?: string) {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.stubEnv("ORBIT_MODE_ENABLED", "on"); vi.stubEnv("ORBIT_ADAPTIVE_ENABLED", "off"); vi.stubEnv("TAVILY_API_KEY", "synthetic-search-key");
-  s.fake = fakeSupabase({ ledger: [] }); s.live = true; s.claimed = true; s.args = []; s.rounds = []; s.user = "u1"; s.onAnswer = null; s.refuse = []; s.failDelete = false; s.failRestore = false; s.deleteFailed = false;
+  s.fake = fakeSupabase({ ledger: [] }); s.live = true; s.claimed = true; s.args = []; s.rounds = []; s.user = "u1"; s.onAnswer = null; s.refuse = []; s.failDelete = false; s.failRestore = false; s.deleteFailed = false; s.gapReads = 0; s.failGapRead = false;
   s.keys = { xai: true, anthropic: true, openai: true, google: true };
   s.rpc.mockImplementation(async (name: string) => ({ data: name === "claim_orbit_turn" ? s.claimed : null, error: null }));
   tavily.mockReset(); tavily.mockResolvedValue(Response.json({ results: [page] })); vi.stubGlobal("fetch", tavily);
@@ -553,6 +564,47 @@ describe("long tool chats: the summary checkpoint (review round 1, problem 1)", 
     const last = s.args.at(-1)!;
     expect(JSON.stringify(last.history)).toContain("synthetic library open");
     expect(last.system).toContain("the summary was not brought up to date");
+  });
+  it("a history-gap read that fails is disclosed as a gap, never as a complete history (review round 2)", async () => {
+    s.fake = fakeSupabase({ ledger: [] }, { messages: 60 });
+    const chat = await olderChat(80);
+    const conv = s.fake!.db.conversations.find(c => c.id === chat)!;
+    conv.summary = "Synthetic old summary"; conv.summary_upto = 10;
+    const summary = await import("@/lib/chat/summary");
+    s.failGapRead = true;
+    s.rounds = [[{ delta: "Synthetic newest answer." }, { finish: "stop" }, { usage }]];
+    const ev = await events(await POST(post({ conversationId: chat, content: "When does the synthetic library open?", web: true })));
+    expect(s.gapReads).toBe(1);
+    expect(ev[0]).toMatchObject({ t: "meta", orbit: true, summaryIncomplete: true, summarized: false });
+    expect(ev.at(-1)).toMatchObject({ t: "done", status: "complete" });
+    expect(summary.updateSummary).not.toHaveBeenCalled();
+    expect(conv.summary_upto).toBe(10);
+    expect(readOrbitDetails(newestReply(chat).orbit_details)).toMatchObject({ notices: expect.arrayContaining(["summary_skipped"]) });
+    expect(s.args.at(-1)!.system).toContain("the summary was not brought up to date");
+  });
+  it("no gap read when the summary reaches the row before the oldest row read (review round 2, suggestion 3)", async () => {
+    s.fake = fakeSupabase({ ledger: [] }, { messages: 60 });
+    const chat = await olderChat(80);
+    const conv = s.fake!.db.conversations.find(c => c.id === chat)!;
+    // 160 rows now; with the new question the newest-60 read starts at what is now the 59th row from the end.
+    const oldestRead = msgs(chat).at(-59)!.seq as number;
+    conv.summary = "Synthetic summary"; conv.summary_upto = oldestRead - 1;
+    s.failGapRead = true; // were the read made, it would count as a gap
+    s.rounds = [[{ delta: "Synthetic newest answer." }, { finish: "stop" }, { usage }]];
+    const ev = await events(await POST(post({ conversationId: chat, content: "When does the synthetic library open?", web: true })));
+    expect(s.gapReads).toBe(0);
+    expect(ev[0]).toMatchObject({ t: "meta", orbit: true, summaryIncomplete: false });
+    expect(readOrbitDetails(newestReply(chat).orbit_details)).not.toMatchObject({ notices: expect.arrayContaining(["summary_skipped"]) });
+  });
+  it("a short read under a database cap below historyRows still checks for older rows (review round 2, suggestion 3)", async () => {
+    // 60 rows back is far fewer than ORBIT_TOOLS.historyRows, yet 100 older rows were never read: the read must run.
+    s.fake = fakeSupabase({ ledger: [] }, { messages: 60 });
+    const chat = await olderChat(80);
+    const { ORBIT_TOOLS } = await import("@/config/orbit");
+    expect(60).toBeLessThan(ORBIT_TOOLS.historyRows);
+    const ev = await events(await POST(post({ conversationId: chat, content: "When does the synthetic library open?", web: true })));
+    expect(s.gapReads).toBe(1);
+    expect(ev[0]).toMatchObject({ t: "meta", orbit: true, summaryIncomplete: true });
   });
   it("a chat whose read reaches past its checkpoint summarizes as before", async () => {
     const chat = await olderChat(3);

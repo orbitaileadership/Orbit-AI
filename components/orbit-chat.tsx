@@ -1124,7 +1124,8 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
     let swapped=!retrying||"questionId" in retrying.target;const held:Partial<Message>={};
     const swap=()=>{if(swapped)return;swapped=true;setMessages(prev=>[...prev.slice(0,questionAt),{...prev[questionAt],content},{...streaming,...held}]);};
     if(retrying&&swapped)setMessages(prev=>[...prev.slice(0,questionAt),{...prev[questionAt],content},streaming]); // no saved reply to keep
-    else if(retrying)setMessages(prev=>prev.map((m,i)=>i>questionAt&&m.role==="assistant"?{...m,retryPending:true}:m));
+    // Tester round 2 (R2-1): the edited words show straight away; a refusal puts `before` back exactly.
+    else if(retrying)setMessages(prev=>prev.map((m,i)=>i===questionAt?{...m,content}:i>questionAt&&m.role==="assistant"?{...m,retryPending:true}:m));
     else setMessages(prev=>[...prev,{id:userId,displayKey:userId,role:"user",content,attachments:sentFiles},streaming]);
     // #146 PR 8c: the study mode goes with a send only when it changed (never with voice, Continue or a quiz start).
     const modeSent=!retrying&&!voice&&!continuing&&!startsQuiz&&studyMode!==savedMode?studyMode:undefined;
@@ -1180,9 +1181,9 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
           finished(ev);
         }
         else if(ev.t==="done"){terminal=true;completed=true;patch({content:ev.content,status:"complete"});finished(ev);if(ev.warning)showError(orbitErrorText(ev.warning,"finish"));}
-        else if(ev.t==="error"&&retrying&&!accepted){terminal=true;refused=true;setMessages(before);showError(studyRefusal(ev.code)??orbitErrorText(ev.code,"start"));}
-        else if(ev.t==="error"&&toolPath){terminal=true;patch({status:"partial",...(streamedToolDetails(ev)?{orbit_details:streamedToolDetails(ev)}:{})});restoreAfter();voiceRefusal(ev.code);showError(toolErrorText(ev.code,withFiles||courseOnly,toolsOn));}
-        else if(ev.t==="error"){terminal=true;patch({status:ev.code==="study_widget_invalid"?"error":"partial",...(ev.code==="study_widget_invalid"?{content:STUDY_WIDGET_ERROR_TEXT}:{})});if(ev.code==="study_widget_invalid"){setInput("Regenerate the interactive study set.");setSearchOnce(prev=>searchOnceAfterEdit(prev,{text:"Regenerate the interactive study set.",replaced:true}));setPythonOnce(null);}restoreAfter();showError(orbitErrorText(ev.code,"finish"));}
+        else if(ev.t==="error"&&retrying&&!accepted){terminal=true;refused=true;setMessages(before);if(ev.code==="budget")setUsageLink(true);showError(studyRefusal(ev.code)??orbitErrorText(ev.code,"start"));}
+        else if(ev.t==="error"&&toolPath){terminal=true;if(ev.code==="budget")setUsageLink(true);patch({status:"partial",...(streamedToolDetails(ev)?{orbit_details:streamedToolDetails(ev)}:{})});restoreAfter();voiceRefusal(ev.code);showError(toolErrorText(ev.code,withFiles||courseOnly,toolsOn));}
+        else if(ev.t==="error"){terminal=true;if(ev.code==="budget")setUsageLink(true);patch({status:ev.code==="study_widget_invalid"?"error":"partial",...(ev.code==="study_widget_invalid"?{content:STUDY_WIDGET_ERROR_TEXT}:{})});if(ev.code==="study_widget_invalid"){setInput("Regenerate the interactive study set.");setSearchOnce(prev=>searchOnceAfterEdit(prev,{text:"Regenerate the interactive study set.",replaced:true}));setPythonOnce(null);}restoreAfter();showError(orbitErrorText(ev.code,"finish"));}
       };
       // #146 PR 8a: one request per round. When the AI asks to run Python or use the folder (only when chosen), the calls
       // run here (after the student's OK for a change) and the results go back to continue the same reply. Each round is
@@ -1257,6 +1258,8 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
       if(firstQuizTurn&&active){const checked=await fetch(`/api/orbit?conversationId=${active}`).catch(()=>null);if(checked?.ok){const status=await checked.json().catch(()=>null);setQuizReadyIds(previous=>{const next=new Set(previous);if(status?.quizStartReady)next.add(active);else next.delete(active);return next;});}}
       for(const decide of approvals.current.values())decide(false); // Stop or a failure declines any change still waiting
       approvals.current.clear();
+      // Tester round 2 (R2-2): the "Trying again without Run Python or the folder" note ends with the retry.
+      setToolNote(prev=>prev===RETRY_TEXT.noTools?"":prev);
       controller.current=null;sendLock.current=false;setBusy(false);setPhase("");loadToolState();await refresh().catch(()=>{});
     }
     return voice?voiceSendResult({failure:shown,status:finalStatus}):undefined;
