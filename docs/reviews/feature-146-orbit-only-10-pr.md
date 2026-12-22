@@ -28,7 +28,7 @@ What students can do now, with the switch off:
 - `.env.example` documents the variable.
 - `lib/single-ai.ts` returns a 403 `single_ai_chats_off` refusal.
   - It runs right after sign-in, before any database read or write, rate-limit count, budget reservation or AI call.
-  - It nothing logs, and it doesn't reveal whether another student's chat exists.
+  - It logs nothing, and it doesn't reveal whether another student's chat exists.
   - Routes that use it:
     - `POST /api/chat`, for every kind of body;
     - `POST /api/images` without `orbit: true`;
@@ -96,7 +96,7 @@ Every check ran through a wrapper script that unsets all AI provider keys and se
   - a failed load looked empty;
   - focus was lost on open;
   - Search doesn't name an old chat's AI. This one is a follow-up.
-- Rounds 2 and 3 checked the fixes. Round 4 found no bugs.
+- Rounds 2 and 3 checked the fixes and found new minor bugs (4, then 2). All were fixed. Rounds 4 and 5 found no bugs; round 5 checked fix round 4 in the test harness.
 
 **Reviewer.**
 - Rounds 1 to 3 were CHANGES_REQUESTED. Every item was fixed, including:
@@ -157,7 +157,7 @@ These use real allowance, roughly $1 to $2 in total. Use made-up content and che
 - **Real database.** Not checked against a real database, RLS, or signed-out pages in a browser. Local Supabase couldn't start: the network proxy refused its image downloads, and Docker's disk use went past the limit. The route tests cover signed-out access (401), refusal before any lookup with another student's chat id, and the owner filters on `older`/`all`.
 - **Course screens.** Course quiz and assignment screens were not checked in a browser. Static render tests cover them.
 - **Live models.** No live model test was run; #146 doesn't allow them.
-- **Recent fixes in a browser.** The fix round 4 layering change was not checked in a browser by the updater.
+- **Recent fixes in a browser.** Fix round 4 was checked only in the tester's headless-browser harness with stubbed network calls, not in the running app with a real database.
 - **Staging and production.** Neither has been checked. Nothing is deployed.
 
 ## Follow-ups (not in this PR)
@@ -173,17 +173,15 @@ These use real allowance, roughly $1 to $2 in total. Use made-up content and che
 - After Noah confirms the switch-off result in production, delete the hidden code: the rail, pickers, four-chat composer, per-AI themes and `components/model-menu.tsx`, but not `lib/providers`.
 - `WOLFRAM_APP_ID` and `WOLFRAM_REQUEST_USD_MICROS` were deleted from Vercel production by the owner, as relayed by the dispatcher session. This PR adds neither.
 
-## Owner decisions
+## Decisions
 
-- Production check that unblocks this PR: https://github.com/orbitaileadership/Orbit-AI/issues/146#issuecomment-7960669448
-- Decisions:
+- Owner's production check that unblocks this PR, relayed by the dispatcher session: https://github.com/orbitaileadership/Orbit-AI/issues/146#issuecomment-7960669448
+- Feature-session decisions, which Noah or Jake can overrule (https://github.com/orbitaileadership/Orbit-AI/issues/146#issuecomment-7960865673):
   - the switch's name, place, and default off when unset;
   - turning Orbit off keeps the four chats;
   - old chats are read-only and never continued in Orbit;
   - old chats use Orbit's neutral colours;
   - main's tests run unedited with the switch on.
-
-  Link: https://github.com/orbitaileadership/Orbit-AI/issues/146#issuecomment-7960865673
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 
