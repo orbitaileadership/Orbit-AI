@@ -199,3 +199,62 @@ Harness scripts, screenshots and logs are in `/tmp/claude-0/s/782726663303/scrat
 ## Test files
 
 None added or changed in round 2.
+
+---
+
+# Round 3
+
+Tested December 22, 2026 on `feature/146-orbit-only-8b` at `4f0caa1`, same worktree, accounts and seeds as rounds 1 and 2, with `next dev -p 3048` (stopped afterwards). `LIVE_MODELS` off, demo replies only, no paid or live model call. Headless Chrome through Playwright at 375×812, 375×667 and 1280×800, light and dark. For the write card only, the dev process got a fake `NEXT_PUBLIC_GOOGLE_CLIENT_ID` in its own environment (`.env.local` unchanged). Tool rounds and the `gmail_send` call were stubbed as in rounds 1 and 2.
+
+**1 bug found (minor).** R2-1 is fixed for the case round 2 measured (375×812, short email). When the card is taller than the space above the message box, its top (the heading, To and Subject) is off screen.
+
+## Bug
+
+### R3-1. When the email card is taller than the space above the message box, its heading, To and Subject are scrolled off the top (minor)
+
+- **Where:** the Orbit transcript at 375×667, light and dark, and at 375×812 when the email body is long. `EmailDraftCard` in `components/folder-activity.tsx:205-238`. The text box has at least 4 rows and grows to 14 (line 228), so the card is 337px tall with a short body. At 375×667 the transcript only shows 286px (y 64 to 350) once the message box has grown to hold "Plugin: Gmail", "One AI reads this…" and the memory line. The R2-1 fix keeps the end of the transcript in view, so the buttons stay visible and the top of the card is cut off.
+- **Steps (stubbed `gmail_send`, as in round 2):**
+  1. Sign in at 375×667. Orbit opens.
+  2. Tools → Plugins, tick Gmail, then Done.
+  3. Type "Email my prof asking for an extension" and send. The AI asks for `gmail_send` with a 2-line body.
+- **Expected:** the whole card is visible above the message box as soon as it appears, including who the email goes to.
+- **Actual:** the card's top is at y −43 and the transcript starts at y 64, so the top 107px are hidden: "Send this email?", "Nothing is sent until you click Send" and the To line (`prof.synthetic@example.test`). The Subject line, body, Send and Don't send are visible (buttons end at y 283, transcript ends at y 350). A student can press Send without seeing who the email goes to, unless they scroll up. The same happens at 375×812 with a 9-line body: the card's top is at y −54 and 118px are hidden (heading, To and Subject). In a long chat the result is the same.
+- **Note:** a 337px card can't fit in 286px, so this needs a smaller card or a different scroll target (for example the card's top), not another scroll fix. The case the brief describes (375×812, short body) passes.
+- **Screenshots:** `shots/card-settled-375x667.png`, `shots/longbody-settled-375x812.png`.
+- **Test:** none. It's scroll position in a real layout, which jsdom can't show.
+
+## R2-1 re-checked
+
+- **375×812, light and dark, new chat and after three demo replies:** fixed. On arrival and at every sample up to 3 s, the card runs from y 102 to 439, Send and Don't send end at y 428, the transcript ends at y 495 and the message box starts at y 499. The transcript is at its end (`scrollTop` 216 of 216, or 1500 of 1500 in the longer chat). In dark mode the smooth scroll was still running at the first sample (card bottom 563, buttons 552, transcript end 573), so the whole card was already visible, and it settled within 150ms. Focus stays on `<body>`. No sideways scroll.
+- **375×667, light and dark:** Send and Don't send are fully visible, but the top of the card isn't (R3-1).
+- **1280×800, light and dark:** the whole card is visible at every sample (settled: card from y 162 to 475, transcript end 531, message box 535).
+- **Long chat, scrolled up, typing several lines:** at 375×812, 375×667 dark and 1280×800, after five demo replies I scrolled to 40% and typed seven lines with Shift+Enter (with accents and emoji). The message box grew, the transcript got 120px shorter, and `scrollTop` stayed put (1034, 1092 and 552). The top visible element didn't move. Clearing the box didn't move it either.
+- **At the end while a reply streams in:** I checked every animation frame through three demo replies at 375×812 and 1280×800. After each content jump the gap to the end opens for at most about 330ms while the smooth scroll runs, then returns to 0. Every reply finished with the gap at 0. Typing six lines at the end also kept the gap at 0.
+- `components/orbit-scroll-r2.test.tsx` passes.
+
+## Regression pass
+
+- **Add from apps → GitHub `octocat/Hello-World`, Enter, README (375×812 dark, 1280×800 light):** 0 page reloads. "Explain this repo to me 🙂 é" is kept, README (1 KB) is listed and added, and "One AI reads this: Grok 4.7 (xAI)." and the memory line show. The send carries `appFiles` equal to `attachmentIds`, with one POST and no tool rounds. Meta has `modelId: xai-default`.
+- **Voice refusal:** after the GitHub app turn, with an @Wikipedia mention and in the seeded plugin chat, the message is "Voice isn't available while a plugin is chosen, or in a chat that has used plugins or apps."
+- **Plugins page closing:** picking a chat, New chat (focus on New chat) and opening "CHEM 1301 Synthetic" each close it, at both sizes. Settings → Plugins & skills puts focus on "‹ Back to chat". At 375 the drawer is closed.
+- **Isolation, curl as B with A's IDs:** GET conversation, `GET /api/orbit?conversationId`, POST with plugins, voice, `?tools=files` and DELETE give 404. A's app file as B's `attachmentIds`/`appFiles` gives 404 `attachment_unavailable`, and `GET /api/files/<id>` gives 404. A round on A's reply gives 400. A's chat still exists afterwards, and B's chat list doesn't include it. In the browser, B sees none of A's chat titles, even with A's ID in the URL, and the plugin chooser says "No plugins with tools are installed and connected yet."
+- **Wolfram:** `POST /api/plugins/public` with `wolfram_query` gives 400, or 401 when signed out. `PUT /api/extensions` with wolfram gives 400. `POST /api/orbit` with `plugins:["wolfram"]`, `mentions:["wolfram"]` or `plugins:["youtube"]` gives 400. A round with a `wolfram_query` result gives 400.
+- **Signed out:** GET and POST `/api/orbit`, `/api/extensions` and `/api/conversations/<id>` give 401. `/chat` returns 307 to `/login`.
+- No sideways scroll on any screen checked.
+- Unit tests: `components/orbit-scroll-r2.test.tsx`, `components/orbit-plugins-tester.test.tsx`, `components/orbit-plugins-r1.test.tsx`, `components/orbit-plugins.test.tsx` and `app/api/orbit/plugins-route.test.ts` pass (82 tests).
+
+## Noticed, not counted
+
+- If the student scrolls up while a reply is streaming, every new chunk still scrolls the transcript back to the end. This comes from the existing `[messages,phase]` effect (`components/orbit-chat.tsx:934-941`) and was there before this fix. The new resize watcher doesn't change it.
+
+## Not checked, and why
+
+- **That app chats save no memories in a live reply:** needs live models.
+- **Real Gmail send, real OAuth pickers:** need real OAuth clients and test accounts.
+- **A real phone keyboard:** a headless browser has no on-screen keyboard, so how the card fares when the keyboard shrinks the viewport wasn't seen.
+
+Harness scripts, screenshots and logs are in `/tmp/claude-0/s/782726663303/scratchpad/pr8b-r3/` (not in the repository).
+
+## Test files
+
+None added or changed in round 3.
