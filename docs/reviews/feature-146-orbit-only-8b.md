@@ -487,3 +487,65 @@ HUMAN REVIEW REQUIRED:
 - the audit-test edit in `components/plugins-page.plugins-audit.test.tsx`
 
 These need Noah or Jake on the needs-human PR and a second-model review before merge.
+
+### Round 3 (December 22, 2026, commit 4f0caa1)
+
+**Verdict: CHANGES_REQUESTED**, with HUMAN REVIEW REQUIRED (unchanged).
+
+Reviewed `git diff c0a87b6..4f0caa1`: tester round 2 (511bfa1) and fix round 2 (4f0caa1).
+
+**Checks run by the reviewer** (through the session's safe-env wrapper, LIVE_MODELS off, no paid call):
+- `npm run lint`: clean.
+- `npm run typecheck`: pass.
+- `npm test`: 232 files, 2,877 tests pass.
+- `npm run build`: pass (in a temporary detached worktree at 4f0caa1 outside the repo, removed afterwards).
+
+**Scope.** `git diff --stat c0a87b6..4f0caa1` has 5 files: `components/orbit-chat.tsx` (+24/-2), the new test `components/orbit-scroll-r2.test.tsx`, the handoff, the PR description and the tester report. There are no harnesses, screenshots, logs, dependencies or migrations. The tester's screenshots and seeds stay in the scratchpad. Met.
+
+**R2-1 scroll fix** (`components/orbit-chat.tsx:123-126` `endAfterShrink`, `:943-950` `scroller`, `:1637` the ref):
+- *Leak:* none. React 19.2 runs the cleanup that a callback ref returns (`watch.disconnect()`) when the div detaches. `useCallback([])` keeps the ref stable, so re-renders don't attach a second observer. The transcript div sits in the chat branch, so switching to the empty state disconnects it and coming back creates one new observer. Met.
+- *Loop:* none. The observer watches the scroll box's own size. Setting `scrollTop` doesn't change `clientHeight`, so it can't re-fire itself. `endAfterShrink` returns null unless the box got shorter. Met.
+- *Moving a student who scrolled up:* there are two ways it can.
+  - The first is within 1s of Orbit's own `scrollIntoView` (`endScroll`). The `[messages,phase]` effect at `:934-941` already scrolls to the end on every change, whatever the student's position, so this adds no new case of moving someone who scrolled up.
+  - The second is within 8px of the end. That is "stay at the end", which is intended.
+  - If an activity disclosure is open, the effect returns early and `endScroll` isn't refreshed, so only the 8px rule applies. A student reading an open step who is not at the end isn't moved. Met.
+- *Four chats:* `app/chat/chat-app.tsx` and `components/folder-activity.tsx` are unchanged in this diff, and the test asserts `folder-activity.tsx` has no `endAfterShrink`. Met.
+- *Proof:* the unit tests use the tester's 375×812 numbers. The updater reports a browser check, but the tester hasn't re-checked it yet. Item 42 (the write card at 375px) stays **awaiting tester round 3**.
+
+**The updater's Haiku finding.** Every tool record ever written includes `demo`:
+- `orbit-tools-v1` details have one writer, `orbitDetails` in `lib/chat/turn.ts:719-725`, and it always sets `demo: !live`.
+- I checked that line at PR 6 (`bca4d7e`), 9a (`b545079`), 7a (`25fa649`), 7b (`a6c0004`) and 9b (`824c0d8`), and on the `8a`, `8c` and `8d` branches. Every one writes `demo`. `parseToolDetails` has required `typeof r.demo === "boolean"` since PR 6.
+- The adaptive route writes `orbit-adaptive-v1` records, which can't name `plugin` or `app`.
+- No migration or backfill writes `orbit_details`.
+- So the tester's seed row (hand-written without `demo`) is the only way a reply could lack it. That part of the updater's conclusion holds.
+
+The question underneath is still open: what does the gate do with a reply it can't parse? It fails open, and real replies can stop parsing. That is finding 1.
+
+**Findings (real defects):**
+
+1. `app/api/orbit/route.ts:425-431` — `usedApps` finds the rows with `contains("orbit_details",{tools:[kind]})`, as the plan said, but then decides through the strict `readOrbitDetails` parse. A plugin or app reply that doesn't parse counts as "not used", so the gates fail open:
+   - voice is no longer refused (`:732`, the 409 `voice_tools`);
+   - the chat drops off the sticky one-AI path (`:694`);
+   - a round loses the `folderChat` memory rule (`:891`, `:918`), and so does a turn (`:729`, `:815`), so memories can be saved from a plugin chat;
+   - the GET reports `usedApps:false` (`:73`, `:82`).
+
+   Real replies can stop parsing without any bad data. `lib/orbit/details.ts:57-59, 69` rejects a record whose `plugins` names an id that is no longer in the catalog, or a plugin that no longer has tools. This PR just removed Wolfram this way, and any later catalog removal would silently reopen voice and memory for every chat that used that plugin. A future `ORBIT_TOOLS.version`, a `TOOL_KINDS` or `TOOL_NOTICES` entry being retired, or a lower `ADAPTIVE_ORBIT.maxCalls` (`:73-80`) would do the same. On top of that, `.limit(1)` has no `order`, so a single unparseable row can hide a valid one.
+
+   Done looks like this:
+   - `usedApps` returns true when either `contains` query returns a row, without parsing it (fail closed). The parse may stay for display only.
+   - A route test covers it: a saved reply with `tools:["plugin"]` and an unlisted plugin id (for example `"wolfram"`), or without `demo`. Voice then gets 409 `voice_tools`, the turn goes through the tool path with `folderChat`, and the GET says `usedApps:true`.
+   - The same applies to `usedFolder` (`:412-419`, from 8a), which parses the same way. Fix it in the same change, because it is the same gate and a two-line change. Otherwise record it as a follow-up in the handoff.
+   - The reader list at `:581-583` already uses the raw `contains` rows to find where to start, so it needs no change.
+
+**Suggestions (not blocking):**
+- `components/orbit-chat.tsx:101-102` (`usedApps` on the screen) also parses. The server is the authority, so this only affects what the screen shows. It could also count a reply as an app chat when its raw `tools` holds `plugin` or `app`, but the GET's `usedApps` already covers reopened chats once finding 1 is fixed.
+- `components/orbit-scroll-r2.test.tsx:26-30` checks the source text, like round 2's note. Replace it with a behaviour test if a DOM setup arrives.
+
+**Student tester:** round 2 found one minor bug (R2-1). It is fixed in code but not yet re-checked in a browser. No other open bugs.
+
+**Checklist status after round 3:**
+- Unchanged from round 2, except that 23, 24 and 26 for app files are now **met** (tester round 2: GitHub README, "One AI reads this", the memory line, saved `tools:["app"]`, voice 409), and so is 22 (drawer and focus at 375px).
+- 42 is awaiting tester round 3.
+- Items that depend on the plugin and app gates (voice refused, one AI, no memories) are met for parseable replies but **not met** for unparseable ones until finding 1 is fixed.
+
+HUMAN REVIEW REQUIRED (unchanged from round 2): `config/economics.ts`, `app/api/orbit/route.ts`, `lib/chat/turn.ts`, `lib/orbit/details.ts`, `lib/orbit/plugins.ts`, `lib/plugins/public.ts`, `lib/plugins/public-tools.ts`, `app/api/plugins/public/route.ts`, `lib/plugins/state.ts`, `lib/plugins/connect.ts`, the Wolfram test deletions in `lib/plugins/public.test.ts`, and the audit-test edit in `components/plugins-page.plugins-audit.test.tsx`. Noah or Jake on the needs-human PR, plus a second-model review before merge.
