@@ -614,3 +614,78 @@ Reviewed `git diff 2dfc738..91f0245` (12 files, +426 / −47) against round 1's 
 - `lib/orbit/retry-target.ts`
 
 Round 1's full list still applies: those four files plus `lib/orbit/direct.ts`, `lib/orbit/tool-budget.ts` and `config/orbit.ts`. A later PASS won't replace Noah's or Jake's review, or the second-model review (item 68). The PR ends with `needs-human`, never auto-merge.
+
+### Round 3 — December 22, 2026, `64967da`
+
+**Verdict: CHANGES_REQUESTED.** The code is clean, and every check passes. The only open item is a tester round 3 that re-checks R2-1, R2-2 and R2-3 in the browser (item 67). No code change is requested. If tester round 3 finds no new bugs, the next round can PASS.
+
+#### What changed (`git diff be513ce..64967da`)
+
+Eight files, all allowed: `components/orbit-chat.tsx`, `lib/chat/turn.ts`, three test files (`app/api/orbit/retry-route.test.ts`, `components/orbit-study-retry.test.tsx`, `components/orbit-study-tester.test.tsx`), the handoff, the PR description, and the tester report (round 2, `18f37aa`). There are no harnesses, screenshots, logs or new dependencies.
+
+#### Checks run (by the reviewer, LIVE_MODELS off, no paid calls)
+
+- `npm run lint`: passed (exit 0, no warnings shown).
+- `npm run typecheck`: passed (exit 0).
+- `npm test`: passed. 231 files and 2,874 tests.
+- `npm run build`: passed in a temporary detached worktree at `64967da` ("Compiled successfully", 43/43 static pages). The worktree was removed afterwards.
+
+#### Tester round 2 bugs
+
+- **R2-1, edited words while pending (`orbit-chat.tsx:1128`): met in code.**
+  - The pending branch now sets `{...m,content}` on the question and marks the later replies `retryPending`.
+  - `before` is captured at `:1118`, before any `setMessages`. Both refusal paths (`:1184`, the stream error before `replaced`; `:1250`, catch/Stop before accepted) still call `setMessages(before)`, so a refusal puts the original back exactly, original words included.
+- **R2-2, no-tools note (`:1262`): met in code.**
+  - The `finally` clears the note only when it still reads `RETRY_TEXT.noTools`, so a note set during the send by a Tools change stays.
+  - Every path that sets the note (`:1154`) reaches this `finally`. The only early return (folder denied) comes before `:1154`.
+- **R2-3, Open Usage on a stream budget error (`:1184-1186`): met in code.**
+  - `setUsageLink(true)` is called on `budget` in all three stream-error branches. `setUsageLink(false)` at the start of a send (`:1117`) still resets it.
+- **Proof that the tests bite:**
+  - I put back `be513ce`'s `orbit-chat.tsx` in a scratch worktree. The two tester round 2 tests and the two new `orbit-study-retry` tests failed (4 failed). With `64967da` they pass.
+  - These are source-text tests, so on-screen proof still needs tester round 3.
+
+#### `lib/chat/turn.ts`
+
+- **Owner filter (`:266`, `:278`): met.**
+  - Only the Orbit branch adds `.eq("user_id", user.id)` to the history read. The four chats' read (`historyQuery.order("seq")`) and the Orbit-only gap read are unchanged for them.
+  - This drops no history. `messages.user_id` is `not null`, and the "own messages" policy (`0001_core.sql:113-117`) requires `user_id = auth.uid()` on every write. Every insert (`app/api/orbit/route.ts:225, 373, 428`, `lib/orbit/image.ts:87`, `app/api/import/route.ts:41`) sets `user_id: user.id`. So every row in a chat the student owns already carries their ID.
+  - No test fails if the filter is removed (the fake ignores it; scratch mutation, 569/569 still pass). That is acceptable for a guard on top of RLS and the earlier ownership check. See suggestion 1.
+- **Skipping the gap read (`:277`): safe.**
+  - The gap read asks for rows with `summary_upto < seq < oldestSeq`. `seq` is a whole number (`bigint generated always as identity`). So when `summary_upto >= oldestSeq - 1`, that range is empty, and the read would come back empty.
+  - The skip gives exactly what the read would have given, without the round trip. With no summary (`summary_upto` null), the read still runs.
+- **Not skipping on a short read: the reasoning is right.**
+  - `ORBIT_TOOLS.historyRows` is 1,000 (`config/orbit.ts:97`), and the local PostgREST `max_rows` is also 1,000 (`supabase/config.toml:18`). The hosted project's cap can be set lower, and either value can change later.
+  - Below the cap, a read with fewer rows than `historyRows` can still leave older rows unread. Treating it as the whole chat would move the summary past rows it never read. I withdraw round 2's suggestion 3.
+
+#### New tests fail without their fixes (scratch mutations of `lib/chat/turn.ts`, each restored)
+
+- **`retry-route.test.ts:585`, no gap read when the summary reaches the row before:** fails when the skip condition is removed (1 failed).
+- **`:599`, short read under a cap:** fails when a short-read skip (`rawRows.length >= ORBIT_TOOLS.historyRows`) is added. `:568` fails with it too (3 failed in all).
+- **`:568`, a failed gap read is a gap:** fails when `Boolean(olderError) ||` is removed (1 failed). This covers round 2's suggestion 1.
+
+#### Problem to fix
+
+1. `docs/reviews/feature-146-orbit-only-8c-tester.md` — **Blocking: item 67.**
+   - **What is wrong:** round 2 left R2-1, R2-2 and R2-3 open. The fixes are proven only by source-text tests.
+   - **Done looks like:** a tester round 3, on a slow (held) response at 375×812 and 1280×800, that confirms:
+     - an Edit shows the new words while "Trying again…" is pending, and a refusal (402, 409, a stream error before `replaced`, Stop) still puts the old words and reply back exactly;
+     - the no-tools note goes away after a finished retry and after a refused one;
+     - a stream `error: budget` before `replaced` shows Open Usage on Regenerate and Edit;
+
+     and that it finds no new bugs.
+
+#### Suggestions (not blocking)
+
+1. `app/api/orbit/retry-route.test.ts`: a case with a row whose `user_id` is another student's, in the same chat, would prove the new owner filter. Today the fake ignores it.
+2. `lib/chat/turn.ts:266`: the history read's `error` is still dropped. A failed read sends no history and skips the gap read, so the answer doesn't disclose the gap. This predates 8c and the four chats do the same. Worth a separate task.
+
+#### Checklist status at `64967da`
+
+- Everything met in round 2 is still met.
+- **Not met:** 67 (tester round 3).
+- **Not verifiable here:**
+  - live "Memory updated" and the live lookup (live tests are not allowed on #146);
+  - staging;
+  - 68, the second-model review.
+
+**HUMAN REVIEW REQUIRED.** This round changes context transfer (the Orbit history read and the summary gap check) in `lib/chat/turn.ts`. The full list from rounds 1 and 2 still applies: `app/api/orbit/route.ts`, `lib/chat/turn.ts`, `lib/orbit/call.ts`, `lib/orbit/retry-target.ts`, `lib/orbit/direct.ts`, `lib/orbit/tool-budget.ts` and `config/orbit.ts`. A later PASS won't replace Noah's or Jake's review, or the second-model review (item 68). The PR ends with `needs-human`, never auto-merge.
