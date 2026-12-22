@@ -395,3 +395,70 @@ Part of #146. Tested at `1c89f63`, in `/home/user/Orbit-AI-8a`, with `next dev -
 ## Test files added (round 4)
 
 - None. `components/orbit-long-folder-chat-tester.test.ts` (round 3) now passes.
+
+# Round 5 (re-check of fix round 5, after merging main with PR 8d)
+
+Part of #146. Tested at `ba80d32`, in `/home/user/Orbit-AI-8a`, with `next dev -p 3046` (stopped afterwards). Local Supabase. Synthetic account A (`student8a1@example.test`). `LIVE_MODELS` off, demo replies only, no paid or live call. Headless Chrome through Playwright at 320×812, 375×812 and 1280×800 (and 359 and 360 for the header), light and dark.
+
+**1 bug found (minor).** Everything else asked for in this round passes.
+
+## How it was tested
+
+- **Seeded rows (direct SQL, A only):** six waiting folder replies with two `read_file` calls each, for `synthetic-notes/week-03/lecture-recording-transcript-cleaned.txt` and `synthetic-notes/week-03/lecture-recording-transcript-denied-copy.txt` ("R5 steps …"); six plain chats for the 8d checks ("R5 mgmt …", one in the course "BIOL 1001 Synthetic"); and new waiting Python and folder replies for the regression ("R5 python …", "R5 ok …").
+- As before: round 1 was **stubbed** with a seeded waiting reply's IDs, and round 2 went to the **real server**. The folder picker was **faked** (a browser-private folder with the two week-03 files). For the failure, `getFile` threw `NotAllowedError` for the "denied" file only. The Python worker was **stubbed**.
+- Harnesses, seeds, exports and screenshots are in `/tmp/claude-0/s/782726663303/scratchpad/pr8a-r5/`. None of them is in the repository.
+
+## Bug
+
+### 9. Two folder steps in the same long folder look the same on a phone, so the student can't tell which file failed (minor)
+
+- **Where:** the opened "Used your folder" list (`StepsSummary`, `components/folder-activity.tsx:167`), at 320×812 and 375×812, light and dark. Not at 1280, where the whole path fits.
+- **Steps:**
+  1. Open Orbit at 375×812, turn on Folder and connect a folder that has `synthetic-notes/week-03/lecture-recording-transcript-cleaned.txt` and `synthetic-notes/week-03/lecture-recording-transcript-denied-copy.txt`.
+  2. Ask a question that makes the AI read both files, with the browser refusing the second one.
+  3. Open "Used your folder · 2 steps · 1 failed".
+- **Expected:** each row shows which file it is, so the student knows which read failed and what to reconnect or retry.
+- **Actual:** both rows read the same, apart from the status. At 375: "Read synthetic-notes/week-03/l… · Done" and "Read synthetic-notes/week-03/l… · Failed". At 320: "Read synthetic-notes/we… · Done" and "Read synthetic-notes/we… · Failed". The reason underneath ("— The browser didn't allow access to the folder. Connect the folder again and retry.") doesn't name the file either. There is no title or other way to see the full path on a phone (a tap only toggles the list), and the round 5 test forbids a `title` there. Screenshots: `shots/steps-375-light.png`, `shots/steps-320-dark.png`.
+- **Test:** `components/folder-step-names-tester.test.tsx` (fails now). It expects each file's own name not to sit inside the cut-off text. Only the folder part may be shortened.
+
+## Fix round 5 re-checks
+
+- **Folder step rows (one line, passes).** At 320, 375 and 1280, light and dark, for one done and one failed read:
+  - Each row is one line, 24 px tall: dot, then the label, then the status. The label is cut off with "…" at 320 and 375 (see bug 9) and shows in full at 1280. The status ("· Done", "· Failed") is never cut off.
+  - The failure reason sits fully below its row (its top is at the row's bottom), starts under the label, isn't cut off (`scrollWidth` equals `clientWidth`) and ends inside the list (right edge 304 at 320, 359 at 375).
+  - Contrast: label 9.29:1, status 6.69:1, reason 6.90:1 in light; 9.98:1, 7.66:1 and 7.84:1 in dark.
+  - Nothing scrolls sideways: the page and every scrollable element have `scrollWidth` equal to `clientWidth`.
+  - Round 2 got `200` each time, and the toggle read "Used your folder · 2 steps · 1 failed".
+- **Header of an open saved chat (passes).**
+  - Export, Archive chat and Delete chat are 44×44 at 320, 359, 360 and 375. At 1280, Archive chat is 114×44 with its text, and Delete is 44×44.
+  - Below 360 (320 and 359) the five app icons move to a second line, right-aligned, and the header is 100 px tall. At 360 and 375 everything is on one 64 px line.
+  - Nothing scrolls sideways at any of these widths, with the Export menu closed or open. The Export menu stays on screen (8–216 at 320, 47–255 at 359), and its items are at least 44 px tall.
+  - Tab reaches Open menu, Export, Archive chat, Delete chat, then the five app icons, in that order.
+  - The round 4 problem outside this PR (20 px sideways at 320) is fixed.
+- **8d behaviour after the merge (passes)** at 320, 375 and 1280, light and dark:
+  - Row menu Rename: "R5 renamé … 🧬" saves (checked through `GET /api/conversations`) and renames back.
+  - Row menu Move: offers "BIOL 1001 Synthetic", the menu stays on screen (66–274 on phones), and the chat moves to that course.
+  - Row menu Archive: the chat leaves the list and "Chat archived. You can restore it anytime from Archived chats." shows.
+  - Row menu Delete: asks "Delete “R5 mgmt delete”? Its messages are deleted too. This can’t be undone." Cancel keeps it, OK deletes it (checked at 1280 dark).
+  - Ctrl+K opens Search chats, finds "R5 mgmt export", Enter opens it. The dialog fits the screen (19–356 at 375, 19–301 at 320).
+  - Export "Whole chat as text" downloads `r5-mgmt-export.txt` with the title, the date, both messages, the AI's name and the accents and emoji intact.
+  - Save to course: in the course chat, after sending a synthetic `.txt`, "Save file to BIOL 1001 Synthetic" (253×44) saves it, shows "Saved to BIOL 1001 Synthetic. Every chat in this course can use it." and the button goes away.
+  - Switching chats resets the tools: with Run Python and Folder chips on and the folder lines showing, opening another chat leaves only "Tools" in the composer, with no chips and no folder lines.
+- **Normal Python question (passes)** at 375 light and 1280 dark: round 2 got `200`, the reply shows "Ran Python", the code and `5.666666666666667`, and the database reply went from `partial:waiting` to `complete:complete` with 2 messages in the chat.
+- **Normal folder question (passes)** at 375 dark and 1280 light: round 2 got `200`, and the reply shows "Used your folder · 1 step" and "Read week1.txt · Done". The composer shows "One AI reads this: Grok 4.7 (xAI)." and the memory line. Nothing scrolls sideways.
+- **Signed out:** `GET /api/orbit?conversationId=…` returns `401 not_signed_in`. `/` shows the sign-up page and no chat data.
+- **Tests:** `folder-activity-wrap.test.tsx`, `python-folder-route.test.ts`, `orbit-long-folder-chat-tester.test.ts` and `orbit-python-folder.test.tsx` pass (111 tests). The new `folder-step-names-tester.test.tsx` fails (bug 9).
+
+## Observations (not counted as bugs, from before 8a)
+
+- The phone header's Open menu button and the five app icons (32×32) are under 44 px.
+
+## What I couldn't check (round 5)
+
+- **Live requests** (live tests aren't allowed on #146).
+- **The live activity list** while a step fails mid-round: it shows too briefly to measure. It uses the same row, so bug 9 likely applies there too (not seen).
+- **Real Python** (the CDN is blocked here), and the browser's real folder permission prompt (faked).
+
+## Test files added (round 5)
+
+- `components/folder-step-names-tester.test.tsx` (bug 9; fails now).
