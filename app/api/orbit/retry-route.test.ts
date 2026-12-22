@@ -21,7 +21,10 @@ const s = vi.hoisted(() => ({
   failRestore: false, deleteFailed: false,
   // Review round 2: the history-gap read (messages before the oldest row read): counted, and failed when asked.
   gapReads: 0, failGapRead: false,
+  // Review round 3 (suggestion 2): the engine's Orbit history read (lib/chat/turn.ts), failed once when asked.
+  historyReads: 0, failHistoryRead: false,
 }));
+const HISTORY_COLUMNS = "id, seq, role, content, status, kind, attachment_ids, model_id";
 vi.mock("@/lib/auth/session", () => ({ getUserAccess: async () => ({ user: { id: s.user }, access: "allowed" }) }));
 vi.mock("@/lib/analytics/events", () => ({ trackEvent: vi.fn(async () => {}) }));
 /** The fake client, with one failing delete on messages when the test asks for it. */
@@ -36,6 +39,17 @@ function client() {
     if (table === "messages" && s.failRestore && s.deleteFailed) {
       const update = q.update.bind(q);
       q.update = (p: Row) => { s.failRestore = false; s.deleteFailed = false; const r = update(p) as { maybeSingle: unknown }; r.maybeSingle = async () => ({ data: null, error: { code: "XX000", message: "synthetic restore failure" } }); return r; };
+    }
+    if (table === "messages") {
+      const q3 = q as unknown as { select: (c?: string) => unknown; limit: () => unknown };
+      const select = q3.select.bind(q3);
+      q3.select = (c?: string) => {
+        if (c === HISTORY_COLUMNS) {
+          s.historyReads++;
+          if (s.failHistoryRead) { s.failHistoryRead = false; q3.limit = () => ({ then: (ok: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { code: "57014", message: "synthetic history read failure" } }).then(ok) }); }
+        }
+        return select(c);
+      };
     }
     if (table === "messages") {
       const q2 = q as unknown as { lt: (c: string, v: unknown) => unknown; limit: () => unknown };
@@ -146,7 +160,7 @@ async function plainTurn(chat?: string) {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.stubEnv("ORBIT_MODE_ENABLED", "on"); vi.stubEnv("ORBIT_ADAPTIVE_ENABLED", "off"); vi.stubEnv("TAVILY_API_KEY", "synthetic-search-key");
-  s.fake = fakeSupabase({ ledger: [] }); s.live = true; s.claimed = true; s.args = []; s.rounds = []; s.user = "u1"; s.onAnswer = null; s.refuse = []; s.failDelete = false; s.failRestore = false; s.deleteFailed = false; s.gapReads = 0; s.failGapRead = false;
+  s.fake = fakeSupabase({ ledger: [] }); s.live = true; s.claimed = true; s.args = []; s.rounds = []; s.user = "u1"; s.onAnswer = null; s.refuse = []; s.failDelete = false; s.failRestore = false; s.deleteFailed = false; s.gapReads = 0; s.failGapRead = false; s.historyReads = 0; s.failHistoryRead = false;
   s.keys = { xai: true, anthropic: true, openai: true, google: true };
   s.rpc.mockImplementation(async (name: string) => ({ data: name === "claim_orbit_turn" ? s.claimed : null, error: null }));
   tavily.mockReset(); tavily.mockResolvedValue(Response.json({ results: [page] })); vi.stubGlobal("fetch", tavily);
@@ -611,5 +625,58 @@ describe("long tool chats: the summary checkpoint (review round 1, problem 1)", 
     const ev = await events(await POST(post({ conversationId: chat, content: "When does the synthetic library open?", web: true })));
     expect(ev[0]).toMatchObject({ t: "meta", orbit: true, summaryIncomplete: false });
     expect(readOrbitDetails(newestReply(chat).orbit_details)).not.toMatchObject({ notices: expect.arrayContaining(["summary_skipped"]) });
+  });
+});
+
+describe("the history read (review round 3)", () => {
+  const releases = () => s.rpc.mock.calls.filter(c => c[0] === "release_orbit_turn").length;
+  it("a send whose history read fails is refused (503 history_unavailable) before any charge, search or AI call, and the lease is given back", async () => {
+    const chat = await olderChat(2);
+    const earlier = msgs(chat).map(m => JSON.stringify(m)), ledger = s.fake!.db.ledger!.length, args = s.args.length, searches = tavilyCalls();
+    s.failHistoryRead = true;
+    const res = await POST(post({ conversationId: chat, content: "When does the synthetic library open?", web: true }));
+    expect(s.historyReads).toBe(1);
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ error: "history_unavailable" });
+    expect(s.fake!.db.ledger!.length).toBe(ledger); // nothing reserved
+    expect(s.args).toHaveLength(args); expect(tavilyCalls()).toBe(searches);
+    expect(claims()).toBe(1); expect(releases()).toBe(1);
+    // Every earlier row is still there, unchanged; no reply was saved for the new question.
+    expect(msgs(chat).slice(0, earlier.length).map(m => JSON.stringify(m))).toEqual(earlier);
+    expect(msgs(chat).filter(m => m.role === "assistant")).toHaveLength(2);
+  });
+  it("a retry whose history read fails keeps the old reply and question byte-for-byte, with nothing reserved", async () => {
+    const { chat, reply } = await searchTurn();
+    const saved = snapshot(), ledger = s.fake!.db.ledger!.length, args = s.args.length, leases = claims(), freed = releases();
+    s.failHistoryRead = true;
+    const res = await POST(post({ conversationId: chat, retry: { replyId: reply.id } }));
+    expect(s.historyReads).toBe(2);
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ error: "history_unavailable" });
+    expect(snapshot()).toBe(saved);
+    expect(msgs(chat).some(m => m.id === reply.id)).toBe(true);
+    expect(s.fake!.db.ledger!.length).toBe(ledger); expect(s.args).toHaveLength(args);
+    expect(claims() - leases).toBe(1); expect(releases() - freed).toBe(1);
+  });
+  it("an edit whose history read fails keeps the old words and the old search, with no new search", async () => {
+    const { chat, question, reply } = await searchTurn();
+    const saved = snapshot(), searches = tavilyCalls();
+    s.failHistoryRead = true;
+    const res = await POST(post({ conversationId: chat, retry: { replyId: reply.id }, edit: true, content: "When does the synthetic pool open?" }));
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ error: "history_unavailable" });
+    expect(snapshot()).toBe(saved);
+    expect(newestQuestion(chat)).toMatchObject({ content: question.content, web_results: question.web_results });
+    expect(tavilyCalls()).toBe(searches);
+  });
+  it("another student's row in the same chat never reaches the AI: the read names the owner (review round 3, suggestion 1)", async () => {
+    const chat = await olderChat(2);
+    // A row RLS would hide, newest in the chat, so a read without the owner filter would send it.
+    await s.fake!.client.from("messages").insert({ conversation_id: chat, user_id: "u2", role: "user", content: "Synthetic other student's private note", status: "complete", model_id: null });
+    const ev = await events(await POST(post({ conversationId: chat, content: "When does the synthetic library open?", web: true })));
+    expect(ev.at(-1)).toMatchObject({ t: "done", status: "complete" });
+    const sent = JSON.stringify(s.args.at(-1)!.history);
+    expect(sent).toContain("Synthetic older question 1"); expect(sent).toContain("synthetic library open");
+    expect(sent).not.toContain("other student");
   });
 });

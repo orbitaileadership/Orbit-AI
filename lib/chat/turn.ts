@@ -263,7 +263,11 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
   // reply still sends its newest question and replies. The four chats keep their read (a separate task).
   const historyQuery = supabase.from("messages").select("id, seq, role, content, status, kind, attachment_ids, model_id").eq("conversation_id", conversation.id);
   // Review round 2 (suggestion 2): Orbit's read also names the owner, on top of RLS ("own messages": user_id = auth.uid()).
-  const { data: historyRows } = orbit ? await historyQuery.eq("user_id", user.id).order("seq", { ascending: false }).limit(ORBIT_TOOLS.historyRows) : await historyQuery.order("seq");
+  const { data: historyRows, error: historyError } = orbit ? await historyQuery.eq("user_id", user.id).order("seq", { ascending: false }).limit(ORBIT_TOOLS.historyRows) : await historyQuery.order("seq");
+  // Review round 3 (suggestion 2): an Orbit turn whose history can't be read is refused, never sent with no history.
+  // This is before any reservation or provider call; nothing is deleted (a retry keeps its old reply), and
+  // runChatTurn gives the lease back. The four chats keep their read as before (a follow-up in the handoff).
+  if (orbit && historyError) return json({ error: "history_unavailable", conversationId: conversation.id }, 503);
   const rawRows = orbit ? [...(historyRows ?? [])].reverse() : historyRows;
   // #146 PR 8c (review round 1, problem 1): when that read is cut short (the row cap, or the database's own reply cap),
   // rows older than it may never have been summarized. If any saved row sits between the summary's checkpoint and the

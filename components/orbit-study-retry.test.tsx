@@ -132,11 +132,13 @@ describe("Try again, Regenerate and Edit (items 36, 41, 42)", () => {
     expect(RETRY_TEXT.noTools).toMatch(/without Run Python or the folder/);
   });
   it("a refusal for allowance shows Open Usage on plain sends and retries too (tester round 1, bug 6)", () => {
-    expect(readFileSync("components/orbit-chat.tsx", "utf8")).toContain('if(d.error==="budget")setUsageLink(true);');
+    // Tester round 3 (R3-1): not on another chat's screen when the student has opened one since (kept for return).
+    expect(readFileSync("components/orbit-chat.tsx", "utf8")).toContain('refusedUsage=d.error==="budget";if(refusedUsage&&!away())setUsageLink(true);');
   });
   it("a stream budget error shows Open Usage too: a retry before it's accepted, a plain send, a tool send (tester round 2, R2-3)", () => {
     const source = readFileSync("components/orbit-chat.tsx", "utf8");
-    expect(source).toContain('else if(ev.t==="error"&&retrying&&!accepted){terminal=true;refused=true;setMessages(before);if(ev.code==="budget")setUsageLink(true);');
+    // Tester round 3 (R3-1): kept for the chat instead when the student has opened another chat since.
+    expect(source).toMatch(/else if\(ev\.t==="error"&&retrying&&!accepted\)\{terminal=true;refused=true;refusedUsage=ev\.code==="budget";[^\n]*if\(away\(\)\)\{keepAway\(text\);return;\}setMessages\(before\);if\(ev\.code==="budget"\)setUsageLink\(true\);/);
     expect(source).toContain('else if(ev.t==="error"&&toolPath){terminal=true;if(ev.code==="budget")setUsageLink(true);');
     expect(source).toContain('else if(ev.t==="error"){terminal=true;if(ev.code==="budget")setUsageLink(true);');
   });

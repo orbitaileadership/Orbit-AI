@@ -134,8 +134,12 @@ export function RetryButton({ status, disabled, onRetry }: { status: string | un
  * revealClass applies to the closed Edit button only (the hover-only reveal under the question); the open box is always
  * fully visible (tester round 1, bug 1).
  */
-export function EditQuestion({ text, maxChars, disabled, onSave, revealClass = "" }: { text: string; maxChars: number; disabled: boolean; onSave: (text: string) => void; revealClass?: string }) {
-  const [editing, setEditing] = useState(false), [draft, setDraft] = useState(text), [problem, setProblem] = useState<string | null>(null);
+export function EditQuestion({ text, maxChars, disabled, onSave, revealClass = "", restore }: { text: string; maxChars: number; disabled: boolean; onSave: (text: string) => void; revealClass?: string;
+  // Tester round 3 (R3-1): an edit refused while the student was in another chat reopens with its words (each new key once).
+  restore?: Readonly<{ text: string; key: number }> }) {
+  const [editing, setEditing] = useState(restore !== undefined), [draft, setDraft] = useState(restore?.text ?? text), [problem, setProblem] = useState<string | null>(null);
+  const [restored, setRestored] = useState(restore?.key);
+  if (restore && restore.key !== restored) { setRestored(restore.key); setDraft(restore.text); setEditing(true); setProblem(null); }
   const editButton = useRef<HTMLButtonElement>(null), box = useRef<HTMLTextAreaElement>(null), reopen = useRef(false);
   const errorId = useId();
   useEffect(() => { if (editing) box.current?.focus(); else if (reopen.current) { reopen.current = false; editButton.current?.focus(); } }, [editing]);

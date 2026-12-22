@@ -51,7 +51,7 @@ import { ExportMenu } from "@/components/export-menu";
 import { saveFile } from "@/lib/export/export";
 import * as manage from "@/components/orbit-manage";
 import { EditQuestion, isStudyMode, MemoryUpdated, QuizProgress, quizRefusal, RetryButton, STUDY_TEXT, studyChipLabel, studyErrorText } from "@/components/orbit-study-mode";
-import { orbitRetryBody, RETRY_TEXT, retryOffered, retryTargetFor, type RetryTarget } from "@/lib/orbit/retry";
+import { awayRefusal, orbitRetryBody, RETRY_TEXT, retryOffered, retryTargetFor, takeAwayRefusal, type AwayRefusal, type RetryTarget } from "@/lib/orbit/retry";
 import type { StudyMode } from "@/lib/chat/context";
 import type { QuizState } from "@/lib/chat/quiz";
 import { claimSend, IMAGE_PRICE_MICROS, IMAGE_TEXT, imageModeAfterEdit, imageOutcome, isImageMessage, orbitImageBody, OrbitImageReply, sendTarget } from "@/components/orbit-image";
@@ -314,6 +314,8 @@ const ERRORS: Record<string,string> = {
   orbit_postsave_failed:"Your answer is complete and saved, but related chat, practice, memory or attachment updates could not all be confirmed. Reopen the chat to check before sending another request.",
   reserve_failed:"Orbit couldn't check your allowance right now. Your message was not sent; try again shortly.",
   load_failed:"Orbit couldn't load this chat right now. Your message was not sent; try again shortly.",
+  // Review round 3 (suggestion 2): the chat's earlier messages couldn't be read, so no answer was started.
+  history_unavailable:"Orbit couldn't read this chat's earlier messages, so no answer was started and nothing was charged. Try again shortly.",
   not_found:"This Orbit chat is no longer available. Start a new chat or reopen it from the sidebar.",
   course_unavailable:"This course is no longer available. Choose a current course and try again.",
   quiz_start_required:"Open this saved quiz from the course workspace before sending its first message.",
@@ -787,6 +789,10 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
   const [messages,setMessages]=useState<Message[]>([]), [input,setInput]=useState("");
   const [busy,setBusy]=useState(false), [loading,setLoading]=useState(false), [phase,setPhase]=useState(""), [error,setError]=useState("");
   const [decision,setDecision]=useState<OrbitDetails|null>(null), [dropped,setDropped]=useState(false), [sidebar,setSidebar]=useState(false);
+  // Tester round 3 (R3-1): refusals that arrived after the student opened another chat, kept per chat (lib/orbit/retry.ts
+  // awayRefusal) and shown when that chat is open again; an edit's words reopen its edit box (restoredEdit).
+  const awayRefusals=useRef(new Map<string,AwayRefusal>()), [awayKept,setAwayKept]=useState(0);
+  const [restoredEdit,setRestoredEdit]=useState<{chat:string;text:string;key:number}|null>(null);
   const [firstName,setFirstName]=useState("");
   const [files,setFiles]=useState<UploadedFile[]>([]), [uploading,setUploading]=useState(false), picker=useRef<HTMLInputElement>(null);
   const [previewFileId,setPreviewFileId]=useState<string|null>(null);
@@ -951,7 +957,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
   },[savedFilesCourse]);
   async function openChat(id:string,preserveInput=false) {
     if(!preserveInput)cancelLaunch();
-    const token=++view.current;setFiles([]);setLoading(true);setSidebar(false);setError("");setNote("");setUsageLink(false);setSearchOn(false);setSearchOnce(null);setImageMode(false);setToolNote("");resetTools();if(!preserveInput)setInput("");
+    const token=++view.current;setRestoredEdit(null);setFiles([]);setLoading(true);setSidebar(false);setError("");setNote("");setUsageLink(false);setSearchOn(false);setSearchOnce(null);setImageMode(false);setToolNote("");resetTools();if(!preserveInput)setInput("");
     try {
       const res=await fetch(`/api/orbit?conversationId=${id}`);if(!res.ok)throw new Error();
       const data=await res.json();if(token!==view.current)return;
@@ -969,6 +975,15 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
   }
   const openChatRef=useRef(openChat);
   useEffect(()=>{openChatRef.current=openChat;});
+  // Tester round 3 (R3-1): once the chat a refused request was sent in is open (and loaded) again, its refusal shows.
+  useEffect(()=>{
+    if(loading||!active)return;
+    const kept=takeAwayRefusal(awayRefusals.current,active);
+    if(!kept)return;
+    setError(kept.text);setUsageLink(kept.usage);
+    if(kept.draft!==undefined){const draft=kept.draft;setInput(current=>current||draft);}
+    if(kept.edit!==undefined)setRestoredEdit({chat:active,text:kept.edit,key:Date.now()});
+  },[active,loading,awayKept]);
   useEffect(()=>{
     if(!courseLaunch)return;
     if(appliedLaunch.current?.key===courseLaunch.key&&appliedLaunch.current.submitQuiz===courseLaunch.submitQuiz)return;
@@ -1088,10 +1103,15 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
     // the chips, image mode and one-message choices stay; the server takes the path, AI, search and Python from the saved
     // reply. Until the server confirms the old reply is replaced, a refusal or failure puts the screen back as it was.
     const retrying=opts?.retry&&active&&!voice?opts.retry:null;
+    // Tester round 3 (R3-1): the chat this was sent from. A refusal that arrives once another chat (or this one again) has
+    // been opened changes nothing on screen; it is kept for this chat (keepAway) and shown when it is open.
+    const sentView=view.current,sentChat=active;let refusedUsage=false;
+    const away=()=>!voice&&sentChat!==null&&view.current!==sentView;
     const questionAt=retrying?messages.findLastIndex(m=>m.role==="user"):-1;
     if(retrying&&questionAt<0)return;
     // A Related question or Continue is sent on its own: the typed draft and attached files stay as they are.
     const content=(retrying?retrying.edit??messages[questionAt].content:asked??input).trim();
+    const keepAway=(text:string)=>{if(!sentChat)return;awayRefusals.current.set(sentChat,awayRefusal({text,usage:refusedUsage,...(retrying?.edit!==undefined?{edit:content}:{}),...(!retrying&&asked===undefined?{draft:content}:{})}));setAwayKept(n=>n+1);};
     if(retrying?busy||loading||sendLock.current:(!content&&(asked!==undefined||!files.length))||busy||loading||sendLock.current)return;
     // #146 PR 9a: only Tools → "Create image" sends to /api/images; no typed words ever do.
     if(!retrying&&sendTarget({imageMode,related:asked!==undefined})==="/api/images"){if(content)await createImage(content);return;}
@@ -1181,7 +1201,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
           finished(ev);
         }
         else if(ev.t==="done"){terminal=true;completed=true;patch({content:ev.content,status:"complete"});finished(ev);if(ev.warning)showError(orbitErrorText(ev.warning,"finish"));}
-        else if(ev.t==="error"&&retrying&&!accepted){terminal=true;refused=true;setMessages(before);if(ev.code==="budget")setUsageLink(true);showError(studyRefusal(ev.code)??orbitErrorText(ev.code,"start"));}
+        else if(ev.t==="error"&&retrying&&!accepted){terminal=true;refused=true;refusedUsage=ev.code==="budget";const text=studyRefusal(ev.code)??orbitErrorText(ev.code,"start");if(away()){keepAway(text);return;}setMessages(before);if(ev.code==="budget")setUsageLink(true);showError(text);}
         else if(ev.t==="error"&&toolPath){terminal=true;if(ev.code==="budget")setUsageLink(true);patch({status:"partial",...(streamedToolDetails(ev)?{orbit_details:streamedToolDetails(ev)}:{})});restoreAfter();voiceRefusal(ev.code);showError(toolErrorText(ev.code,withFiles||courseOnly,toolsOn));}
         else if(ev.t==="error"){terminal=true;if(ev.code==="budget")setUsageLink(true);patch({status:ev.code==="study_widget_invalid"?"error":"partial",...(ev.code==="study_widget_invalid"?{content:STUDY_WIDGET_ERROR_TEXT}:{})});if(ev.code==="study_widget_invalid"){setInput("Regenerate the interactive study set.");setSearchOnce(prev=>searchOnceAfterEdit(prev,{text:"Regenerate the interactive study set.",replaced:true}));setPythonOnce(null);}restoreAfter();showError(orbitErrorText(ev.code,"finish"));}
       };
@@ -1198,7 +1218,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
         if(!res.ok){
           refused=true;
           const d=await res.json().catch(()=>({}));
-          if(d.error==="budget")setUsageLink(true); // tester round 1 (bug 6): plain sends and retries too
+          refusedUsage=d.error==="budget";if(refusedUsage&&!away())setUsageLink(true); // tester round 1 (bug 6): plain sends and retries too
           voiceRefusal(d.error);
           // A refused file turn in a new chat may already have saved the chat with the files in it: resend there.
           if(d.tool&&!active&&sentFiles.length&&typeof d.conversationId==="string")setActive(d.conversationId);
@@ -1233,7 +1253,9 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
       }
       if(!terminal)throw new OrbitSendError("The connection ended before Orbit finished. Refresh to check the saved answer before continuing.");
     } catch(e) {
-      if(!accepted&&!refused&&newChat&&sentFiles.length){
+      const leftChat=!accepted&&away(); // R3-1: refused after the student opened another chat
+      if(leftChat)keepAway(orbitFailureText(e,{responded,accepted,completed,aborted:abort.signal.aborted}));
+      else if(!accepted&&!refused&&newChat&&sentFiles.length){
         // Stop or a lost connection before Orbit confirmed a new chat with files: the server may already have saved the
         // chat with these files, and then the chips can't be sent again. Refusals (!res.ok) are handled as before.
         setMessages(prev=>prev.filter(m=>m.id!==userId&&m.id!==localReply));setInput(content);
@@ -1252,7 +1274,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
       else if(!accepted){setMessages(prev=>prev.filter(m=>m.id!==userId&&m.id!==localReply));if(!voice){setInput(content);setFiles(chipsToRestore({accepted,sent:sentFiles}));}}
       // Stopped or cut off after the answer started: the files are saved on the stopped message, so no chips come back.
       else if(!completed){patch({status:"partial"});const back=chipsToRestore({accepted,sent:sentFiles});if(back.length)setFiles(back);}
-      if(accepted||refused||!newChat||!sentFiles.length)showError(orbitFailureText(e,{responded,accepted,completed,aborted:abort.signal.aborted}));
+      if(!leftChat&&(accepted||refused||!newChat||!sentFiles.length))showError(orbitFailureText(e,{responded,accepted,completed,aborted:abort.signal.aborted}));
     }
     finally{
       if(firstQuizTurn&&active){const checked=await fetch(`/api/orbit?conversationId=${active}`).catch(()=>null);if(checked?.ok){const status=await checked.json().catch(()=>null);setQuizReadyIds(previous=>{const next=new Set(previous);if(status?.quizStartReady)next.add(active);else next.delete(active);return next;});}}
@@ -1611,7 +1633,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
                   className="inline-flex min-h-11 items-center px-2 text-sm font-medium text-ink-muted underline-offset-4 hover:text-ink hover:underline disabled:opacity-40">{manage.saveFilesLabel(unsaved.length,course.name)}</button>;
               })()}{(m.content||(idx===lastQuestion&&retryTarget))&&<div className="flex w-full flex-wrap items-center justify-end gap-0.5">{m.content&&<div className={HOVER_REVEAL}><CopyButton text={m.content}/></div>}
                 {/* Tester round 1 (bug 1): only the closed Edit button is hover-only; the open edit box always shows. */}
-                {idx===lastQuestion&&retryTarget&&!isImageMessage(messages[messages.length-1])&&<EditQuestion text={m.content} maxChars={ORBIT.messageChars} disabled={busy||loading} revealClass={HOVER_REVEAL} onSave={text=>retry(text)}/>}</div>}</div>
+                {idx===lastQuestion&&retryTarget&&!isImageMessage(messages[messages.length-1])&&<EditQuestion text={m.content} maxChars={ORBIT.messageChars} disabled={busy||loading} revealClass={HOVER_REVEAL} restore={restoredEdit?.chat===active?restoredEdit:undefined} onSave={text=>{setRestoredEdit(null);retry(text);}}/>}</div>}</div>
               : isImageMessage(m) ? <article key={m.displayKey??m.id} className="msg-in mb-8 min-w-0">
                 <OrbitImageReply m={m} last={idx===messages.length-1} disabled={busy||loading} onRetry={()=>void createImage(m.content,m.id)}/>
               </article>
