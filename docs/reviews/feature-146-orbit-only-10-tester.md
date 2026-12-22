@@ -186,3 +186,68 @@ The same limits as round 1 apply: no database or server, course screens only thr
 ## Test files added or changed in round 2
 
 None. These bugs need a DOM test environment to pin.
+
+---
+
+# Round 3 (HEAD `790df3f`, 2026-12-22)
+
+2 bugs found (both minor). The round 2 fixes for R2-1 (header and Export), R2-2 (Ctrl+Shift+O), R2-3 and R2-4 work. Focus after archiving or deleting the open old chat, which was part of the R2-2 fix, does not.
+
+## How it was tested
+
+- I rebuilt the same Vite and headless Chrome harness against `790df3f`, outside the repo. I didn't use Supabase.
+- I ran 375×812, 768×800 and 1280×800, in light and dark, with the switch off, plus a spot check with the switch on.
+- `LIVE_MODELS` stayed off and no paid call was made.
+
+## Fixes confirmed
+
+- **R2-4:** on a phone with an old chat open, Orbit's closed sidebar is `visibility: hidden`. Tab goes Export, Copy, Copy code, Copy, Read aloud, Download, Back to Orbit, then wraps, with no hidden stops.
+  - After Back to Orbit and opening the menu, the sidebar is visible and on screen, and the Older chats rows and the account menu can be reached.
+  - Ctrl+Shift+O followed by the menu also shows the sidebar. The `invisible` class was never seen on an open sidebar.
+  - The old-chat screen has no menu button of its own on a phone; Back to Orbit is the way to the sidebar.
+- **R2-1:** renaming the open old chat to "Claude renamed ✨ é" updates the header straight away. Export → Whole chat as Markdown saves `claude-renamed-é.md`.
+  - Moving the open chat into a course (CALC 1000) or a folder updates the folder chip for an old ChatGPT chat. The exception is bug R3-2.
+- **R2-3:** Ctrl+K opens Search over the old chat, and Escape returns focus to the old chat's title, at every size.
+- **R2-2:** Ctrl+Shift+O from an old chat, with an Orbit chat open, puts focus in "Message Orbit" at every size.
+- **Round 2 checks:**
+  - Back to Orbit keeps the draft and pending file and focuses the message box at 1280 and 375.
+  - Load more reaches 257 unique rows, and Search opens a page-2 chat.
+  - The offline alert with Try again works.
+  - The account menu shows at 768 and 1280.
+  - Nothing scrolls sideways, and there are no errors in the console.
+- **Switch on:** unchanged. The rail and switcher are back, Older chats is not loaded, and the Claude composer works.
+
+## Bugs
+
+### R3-1. Minor: focus still falls to `<body>` after archiving or deleting the open old chat
+
+- **Where:** 768×800 and 1280×800, light and dark. On a phone the sidebar can't be opened over an old chat, so this doesn't apply there.
+- **Cause:** `components/orbit-chat.tsx` `archiveChat` and `deleteChat` call `setBoxFocus` while `loading` is still true. The message box is `disabled={busy||loading}` (about line 1673), so the focus effect's `focus()` call has no effect, and nothing tries again once `loading` goes false.
+- **Steps:**
+  1. Switch off, 1280×800.
+  2. Open "ChatGPT: essay outline 🌍 français" from Older chats.
+  3. In the sidebar, open its options and choose Archive. Or do the same with Delete on another old chat.
+- **Expected:** Orbit shows again with focus in "Message Orbit", as the fix round 2 notes say.
+- **Actual:** Orbit shows and the row is removed, but `document.activeElement` is `<body>`. This happened every time, after 900 ms.
+
+### R3-2. Minor: no folder chip for an old Claude, Gemini or Grok chat in a standalone folder
+
+- **Where:** the old-chat header at 768 and 1280. `app/chat/chat-app.tsx` finds `activeProject` in `projects[provider]` (about lines 363-364). Folder lists are loaded only for the app ChatApp starts with (`openai` unless another app was saved), and `openOlder` sets `convs[p]`, so the per-app loader never runs for the old chat's app.
+- **Steps:**
+  1. Switch off, with no saved app, so the hidden screen starts on ChatGPT.
+  2. Open "Claude chat in my folder", an old Claude chat that is already in "My folder".
+  3. Or: open "Claude: lab report review" and use the sidebar menu to move it to "My folder".
+- **Expected:** the header shows the "My folder" chip, as it does for an old ChatGPT chat moved to the same folder.
+- **Actual:** no chip, before or after reopening.
+  - A ChatGPT old chat moved to "My folder" shows the chip.
+  - A Grok old chat moved to the course "CALC 1000" shows the course chip, because courses are a separate list.
+  - Nothing is lost: the move is saved and the Older chats row is updated. Only the header chip, and the folder dialog it opens, are missing.
+  - This existed in round 1 too (`openOlder` was the same then). I found it only in this round, when testing the move.
+
+## Not checked
+
+The same limits as rounds 1 and 2 apply: no database or server, course screens only through tests, and no live models.
+
+## Test files added or changed in round 3
+
+None. Both bugs need a DOM test environment to pin.
