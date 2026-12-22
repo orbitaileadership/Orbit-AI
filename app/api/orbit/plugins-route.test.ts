@@ -663,4 +663,20 @@ describe("fix round 4: app chats stay private through rounds and refusals; skill
     expect(s.fake!.db.conversations).toHaveLength(chats);
     noCharge(0);
   });
+
+  it("tester round 6: at the skill limits, no question length in a new chat is let through only to fail as context_too_large", async () => {
+    // Four 4,000-character skills (the 16,000 total). For every first-message length, the turn is either refused up front
+    // (skills_too_long, nothing saved) or answered; never accepted and then stopped by the real preflight after saving.
+    const skills = Array.from({ length: 4 }, (_, i) => ({ name: `Synthetic long skill ${i} é`, description: "Always", instructions: `SYNTHETIC-R6-${i} Évitez le jargon 📘 `.padEnd(SKILL_LIMITS.instructions, "x") }));
+    const unit = "Cells divide; chromosomes pair up, é 🧬. ";
+    for (let n = 200; n <= 6_000; n += 100) {
+      s.args = []; s.rounds = votes();
+      const chats = s.fake!.db.conversations.length;
+      const res = await POST(post({ content: `R6 ${n} `.padEnd(n, unit), skills }));
+      const text = await res.text();
+      if (res.status === 413) { expect(JSON.parse(text), `length ${n}`).toEqual({ error: "skills_too_long" }); expect(s.fake!.db.conversations, `length ${n}`).toHaveLength(chats); continue; }
+      expect(text, `length ${n}`).not.toContain("context_too_large");
+      expect(text, `length ${n}`).toContain('"t":"done"');
+    }
+  });
 });

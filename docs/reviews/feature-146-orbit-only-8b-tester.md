@@ -425,3 +425,53 @@ Afterwards, student A's skills were put back as they were (the four R5 skills re
 ## Test files
 
 - Changed `app/api/orbit/plugins-route.test.ts`: added "tester round 5 (R5-1): a skills_too_long refusal in a new chat leaves no empty chat behind". It fails until R5-1 is fixed.
+
+# Round 6 (HEAD 1046b73)
+
+**No bugs found.** Both round-5 bugs are fixed. Checked at 375×812 and 1280×800, light and dark, on `localhost:3048` with `LIVE_MODELS` off (demo replies, no paid calls), as `student8b1@example.test` (A) and `student8b2@example.test` (B).
+
+## R5-1. A refused long first message leaves no chat: fixed
+
+- **Setup:** A's other skills were turned off and four 4,000-character skills (with é and 📘) were turned on, so the 16,000-character total was used.
+- **In the browser, at all four size/theme combinations:** a 9,000-character first message in a new chat was sent three times: with a click, a double-click and Enter. Each send got 413 `skills_too_long`. The screen showed "Your skills are too long for this question. Turn some off in Plugins & skills.", and all 9,000 characters stayed in the box. A's chat count in the DB was the same before and after (154 → 154, then 155, 156, 157 as each later answered chat was added). No chat had the question as its title, and after a reload the sidebar showed none. No sideways scroll.
+- **A 230-character question** in a new chat with the same skills was answered at all four combinations (HTTP 200, `done`, rows `user:complete,assistant:complete`). It had been refused before the fix.
+- **Through the API (as B, with the same four skills in the body):** new chats with first messages of 230, 1,000, 2,000, 2,500, 3,000 and 3,100 to 3,800 characters were all answered and saved. 3,900, 4,000, 9,000 and 14,990 characters gave 413 and created no chat. Three refused sends at the same time gave one 413 and two 409 `orbit_busy`, and created no chat.
+- **Live preflight:** in demo mode the server's real token check only runs on live turns, so the API checks above can't prove a live turn wouldn't be accepted and then stop as `context_too_large`. A new route test (mocked providers in live mode, no network) tries every first-message length from 200 to 6,000 characters, in steps of 100. Every length is either refused up front with no chat left or answered. None is accepted and then stopped by the preflight. The test passes.
+- **Invalid quiz start in a new chat** (`startQuiz: true` with no quiz set up, with and without skills, and with a 9,000-character message): 409 `invalid_quiz`, and no chat created. There is no screen path to this, so it was tested through the API only.
+- **An existing chat refused with skills_too_long is kept:** a 9,000-character follow-up in the answered 230-character chat gave 413. The chat still exists and still has its 2 rows (all four combinations).
+
+## R5-2. Voice right after a refused app-file send: fixed
+
+Same stub as round 5: the real server saves the chat and the question with its app marker, then the reply row is removed and the browser gets `402 {"error":"budget","tool":true,"conversationId}`. Tested at all four combinations:
+
+- **Without reopening the chat:** the allowance message and "Open Usage" show. The question and the README chip stay in the composer, and the one-AI and memory lines show. Pressing Talk with Orbit doesn't open voice. It shows "Voice isn't available while a plugin is chosen, or in a chat that has used plugins or apps.", and the voice button looks greyed out.
+- **DB and API:** the question row has `{"tools": ["app"]}` and the file is linked to the chat. `GET` gives `usedApps: true`. A voice POST gives 409 `voice_tools`. One chat per send.
+- **Reopened from the sidebar:** same reason, and voice doesn't open. A follow-up goes to one AI (`orbit: true`, `xai-default`). No sideways scroll.
+- **New chat right after the refusal** (375 dark, 1280 light): the one-AI and memory lines go away, the chip is cleared (the typed text stays as a draft) and voice opens again. So the app-chat state doesn't leak into the next chat.
+- **The voice error text when the server refuses a spoken question** (`voice_tools` maps to the plugin/app reason in an app chat): covered by `components/orbit-plugins-r5.test.tsx`, which passes. I couldn't see it on screen because the headless browser's fake microphone can't speak a question.
+
+## Quick regression
+
+- **A normal new Orbit chat** (all four combinations): HTTP 200, `done`, saved as `user:complete,assistant:complete`, and it shows in the sidebar.
+- **Plain chat voice** (all four combinations): Talk with Orbit opens the voice screen with no refusal text. A voice POST to that chat gives 200.
+- **Isolation, B with A's IDs** (the refused app chat and the 230-character chat): `GET /api/orbit?conversationId`, `GET /api/conversations/<id>`, a follow-up POST, a 9,000-character POST with long skills (the new delete-on-refusal path), a quiz-start POST, a voice POST, PATCH title and DELETE all give 404. A's chats, titles and 5 rows are unchanged. B's sidebar shows none of A's R6 chats at any of the four combinations.
+- **Signed out:** `GET /api/orbit`, `POST /api/orbit` (long + skills, and quiz start), `GET` and `PUT /api/extensions` all give 401. `/` shows the public landing page with no chat data.
+- **The four chats with the 4 × 4,000-character skills** (all four combinations): ChatGPT, Claude, Gemini and Grok each sent 4 skills and got HTTP 200 with a finished demo reply. No sideways scroll.
+- **Unit tests:** `app/api/orbit/plugins-route.test.ts`, `components/orbit-plugins-r5.test.tsx`, `components/orbit-plugins-r4.test.tsx`, `components/orbit-plugins.test.tsx`, `components/orbit-plugins-r1.test.tsx`, `components/orbit-plugins-tester.test.tsx` and `lib/plugins/plugins.test.ts`: 112 pass, 0 fail. This includes round 5's R5-1 test, which now passes.
+
+## Seen in passing (not from this PR)
+
+- At 375×812, Escape doesn't close the open sidebar drawer. The × button does. The drawer code isn't changed on this branch, so I didn't count it.
+
+## Not checked, and why
+
+- **A live turn** with skills at the limit, and app chats saving no memories in a live reply: these need live models. The preflight is covered by the mocked sweep test above.
+- **A real 402:** demo mode never reserves allowance, so it was made as described above.
+- **Speaking a voice question:** the headless browser's fake microphone can't do it.
+- **A real phone keyboard and touch.**
+
+Afterwards, student A's skills were put back (the four R6 skills removed; Citation formatter and Pirate tutor on again). Scripts, screenshots and logs are in `/tmp/claude-0/s/782726663303/scratchpad/pr8b-r6/` (not in the repository).
+
+## Test files
+
+- Changed `app/api/orbit/plugins-route.test.ts`: added "tester round 6: at the skill limits, no question length in a new chat is let through only to fail as context_too_large". It passes.
