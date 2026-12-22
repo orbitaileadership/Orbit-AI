@@ -60,3 +60,15 @@ describe("tester round 2", () => {
     expect(block).toMatch(/setToolNote\(/);
   });
 });
+
+describe("tester round 3", () => {
+  const source = () => readFileSync("components/orbit-chat.tsx", "utf8");
+
+  it("bug R2-3 (re-check): every in-stream error branch offers Open Usage for a budget error", () => {
+    // In the browser a stubbed `error: budget` now shows Open Usage on Regenerate and Edit (before and after `replaced`),
+    // a plain send and a tool send. This keeps each stream-error branch from losing it again.
+    const branches = source().split("\n").filter((l) => /else if\(ev\.t==="error"/.test(l));
+    expect(branches.length).toBeGreaterThanOrEqual(3);
+    for (const b of branches) expect(b).toMatch(/ev\.code==="budget"\)setUsageLink\(true\)/);
+  });
+});

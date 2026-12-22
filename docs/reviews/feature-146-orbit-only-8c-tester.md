@@ -268,3 +268,93 @@ Tested December 22, 2026 at HEAD `91f0245` (fix round 1). Same setup as round 1:
 
 ## Test files changed
 - `components/orbit-study-tester.test.tsx`: added "tester round 2", with two failing tests for R2-1 and R2-2. They are kept failing on purpose. Round 1's two tests now pass.
+
+# Round 3
+
+Tested December 22, 2026 at HEAD `64967da` (fix round 2). Same setup as rounds 1 and 2: port 3049 through `safe-env.sh`, `LIVE_MODELS` off, demo replies only, no paid calls, local Supabase, `student8c1@example.test` and `student8c2@example.test`, round 1 seeds. Headless Chrome with Playwright at 375×812 and 1280×800, light and dark. Slow or failing responses used the round 2 in-page `fetch` hold and fake streams, plus Playwright route stubs for HTTP refusals. Scripts and screenshots are in `/tmp/claude-0/s/782726663303/scratchpad/pr8c-r3/` (not committed).
+
+**1 bug found** (0 blocker, 0 major, 1 minor). It is not new in 8c: plain sends behave the same way. All three round 2 bugs are fixed.
+
+## Bugs
+
+### R3-1. A refusal that arrives after you switch chats is never shown, so the edit disappears without a word (minor, pre-existing)
+- **Where:** an Orbit chat, both sizes and themes. The same happens to a plain follow-up, so it is older than 8c. 8c's Edit makes it easier to hit because Edit waits for the server.
+- **Steps:**
+  1. Send a question and wait for the reply.
+  2. Make the server slow to refuse. I stubbed a 409 after 3s, and separately a stream `meta` then `error: budget` after 3s.
+  3. Press Edit, type new words and press Save and send.
+  4. Within the 3 seconds, open another chat from the sidebar.
+  5. Wait for the refusal, then go back to the first chat.
+- **Expected:** a note somewhere, such as "Your edit wasn't sent" on returning, or the edit box reopened with the typed words, so the student knows to try again.
+- **Actual:**
+  - The other chat shows no alert, and correctly gets no stray question.
+  - Back in the first chat, the original question and reply are shown with Regenerate and Edit, and there is no alert.
+  - The typed edit is gone, and so is Open Usage for the budget case. The database is unchanged, which is correct.
+  - A plain follow-up refused with 402 the same way also vanishes with no message, and the message box is empty.
+- **Test:** none added. It needs a DOM test environment, which the repository's component tests don't use.
+
+## Round 2 bugs re-checked (all fixed)
+- **R2-1: the edit shows while it waits.** Checked at 1280 and 375, in light and dark.
+  - While held, the edited words ("EDITED … ✨ é") show in place of the old question, which is no longer on screen. The old reply is marked "Trying again…".
+  - Each refusal put the screen back exactly (chat text before and after compared) and left the messages byte-identical in the database:
+    - 402, with its allowance text and Open Usage;
+    - 409, "This chat changed. Reload it to try again.";
+    - a stream error before `replaced`;
+    - offline, "You're offline or the connection dropped…". This one is refused before the pending view is drawn;
+    - Stop while pending, "Stopped locally…".
+  - A successful held edit showed the new words for the whole wait and then saved one question and one reply.
+  - Tool path (search chat on Grok), at 1280 light and 375 dark:
+    - a held 402 shows the edit, then restores exactly with Open Usage;
+    - a held success keeps the edit on screen and saves on Grok.
+  - Switching chats during a held edit leaves no stray question on the other screen, and the first chat's rows are unchanged. See R3-1 for the missing message.
+  - Screenshot: `shots/b1-pending-375-dark.png`.
+- **R2-2: the no-tools note clears.** Checked at 1280 and 375, in light and dark.
+  - Setup: a turn with no saved reply, then Run Python turned on.
+  - "Trying again without Run Python or the folder…" shows during the retry and is gone afterwards in each case:
+    - a successful retry;
+    - a 409 refusal;
+    - a stream `error: budget`, which also shows Open Usage;
+    - offline.
+  - The Run Python chip stays on, as the student chose.
+- **R2-3: Open Usage on an in-stream budget error.** Checked at 1280 and 375, in light and dark. Open Usage (99×44) showed with the allowance text in each case:
+  - Regenerate before `replaced` and after `replaced`;
+  - Edit before `replaced` and after `replaced`;
+  - a plain send mid-stream;
+  - a tool send, and a tool Regenerate.
+  - Clicking it opens "Usage & limits". No sideways scroll.
+
+## Regression pass (all pass)
+- **One reply per retry.**
+  - A double-clicked Regenerate in an Orbit chat left one reply with a new ID.
+  - Each held Edit left one question and one reply.
+  - A double-clicked Regenerate in the ChatGPT, Claude, Gemini and Grok chats kept one reply per turn in each, with no alerts.
+- **Long tool chat (2,202 rows), Regenerate.** The notice follows the summary position:
+
+  | `summary_upto` | Notice? |
+  |---|---|
+  | no summary | yes |
+  | far behind (10th row) | yes |
+  | two rows before the oldest row read | yes |
+  | one unread row before the oldest row read | yes |
+  | the row just before the oldest row read (the new shortcut) | no |
+  | up to date | no |
+
+  - "Yes" means the reply showed "Older messages weren't summarized for this answer, so it may not remember them." and its notices held `summary_skipped`. "No" means no notice and `[]`.
+  - The row count stayed 2,202, `summary_upto` never moved, and the AI stayed Grok.
+  - Checked at 1280 light, and the far-behind and up-to-date cases at 375 dark (`shots/b4-far-375-dark.png`).
+- **Another student.** Student 2 got 404 for each of these on student 1's chats, and student 1's rows, summary and mode were unchanged:
+  - retry by reply ID and by question ID, edit, a follow-up and `mode: hints` on the long tool chat;
+  - retry, edit and both modes on a plain chat, plus `GET`.
+  - Opening student 1's chat ID in the address bar showed none of student 1's messages.
+- **Signed out.** The API returned 401 for retry, edit, mode, a plain send and `GET`. `/orbit` redirects to `/login`, and no chat data shows on `/` or `/?c=<id>`.
+- **Bad requests.** These returned 400 with no change: an empty retry, a bad ID, both IDs, an edit with no content or only spaces, a retry with content, a retry with a mode, and an unknown mode. A 15,001-character edit returned 413.
+- **Stale tab.** Retry and Edit in a stale tab return 409 with no database change.
+- **Route and unit tests.** `orbit-study-tester`, `orbit-study-retry` and `retry-route` all pass (61 tests), including round 2's two tester tests, which used to fail.
+
+## Not checked, and why
+- **Live models.** Live voting latency, a real budget refusal, real "Memory updated" saves and the summary update all need live models. Demo replies and stubs only.
+- **The folder retry and the folder version of the no-tools note.** The folder picker can't be driven headless.
+- **Screen reader output.** I checked only roles, labels and alerts.
+
+## Test files changed
+- `components/orbit-study-tester.test.tsx`: added "tester round 3", which checks that every in-stream error branch offers Open Usage for a budget error. It passes.
