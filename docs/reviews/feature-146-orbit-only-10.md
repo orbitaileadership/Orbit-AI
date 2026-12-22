@@ -370,3 +370,39 @@ Through `safe-env.sh` (provider keys unset, `LIVE_MODELS` off, no paid call): `n
 - **HUMAN REVIEW REQUIRED:** the approver ticks `docs/ORBIT_TOOLS_PLAN.md` section 13 in production. After merge, Noah confirms the switch-off result in production before any hidden code is deleted.
 - **HUMAN REVIEW REQUIRED, deploy timing:** the switch defaults to off when unset. Merging with `SINGLE_AI_CHATS_ENABLED` unset in Vercel removes the four chats in production at once. Rollback: set it to `on` and redeploy, or revert. No data changes either way.
 - No file under `lib/auth`, `proxy.ts`, `app/login`, `app/signup`, `lib/billing`, `config/economics.ts`, reserve/settle code or `supabase/migrations` is touched. No migration, and no live paid model call was made.
+
+## Second-model review (December 22, 2026)
+
+Independent review of `git diff origin/main...HEAD` (base `e50bb83`, code at `1b8a152`; HEAD `ad46fa1` adds only the first reviewer's round 4). The first reviewer's verdicts were not relied on.
+
+**Verdict: CHANGES_REQUESTED** (one observed layout bug; the rest are low and need not block).
+
+### Observed
+
+1. **`app/chat/single-ai.ts:28` (`fixed inset-0 flex md:left-72`): on a computer, Orbit's sidebar paints over modals opened from an old chat.** The old-chat layer is `position: fixed` with no z-index, so it is its own stacking context at level 0. Orbit's `<aside>` (`components/orbit-chat.tsx`, `z-30`, a flex item even at `md:static`) paints above everything inside that layer, including the `fixed inset-0 z-[80]` file preview (`components/document-preview.tsx:72`).
+   - Scenario: at 1280x800, switch off, open an old chat that has an attached file and click its chip. The preview's left 224px (from x=64 to x=288), including "Document preview", the file name and the start of every line, is hidden behind the sidebar. The sidebar also stays clickable through the `aria-modal` dialog. At 768px wide, 288 of 768px are hidden.
+   - Reproduced in headless Chromium with the built CSS and the class strings copied into static markup (scratchpad only, not the running app): `elementFromPoint` at the file name returns the sidebar.
+   - New with this PR: with the switch on, the chat layer is not fixed.
+   - Done looks like: the preview, and any other non-`<dialog>` overlay opened from an old chat, covers the whole window above the sidebar (for example, give the old-chat layer a z-index above the sidebar's), checked at 768px and 1280px.
+2. Low. `app/chat/chat-app.tsx` (the `active && (dropped[...] || chatSettings.summarized)` banner, about line 1849): a long old chat still says "<model> gets a summary of older messages plus the recent ones", or "ask again or restate any important details". Nothing is sent from a read-only chat and there is no box to ask in. Done: hide or reword it when `readOnly`.
+3. Low. `components/archived-chats.tsx:49`: with the switch off the dialog lists old chats and says "Restore a chat to continue where you left off", but restored old chats cannot be continued.
+
+### Read from the code, not run
+
+4. Low. `components/orbit-chat.tsx:979` (`if(old?.ok)`, no else): if `GET ?provider=older` fails on first load while the other reads succeed, there is no "Older chats" group, Search finds no old chat and nothing is said. History looks gone until a reload. Done: one short line with Try again.
+5. Low. `components/orbit-chat.tsx:1138` and `:1150`: while an old chat is open, Orbit's own open chat is not highlighted. Archiving or deleting that row from the sidebar calls `newChat()`, which calls `showOrbit()` and closes the old chat the student was reading.
+6. Limitation, already disclosed in the handoff: a tab still running main's code treats the 403 as signed out and reloads, so the typed message is lost without the new text.
+7. Suggestion: `app/layout.tsx:23` still describes the site as "GPT, Claude, Gemini and Grok in one place for students."
+
+### Checked, no problem found
+
+- **Refusals:** every route that takes a separate-AI choice (`chat`, non-Orbit `images`, non-Orbit `import`, non-Orbit course quiz POST, `PATCH` with `modelId`) refuses right after sign-in, before any database read or write, rate-limit count, reservation or provider call. `/api/chat` refuses before reading the body, so retry, edit, run, voice and continuation are covered. `/api/orbit` and `lib/orbit/image.ts` only accept `orbit_mode` chats, so an old chat cannot be continued in Orbit. No silent substitution.
+- **Reserve, call, reconcile:** no billing, economics, Orbit or turn code changed.
+- **`provider=older|all` and the folder read:** both filter by `user_id` (plus RLS); the folder read returns only the caller's folders. No leak found.
+- **Switch on:** no behaviour difference from main found in the diff.
+- **Scope:** main's tests are unedited (test files are additions only); no `package.json` change, `eslint-disable`, Wolfram variable or literal colour added. The one test config change is the `vitest.config.mts` line.
+- **Docs:** match the code, apart from the copy in items 2 and 3.
+
+Checks run through `safe-env.sh` with `LIVE_MODELS` off and no paid calls: `npm run lint` clean; `npm run typecheck` pass; `npm test` 256 files / 3,198 tests pass; `npm run build` pass.
+
+HUMAN REVIEW REQUIRED stays (the PR removes features).
