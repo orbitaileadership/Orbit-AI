@@ -34,7 +34,7 @@ function expectOneLineRow(row: { attrs: string; inner: string }) {
   const c = classes(row.attrs);
   expect(c).toEqual(expect.arrayContaining(["flex", "min-w-0", "items-center"]));
   expect(c).not.toContain("flex-wrap");
-  expect(row.inner).toMatch(/<span class="min-w-0 truncate">[^<]+<\/span>/);
+  expect(row.inner).toMatch(/<span class="min-w-0 (shrink-\[1000\] )?truncate">[^<]+<\/span>/);
   expect(row.inner).toMatch(/<span class="shrink-0 text-ink-subtle">· [^<]+<\/span>/);
   expect(row.inner).not.toContain("—");
 }
@@ -49,7 +49,8 @@ describe("folder step rows (tester bug 8)", () => {
     const rows = elements(html, "span", /data-step-row/);
     expect(rows).toHaveLength(3);
     rows.forEach(expectOneLineRow);
-    expect(rows[1].inner).toContain(`<span class="min-w-0 truncate">${longPath}</span>`);
+    // The label may be split into verb, folder part and file name (tester bug 9), but it still reads as the whole path.
+    expect(rows[1].inner.replace(/<[^>]*>/g, "")).toBe(`${longPath}· Failed`);
 
     // Each step stacks its row and the reason; the step itself doesn't wrap either.
     const steps = elements(html, "li", /flex-col/);

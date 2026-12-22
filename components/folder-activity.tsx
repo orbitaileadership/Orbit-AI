@@ -138,6 +138,25 @@ function PythonRun({ a, onRun }: { a: Activity; onRun?: RerunPython }) {
   );
 }
 
+/**
+ * A step's label on its one row. For a path, the folder part shortens first; the file's own name gives way only once
+ * the folder part is gone, and then from its start, so two files in the same long folder still read differently on a
+ * phone (tester bug 9). The verb never shortens and the status after this label is never pushed off the row.
+ */
+function StepLabel({ text }: { text: string }) {
+  const cut = text.lastIndexOf("/");
+  if (cut < 0 || cut === text.length - 1) return <span className="min-w-0 truncate">{text}</span>;
+  const space = text.indexOf(" ");
+  const verb = space >= 0 && space < cut ? text.slice(0, space + 1) : "";
+  return (
+    <span className="flex min-w-0">
+      {verb && <span className="shrink-0 whitespace-pre">{verb}</span>}
+      <span className="min-w-0 shrink-[1000] truncate">{text.slice(verb.length, cut + 1)}</span>
+      <span className="min-w-0 truncate [direction:rtl]"><span dir="ltr">{text.slice(cut + 1)}</span></span>
+    </span>
+  );
+}
+
 /** "Used GitHub and Gmail · 3 steps" — the quiet steps folded into one line, like the apps show tool use. */
 function StepsSummary({ items }: { items: Activity[] }) {
   const running = items.some((a) => a.status === "running");
@@ -164,7 +183,7 @@ function StepsSummary({ items }: { items: Activity[] }) {
             <li key={a.id} className="flex min-w-0 flex-col gap-0.5 text-xs text-ink-muted">
               <span data-step-row className="flex min-w-0 items-center gap-2">
                 <span aria-hidden className={`h-1.5 w-1.5 shrink-0 rounded-full ${a.status === "ok" ? "bg-success" : a.status === "error" ? "bg-danger" : a.status === "running" ? "animate-pulse bg-ice" : "bg-ink-subtle"}`} />
-                <span className="min-w-0 truncate">{a.label.replace(/^[^·]+·\s*/, "")}</span>
+                <StepLabel text={a.label.replace(/^[^·]+·\s*/, "")} />
                 <span className="shrink-0 text-ink-subtle">· {STATUS_TEXT[a.status]}</span>
               </span>
               {a.status === "error" && a.detail && <span className="min-w-0 whitespace-normal break-words pl-3.5 text-danger">— {a.detail}</span>}
@@ -291,7 +310,7 @@ export function FolderActivity({ items, onDecide, onRun }: { items: Activity[]; 
               ) : (
                 <span aria-hidden className={`h-1.5 w-1.5 shrink-0 rounded-full ${a.status === "ok" ? "bg-success" : a.status === "error" ? "bg-danger" : a.status === "running" ? "animate-pulse bg-ice" : "bg-ink-subtle"}`} />
               )}
-              <span className="min-w-0 truncate">{a.label}</span>
+              <StepLabel text={a.label} />
               <span className="shrink-0 text-ink-subtle">· {STATUS_TEXT[a.status]}</span>
             </span>
             {a.status === "error" && a.detail && <span className="min-w-0 whitespace-normal break-words pl-3.5 text-danger">— {a.detail}</span>}

@@ -17,6 +17,7 @@ Part of #146
 - `lib/chat/tool-loop.ts`: one shared step runner for Python, the folder and approvals.
 - `components/orbit-chat.tsx`, `components/orbit-tools.tsx`: Tools items, chips, the suggestion, the folder dialog and permission step (focus returns to Tools when it closes), status lines, activity under the reply, the privacy and memory lines, Talk with Orbit off with a reason that shows on screen when tapped. A reply that stopped says "Partly answered by …" and "This answer didn't finish."; the "no room" message names only the tools that were on.
 - `components/folder-activity.tsx` (shared with the four chats): Apply, Skip, the steps toggle and Python's Edit & run / Run / Cancel are now 44px tall there too, and each step stays on one line (dot or logo, a cut-off label, its status) with a failed step's reason on its own wrapping line below it instead of being cut off (the four chats get both).
+- `components/folder-activity.tsx` (shared with the four chats): when a step names a file in a long folder, the folder part shortens first and the file's own name stays readable (cut from its start only when even that doesn't fit), so on a phone "Read …ript-cleaned.txt · Done" and "Read …enied-copy.txt · Failed" can be told apart.
 - `lib/folder/browser-fs.ts` (shared with the four chats): the folder reconnect message says "Connect the folder again and retry." in both places.
 - `app/chat/chat-app.tsx` (the four chats) is unchanged.
 
@@ -44,9 +45,11 @@ Every question stays under $0.15 and 8 calls; long folder jobs stop early with a
 - Tester round 4 (at `1c89f63`): no bugs in 8a. It noted the header scrolled 20px sideways at 320 with a chat open (older than 8a). PR 8d's header on `main`, now merged in, already fixes this.
 - Fix round 5 in headless Chrome: an 80-character folder step stays one 24px line at 300, 320 and 375 (Done, Working…, Failed, and an app step with its logo), with a failed step's reason below it; the header with a chat open has no sideways scroll at 300, 320, 359, 360 and 375, light and dark.
 
+- Tester round 5 (`66a3113`): one minor bug, fixed in fix round 6: two folder steps in the same long folder looked the same on a phone ("Read synthetic-notes/week-03/l… · Failed"). In headless Chrome after the fix, at 300, 320 and 375 (light and dark), the two files read differently ("…ript-cleaned.txt" and "…enied-copy.txt" at 300), each step is one 24px line with its status whole, and nothing scrolls sideways. The tester's test passes unchanged. Checks: `npm run lint` pass, `npm run typecheck` pass, `npm test` 226 files / 2,775 tests pass, `npm run build` pass.
+
 ## Reviewer verdict
 
-Round 1: CHANGES_REQUESTED (the browser could write the AI's latest-round text; three missing route and component proofs). All fixed in fix round 1. Round 2: CHANGES_REQUESTED (no code defect; the new room check before a tools round had no test). Fixed in fix round 2 with two route tests, plus the suggested chip wording for an error reply with no text. Round 3: PASS, HUMAN REVIEW REQUIRED (`docs/reviews/feature-146-orbit-only-8a.md`). Its optional suggestion (a test that tells the room check's ledger read from the reservation's) was added in fix round 3. Round 4: PASS, HUMAN REVIEW REQUIRED; its nits (this note on shared changes, an unreachable thinking-level comparison removed) are done in fix round 4.
+Round 1: CHANGES_REQUESTED (the browser could write the AI's latest-round text; three missing route and component proofs). All fixed in fix round 1. Round 2: CHANGES_REQUESTED (no code defect; the new room check before a tools round had no test). Fixed in fix round 2 with two route tests, plus the suggested chip wording for an error reply with no text. Round 3: PASS, HUMAN REVIEW REQUIRED (`docs/reviews/feature-146-orbit-only-8a.md`). Its optional suggestion (a test that tells the room check's ledger read from the reservation's) was added in fix round 3. Round 4: PASS, HUMAN REVIEW REQUIRED; its nits (this note on shared changes, an unreachable thinking-level comparison removed) are done in fix round 4. Round 5: PASS, HUMAN REVIEW REQUIRED. Its non-blocking suggestion is left for the human reviewer: the "More than one AI has read…" preview could name a company even when every sampled row of it is unreadable (today that company stays out, as before this PR).
 
 ## Second-model review
 
@@ -66,10 +69,13 @@ Check of fix round 4: CHANGES_REQUESTED, all fixed in fix round 5:
 - **Low: one unreadable early reply could leave a company out of "More than one AI has read…"**. The preview now reads a few of each company's earliest and latest tool replies and names it if any is valid, labelled with its latest AI (`app/api/orbit/route.ts`, `config/orbit.ts` `readerRows`).
 - **Low: the usage record of a withheld round** counted the 400-token allowance in `toolTokens` but recorded 0 as the allowance; it now records 400 (`lib/chat/turn.ts`). No cost change.
 
+Check of the merge with `main` (`ba80d32`): PASS.
+
 ## HUMAN REVIEW REQUIRED
 
 - Paid calls and cost accounting: AI-requested rounds in Orbit (`app/api/orbit/route.ts`, `lib/chat/turn.ts`, `lib/orbit/tool-budget.ts`, `lib/orbit/tool-route.ts`, `lib/orbit/details.ts`).
 - Folder privacy: the memory rule and the sticky one-AI path for folder chats. `lib/browser-data.ts` and `lib/folder/*` are not changed.
+- Non-blocking, for the human reviewer (reviewer round 5): whether the files preview should name a company even when every sampled row of it is unreadable.
 - Needs Noah or Jake's approval in Slack and a second-model review. Not auto-merged.
 
 ## Not verified yet
