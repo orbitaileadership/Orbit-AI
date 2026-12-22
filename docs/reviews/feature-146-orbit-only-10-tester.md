@@ -304,3 +304,61 @@ The same limits as earlier rounds apply: no database or server, course screens o
 ## Test files added or changed in round 4
 
 None.
+
+---
+
+# Round 5 (HEAD `af8fb1f`, 2026-12-22)
+
+No bugs found. The fixes for the second-model review work, and the regression pass over round 4 found no regressions.
+
+## How it was tested
+
+- I rebuilt the same Vite and headless Chrome harness outside the repo against `af8fb1f`. I didn't use Supabase.
+- I added four things to the stub:
+  - an attached file `synthetic-lab-notes.pdf` on the old "ChatGPT with Wolfram step" chat, whose preview answers "This synthetic file has no preview.";
+  - 120 messages and `summarized: true` on the old Gemini calculus chat;
+  - `&olderdown=1`, which makes the first `provider=older` read fail like a network error;
+  - the earlier round 4 additions.
+- Sizes and themes: 768×800 and 1280×800 in light and dark, plus 375×812 in light and dark, with the switch off, and a spot check with the switch on.
+- `LIVE_MODELS` stayed off and no paid call was made.
+
+## Results
+
+- **File preview over the sidebar:** this passed at every size and theme.
+  - Opening the chip "synthetic-lab-notes.pdf" puts focus on the preview's Close.
+  - `elementFromPoint` at x=100 (the sidebar area at 768 and 1280), at the top-left corner and at the centre always hits the preview.
+  - A real mouse click at x=100 on the "Grok: history notes" row, through the preview, opened nothing. The old chat stayed "ChatGPT with Wolfram step".
+  - Escape and the Close button both close it and return focus to the chip.
+- **Dialogs and menus beside an old chat:** Search (Ctrl+K at every size, and the sidebar button at 768 and 1280) and Archived chats sit on top (`elementFromPoint` hits the dialog).
+  - Every item in the Older chats row menu and the account menu (Settings, Send feedback, Sign out) is on top and clickable. The old-chat layer doesn't cover them.
+- **Messages on the old-chat screen:** the offline "Couldn't load this chat" alert is visible and not covered, at every size.
+  - I didn't trigger a ChatApp toast on the old-chat screen. Its notice is `fixed z-50` inside the `z-40` layer, so it paints above Orbit's sidebar.
+- **Phone sidebar:** after Back to Orbit, the menu opens the sidebar (visible, x=0). A real point on the "Grok: history notes" row hits it, and tapping it opens that old chat.
+- **Long-chat notice:** it's absent in the old Gemini chat (all 60 answers show).
+  - As a control, the same chat with the switch on shows "… Flash gets a summary of older messages plus the recent ones", so the stub does trigger the notice.
+- **Archived chats text:** with the switch off it reads "Restore a chat to see it in your chat list again. Its messages and attachments stay saved." With the switch on it reads main's "Restore a chat to continue where you left off. …".
+- **Failed first load of Older chats:** tested at 1280 light, 768 dark and 375 light.
+  - The alert "Couldn't load your older chats. They're still saved." shows with a 95×44 Try again. It has no text under 4.5:1 in light or dark.
+  - Orbit's own chats and the CALC 1000 course still show.
+  - Try again while still failing keeps the alert.
+  - After the network comes back, Try again loads 9 older rows and the alert goes away. That one retry sends exactly 4 requests (orbit, courses, projects, older), and nothing more followed in the next 1.5 s. No console errors.
+- **Regression pass (round 4 items):** everything passed. No sideways scroll at any size, and no console errors.
+  - **Focus:** after archiving or deleting the open old chat, focus is in "Message Orbit".
+  - **Folder chips:** they show for the old Claude, Gemini and Grok chats in "My folder". A failed folder read leaves no chip and doesn't retry.
+  - **During an Orbit turn:** old-chat rows are disabled.
+  - **Phone Tab:** it reaches only the old chat's controls, and the menu still shows the sidebar after Back to Orbit.
+  - **Rename and move:** they update the header, the export name (`claude-renamed-é.md`) and the chip.
+  - **Shortcuts:** Ctrl+K then Escape puts focus back on the title. Ctrl+Shift+O puts focus in "Message Orbit".
+  - **Back to Orbit:** it keeps the draft and file at 375.
+  - **Load more:** it reaches 259 unique rows, and Search opens a page-2 chat.
+  - **Offline:** Try again works.
+  - **Account menu:** it shows at 768 and 1280.
+- **Switch on:** unchanged. The rail is back and no older chats are loaded.
+
+## Not checked
+
+The same limits as earlier rounds apply: no database or server, course screens only through tests, and no live models. PDF rendering inside the preview wasn't checked, because the stub's file has no preview.
+
+## Test files added or changed in round 5
+
+None.
