@@ -58,6 +58,11 @@ Part of #146
 - A question with files from Add from apps now carries the "app" mark itself (`APP_FILES_MARKER` in `lib/chat/turn.ts`), saved with the question. So a turn refused after its question was saved (for example out of allowance), when no reply exists yet, still makes the chat private, because the files stay in the chat and are read on later turns. `usedApps` now also counts the student's own questions for this mark (still this student's chat only, one row). The `files` table has no column saying where a file came from, so this was the smaller safe option (no migration). If a file disappears while the files are being added to the chat, the turn is refused and the app files are taken out of the chat again.
 - Skills on the voting path: when a student's skills are so long that the question no longer fits Orbit's limit (but would without the skills), Orbit now refuses before saving or spending anything: "Your skills are too long for this question. Turn some off in Plugins & skills." (413 `skills_too_long`). Before, the question was saved and the turn then failed with a "too large" message that didn't mention skills. Adaptive Orbit is unchanged (it has a larger limit).
 
+**Fix round 5** (reviewer round 6 R6-1, tester round 5 R5-1 and R5-2)
+- The skills check no longer refuses questions that fit. It measured the prompt with the "earlier messages left out" notice even in a new chat, where that notice isn't sent, so at the skill limits questions of about 142–234 characters were refused although they would have been answered. It now uses the notice only when the history is already at Orbit's row limit, the same rule the real check uses (`app/api/orbit/route.ts`, `shortestNotice`).
+- A refused first message no longer leaves an empty chat in the sidebar. When the request created the chat and is then refused before the question is saved (skills too long, a quiz that can't start, a section that went away, a database error), the chat is deleted again (`refuse` in `app/api/orbit/route.ts`; only the student's own chat, and only one this request created; nothing else points to it yet).
+- After a send with files from Add from apps is refused once its question was saved (for example out of allowance), the screen now treats the chat as an app chat right away, so voice is off with the plugins-and-apps reason, as the server already does (`appsChatAfterRefusal` in `components/orbit-chat.tsx`). The one refusal before the question is saved (a file went away, `attachment_unavailable`) doesn't count, because the server unlinks the files there. If the server refuses voice in such a chat, the voice screen now names plugins and apps instead of Run Python and Folder.
+
 **Wolfram removal**
 - `lib/plugins/catalog.ts`: removed the entry, the `"wolfram"` PluginId, the `"server"` auth kind and the label.
 - `lib/plugins/public.ts` and `public-tools.ts`: removed the paid call, its reservation and settle, `serverPluginsReady`, and `wolfram_query` from `PUBLIC_TOOLS`. `runPublicTool` also refuses any tool that isn't listed.
@@ -78,7 +83,7 @@ Wolfram lines that remain (`git grep -n -i wolfram`):
 
 - `npm run lint`: clean, with no new `eslint-disable`.
 - `npm run typecheck`: passes.
-- `npm test`: 234 files and 2,890 tests pass (fix round 4).
+- `npm test`: 235 files and 2,897 tests pass (fix round 5).
 - `npm run build`: passes.
 - All of this ran locally with mocked providers and synthetic data, with LIVE_MODELS off and no live calls.
 
@@ -128,6 +133,11 @@ Fix round 4 tests:
 - `components/orbit-plugins-r4.test.tsx` (new): the skills message, the screen remembering an app or plugin send, and the screen relying on GET's `usedApps` for a question's mark.
 - No browser check in fix round 4 (server rules and one screen flag; covered by route tests).
 
+Fix round 5 tests:
+- `app/api/orbit/plugins-route.test.ts` (two new cases): in a new chat at the skill limits, a 230-character question is answered (it was refused before), and a 2,000-character one is still refused with `skills_too_long` and leaves no chat; a quiz start that can't start in a new chat (`invalid_quiz`) leaves no chat. The tester's own case ("tester round 5 (R5-1)") passes unedited. With the fixes taken out, the new cases and the tester's case fail.
+- `components/orbit-plugins-r5.test.tsx` (new): which refusals make the chat an app chat on the screen, and the voice reason in that chat.
+- No browser check in fix round 5.
+
 Phone and desktop checks (`docs/reviews/feature-146-orbit-only-8b-tester.md`):
 - Round 1: 8 bugs (1 blocker, 7 minor), all fixed in fix round 1. Nothing leaked between students, and no Wolfram call was possible.
 - Round 2: bugs 1–8 confirmed fixed at 375×812 and 1280×800, light and dark. One minor bug, R2-1 (the write card cut off by 11px on a phone), fixed in fix round 2. The updater checked it in a browser with a stubbed email step: the whole card shows at 375×812, 375×667 and 1280×800, and a student who has scrolled up isn't moved. The tester still has to re-check it.
@@ -149,7 +159,7 @@ Every turn stays under $0.15 and 8 calls. Plugins run only when chosen, so a pla
 
 ## Reviewer verdict
 
-Round 1: CHANGES_REQUESTED, with HUMAN REVIEW REQUIRED. Findings 1–15 were addressed in fix round 1. Round 2 found no code defects and waited for the tester's round 2, whose one bug is fixed in fix round 2. Round 3: CHANGES_REQUESTED for one defect (the plugin and app check failed open on replies that no longer pass the strict check), fixed in fix round 3 together with 8a's folder check. Round 4 found no code defects and waited for the tester's round 4, which confirmed R3-1 fixed. Round 5: PASS, with HUMAN REVIEW REQUIRED, on `011e9d8`. The second-model review then found the three problems fixed in fix round 4, which still needs the reviewer's next round. The review file is `docs/reviews/feature-146-orbit-only-8b.md`.
+Round 1: CHANGES_REQUESTED, with HUMAN REVIEW REQUIRED. Findings 1–15 were addressed in fix round 1. Round 2 found no code defects and waited for the tester's round 2, whose one bug is fixed in fix round 2. Round 3: CHANGES_REQUESTED for one defect (the plugin and app check failed open on replies that no longer pass the strict check), fixed in fix round 3 together with 8a's folder check. Round 4 found no code defects and waited for the tester's round 4, which confirmed R3-1 fixed. Round 5: PASS, with HUMAN REVIEW REQUIRED, on `011e9d8`. The second-model review then found the three problems fixed in fix round 4. Round 6 found one defect (R6-1, the skills check refusing questions that fit in a new chat), fixed in fix round 5 with the tester's round 5 bugs; this needs the reviewer's next round. The review file is `docs/reviews/feature-146-orbit-only-8b.md`.
 
 ## Kept as designed, and follow-ups
 
@@ -170,12 +180,12 @@ Round 1: CHANGES_REQUESTED, with HUMAN REVIEW REQUIRED. Findings 1–15 were add
 - `config/economics.ts`: `wolframRequestMicros` deleted, nothing else changed.
 - Wolfram removed from a paid route: `lib/plugins/public.ts`, `lib/plugins/public-tools.ts`, `app/api/plugins/public/route.ts`.
 - The test deletions and the audit-test edit listed above.
-- Privacy of plugins and apps: the sticky path (including fix round 3's change to 8a's `usedFolder`, and fix round 4's privacy marks kept through rounds and saved on app-file questions), the memory rule (D5), the plain path's new `skills_too_long` refusal, and `lib/plugins/state.ts` and `lib/plugins/connect.ts` (Wolfram lines only).
+- Privacy of plugins and apps: the sticky path (including fix round 3's change to 8a's `usedFolder`, and fix round 4's privacy marks kept through rounds and saved on app-file questions), the memory rule (D5), the plain path's new `skills_too_long` refusal, fix round 5's deletion of a just-created chat on early refusals, and `lib/plugins/state.ts` and `lib/plugins/connect.ts` (Wolfram lines only).
 - A second-model review is needed before merge.
 
 ## Not verified yet
 
-- Fix round 4 in a browser (route tests only so far): an app file with Run Python over several rounds, then voice and the no-memory line; a skills-too-long refusal on the screen.
+- Fix rounds 4 and 5 in a browser (route and unit tests only so far): an app file with Run Python over several rounds, then voice and the no-memory line; a skills-too-long refusal on the screen, with no empty chat left; voice right after a refused app-file send.
 - Real connector sign-ins (Google, Microsoft, Notion); these need test accounts.
 - Live answer quality and costs with plugins; live tests aren't allowed on #146.
 - Staging.

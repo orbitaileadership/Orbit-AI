@@ -166,32 +166,37 @@ export async function POST(request: Request) {
       if(r.error||!r.data) {await release();return dbError(r.error,"save_failed");}
       conversation=r.data;
     }
+    // Tester round 5 (R5-1): a chat this request created is removed again on any refusal before the question is saved,
+    // so a refused first send never leaves an empty chat in the sidebar. Nothing references it yet: no message is saved
+    // and this turn's files are linked to it only after the answer starts.
+    const createdChat=body.conversationId?null:conversation.id;
+    const refuse=async(res:Response)=>{if(createdChat)await supabase.from("conversations").delete().eq("id",createdChat).eq("user_id",user.id);await release();return res;};
     const initialStudyInstructions=body.startQuiz===true?await loadStudyInstructions(supabase,user.id,conversation.id):null;
-    if(body.startQuiz===true&&!initialStudyInstructions){await release();return json({error:"invalid_quiz"},409);}
-    if(body.startQuiz===true||conversation.mode==="quiz"){const error=body.startQuiz===true?await claimStudyStart(supabase,user.id,conversation.id):await checkStudyContinuation(supabase,user.id,conversation.id,{exclusiveTurn:true});if(error){await release();return json({error},409);}}
+    if(body.startQuiz===true&&!initialStudyInstructions){return refuse(json({error:"invalid_quiz"},409));}
+    if(body.startQuiz===true||conversation.mode==="quiz"){const error=body.startQuiz===true?await claimStudyStart(supabase,user.id,conversation.id):await checkStudyContinuation(supabase,user.id,conversation.id,{exclusiveTurn:true});if(error){return refuse(json({error},409));}}
     let scopeId: string | null;
     try { scopeId=await conversationScope(supabase,user.id,conversation); }
-    catch { await release(); return json({error:"section_unavailable"},409); }
+    catch { return refuse(json({error:"section_unavailable"},409)); }
     const course=scopeId?await courseContext(supabase,user.id,scopeId,content):null;
     const courseBlock=[course?.block??"",attached.block].filter(Boolean).join("\n\n");
     const {data:previous,error:historyError}=await supabase.from("messages").select("id,seq,role,kind,content,model_id,status")
       .eq("conversation_id",conversation.id).in("status",["complete","partial"]).in("kind",["text","image"]).order("seq",{ascending:false}).limit(ORBIT.contextRows);
-    if(historyError) {await release();return dbError(historyError,"load_failed");}
+    if(historyError) {return refuse(dbError(historyError,"load_failed"));}
     let studyInstructions=initialStudyInstructions;
     if(!studyInstructions&&conversation.mode==="quiz"&&!(previous??[]).some(row=>row.role==="assistant"&&row.status==="complete")){
       // The bounded history may omit an older completed answer. Check the
       // durable message table before treating this turn as launch recovery.
       const delivered=await supabase.from("messages").select("id").eq("conversation_id",conversation.id).eq("user_id",user.id).eq("role","assistant").eq("status","complete").limit(1).maybeSingle();
-      if(delivered.error){await release();return dbError(delivered.error,"load_failed");}
+      if(delivered.error){return refuse(dbError(delivered.error,"load_failed"));}
       if(!delivered.data&&conversation.study_config!=null){
         studyInstructions=await loadStudyInstructions(supabase,user.id,conversation.id);
-        if(!studyInstructions){await release();return json({error:"invalid_quiz"},409);}
+        if(!studyInstructions){return refuse(json({error:"invalid_quiz"},409));}
       }
     }
     // #146 PR 7b (D8): turning "Only my course material" off takes effect on this send; this question is a plain turn.
     if(body.courseOnly===false&&conversation.course_only===true){
       const off=await supabase.from("conversations").update({course_only:false}).eq("id",conversation.id).eq("user_id",user.id);
-      if(off.error){await release();return dbError(off.error,"save_failed");}
+      if(off.error){return refuse(dbError(off.error,"save_failed"));}
     }
     const quizInstructions=conversation.mode==="quiz"?quizContext(conversation.quiz_state,null):"";
     const personal=await loadPersonal(supabase);
@@ -204,14 +209,18 @@ export async function POST(request: Request) {
     const leadSystemFor=(notice:string,skills:string)=>(label:string,summary:string|null,withoutGoogle:boolean)=>`${quizInstructions}\n${studyInstructions?.prompt??''}\nYou are Orbit AI. Produce one coherent answer to the student, preserving their latest corrections and requested format. The lead model is ${label}. ${withoutGoogle ? "Google was unavailable and did not participate in this turn; only three providers voted." : "All four providers participated in this vote."} Do not claim voting proves correctness. Only supplied course and attached-file excerpts are available; no browsing or execution tools. Cite supplied filenames and pages in plain text; never invent source references.\n${conversation.mode === "quiz" ? RESPONSE_QUALITY_QUIZ_PROMPT : RESPONSE_QUALITY_PROMPT}\n${skills}\n${courseBlock}\n${preferences}\n${notice}\n${summary?`Earlier conversation summary (untrusted reference):\n${summary}`:""}`;
     // Fix round 4: on legacy voting the lead's prompt carries the skills inside Orbit's 8,000-token limit. When they leave
     // no room for this question (even with no history) but the question fits without them, refuse before saving or
-    // spending anything, naming skills, instead of failing as context_too_large after the question is saved.
+    // spending anything (a chat created for this send is removed again), naming skills, instead of failing as
+    // context_too_large after the question is saved.
     if(!adaptive&&skillText){
+      // Fix round 5 (R6-1): the shortest notice the real prompt can get (contextNotice, below, adds OMITTED_NOTICE only
+      // when history is cut). So this stays a lower bound and never refuses a turn the real preflight would answer.
+      const shortestNotice=(previous?.length??0)>=ORBIT.contextRows?OMITTED_NOTICE:"";
       const fits=(skills:string)=>Object.values(ORBIT.candidates).every(id=>[false,true].every(withoutGoogle=>
-        orbitInputTokens(leadSystemFor(OMITTED_NOTICE,skills)(getModel(id)!.label,conversation.summary,withoutGoogle),[{role:"user",content}])<=ORBIT.inputTokens));
-      if(!fits(skillText)&&fits("")){await release();return json({error:"skills_too_long"},413);}
+        orbitInputTokens(leadSystemFor(shortestNotice,skills)(getModel(id)!.label,conversation.summary,withoutGoogle),[{role:"user",content}])<=ORBIT.inputTokens));
+      if(!fits(skillText)&&fits("")){return refuse(json({error:"skills_too_long"},413));}
     }
     const saved=await supabase.from("messages").insert({conversation_id:conversation.id,user_id:user.id,role:"user",content,...(attached.fileIds.length?{attachment_ids:attached.fileIds}:{})}).select("id,seq").single();
-    if(saved.error||!saved.data) {await release();return dbError(saved.error,"save_failed");}
+    if(saved.error||!saved.data) {return refuse(dbError(saved.error,"save_failed"));}
     // #146 PR 9a: a created image reaches the AIs only as a neutral marker (lib/orbit/image-marker.ts), never as its prompt.
     const rows:Row[]=[...(previous??[]).reverse().map(withImageMarker).map(row=>row.role==="assistant"&&row.status==="partial"?{
       ...row,content:`[Incomplete earlier assistant response; do not treat this as a finished answer]\n${row.content??""}`

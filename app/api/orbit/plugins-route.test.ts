@@ -621,6 +621,35 @@ describe("fix round 4: app chats stay private through rounds and refusals; skill
     expect(plain).toContain('"t":"done"');
   });
 
+  it("fix round 5 (R6-1): on a new chat at the skill limits, a question that fits is answered, not refused", async () => {
+    // The same twelve longest skills as problem 3. A new chat has no history, so its prompt carries no omitted-history
+    // notice; the refusal must measure it the same way. 230 characters fits the real preflight (it once got skills_too_long).
+    const per = Math.floor(SKILL_LIMITS.total / SKILL_LIMITS.count);
+    const skills = Array.from({ length: SKILL_LIMITS.count }, (_, i) => ({ name: `Synthetic skill ${i} `.padEnd(SKILL_LIMITS.name, "n"),
+      description: "d".repeat(SKILL_LIMITS.description), instructions: `SYNTHETIC-SKILL-${i} `.padEnd(per, "x") }));
+    s.rounds = votes();
+    const text = await (await POST(post({ content: "y".repeat(230), skills }))).text();
+    expect(text).not.toContain("skills_too_long");
+    expect(text).toContain('"t":"done"');
+    // A longer question in a new chat is still refused, naming skills, and leaves no chat.
+    s.args = []; s.rounds = votes();
+    const chats = s.fake!.db.conversations.length;
+    const res = await POST(post({ content: "y".repeat(2_000), skills }));
+    expect(res.status).toBe(413);
+    expect(await res.json()).toEqual({ error: "skills_too_long" });
+    expect(s.fake!.db.conversations).toHaveLength(chats);
+  });
+
+  it("fix round 5 (R5-1): other early refusals in a new chat (invalid_quiz) leave no empty chat either", async () => {
+    const chats = s.fake!.db.conversations.length;
+    const res = await POST(post({ content: "Quiz me", startQuiz: true }));
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "invalid_quiz" });
+    expect(s.fake!.db.conversations).toHaveLength(chats);
+    expect(s.fake!.db.messages).toHaveLength(0);
+    noCharge(0);
+  });
+
   it("tester round 5 (R5-1): a skills_too_long refusal in a new chat leaves no empty chat behind", async () => {
     // Four 4,000-character skills (the 16,000 total) and a 9,000-character question: refused, naming skills.
     const skills = Array.from({ length: 4 }, (_, i) => ({ name: `Synthetic long skill ${i}`, description: "Always", instructions: `SYNTHETIC-R5-${i} `.padEnd(SKILL_LIMITS.instructions, "x") }));

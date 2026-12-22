@@ -112,6 +112,14 @@ export const usedApps = (messages: readonly { role: string; orbit_details?: unkn
 export const appsChatFromLoad = (data: { messages: readonly { role: string; orbit_details?: unknown }[]; usedApps?: unknown }) =>
   data.usedApps === true || usedApps(data.messages);
 /**
+ * Pure (#146 PR 8b fix round 5, tester R5-2): the chat a refused send names is an app chat when the server had already
+ * saved the question with its app marker (lib/chat/turn.ts APP_FILES_MARKER). That is every tool refusal that carries the
+ * chat's id after a send with files from Add from apps, except attachment_unavailable, which is refused before the
+ * question is saved and unlinks the files. Plugins alone save no marker before a reply row, so they don't count here.
+ */
+export const appsChatAfterRefusal = (d: { tool?: unknown; conversationId?: unknown; error?: unknown }, appFiles: number): string | null =>
+  d.tool === true && appFiles > 0 && typeof d.conversationId === "string" && d.error !== "attachment_unavailable" ? d.conversationId : null;
+/**
  * Pure (#146 PR 8b fix round 1): a reopened reply's saved steps (GET /api/orbit `toolLog`, from tool_log), shown
  * read-only as the four chats show theirs: Python runs, folder steps and app steps, including an old Wolfram|Alpha step
  * (it reads "Used tools"). Only finished states are kept, so a saved step never shows a card that waits for an answer.
@@ -469,7 +477,9 @@ export const VOICE_ERROR_TEXT = {
  * Pure (fix round 1): a voice turn's refusal or failure, for the voice screen. Search the web is named only when it was
  * on; the allowance line says where Usage is. Codes without voice wording use the typed text (never the files text).
  */
-export function voiceErrorText(code: unknown, i: { searchOn: boolean }) {
+export function voiceErrorText(code: unknown, i: { searchOn: boolean; appsChat?: boolean }) {
+  // Fix round 5 (tester R5-2): voice refused in a plugin or app chat (not a folder chat) names plugins and apps.
+  if (code === "voice_tools" && i.appsChat) return ORBIT_PLUGIN_TEXT.voice;
   if (code === "orbit_tool_unavailable" || code === "orbit_files_unavailable" || code === "not_configured" || code === "provider_disabled") return VOICE_ERROR_TEXT.unavailable;
   if (code === "orbit_turn_budget" || code === "orbit_call_limit" || code === "context_too_large") return i.searchOn ? VOICE_ERROR_TEXT.tooBigSearch : VOICE_ERROR_TEXT.tooBig;
   if (code === "budget") return VOICE_ERROR_TEXT.allowance;
@@ -492,7 +502,7 @@ export const VOICE_COMPOSER_TEXT = {
  * (voiceErrorText: Search the web only when it was on, never a raw code), without the voice screen's own directions
  * ("Tap the circle", "Close voice"); the composer's Open Usage link follows the allowance line.
  */
-export function voiceComposerText(code: unknown, i: { searchOn: boolean }) {
+export function voiceComposerText(code: unknown, i: { searchOn: boolean; appsChat?: boolean }) {
   const text = voiceErrorText(code, i);
   return text === VOICE_ERROR_TEXT.allowance ? VOICE_COMPOSER_TEXT.allowance : text === VOICE_ERROR_TEXT.timeout ? VOICE_COMPOSER_TEXT.timeout
     : text === VOICE_ERROR_TEXT.failed ? VOICE_COMPOSER_TEXT.failed : text === VOICE_TEXT.wait ? VOICE_COMPOSER_TEXT.wait : text;
@@ -1188,7 +1198,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
     const appFiles=sentFiles.filter(f=>appFileIds.has(f.id)).map(f=>f.id);
     const pluginBody={...(plugins.length?{plugins,...(chosenPlugins.mentions.length?{mentions:chosenPlugins.mentions}:{})}:{}),...(skills.length?{skills}:{}),...(appFiles.length&&!quizSend?{appFiles}:{})};
     const toolsOn={search:web,python:code,folder:Boolean(link),plugins:plugins.length>0};
-    const voiceRefusal=(code:unknown)=>{if(voice){voiceText=voiceErrorText(code,{searchOn:web});composerText=voiceComposerText(code,{searchOn:web});}};
+    const voiceRefusal=(code:unknown)=>{if(voice){const why={searchOn:web,appsChat:appsChat&&!folderChat};voiceText=voiceErrorText(code,why);composerText=voiceComposerText(code,why);}};
     const offered=courseOnlyOffered({course:Boolean(course),on:courseOnly,quiz:quizChat||firstQuizTurn});setToolNote("");
     setPhase(startingPhase({web,live:usage?.live}));
     // Once the server accepts the turn, an accepted suggestion has been used: the next message is plain again.
@@ -1237,6 +1247,9 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
           voiceRefusal(d.error);
           // A refused file turn in a new chat may already have saved the chat with the files in it: resend there.
           if(d.tool&&!active&&sentFiles.length&&typeof d.conversationId==="string")setActive(d.conversationId);
+          // Fix round 5 (tester R5-2): a refusal after the question was saved with files from Add from apps keeps the chat
+          // an apps chat on the screen too (no voice), as the server already counts it.
+          const appsAfter=appsChatAfterRefusal(d,appFiles.length);if(appsAfter)setSavedAppsChat(appsAfter);
           throw new OrbitSendError(d.tool||res.status===401?toolErrorText(d.error,withFiles||courseOnly,toolsOn,steps.length>0):orbitErrorText(d.error,accepted?"finish":"start"));
         }
         if(!res.body)throw new OrbitSendError("The response connection could not be opened.");
