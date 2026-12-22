@@ -788,3 +788,94 @@ Eight files, all allowed: `components/orbit-chat.tsx`, `lib/chat/turn.ts`, three
   - item 68, the second-model review.
 
 **HUMAN REVIEW REQUIRED.** This round again changes context transfer, the Orbit history read in `lib/chat/turn.ts`. The full list from rounds 1 to 3 still applies: `app/api/orbit/route.ts`, `lib/chat/turn.ts`, `lib/orbit/call.ts`, `lib/orbit/retry-target.ts`, `lib/orbit/direct.ts`, `lib/orbit/tool-budget.ts` and `config/orbit.ts`. A later PASS won't replace Noah's or Jake's review, or the second-model review (item 68). The PR ends with `needs-human`, never auto-merge.
+
+### Round 5 — December 22, 2026, `55e3674`
+
+**Verdict: CHANGES_REQUESTED.** The code is clean. Round 4's problems 1 and 2 and the tester's R4-2 and R4-3 are fixed, and every check passes. The only open item is tester round 5 (item 67), which has to re-check this round's client changes in a browser.
+
+#### What changed (`git diff 80849f0..55e3674`)
+
+- Eleven files, all allowed:
+  - code: `components/orbit-chat.tsx`, `components/orbit-study-mode.tsx`, `components/course-chat-tree.tsx`, `lib/orbit/retry.ts`;
+  - tests: `components/orbit-edit-restore.test.tsx` (new), `components/orbit-study-retry.test.tsx`, `app/api/orbit/python-folder-route.test.ts`, and `components/orbit-away-refusal.test.tsx` (deleted);
+  - the handoff, the PR description, and the tester report (round 4, `06f738c`, report only).
+- Against `origin/main` (`6ad0dc6`; the local `main` ref is stale), the PR is 27 files. All of them are the change, its tests, or the review, tester, handoff and PR description files. There are no harnesses, screenshots, logs or new dependencies.
+
+#### Checks run (by the reviewer, through `safe-env.sh`, LIVE_MODELS off, no paid calls)
+
+- `npm run lint`: passed (exit 0).
+- `npm run typecheck`: passed (exit 0) in the 8c worktree.
+- `npm test`: passed (exit 0). 232 files and 2,888 tests.
+- `npm run build`: passed in a temporary detached worktree at `55e3674`, outside the repo ("Compiled successfully", 43/43 static pages). The worktree was removed afterwards. The tester's processes were not touched.
+- Fail-without-fix:
+  - With `orbit-chat.tsx`, `orbit-study-mode.tsx`, `course-chat-tree.tsx` and `retry.ts` put back to `80849f0`, 6 of the 8 tests in `orbit-edit-restore.test.tsx` fail. The 2 that still pass are static renders of `EditQuestion`, whose props existed before.
+  - With `lib/chat/turn.ts` put back to `9682d85` (before the round 3 history refusal), the new route test fails (`expected 200 to be 503`).
+
+#### Removing the away-refusal handling
+
+- **Met.** `git diff ce25036 55e3674 -- lib/orbit/retry.ts` is empty. No `awayRefusal`, `takeAwayRefusal`, `AwayRefusal`, `RETRY_TEXT.away`, `keepAway`, `away()`, `sentView` or `refusedUsage` is left anywhere in the source.
+- The return effect and `awayRefusals` / `awayKept` are gone. The stream-refusal branch (`orbit-chat.tsx:1193`), the `!res.ok` branch (`:1210`) and the catch (`:1245-1264`) are back to round 2's shape, plus `restoreEdit()`.
+- **The `meta` branch is untouched.** `git diff ce25036..55e3674 -- components/orbit-chat.tsx` has no `meta` line. Tester R4-1, the late `meta` taking over, needed the removed away path and a forced switch. With rows disabled, it can't be reached.
+- `orbit-study-retry.test.tsx:135`, `:139`: the two source checks are put back to the plain branches. This is this PR's own test file.
+
+#### The lock-in test (`orbit-edit-restore.test.tsx`, "chat switching while a request is pending")
+
+- **Met, within the repository's limits.** It pins all of the following in the source:
+  - chat rows: `disabled={busy||loading}` plus `disabled:opacity-50` (`orbit-chat.tsx:1564-1565`);
+  - New chat: `disabled={busy}` and dimmed;
+  - Search chats: `disabled={busy||loading}`;
+  - `CourseChatTree`: `disabled={busy||loading}`, and the tree's row button is `disabled={disabled}` and dimmed (`course-chat-tree.tsx:31`).
+- These are source-text checks, because there is no DOM test environment. The behaviour itself was shown in the browser by tester round 4 ("Correction to round 3").
+
+#### R4-2 and round 4 problem 2: the restored edit is used once
+
+- **Met.** `restoreEdit` (`orbit-chat.tsx:1103`) sets `{text,key}` only for an Edit (`retrying.edit`). It is called only before acceptance:
+  - on a stream error (`:1193`);
+  - in the catch for 402, 409, 503, offline and Stop (`:1259`).
+- It is cleared:
+  - when a send, Regenerate, Try again, Edit or voice turn starts (`:1126`);
+  - when Create image starts (`:1284`);
+  - when a chat opens (`:961`);
+  - on Save (`:1623`);
+  - by the box itself, through `onRestoreUsed`, once it has taken the words (`orbit-study-mode.tsx:147`) and on Cancel (`:148`).
+- `EditQuestion` is unmounted while `busy` (`retryTarget` is null, `:1404`). So the restore set during the refusal is applied on the first mount after `busy` clears: `useState(restore !== undefined)` opens the box, and the effect then clears the parent's copy. The open box keeps its own `editing` and `draft` state.
+- So after Cancel, then Regenerate or a new message, the box mounts closed with the saved question's words. No stale restore can land under a newer question: every send start clears it before the newer question exists.
+- The inline `onRestoreUsed` makes the effect run on every render, but it only calls `setRestoredEdit(null)` while a restore is set. That is harmless.
+
+#### Round 4 problem 1: the finish-phase `history_unavailable` text
+
+- **Met.** `orbitErrorText` (`orbit-chat.tsx:541`) gives a finish-phase text: "Your reply may be partly saved, and completed calls may use allowance. Reopen the chat before trying again." The `!res.ok` path passes `accepted?"finish":"start"` (`:1215`). The start text at `:318` ("nothing was charged") is kept for a first send.
+- Unit test: `orbit-edit-restore.test.tsx` checks both phases.
+- Route test (`python-folder-route.test.ts:776-806`):
+  - This file is on `main` (added by PR 8a, `6ad0dc6`). `git diff origin/main...HEAD` on it is one appended `describe` at the end, with no removed lines, so no existing case was edited.
+  - The test fails only the engine's Orbit history select, once, on a `run` round. It shows: 503 `history_unavailable`, no new reservation, no AI call, one lease claimed and released, and round 1's saved reply unchanged.
+
+#### R4-3: dimmed disabled rows
+
+- **Met.** `disabled:opacity-50` is added to the Orbit chat row (`orbit-chat.tsx:1565`) and to the course tree's chat row (`course-chat-tree.tsx:31`).
+- The tree is shared with the four chats. The class applies only while the button is disabled, and it matches New chat's existing dimming. Their enabled look doesn't change.
+
+#### Problems
+
+1. `docs/reviews/feature-146-orbit-only-8c-tester.md`: **blocking, item 67 (tester round 5).**
+   - **What is wrong:** this round's client changes, and the removal of the away path, are proven only by source-text and static-render tests.
+   - **Done looks like:** a tester round at 375×812 and 1280×800 that confirms all of the following with no new bugs:
+     - A held refused Edit (409, 402 with Open Usage, a stream `error: budget` before `replaced`, offline, Stop) in the open chat reopens the edit box, focused, with the typed words.
+     - After Cancel, then Regenerate or a new message, the box stays closed under the newer question.
+     - Chat rows (Orbit list and course tree) look dimmed and can't be used while a request is pending.
+     - A held refusal still shows in the chat it was sent from, with no "While you were in another chat" text anywhere.
+
+#### Suggestions (not blocking)
+
+- Round 4's suggestions 2 and 3 still stand as follow-ups for the handoff. Suggestion 1 no longer applies, because the away path is gone.
+
+#### Checklist status at `55e3674`
+
+- Everything met in round 4 is still met. Round 4's problems 1 and 2 are met.
+- **Not met:** item 67 (tester round 5).
+- **Not verifiable here:**
+  - live "Memory updated" and the live lookup (live tests are not allowed on #146);
+  - staging;
+  - item 68, the second-model review.
+
+**HUMAN REVIEW REQUIRED.** This round touches no new risky file, but the PR still changes context transfer and the paid-call paths: `app/api/orbit/route.ts`, `lib/chat/turn.ts`, `lib/orbit/call.ts`, `lib/orbit/retry-target.ts`, `lib/orbit/direct.ts`, `lib/orbit/tool-budget.ts` and `config/orbit.ts`. A later PASS won't replace Noah's or Jake's review, or the second-model review (item 68). The PR ends with `needs-human`, never auto-merge.
