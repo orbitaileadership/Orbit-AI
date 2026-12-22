@@ -801,7 +801,10 @@ async function toolTurn(request: Request, auth: AppUser, body: ToolBody, started
   // which those AIs don't take.
   // #146 PR 8c (D3, item 65): a tool reply's retry uses the AI that wrote it, with the thinking level chosen now; if that
   // AI can't take it, or is gone, the retry is refused (no other AI, like Continue).
-  if (retryTool) {
+  // Review round 5 (problem 2): a voice reply's retry ignores the level, as Continue does: it doesn't apply to the voice
+  // AIs and never shaped the original reply, so the default level on the screen must not refuse it.
+  const retryVoice = retryTool !== null && (ORBIT_TOOLS.voiceModels as readonly string[]).includes(retryTool.modelId);
+  if (retryTool && !retryVoice) {
     const same = getModel(retryTool.modelId);
     if (thinkingLevel && same && !supportsThinkingLevel(same.apiModel)) return json({ error: "orbit_thinking_unavailable", tool: true }, 400);
   }
@@ -838,7 +841,7 @@ async function toolTurn(request: Request, auth: AppUser, body: ToolBody, started
   };
   const response = await runChatTurn({ user, supabase, request, input, policy: {
     // A Continue on a voice AI is a text turn at 4,000 tokens with no thinking level (those AIs don't take one).
-    kind: "orbit", ...(thinkingLevel && supportsThinkingLevel(model.apiModel) ? { thinkingLevel } : {}),
+    kind: "orbit", ...(thinkingLevel && !retryVoice && supportsThinkingLevel(model.apiModel) ? { thinkingLevel } : {}),
     maxOutputTokens: voice ? Math.min(ORBIT.answerOutput, VOICE_MAX_OUTPUT) : ORBIT.answerOutput,
     deadline: startedAt + ADAPTIVE_ORBIT.deadlineMs, afterStream: release, ...(folderChat ? { folderChat: true } : {}),
     // Scanned course files in scope: any whose pages aren't sent is named to the AI and noticed to the student.

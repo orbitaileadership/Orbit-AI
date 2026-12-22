@@ -211,10 +211,11 @@ describe("tool path: Regenerate and Try again (item 36)", () => {
     const ev = await events(await POST(post({ conversationId: chat, retry: { replyId: reply.id }, thinkingLevel: "high" })));
     expect(ev.at(-1)).toMatchObject({ t: "done", status: "complete" });
     expect(s.args.at(-1)!.thinkingLevel).toBe("high");
-    // A saved reply by an AI that takes no thinking level (Haiku, a voice AI): the retry with one is refused.
+    // A saved reply by a text AI that takes no thinking level (GPT-6 Astra): the retry with one is refused. A voice AI's
+    // reply ignores the level instead (review round 5, problem 2; below).
     const latest = newestReply(chat);
-    latest.orbit_details = { ...(latest.orbit_details as Row), modelId: "anthropic-haiku-5-5", provider: "anthropic" };
-    latest.model_id = "anthropic-haiku-5-5";
+    latest.orbit_details = { ...(latest.orbit_details as Row), modelId: "openai-astra", provider: "openai" };
+    latest.model_id = "openai-astra";
     const saved = snapshot(), reserved = s.fake!.db.ledger!.length;
     const res = await POST(post({ conversationId: chat, retry: { replyId: latest.id }, thinkingLevel: "high" }));
     expect(res.status).toBe(400);
@@ -678,5 +679,149 @@ describe("the history read (review round 3)", () => {
     const sent = JSON.stringify(s.args.at(-1)!.history);
     expect(sent).toContain("Synthetic older question 1"); expect(sent).toContain("synthetic library open");
     expect(sent).not.toContain("other student");
+  });
+});
+
+// Review round 5 (second-model review): problems 1–4, reproduced with mocked providers and Tavily (no paid call).
+describe("review round 5", () => {
+  const ok = () => [{ delta: "Synthetic regenerated answer." }, { finish: "stop" as const }, { usage }];
+  const tools = (row: Row) => (readOrbitDetails(row.orbit_details) as { tools?: readonly string[] } | null)?.tools ?? [];
+  it("Regenerate on a Continue that only reused the earlier search runs no new search (problem 1)", async () => {
+    s.rounds = [[{ delta: "Synthetic cut answer [W1]" }, { finish: "length" }, { usage }]];
+    const first = await events(await POST(post({ content: "When does the synthetic library open?", web: true })));
+    const chat = first[0].conversationId as string;
+    s.rounds = [ok()];
+    await events(await POST(post({ content: "Continue", conversationId: chat, continueReply: true })));
+    const cont = newestReply(chat);
+    expect(tools(cont)).toContain("web_search"); // saved as a search reply, though it only reused the search
+    expect(tavilyCalls()).toBe(1);
+    s.rounds = [ok()];
+    const ev = await events(await POST(post({ conversationId: chat, retry: { replyId: cont.id }, thinkingLevel: "medium" })));
+    expect(ev.at(-1)).toMatchObject({ t: "done", status: "complete" });
+    expect(tavilyCalls()).toBe(1);
+    expect(ops().filter(o => o === "search")).toHaveLength(1);
+    // The earlier results still reach the AI.
+    expect(s.args.at(-1)!.system).toContain("Synthetic library news");
+  });
+  it("Regenerate and Edit on a Python follow-up that reused a search run no new search (problem 1)", async () => {
+    const { chat } = await searchTurn();
+    s.rounds = [ok()];
+    await events(await POST(post({ conversationId: chat, content: "And on Sundays?", code: true })));
+    const follow = newestReply(chat);
+    expect(tools(follow)).toEqual(expect.arrayContaining(["web_search", "run_python"]));
+    expect(tavilyCalls()).toBe(1);
+    s.rounds = [ok()];
+    const regen = await events(await POST(post({ conversationId: chat, retry: { replyId: follow.id } })));
+    expect(regen.at(-1)).toMatchObject({ t: "done", status: "complete" });
+    expect(s.args.at(-1)!.tools?.some(t => t.name === "run_python")).toBe(true); // still a Python turn
+    s.rounds = [ok()];
+    const edited = await events(await POST(post({ conversationId: chat, retry: { replyId: newestReply(chat).id }, edit: true, content: "And on Saturdays?" })));
+    expect(edited.at(-1)).toMatchObject({ t: "done", status: "complete" });
+    expect(newestQuestion(chat)).toMatchObject({ content: "And on Saturdays?" });
+    expect(newestQuestion(chat).web_results ?? null).toBeNull();
+    expect(tavilyCalls()).toBe(1);
+  });
+  it("Regenerate on a question whose own search couldn't run asks for it again (problem 1)", async () => {
+    vi.stubEnv("TAVILY_API_KEY", "");
+    s.rounds = [ok()];
+    const first = await events(await POST(post({ content: "When does the synthetic library open?", web: true })));
+    const chat = first[0].conversationId as string, reply = newestReply(chat);
+    expect(readOrbitDetails(reply.orbit_details)).toMatchObject({ search: "unavailable" });
+    expect(tavilyCalls()).toBe(0);
+    vi.stubEnv("TAVILY_API_KEY", "synthetic-search-key");
+    s.rounds = [ok()];
+    const ev = await events(await POST(post({ conversationId: chat, retry: { replyId: reply.id } })));
+    expect(ev.at(-1)).toMatchObject({ t: "done", status: "complete" });
+    expect(tavilyCalls()).toBe(1);
+    expect(newestQuestion(chat).web_results).toBeTruthy();
+  });
+  it("Regenerate on a course-only follow-up after a search is not refused with course_only_web (problem 1)", async () => {
+    const courseId = crypto.randomUUID(), fileId = crypto.randomUUID();
+    s.fake!.db.projects.push({ id: courseId, user_id: "u1", name: "Synthetic Biology 101", instructions: "", parent_course_id: null, course_data: null, syllabus_id: null, is_folder: false });
+    s.fake!.db.files.push({ id: fileId, user_id: "u1", name: "synthetic-lecture.txt", kind: "document", status: "ready", mime: "text/plain", char_count: 200, page_count: 1, size_bytes: 200,
+      project_id: courseId, conversation_id: null, storage_path: `u1/${fileId}/file`, visual_pages: null, image_count: 0, created_at: "2026-12-01" });
+    s.fake!.db.file_chunks.push({ file_id: fileId, user_id: "u1", page: 3, chunk_index: 0, content: "Synthetic osmosis passage: water moves toward more solute." });
+    const chat = await olderChat(0);
+    s.fake!.db.conversations.find(c => c.id === chat)!.project_id = courseId;
+    await searchTurn(chat);
+    s.rounds = [ok()];
+    const follow = await events(await POST(post({ conversationId: chat, content: "What does my lecture say about osmosis?", courseOnly: true })));
+    expect(follow.at(-1)).toMatchObject({ t: "done" });
+    const reply = newestReply(chat);
+    expect(tools(reply)).toContain("web_search"); // it reused the chat's search
+    expect(tavilyCalls()).toBe(1);
+    s.rounds = [ok()];
+    const res = await POST(post({ conversationId: chat, retry: { replyId: reply.id } }));
+    expect(res.status).toBe(200);
+    expect((await events(res)).at(-1)).toMatchObject({ t: "done", status: "complete" });
+    expect(tavilyCalls()).toBe(1);
+  });
+  it("Regenerate on a voice reply ignores the thinking level the screen sends, as Continue does (problem 2)", async () => {
+    s.rounds = [ok()];
+    const first = await events(await POST(post({ content: "What is a synthetic cell?", voice: true })));
+    const chat = first[0].conversationId as string, reply = newestReply(chat);
+    expect(reply.model_id).toBe("anthropic-haiku-5-5");
+    s.rounds = [ok()];
+    const ev = await events(await POST(post({ conversationId: chat, retry: { replyId: reply.id }, thinkingLevel: "medium" })));
+    expect(ev.at(-1)).toMatchObject({ t: "done", status: "complete" });
+    expect(newestReply(chat).model_id).toBe("anthropic-haiku-5-5");
+    expect(s.args.at(-1)!.thinkingLevel).toBeUndefined();
+  });
+  it("a long chat (1,200 older rows, a 1,000-row cap): a retried Python reply's tool round finds its waiting reply (problem 3)", async () => {
+    s.fake = fakeSupabase({ ledger: [] }, { messages: 1000 });
+    const chat = await olderChat(600);
+    const call = { id: "c1", name: "run_python", args: { code: "print(1)" } };
+    const run = () => [{ toolCall: call }, { finish: "tool_calls" as const }, { usage }];
+    s.rounds = [run()];
+    await events(await POST(post({ content: "Compute one", code: true, conversationId: chat })));
+    const old = newestReply(chat);
+    s.rounds = [run()];
+    const retried = await events(await POST(post({ conversationId: chat, retry: { replyId: old.id } })));
+    const waiting = retried.at(-1);
+    expect(waiting).toMatchObject({ t: "tool_calls" });
+    s.rounds = [[{ delta: "The answer is 1." }, { finish: "stop" }, { usage }]];
+    const res = await POST(post({ conversationId: chat, code: true, run: { replyId: waiting.replyId, steps: [{ text: waiting.text, calls: waiting.calls, results: [{ id: "c1", name: "run_python", output: "1", status: "ok" }] }] } }));
+    expect(res.status).toBe(200);
+    expect((await events(res)).at(-1)).toMatchObject({ t: "done", status: "complete" });
+    expect(newestReply(chat)).toMatchObject({ id: waiting.replyId, status: "complete", content: "The answer is 1." });
+    expect(s.fake!.db.messages.filter(m => String(m.content).startsWith("Synthetic older"))).toHaveLength(1200);
+  });
+  it("a tool round whose read fails is refused (503 history_unavailable), never taken as an empty chat (problem 3)", async () => {
+    const call = { id: "c1", name: "run_python", args: { code: "print(1)" } };
+    s.rounds = [[{ toolCall: call }, { finish: "tool_calls" as const }, { usage }]];
+    const first = await events(await POST(post({ content: "Compute one", code: true })));
+    const chat = first[0].conversationId as string, waiting = first.at(-1);
+    const realFrom = s.fake!.client.from.bind(s.fake!.client);
+    let failed = 0;
+    (s.fake!.client as { from: (t: string) => unknown }).from = (t: string) => {
+      const q = realFrom(t) as unknown as { select: (c?: string) => unknown; limit: () => unknown };
+      if (t !== "messages") return q;
+      const select = q.select.bind(q);
+      q.select = (c?: string) => {
+        if (c === "id, role, seq, content, model_id") { failed++; q.limit = () => ({ then: (ok: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { code: "57014", message: "synthetic read failure" } }).then(ok) }); }
+        return select(c);
+      };
+      return q;
+    };
+    const saved = snapshot(), reserved = s.fake!.db.ledger!.length, calls = s.args.length;
+    const res = await POST(post({ conversationId: chat, code: true, run: { replyId: waiting.replyId, steps: [{ text: waiting.text, calls: waiting.calls, results: [{ id: "c1", name: "run_python", output: "1", status: "ok" }] }] } }));
+    expect(failed).toBe(1);
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ error: "history_unavailable" });
+    expect(snapshot()).toBe(saved); expect(s.fake!.db.ledger!.length).toBe(reserved); expect(s.args).toHaveLength(calls);
+    expect(s.rpc.mock.calls.filter(c => c[0] === "release_orbit_turn").length).toBe(claims());
+  });
+  it("a study mode is saved only once the answer is reserved: a refused turn keeps the chat's mode (problem 4)", async () => {
+    const { chat } = await searchTurn();
+    const conv = () => s.fake!.db.conversations.find(c => c.id === chat)!;
+    expect(conv().mode).toBe("chat");
+    s.refuse = ["chat"];
+    const res = await POST(post({ conversationId: chat, content: "Explain how the library hours are set", code: true, mode: "explain" }));
+    expect(res.status).toBe(402);
+    expect(conv().mode).toBe("chat");
+    s.refuse = []; s.rounds = [ok()];
+    const ev = await events(await POST(post({ conversationId: chat, content: "Explain how the library hours are set", code: true, mode: "explain" })));
+    expect(ev.at(-1)).toMatchObject({ t: "done", status: "complete" });
+    expect(conv().mode).toBe("explain");
   });
 });

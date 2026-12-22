@@ -186,7 +186,13 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
   if(body.startQuiz===true||conversation.mode==="quiz"){const error=await (body.startQuiz===true?claimStudyStart:checkStudyContinuation)(supabase,user.id,conversation.id);if(error)return json({error},409);}
   // Study mode and "only use my course material" stick to the chat once set.
   const settings: Record<string, unknown> = { model_id: model.id, updated_at: new Date().toISOString() };
-  if (typeof body.mode === "string" && (STUDY_MODES as string[]).includes(body.mode)) settings.mode = conversation.mode = body.mode;
+  // Review round 5 (problem 4): an Orbit study mode is used now but saved only once the answer is reserved (below), so a
+  // refused turn leaves the chat's saved mode as it was, the one the screen still shows. The four chats save it here.
+  let orbitModeToSave: string | null = null;
+  if (typeof body.mode === "string" && (STUDY_MODES as string[]).includes(body.mode)) {
+    if (orbit) { orbitModeToSave = body.mode; conversation = { ...conversation, mode: body.mode }; }
+    else settings.mode = conversation.mode = body.mode;
+  }
   if (typeof body.courseOnly === "boolean") settings.course_only = conversation.course_only = body.courseOnly;
   await supabase.from("conversations").update(settings).eq("id", conversation.id);
 
@@ -214,8 +220,13 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
   let toolContextWasCompacted = false;
   let priorText = ""; // reply text from earlier rounds of a tool run
   if (run) {
-    const { data: msgs } = await supabase.from("messages").select("id, role, seq, content, model_id").eq("conversation_id", conversation.id).order("seq");
-    const list = msgs ?? [];
+    // Review round 5 (problem 3): Orbit reads the newest rows, bounded and owner-filtered like its history read below, so
+    // a chat longer than the database's 1,000-row reply still finds its waiting reply; a failed read is refused, never
+    // taken as an empty chat. The four chats keep their read.
+    const runQuery = supabase.from("messages").select("id, role, seq, content, model_id").eq("conversation_id", conversation.id);
+    const { data: msgs, error: msgsError } = orbit ? await runQuery.eq("user_id", user.id).order("seq", { ascending: false }).limit(ORBIT_TOOLS.historyRows) : await runQuery.order("seq");
+    if (orbit && msgsError) return json({ error: "history_unavailable", conversationId: conversation.id }, 503);
+    const list = orbit ? [...(msgs ?? [])].reverse() : msgs ?? [];
     const reply = list.at(-1);
     const lastUser = [...list].reverse().find((m) => m.role === "user");
     // Only the newest reply can be continued.
@@ -767,6 +778,7 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
     }
   }
   if (retryAfterSeq !== null && !orbit) await supabase.from("messages").delete().eq("conversation_id", conversation.id).eq("role", "assistant").gt("seq", retryAfterSeq);
+  if (orbitModeToSave) await supabase.from("conversations").update({ mode: orbitModeToSave }).eq("id", conversation.id).eq("user_id", user.id);
 
   // ---- placeholder reply row (a tool run keeps adding to the same one), then stream
   const round = (run?.steps.length ?? 0) + 1;

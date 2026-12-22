@@ -81,3 +81,25 @@ describe("chat switching while a request is pending (tester round 4, R3-1 correc
     expect(tree).toMatch(/<button disabled=\{disabled\} type="button" aria-current=[^\n]*disabled:opacity-50/);
   });
 });
+
+describe("tester round 5", () => {
+  it("B5-2: the course and section names are dimmed when disabled, like the chat rows", async () => {
+    const { CourseChatTree } = await import("./course-chat-tree");
+    const html = renderToStaticMarkup(createElement(CourseChatTree, { storageKey: "test-course-tree-r5", disabled: true,
+      courses: [{ id: "course", name: "Synthetic Biology 101" }], folders: [{ id: "section", name: "Synthetic Lab Section", parent_course_id: "course" }],
+      chats: [{ id: "chat", title: "Synthetic course chat", projectId: "course", sectionFolderId: "section" }],
+      activeId: null, onCourse: noop, onSection: noop, onChat: noop }));
+    for (const name of ["Synthetic Biology 101", "Synthetic Lab Section"]) {
+      const button = html.match(new RegExp(`<button[^>]*>${name}</button>`))?.[0] ?? "";
+      expect(button).toContain("disabled");
+      expect(button).toContain("disabled:opacity-50");
+    }
+  });
+  it("B5-1: a reopened edit box scrolls itself fully into view (nearest) after the chat's own scrolls", () => {
+    const src = readFileSync("components/orbit-study-mode.tsx", "utf8");
+    expect(src).toMatch(/if \(restored === undefined\) return;\s*const frame = requestAnimationFrame\(\(\) => wrap\.current\?\.scrollIntoView\?\.\(\{ block: "nearest" \}\)\);\s*return \(\) => cancelAnimationFrame\(frame\);\s*\}, \[restored\]\);/);
+    expect(src).toMatch(/<div ref=\{wrap\} className="w-full max-w-\[85%\] rounded-2xl/);
+    // The reopened box still renders (no layout in this test environment; checked at 375×812 in a browser).
+    expect(edit({ restore: { text: "Synthetic edited question", key: 2 }, onRestoreUsed: noop })).toContain("Synthetic edited question");
+  });
+});

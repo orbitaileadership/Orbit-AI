@@ -145,6 +145,15 @@ export function EditQuestion({ text, maxChars, disabled, onSave, revealClass = "
   const errorId = useId();
   useEffect(() => { if (editing) box.current?.focus(); else if (reopen.current) { reopen.current = false; editButton.current?.focus(); } }, [editing]);
   useEffect(() => { if (restore) onRestoreUsed?.(); }, [restore, onRestoreUsed]);
+  // Tester round 5 (B5-1): a reopened box is brought fully into view after the chat's own scrolls (to the bottom and to
+  // the alert, run in the same render), so on a phone it doesn't sit under the top bar. "nearest" moves it only as far
+  // as needed, so the alert below stays in view when both fit.
+  const wrap = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (restored === undefined) return;
+    const frame = requestAnimationFrame(() => wrap.current?.scrollIntoView?.({ block: "nearest" }));
+    return () => cancelAnimationFrame(frame);
+  }, [restored]);
   const close = () => { reopen.current = true; setProblem(null); setEditing(false); onRestoreUsed?.(); };
   if (!editing) {
     return (
@@ -160,7 +169,7 @@ export function EditQuestion({ text, maxChars, disabled, onSave, revealClass = "
     reopen.current = false; setProblem(null); setEditing(false); onSave(draft.trim());
   };
   return (
-    <div className="w-full max-w-[85%] rounded-2xl border border-line bg-surface-100 p-2">
+    <div ref={wrap} className="w-full max-w-[85%] rounded-2xl border border-line bg-surface-100 p-2">
       <textarea ref={box} aria-label={RETRY_TEXT.box} aria-invalid={problem ? true : undefined} aria-describedby={problem ? errorId : undefined} value={draft} rows={3}
         onChange={(e) => { setDraft(e.target.value); setProblem(null); }}
         onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); close(); } else if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); save(); } }}

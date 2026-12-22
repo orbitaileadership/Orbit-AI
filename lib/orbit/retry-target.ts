@@ -121,7 +121,11 @@ export async function prepareRetry(supabase: SupabaseClient, userId: string, bod
   // A folder reply runs again only with the folder (its name; the folder stays in the browser), never without it.
   if (tool && tool.tools.includes("folder") !== (folderName !== null)) return refuse("orbit_retry_folder", 409);
   if (!tool && folderName !== null) return bad();
-  const web = tool ? tool.tools.includes("web_search") : !target.reply && Boolean(target.oldWeb);
+  // Review round 5 (problem 1): a retry or edit asks for a search only when the replaced question had its own (saved on
+  // it), or asked for one that couldn't run (unavailable, or no room in its $0.15). A reply that only reused an earlier
+  // question's search (a Continue, or a follow-up) also saves "web_search" in its tools; it reuses it again, with no new
+  // Tavily call, and a course-only chat's follow-up is never refused for asking to search.
+  const web = tool ? Boolean(target.oldWeb) || tool.search === "unavailable" || tool.search === "skipped" : !target.reply && Boolean(target.oldWeb);
   return { retry: { conversationId: body.conversationId, target, edit: request.edit }, body: { conversationId: body.conversationId, content: content ?? target.oldContent,
     ...(body.thinkingLevel !== undefined ? { thinkingLevel: body.thinkingLevel } : {}), ...(web ? { web: true } : {}),
     ...(tool?.tools.includes("run_python") ? { code: true } : {}), ...(folderName ? { folder: { name: folderName } } : {}) } };
