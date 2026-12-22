@@ -23,3 +23,22 @@ Make `app/api/orbit/route.test.ts` "preserves a retry budget rejection even if G
 
 ## Reviewer notes
 (reviewer appends below)
+
+### Round 1 — 2026-12-22 — commit 14f3bc0 — PASS
+
+Scope: `git diff --name-status origin/main...HEAD` lists `app/api/orbit/route.test.ts` (M, only the body of the named test, lines 514-536) and three new docs (this file, `orbit-flaky-test-pr.md`, the handoff). No app code, config, dependencies or throwaway files. #175's files (`docs/reviews/claude-happy-thompson-f89dc0*.md`) show no net change against origin/main. No closing keywords in docs or commit messages.
+
+Checklist:
+1. Met. Only the named test's body and this PR's docs change.
+2. Met. The three assertions are unchanged; `expect(expired).toBe(true)` is added. Nothing skipped, no eslint-disable.
+3. Met. The spy replaces only `AbortSignal.timeout(ORBIT.helperTimeoutMs)`; other durations fall through to the real timer. The route's real `helperSignal()` (`AbortSignal.any`), the retry `delay` (`route.ts:346`) and the catch at `route.ts:350-356` still run. The mock checks the signal is live on the retry, expires the deadline, and waits for the combined signal to abort with `TimeoutError` before throwing `budget`. The spy is created before `try` (only non-throwing statements precede it) and restored in `finally`; `vi.spyOn` on `AbortSignal` has no other users in this file.
+4. Met. Reviewer rerun with 6 busy loops on 4 CPUs: unmodified test (origin/main copy) failed 2/15; fixed test passed 35/35; whole file 69/69 three times under load.
+5. Met. Scratch copy, `route.ts:355` mutated to `const deadlineExpired=signal.aborted && signal.reason?.name==="TimeoutError";` (budget under an expired deadline treated as a Google failure): the test failed 3/3 on the `voting_without_google` assertion. Not committed.
+6. Met. Run by the reviewer with `LIVE_MODELS=off` and provider keys unset: `npm run lint` pass, `npm run typecheck` pass, `npm test` 250 files / 3119 tests pass, `npm run build` pass.
+7. Met. No scratch files committed.
+
+Safeguards: not affected (no app code, no paid calls, no logging, no auth/billing/migration changes). Phone/desktop and student-tester checks: not applicable, test-only change.
+
+Problems: none blocking. Suggestion: none.
+
+Human review: not required. The diff touches no auth, billing, migration or live paid-call code.
