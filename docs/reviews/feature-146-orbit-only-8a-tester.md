@@ -462,3 +462,71 @@ Part of #146. Tested at `ba80d32`, in `/home/user/Orbit-AI-8a`, with `next dev -
 ## Test files added (round 5)
 
 - `components/folder-step-names-tester.test.tsx` (bug 9; fails now).
+
+# Round 6 (re-check of fix round 6, bug 9)
+
+Part of #146. Tested at `a5ed2a9`, in `/home/user/Orbit-AI-8a`, with `next dev -p 3046` (stopped afterwards). Local Supabase. Synthetic account A (`student8a1@example.test`). `LIVE_MODELS` off, demo replies only, no paid or live call. Headless Chrome through Playwright at 300×812, 320×812, 375×812 and 1280×800, light and dark.
+
+**3 bugs found** (1 major for this fix, 2 minor). While I was testing, fix round 7 (`9396329`) landed in the same worktree. A short extra run on `9396329` is at the end. It is not a full round.
+
+## How it was tested
+
+- **Seeded rows (direct SQL, A only):** waiting folder replies ("R6 long …", "R6 odd …", "R6 plain …"), one per width and theme:
+  - long: `synthetic-notes/week-03/lecture-recording-transcript-cleaned.txt` and `…-denied-copy.txt` (the bug 9 pair, the second one refused);
+  - odd: `synthetic-notes/week 3 (copy)/` with `notes (1).txt`, `week 3 – summary.md`, `draft.`, `.hidden.txt` and `[final] denied (2).txt` (refused);
+  - plain (no "/"): `week1.txt` and a 79-character root-level name ending in `-denied.txt` (refused).
+- As in round 5: round 1 was **stubbed** with the seeded reply's IDs, round 2 went to the **real server** (`200` every time), the folder picker was **faked** and `getFile` threw `NotAllowedError` for "denied" files. For each row I measured the row height, the status, each label part's visible and full width, sideways scroll and Chrome's accessibility tree (`ariaSnapshot`), and took screenshots.
+- Harnesses, seeds, logs and screenshots are in `/tmp/claude-0/s/782726663303/scratchpad/pr8a-r6/` (`h/steps6.mjs`, `run1.log` for `a5ed2a9`, `run7.log` for `9396329`, `shots/`). None of them is in the repository.
+
+## Bugs (at `a5ed2a9`)
+
+### 10. Short file names are cut at their start while part of the folder is still on screen (major for this fix; same finding as the reviewer's round 6 blocker)
+
+- **Where:** "Used your folder" list (`StepLabel`, `components/folder-activity.tsx:154-155` at `a5ed2a9`), at 300, 320 and 375, light and dark.
+- **Steps:**
+  1. Open Orbit at 375×812, turn on Folder and connect a folder with `synthetic-notes/week 3 (copy)/notes (1).txt`, `week 3 – summary.md` and `.hidden.txt`.
+  2. Ask a question that reads all three, then open "Used your folder · … steps".
+- **Expected:** the folder part gives way first, and a file name that fits (84 px for `notes (1).txt`) shows whole.
+- **Actual:** both parts show "…": "Read synthetic-notes/… …tes (1).txt · Done", "Read synth… …eek 3 – summary.md · Done", "Read synthetic-notes/… …idden.txt · Done" (`shots/odd-375-light.png`). At 320: "Read syntheti… …tes (1).txt" (`shots/odd-320-dark.png`). The file part is only a fraction of a pixel short (`scrollWidth` equals `clientWidth`, so it doesn't show up in measurements), but the first glyphs are replaced by "…". Two names that differ only at the start can still look the same.
+- **Test:** `components/folder-step-names-tester.test.tsx`, new case "never lets the box that cuts a file's name shrink while the folder part can (tester round 6)". It fails against `a5ed2a9`'s component ("notes (1).txt: expected [ 'min-w-0', 'truncate', … ] to include 'shrink-0'") and passes at `9396329`. jsdom has no layout, so it checks structure only. The round 5 case passed at `a5ed2a9` even with the bug, as the reviewer noted.
+
+### 11. A folder squeezed to a few pixels leaves a stray letter that looks like part of the file name (minor)
+
+- **Where:** same list, 320×812 (light and dark). Still there at `9396329`.
+- **Steps:** as bug 10, with `synthetic-notes/week 3 (copy)/[final] denied (2).txt` refused, at 320 wide.
+- **Expected:** the folder part shows either a readable start with "…" or nothing.
+- **Actual:** the folder part is 11 px wide and shows only "s" plus a cut-off dot. The row reads "Read s. …nal] denied (2).txt · Failed" at `a5ed2a9` (`shots/odd-320-dark.png`) and "Read s.[final] denied (2).txt · Failed" at `9396329` (`shots/r7-odd-320-light.png`). It looks as if the file were called "s.[final] denied (2).txt".
+
+### 12. A long file name at the top of the folder (no "/") is still cut at its end (minor)
+
+- **Where:** same list, plain labels, 300, 320 and 375. Same at `9396329`.
+- **Steps:** as bug 9, with a file at the top of the folder whose name is long, for example `a-very-long-file-name-at-the-top-of-the-folder-with-no-slash-at-all-denied.txt`.
+- **Expected:** as with paths, the end of the name (what tells two files apart, and the extension) stays readable.
+- **Actual:** "Read a-very-long-file-name-at-t… · Failed" (`shots/plain-375-light.png`). Two long names at the top level that differ only near the end still look the same. This is the bug 9 case without a folder. `week1.txt` shows whole ("Read week1.txt · Done") and the row has a single plain span, as intended.
+
+## Fix round 6 re-checks (at `a5ed2a9`)
+
+- **Bug 9 pair (passes):** at every width and theme the folder part goes to 0 px, and the rows read "Read …rding-transcript-cleaned.txt · Done" and "Read …-transcript-denied-copy.txt · Failed" at 375, "Read …script-cleaned.txt" and "Read …-denied-copy.txt" at 300 and 320. They can be told apart. At 1280 the whole path shows.
+- **One line, whole status, no sideways scroll (passes):** all 72 rows across the three sets are 24 px tall, with the status on the same line as the label and never cut. The failure reason sits below the row. Page sideways scroll is 0 everywhere.
+- **Punctuation (passes):** `notes (1).txt`, `week 3 – summary.md`, `draft.`, `.hidden.txt` and `[final] denied (2).txt` keep their brackets, dash and dots in place, and in the right order, in every screenshot. At 1280 every path shows in full. The only problem is the extra "…" at the start (bug 10).
+- **Screen-reader text (passes, one nit):** `textContent` reads in natural order ("Read synthetic-notes/week 3 (copy)/notes (1).txt· Done"). Chrome's accessibility tree also keeps the order, but adds a space between the folder and the file ("Read synthetic-notes/week 3 (copy)/ notes (1).txt · Done") because the parts are flex items. Not counted as a bug.
+- **App (GitHub) step:** not reachable. Orbit chats accept only folder and Python calls (`components/orbit-chat.tsx:136`), and the chat that shows app steps (`app/chat/chat-app.tsx`) has no page on this branch. Not checked in the browser.
+
+## Observations (not counted)
+
+- `Move a → b` rows: the source name is inside the folder part, so only the destination name stays readable on a phone (also noted by the reviewer; not reached in the browser).
+- Before 8a (on `main`): the summary removes everything up to the first "·" (`a.label.replace(/^[^·]+·\s*/, "")`). Folder labels have no "Folder ·" prefix, so a file named `week 3 · summary.md` would show as "summary.md", without the verb or the folder. Checked in code only.
+
+## Extra run at `9396329` (fix round 7, not a full round)
+
+The same three sets at 300, 320 and 375 light, 375 dark and 1280 light: round 2 `200` each time, 45 of 45 rows are 24 px with the status whole, and sideways scroll is 0. Bug 10 is fixed there: "Read synthetic-notes/…notes (1).txt", "Read synth…week 3 – summary.md" and "Read synthetic-notes/… .hidden.txt" at 375 (`shots/r7-odd-375-dark.png`). The bug 9 pair still reads differently at 300 (`shots/r7-long-300-light.png`). Bugs 11 and 12 remain.
+
+## What I couldn't check (round 6)
+
+- **Live requests** (live tests aren't allowed on #146).
+- **App (GitHub) steps** in the browser (see above).
+- **A real folder permission prompt** (faked) and real phones (headless Chrome only).
+
+## Test files changed (round 6)
+
+- `components/folder-step-names-tester.test.tsx`: new case for bug 10 (fails at `a5ed2a9`, passes at `9396329`).
