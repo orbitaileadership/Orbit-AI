@@ -21,7 +21,7 @@ export function launchFor<L extends { provider: string; conversationId?: string;
  */
 export function olderLayout(singleAI: boolean, orbitMode: boolean) {
   if (singleAI) return { orbitHidden: !orbitMode, olderOpen: false, chatClass: "flex h-dvh" };
-  return { orbitHidden: false, olderOpen: !orbitMode, chatClass: "fixed inset-0 flex md:left-72" };
+  return { orbitHidden: false, olderOpen: !orbitMode, chatClass: "fixed inset-0 z-40 flex md:left-72" };
 }
 
 /**

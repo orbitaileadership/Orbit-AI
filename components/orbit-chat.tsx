@@ -877,6 +877,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
   // Fix round 1: Load more under Older chats (next offset, or null when all are loaded); a refresh reloads as many.
   const [olderNext,setOlderNext]=useState<number|null>(null), [olderMore,setOlderMore]=useState<"idle"|"loading"|"failed">("idle");
   const olderLoaded=useRef(0);
+  const [olderFailed,setOlderFailed]=useState(false), [olderRetrying,setOlderRetrying]=useState(false); // fix round 4
   const [boxFocus,setBoxFocus]=useState(0); // fix round 2: a request to focus the message box after the next commit
   const [messages,setMessages]=useState<Message[]>([]), [input,setInput]=useState("");
   const [busy,setBusy]=useState(false), [loading,setLoading]=useState(false), [phase,setPhase]=useState(""), [error,setError]=useState("");
@@ -973,15 +974,17 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
   useEffect(()=>{if(error)errorLine.current?.scrollIntoView?.({block:"nearest"});},[error]);
   const controller=useRef<AbortController|null>(null), bottom=useRef<HTMLDivElement>(null), transcript=useRef<HTMLDivElement>(null), view=useRef(0), endScroll=useRef(0);
   const refresh=useCallback(async()=>{
-    const [list,groups,folders,old]=await Promise.all([fetch("/api/conversations?provider=orbit"),fetch("/api/courses"),fetch("/api/projects"),singleAI?null:fetch("/api/conversations?provider=older")]);
-    if(old?.ok){
+    const [list,groups,folders,old]=await Promise.all([fetch("/api/conversations?provider=orbit"),fetch("/api/courses"),fetch("/api/projects"),singleAI?null:fetch("/api/conversations?provider=older").catch(()=>Response.error())]);
+    // Fix round 4: a failed first read of Older chats says so (with Try again), so old history never looks lost.
+    if(old)try{
+      if(!old.ok)throw new Error();
       let page=addOlderPage([],(await old.json()).conversations,0);
       while(page.next!==null&&page.next<olderLoaded.current){
         const more=await fetch(`/api/conversations?provider=older&offset=${page.next}`);if(!more.ok)break;
         page=addOlderPage(page.older,(await more.json()).conversations,page.next);
       }
-      olderLoaded.current=page.next??Infinity;setOlder(page.older);setOlderNext(page.next);setOlderMore("idle");
-    }
+      olderLoaded.current=page.next??Infinity;setOlder(page.older);setOlderNext(page.next);setOlderMore("idle");setOlderFailed(false);
+    }catch{setOlderFailed(true);}
     if(groups.ok){const data=await groups.json();setCourseGroups(data.courses??[]);setArchivedCourseIds(new Set((data.archived??[]).map((c:{id:string})=>c.id)));}
     if(folders.ok)setCourseFolders((await folders.json()).projects??[]);
     if(list.ok) setChats((await list.json()).conversations??[]);
@@ -1779,7 +1782,12 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
         </SidebarSection>
         {/* #146 PR 10: old chats from the four separate AIs, newest first. Each opens read-only; the menu renames, moves,
             archives or deletes it. The app it was with is named, never relabelled. */}
-        {!singleAI&&older.length>0&&<SidebarSection storageKey="orbit-older" title="Older chats">
+        {!singleAI&&(older.length>0||olderFailed)&&<SidebarSection storageKey="orbit-older" title="Older chats">
+          {olderFailed&&<div role="alert" data-older-list-failed className="px-3 py-1">
+            <p className="text-sm text-ink-muted">Couldn’t load your older chats. They’re still saved.</p>
+            <button type="button" disabled={olderRetrying} onClick={()=>{setOlderRetrying(true);void refresh().catch(()=>setOlderFailed(true)).finally(()=>setOlderRetrying(false));}}
+              className="mt-1 inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl px-3 py-2 text-[16px] font-medium text-ink transition hover:bg-surface-200 disabled:opacity-50">Try again</button>
+          </div>}
           <nav className="space-y-0.5" aria-label="Older chats">
             {older.map(c=><div key={c.id} className={`group flex min-w-0 items-center rounded-xl transition-colors ${olderOpenId===c.id?"bg-surface-300 font-medium":"hover:bg-surface-200"}`}>
               {renaming===c.id

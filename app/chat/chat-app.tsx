@@ -1846,7 +1846,8 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
           <>
             <div ref={scrollRef} onScroll={onThreadScroll} className="relative flex-1 overflow-y-auto">
               <div className="chat-column chat-transcript mx-auto max-w-3xl px-4 py-6">
-                {active && (dropped[active.id] || chatSettings.summarized) && (
+                {/* #146 PR 10 fix round 4: not in an old chat, which can't be sent to (every saved message is shown). */}
+                {!readOnly && active && (dropped[active.id] || chatSettings.summarized) && (
                   <p className="mb-6 rounded-xl bg-surface-200 px-4 py-2.5 text-center text-xs text-ink-muted">
                     {chatSettings.summaryIncomplete ? "Some earlier messages have not been summarized yet. Full history is saved; ask again or restate any important details." : chatSettings.summarized
                       ? `This chat is long: ${currentModel?.label ?? "the model"} gets a summary of older messages plus the recent ones.`

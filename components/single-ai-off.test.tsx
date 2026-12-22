@@ -30,7 +30,7 @@ describe("the old-chat screen (ChatApp) with the four chats off", () => {
   // Fix round 1: with the switch off Orbit renders too (its sidebar sits beside an old chat), so the old-chat screen's
   // own markup is the part from its layer on.
   const whole = renderToStaticMarkup(createElement(ChatApp, { email: "student@example.test", userId: "u", singleAI: false }));
-  const off = whole.slice(whole.indexOf('<div class="fixed inset-0 flex md:left-72'));
+  const off = whole.slice(whole.indexOf('<div class="fixed inset-0 z-40 flex md:left-72'));
   const on = renderToStaticMarkup(createElement(ChatApp, { email: "student@example.test", userId: "u", singleAI: true }));
   it("renders no app rail, switcher, chat list or menu button (no hidden tab stops)", () => {
     expect(off).not.toContain('aria-label="AI apps"');
@@ -127,7 +127,7 @@ describe("Orbit with the four chats off", () => {
   });
   it("loads older chats and every archived chat only with the switch off (source)", () => {
     const src = readFileSync("components/orbit-chat.tsx", "utf8");
-    expect(src).toContain('singleAI?null:fetch("/api/conversations?provider=older")');
+    expect(src).toContain('singleAI?null:fetch("/api/conversations?provider=older").catch(()=>Response.error())');
     expect(src).toContain('provider={singleAI?"orbit":"all"}');
     expect(src).toContain('aria-label="Older chats"');
     expect(src).toMatch(/aria-label=\{`\$\{c\.title\|\|"Untitled"\}, older \$\{olderAppName\(c\)\} chat`\}/);
@@ -205,7 +205,7 @@ describe("fix 1: Settings and Sign out at every size with the switch off", () =>
   });
   it("the old-chat screen keeps Orbit's sidebar (with its account menu) rendered beside it", () => {
     const whole = renderToStaticMarkup(createElement(ChatApp, { email: "student@example.test", userId: "u", singleAI: false }));
-    const layer = whole.indexOf('<div class="fixed inset-0 flex md:left-72');
+    const layer = whole.indexOf('<div class="fixed inset-0 z-40 flex md:left-72');
     expect(layer).toBeGreaterThan(0);
     const orbit = whole.slice(0, layer);
     expect(orbit).toContain('aria-label="Orbit chats"');
@@ -218,7 +218,7 @@ describe("fix 2: an old chat sits beside Orbit's sidebar, and Back to Orbit keep
   it("layout: switch on as on main; switch off Orbit always shows and an old chat covers only its chat area at md+", () => {
     expect(olderLayout(true, true)).toEqual({ orbitHidden: false, olderOpen: false, chatClass: "flex h-dvh" });
     expect(olderLayout(true, false)).toEqual({ orbitHidden: true, olderOpen: false, chatClass: "flex h-dvh" });
-    expect(olderLayout(false, false)).toEqual({ orbitHidden: false, olderOpen: true, chatClass: "fixed inset-0 flex md:left-72" });
+    expect(olderLayout(false, false)).toEqual({ orbitHidden: false, olderOpen: true, chatClass: "fixed inset-0 z-40 flex md:left-72" });
     expect(olderLayout(false, true).olderOpen).toBe(false);
   });
   it("with an old chat open, Orbit hides only its chat area and keeps its sidebar, New chat and Older chats", () => {
@@ -367,5 +367,42 @@ describe("R3-2: an old chat in a standalone folder shows its folder chip", () =>
     expect(open).toContain("}).catch(() => {});");
     // Only openOlder (switch off) adds it; the switch-on paths keep main's list loader.
     expect(app.match(/olderProjects\.current/g)).toHaveLength(2);
+  });
+});
+
+// Fix round 4 (second-model review).
+describe("fix round 4: the old-chat layer sits above Orbit's sidebar", () => {
+  it("has z-40: above the z-30 sidebar, below the z-50 toast inside it; dialogs use the top layer", () => {
+    expect(olderLayout(false, false).chatClass.split(" ")).toContain("z-40");
+    expect(olderLayout(true, false).chatClass).toBe("flex h-dvh"); // switch on as on main
+    expect(readFileSync("components/orbit-chat.tsx", "utf8")).toContain('<aside className={`fixed inset-y-0 left-0 z-30');
+    for (const f of ["components/search-chats.tsx", "components/archived-chats.tsx"]) expect(readFileSync(f, "utf8")).toContain("<dialog ref={ref}");
+    const whole = renderToStaticMarkup(createElement(ChatApp, { email: "student@example.test", userId: "u", singleAI: false }));
+    expect(whole).toContain('<div class="fixed inset-0 z-40 flex md:left-72');
+  });
+});
+
+describe("fix round 4: read-only copy", () => {
+  it("an old chat shows no long-chat notice that suggests replying (switch on keeps it)", () => {
+    const app = readFileSync("app/chat/chat-app.tsx", "utf8");
+    expect(app).toContain("{!readOnly && active && (dropped[active.id] || chatSettings.summarized) && (");
+  });
+  it("Archived chats with every chat (switch off) doesn't promise to continue; the per-app text stays", async () => {
+    const { ArchivedChats } = await import("./archived-chats");
+    const all = renderToStaticMarkup(createElement(ArchivedChats, { provider: "all", onClose: noop, onRestored: noop }));
+    const orbit = renderToStaticMarkup(createElement(ArchivedChats, { provider: "orbit", onClose: noop, onRestored: noop }));
+    expect(all).toContain("Restore a chat to see it in your chat list again.");
+    expect(all).not.toContain("continue where you left off");
+    expect(orbit).toContain("Restore a chat to continue where you left off.");
+  });
+});
+
+describe("fix round 4: a failed first read of Older chats says so, with Try again", () => {
+  it("a lasting alert and a 44px Try again under Older chats (source)", () => {
+    const orbit = readFileSync("components/orbit-chat.tsx", "utf8");
+    expect(orbit).toContain('fetch("/api/conversations?provider=older").catch(()=>Response.error())');
+    expect(orbit).toContain("}catch{setOlderFailed(true);}");
+    expect(orbit).toContain("{!singleAI&&(older.length>0||olderFailed)&&<SidebarSection");
+    expect(orbit).toMatch(/<div role="alert" data-older-list-failed[\s\S]{0,200}They’re still saved\.[\s\S]{0,400}className="[^"]*min-h-11[^"]*">Try again<\/button>/);
   });
 });
