@@ -1,0 +1,89 @@
+# Student-tester round 1: feature/146-orbit-only-10 (#146 PR 10)
+
+6 bugs found (1 major, 5 minor).
+
+Part of #146. Tested at HEAD `911d298`, 2026-12-22. `LIVE_MODELS` off, provider keys unset (`safe-env.sh`), no paid call, synthetic data only (`student1@example.test`).
+
+## How it was tested
+
+- **Local Supabase: did not get to run.** Docker Hub pulls worked this time, but `ghcr.io` blobs were refused by the network proxy (`pkg-containers.githubusercontent.com`), and Docker's disk use reached 9.5 GB while the database was still initialising, past the 6 GB limit. I stopped `supabase start`, ran `supabase stop --no-backup`, removed every container, image and volume (`docker system prune -af --volumes`, 8.3 GB reclaimed), stopped `dockerd` and deleted `/var/lib/docker`. No `.env.local` was written.
+- **Browser instead:** a scratch harness outside the repo (`/tmp/claude-0/s/782726663303/scratchpad/test10/harness/`) bundled the real `StudentApp` (Orbit, the old-chat screen, Settings) with Vite and the real `app/globals.css`, with `fetch` stubbed to return synthetic rows: an Orbit chat, one old chat each from ChatGPT, Claude, Gemini and Grok, a Claude chat in a folder, a ChatGPT chat with saved Wolfram and Python steps, a Gemini quiz chat in a course, and an archived Grok chat. The stub answers `/api/chat`, `/api/images` (non-Orbit), `/api/import` (non-Orbit) and `PATCH modelId` with 403 `single_ai_chats_off`, the way the server does. Headless Chrome was driven over CDP at 375×812 and 1280×800 (plus 768×800 for bug 1), light and dark, with the switch off and on. Screenshots and scripts are in `/tmp/claude-0/s/782726663303/scratchpad/test10/`, not committed.
+- Route-level behaviour (refusals, signed-out 401, another student's IDs) was checked by reading the routes and running the updater's tests: `components/single-ai-off.test.tsx`, `app/api/single-ai-chats.test.ts`, `app/page.single-ai.test.tsx`, `app/chat/single-ai.test.ts` and `config/orbit-single-ai.test.ts` (5 files, 60 tests, all pass).
+
+## What worked
+
+- Switch off: there's no rail, switcher or picker. Older chats lists all 7 old chats with the AI's name (each row is 60px high and has a name like "Claude: lab report review, older Claude chat"). Each one opens read-only, including the Wolfram/Python steps (shown with no Run again), the quiz chat and the folder chat. The screen has Export, Copy, Read aloud and Download, one line "This is an older ChatGPT chat. It's read-only now." and a 44px "New chat in Orbit" button. That button puts focus in "Message Orbit". Tab order on the old-chat screen has no dead or invisible stop at either size.
+- Ctrl+K on the old-chat screen opens Orbit's Search chats. It lists old chats, and picking one opens it read-only. Ctrl+Shift+O opens a new Orbit chat with focus in the message box.
+- Rename (with emoji and accents), move to a folder, archive, restore from Archived chats (which now lists old chats too) and delete all work from the Older chats row menu. The list updates without a reload, and a deleted chat is gone from Search. When offline, archive and delete show "Could not … this chat. Check your connection and try again." and keep the row, and a retry after reconnecting works.
+- Settings → Import has no "Put them in" choice. A synthetic one-chat ChatGPT export imported with `provider: "orbit"` and showed "Imported 1 chat into Orbit." Billing lists "Monthly AI usage for Orbit, which uses AIs from OpenAI, Anthropic, Google and xAI".
+- A stale tab (client switch on, server off) that sends in a Claude chat shows "This older chat is read-only now, so your message wasn't sent and nothing was charged. Start a new chat in Orbit to keep going." There's no Try again and no reload.
+- Switch on: the rail, the switcher, the Claude composer and model label are back, and there's no Older chats section and no `provider=older` request.
+- No page scrolls sideways at 375 or 1280. No visible text on the old-chat screen or in the Older chats list is under 4.5:1 in light or dark. The one hit was the greeting's gradient text, which the script can't measure. The focus ring is the global 2px brand outline.
+
+## Bugs
+
+### 1. Major: no Settings or Sign out button on a computer with the switch off
+
+- **Where:** Orbit at 1280×800 and 768×800 (any width at the `md` breakpoint or wider), light and dark. `components/orbit-chat.tsx:1682` (the account menu was passed only to `AppRail`, which is no longer rendered) and `:1748` (the only other account menu is wrapped in `md:hidden`).
+- **Steps:**
+  1. Load the app with `SINGLE_AI_CHATS_ENABLED` unset and `ORBIT_MODE_ENABLED=on`.
+  2. On a computer-sized window, look for the account button ("Account and settings" / the email) to open Settings or sign out.
+- **Expected:** an account button with Settings and Sign out, as with the switch on (the rail's "Account and settings").
+- **Actual:** no account button anywhere on screen. The visible controls are New chat, Search chats, Archived chats, Courses, folders, chats, Older chats, Usage & limits, the composer and starters. The only way in is the unrelated "Usage & limits" link, which opens Settings, then the Account tab, then Sign out. A student who wants to sign out on a shared computer won't find it. The phone sidebar still has the account row.
+- **Test:** `components/single-ai-off.tester.test.tsx`, "is still reachable on a computer with the switch off, not only in the phone sidebar". It fails now: with the switch off, the only account menu in the markup sits in `class="border-t border-line px-3 py-2 md:hidden"`.
+
+### 2. Minor: an old chat that fails to load looks like an empty chat, with no retry
+
+- **Where:** the old-chat screen, 375×812 and 1280×800. `app/chat/chat-app.tsx` message loader (about line 518) and the empty-state branch (about line 1757).
+- **Steps:**
+  1. Switch off. Go offline (or make `GET /api/conversations/:id` fail).
+  2. Open "Gemini quiz: Unit 2" (an old chat in a course) from Older chats.
+- **Expected:** a lasting message that the chat couldn't load, with a way to try again in place.
+- **Actual:** the screen shows the title, a course card stuck on "CALC 1000 Loading files…" that invites "Add lecture slides, readings or assignment specs and every chat in this course can quote them by page.", and the read-only line. The only error is a toast, "Could not open this chat. Reopen it to try again.", which disappears. A student can think their old history is gone. To reopen, they must press "New chat in Orbit" (see bug 3) and pick the chat again. That does work once online.
+- **Test:** none (needs a DOM test environment). Screenshot: `/tmp/claude-0/s/782726663303/scratchpad/test10/p-offline-open-old.png`.
+
+### 3. Minor: "New chat in Orbit" is the only way out of an old chat, and it drops the Orbit chat you were in
+
+- **Where:** the old-chat screen, both sizes. `app/chat/chat-app.tsx` `newOrbitChat` and `components/orbit-chat.tsx` `answerRequest`, which calls `newChat()`.
+- **Steps:**
+  1. Open an Orbit chat and attach a file in its composer.
+  2. Open an old chat from Older chats.
+  3. Press "New chat in Orbit" to go back.
+- **Expected:** a way back to where you were. Reading several old chats shouldn't throw away the open Orbit chat.
+- **Actual:** Orbit opens a new empty chat. The chat you had open is closed and the pending attachments are cleared (`newChat` calls `setFiles([])`). The typed draft stays. On a computer the whole Orbit sidebar disappears while an old chat is open, so each further old chat takes two clicks and the Orbit place is lost every time. Checklist item 12 asks for a single control, so this may be intended. It's noted as friction for the reviewer to decide on.
+
+### 4. Minor: focus is lost when an old chat opens
+
+- **Where:** both sizes, opening from Older chats or Search chats.
+- **Steps:** with the keyboard, Tab to an Older chats row and press Enter.
+- **Expected:** focus moves to the old chat (for example its title) so a screen reader announces it.
+- **Actual:** `document.activeElement` is `<body>`. The next Tab reaches Export, so there's no dead stop, but nothing is announced.
+
+### 5. Minor: only the newest 200 old chats can be reached
+
+- **Where:** `app/api/conversations/route.ts` (`provider=older` uses the same `range(offset, offset + 199)`) and `components/orbit-chat.tsx` `refresh`, which loads one page with no "Load more".
+- **Steps:** a student with more than 200 non-Orbit, non-archived chats across the four AIs opens Older chats or Search chats.
+- **Expected:** every old chat can be found (checklist item 9).
+- **Actual:** before this PR, each AI listed its own newest 200. Now all four share one list of 200, so older chats are reachable only by archiving and restoring them. Found by reading the code; not reproduced with 200 or more rows.
+
+### 6. Minor: Search and Archived chats don't say which AI an old chat came from
+
+- **Where:** Search chats (`components/search-chats.tsx`, fed by Orbit with old chats) and Archived chats (`provider="all"`), both sizes.
+- **Actual:** rows show only the title and date (Search) or the title (Archived). Orbit chats and old read-only chats look the same, so a student can't tell which will open read-only. The Older chats sidebar does name the AI.
+
+## Observations (not counted)
+
+- A stale tab with a separate AI picked in a course quiz gets 403, `courseFetch` treats it as signed out, and the app reloads `/` with no explanation. This matches the handoff's known risk, and the reload lands in the correct state.
+- With the switch off, the hidden ChatApp still loads `/api/conversations?provider=openai` and `/api/projects?provider=openai` 4 times, and the first old ChatGPT chat's full messages 3 times, on every app load. Main does the same with the switch on, so it's left unchanged here, but with the switch off nothing uses the result.
+- "Open menu" in the phone header is 26×26, and the answer-row Copy, Read aloud and Download buttons are 32×32. Both are unchanged from main.
+
+## Not checked
+
+- **Anything against a real database or server:** local Supabase didn't start (blocked `ghcr.io` blobs, and Docker disk use went past the limit), so I couldn't check signed-out pages in a browser, the real routes, RLS, or a second synthetic student through the UI. The route tests cover signed-out 401, refusal before lookup with another student's ID, and owner filters on `older`/`all`.
+- **Course workspace screens in a browser** (quiz without a picker, "Start in Orbit", assignment "Get started", opening an old saved quiz): there were no course fixtures in the harness. I checked them only through the updater's render tests and by reading `launchFor`.
+- **Orbit's own chat transcript** in the harness: my stub didn't match Orbit's message shape. Provider logos show as broken images in the screenshots because the harness doesn't serve `/public`.
+- **Anything that needs live models:** not run.
+
+## Test files added
+
+- `components/single-ai-off.tester.test.tsx` (fails on bug 1, by design).
