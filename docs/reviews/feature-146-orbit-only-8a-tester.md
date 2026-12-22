@@ -136,3 +136,95 @@ Both sizes, light and dark, with no sideways scroll on any screen checked (`scro
 ## Test files added
 
 - `components/orbit-tool-chip-tester.test.tsx`: 2 cases, both failing because of bug 4. Kept as is.
+
+# Round 2 (re-check of fix round 1)
+
+Part of #146. Tested December 22, 2026 on `feature/146-orbit-only-8a` at `bc525f1`, in `/home/user/Orbit-AI-8a`, with `next dev -p 3047` (stopped afterwards). Local Supabase. The same synthetic accounts, `student8a1@example.test` (A) and `student8a2@example.test` (B). `LIVE_MODELS` off, demo replies only, no paid or live call (A's ledger stayed at 0 rows). Headless Chrome through Playwright at 375×812 and 1280×800, light and dark.
+
+**1 bug found** (minor). All five round 1 bugs are fixed.
+
+## What was faked or stubbed
+
+- **Folder picker and permission (faked)**, as in round 1.
+- **Python worker (stubbed)**: prints `5.666666666666667`, as in round 1.
+- **Fully stubbed rounds**: as in round 1, `POST /api/orbit` (and, for the four chats' card check, `POST /api/chat`) answered by a Playwright route. These don't reach the server, so they check only the screen.
+- **Half-stubbed rounds (new)**: only round 1 (the turn with `content`) was stubbed, with the IDs of a seeded waiting reply. Round 2 (the `run`) went to the real server, which checked the echoed `text` against the seeded `textHash`.
+- **Seeded rows (new, user A only, direct SQL)**: waiting Python replies with `steps` and `textHash` worked out the way `lib/chat/turn.ts` does it ("R2 waiting python", "R2 echo ok 3", "R2 echo changed 2", and others), one without `textHash`, and a folder reply saved as `error` with its text kept and details `failed` ("R2 error kept").
+
+The harnesses, seed script and screenshots are in `/tmp/claude-0/s/782726663303/scratchpad/pr8a-r2/`, with the round 1 harnesses reused from `…/pr8a-r1/h/`. None of them is in the repository.
+
+## Bug
+
+### 6. A refused Python or folder round says "Check the attached files (up to 3)" (minor)
+
+- **Where:** the Orbit composer error after a round is refused, at both sizes. `toolErrorText` in `components/orbit-chat.tsx` (around line 364) falls through to `ERRORS.bad_request` (line 286), which talks about attached files.
+- **Steps** (half-stubbed):
+  1. As A, open a chat whose newest reply is waiting for a Python round.
+  2. Turn on Tools → Run Python and send "calculate the mean of 3, 5 and 9".
+  3. The round comes back and the screen sends round 2, but the server refuses it with 400 `bad_request`. Here the round's text didn't match. A real student could get this from a stale round, for example after another tab added a message to the same chat.
+- **Expected:** a plain "Orbit couldn't finish. Try again." or similar. The student attached no files.
+- **Actual:** "That message could not be sent. Check the attached files (up to 3) and try again." The reply shows "Partly answered by Grok 4.7" and "This answer didn't finish." (correct), and nothing on the server changed (correct). Only the wording is wrong.
+- **Test (fails now):** `components/orbit-round-refused-tester.test.ts`, 2 cases.
+
+## Re-checks of round 1's bugs
+
+- **Bug 1, folder dialog focus: fixed.** Tab to Tools, Enter, ArrowDown to Folder, Enter, then Escape: focus is on Tools. The same path with Tab to "Choose folder", Enter: the dialog closes, the chip "Folder: BIOL 1001 notes" shows, and focus is on Tools. Checked at all four sizes and themes. Opening with the mouse and then Escape or Cancel also returns focus to Tools.
+- **Bug 2, 44px targets: fixed.**
+  - In Orbit at 375 and 1280: Apply 75×44, Skip 68×44, the "Used your folder · 1 step" toggle 209×44. Python's Edit & run is 98×44, and after opening it, Run is 54×44 and Cancel 78×44. No button under 44px in the activity.
+  - In the ChatGPT chat (stubbed `/api/chat`, write then delete): Apply 76×44, Skip 67×44, toggle 217×44. The card still lays out well at 375 and 1280 (dark), with no sideways scroll. Apply wrote `four.txt`, and Skip kept `grades.csv`.
+- **Bug 3, Talk with Orbit reason: fixed.** The button is 44×44 and `aria-disabled`. A tap, or focus and Enter, shows the reason as visible text under the composer, and the voice screen doesn't open:
+  - with Run Python on, with the folder chip on, and in a folder chat: "Voice isn't available while Run Python or Folder is on, or in a chat that has used your folder.";
+  - in a quiz chat: "Voice isn't available in quiz chats.".
+  - With no tool on, and in a new chat after the others, a tap and Enter open "Voice conversation with Orbit" as before.
+  - The reason goes away when Python is turned off. No sideways scroll at all four sizes and themes.
+- **Bug 4, chip wording: fixed.** Each of these shows "Partly answered by Grok 4.7" and "This answer didn't finish." with no Continue, at 375 and 1280 in light and dark:
+  - the seeded waiting reply after a reload;
+  - Stop during "Waiting for your OK…" (nothing written; "Stopped locally…" shows);
+  - a network failure in round 2;
+  - the reply saved as `error` with its text kept, after a reload (it showed nothing before).
+  `components/orbit-tool-chip-tester.test.tsx` passes.
+- **Bug 5, "no room" wording: fixed** (stubbed `orbit_turn_budget` error event and 400 `orbit_call_limit`, at 375 dark). The message names only the tools that were on:
+  - Run Python alone: "…or turn off Run Python.";
+  - Folder alone: "…or turn off Folder.";
+  - both: "…or turn off Run Python or Folder.";
+  - Search alone: "…or turn off Search the web.";
+  - Search and Python: "…or turn off Search the web or Run Python.".
+
+## Round text seal (new in fix round 1)
+
+- **Direct API, A's own seeded waiting reply.** Each of these got 400 `bad_request`, and the message rows, the reply's status and details, and A's ledger were unchanged:
+  - added words;
+  - one character changed;
+  - the text dropped (`""`);
+  - 15,001 characters;
+  - provider data added to the call (`meta.thoughtSignature`);
+  - a waiting record with no `textHash`;
+  - a different thinking level.
+- **The correct echo is accepted.** It returned 200, and the demo answer saved the reply as `complete`. Sending the same round again was 400, with no change.
+- **In the browser (half-stubbed).** With the correct echoed text, Python ran, round 2 went to the real server (200), and the reply finished: Ran Python, Code, Output, then the demo answer. With a changed text, round 2 got 400. The database reply stayed `partial` / `waiting` with its original text, and the screen showed bug 6's message.
+- **As B, with the correct echo on A's waiting reply.** 400, and A's reply was unchanged.
+
+## Quick regression of round 1 (passes)
+
+- **Tools menu.** The order and states are unchanged at 375 and 1280.
+- **Run Python suggestion and chips.** The same results for all 8 phrases. "This message" carries `code:true` once, and the standing chip on every send.
+- **Folder.** Connect, chip and one-tap reconnect after reload work. The body carries only `{name}`. With permission lost, "Allow access" shows, nothing is sent, the text is kept, and it sends after access is allowed.
+- **Course-only.** Both notes still show, and there's no Python suggestion while it's on.
+- **Privacy lines.** "One AI reads this…" and the folder memory line show. The two-company line shows in "Seeded two readers".
+- **Signed out.** 401 `not_signed_in` for a `code` turn, a `run`, `?tools=files&tools_on=1` and `?conversationId=`. With cookies cleared mid-session, the screen shows "Please sign in again." and keeps the text.
+- **Offline.** "You're offline…" shows, the text and chip are kept, and it sends after reconnecting.
+- **Student B.** Every A ID gives 404 or 400, as in round 1. Signing out clears A's folder, and so does a new sign-in without signing out.
+- **Other mistakes.** A double-clicked Send sent one POST. A 15,000-character message caused no sideways scroll. The quiz chat offers no Python and the server gives 400 `tools_quiz_chat`. Opening another chat clears the chips.
+- **The four chats.** The Tools menu items are unchanged, and the card layout is as above.
+- **Tests.** `orbit-tool-chip-tester.test.tsx`, `orbit-python-folder.test.tsx` and `python-folder-route.test.ts` pass: 92 tests.
+
+## What I couldn't check (round 2)
+
+- **Real tool rounds with a model** (live models aren't allowed on #146). The accepted round in this report was answered by demo mode.
+- **Real Python** (the CDN is blocked here), and the browser's own folder picker and permission prompt.
+- **The voice screen itself.** It was only seen to open.
+- **The 401 → sign-in redirect port.** Still port 3047.
+
+## Test files added (round 2)
+
+- `components/orbit-round-refused-tester.test.ts`: 2 cases, both failing because of bug 6. It is left uncommitted in the worktree, because this round's commit holds only the report.
