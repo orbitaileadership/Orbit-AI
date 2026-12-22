@@ -962,3 +962,57 @@ Eight files, all allowed: `components/orbit-chat.tsx`, `lib/chat/turn.ts`, three
   - item 68, the second-model review: its four findings are fixed and tested here, but whether it has re-checked the fixes is not shown.
 
 **HUMAN REVIEW REQUIRED.** This round touches the paid-call and context paths again: `app/api/orbit/route.ts`, `lib/chat/turn.ts` and `lib/orbit/retry-target.ts`. The PR as a whole also changes `lib/orbit/call.ts`, `lib/orbit/direct.ts`, `lib/orbit/tool-budget.ts` and `config/orbit.ts`. A later PASS won't replace Noah's or Jake's review, or the second-model review (item 68). The PR ends with `needs-human`, never auto-merge.
+
+### Round 7 — 2026-12-22 — commit `f51f5d0` (range `1344151..f51f5d0`: tester round 6 report `a7ac820`, fix round 6 `f51f5d0`)
+
+**Verdict: PASS. HUMAN REVIEW REQUIRED.**
+
+#### Scope
+
+- `git diff --stat 1344151..f51f5d0`: `lib/chat/turn.ts` (+8/-2), `app/api/orbit/retry-route.test.ts` (+96, appended; the file is this PR's own, not on `main`), the tester report, the handoff and the PR description. Nothing extra: no harness, screenshot, log, config or dependency. No test from `main` is edited in this range.
+
+#### The rule (`lib/chat/turn.ts:327-329`, `:342-347`)
+
+- **Met.** `orbitLatestFiles` is the newest user row in `rows` with files and `seq <= retryAfterSeq` (or any seq when not a retry). Orbit's `newAttachmentIds` is `linked` for a new send with files, else `orbitLatestFiles`, which is the same rule the original send used (PR 7a). Before, a retry used `rows.at(-1)` (the retried question), so a follow-up with no files read none.
+- **Ownership unchanged.** `newAttachmentIds` only picks among the files `gatherMaterial` already loads for this chat (`lib/chat/material.ts:144`, `:166`, `:182`, `:345-354`), so it can't widen what is read.
+- **Edge cases:**
+  - Own files: the question's own row is the newest with files and is `<= retryAfterSeq`, so it is chosen (test 3).
+  - Follow-up with no files: the newest earlier question's files, as on the original send (tests 1 and 2).
+  - A later file: `findRetryTarget` only targets the chat's newest question (`lib/orbit/retry-target.ts:34-36`), so no later question can exist today. The `seq` bound keeps the rule true if that changes. This is defensive, not a reachable case.
+  - New send: unchanged (`linked`, else the latest files with `retryAfterSeq` null).
+  - Continue: `run` set, `retry` false, `linked` empty (`:201`), `retryAfterSeq` null, so it reads the latest files exactly as before.
+- **Scanned PDFs and image pages** go through the same `newAttachmentIds` into the visual-page choice (`material.ts:345-354`). Test 2 shows the same AI and one PDF document sent on Regenerate and on Edit.
+- **The four chats are unchanged.** `!orbit` keeps `retry ? rows.at(-1)?.attachment_ids ?? [] : linked` exactly.
+
+#### Tests
+
+- The 3 new tests check that the file text or pages reach the AI, that grounding matches the original follow-up, that exactly one reply follows the question, and that an Edit rewrites only the follow-up and keeps the question's own `attachment_ids`.
+- **Mutation check (mine):** in a scratch worktree at `f51f5d0` with `lib/chat/turn.ts` from `1344151`, `npx vitest run app/api/orbit/retry-route.test.ts -t "review round 6 re-check"` gives 2 failed and 1 passed. Tests 1 and 2 fail without the fix; test 3 is a guard. This matches the handoff.
+
+#### Item 67
+
+- **Met.** Tester round 6 found no bugs and confirmed B5-1 and B5-2 at 375×812 and 1280×800, light and dark. Fix round 6 is server-only: it changes which saved files a retry reads, with no change to the screen or the events. The route tests cover what it does. I don't require another browser round for it. A short tester check of Regenerate on a file follow-up stays optional, as the handoff says.
+
+#### Checks run (by me, `safe-env.sh`, `LIVE_MODELS` off, no paid call)
+
+- `npm run lint`: pass.
+- `npm run typecheck`: pass.
+- `npm test`: 232 files, 2,901 tests pass.
+- `npm run build`: pass.
+
+#### Problems
+
+- None blocking. No suggestions.
+
+#### Checklist status at `f51f5d0`
+
+- Every item met in rounds 5 and 6 is still met, and item 67 is now met.
+- **Not verifiable here:**
+  - live "Memory updated" and the live lookup (live tests are not allowed on #146);
+  - staging;
+  - item 68, the second-model review: its round 6 re-check finding is fixed and tested here, but its re-check of fix round 6 isn't shown.
+
+**HUMAN REVIEW REQUIRED.**
+- Files: `lib/chat/turn.ts`, `app/api/orbit/route.ts`, `lib/orbit/retry-target.ts`, `lib/orbit/call.ts`, `lib/orbit/direct.ts`, `lib/orbit/tool-budget.ts`, `config/orbit.ts`.
+- These are the paid-call, delete and context-transfer paths (items 28, 36, 58, 60–63).
+- This PASS doesn't replace Noah's or Jake's review or the second-model review (item 68). The PR ends with `needs-human`, never auto-merge.
