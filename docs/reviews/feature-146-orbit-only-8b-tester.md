@@ -258,3 +258,82 @@ Harness scripts, screenshots and logs are in `/tmp/claude-0/s/782726663303/scrat
 ## Test files
 
 None added or changed in round 3.
+
+---
+
+# Round 4
+
+Tested December 22, 2026 on `feature/146-orbit-only-8b` at `21d8c95`, same worktree, accounts (`student8b1@example.test`, `student8b2@example.test`) and seeds as rounds 1 to 3, with `next dev -p 3048` (stopped afterwards). `LIVE_MODELS` off, demo replies only, no paid or live model call. Headless Chrome through Playwright at 375×667, 375×812 and 1280×800, light and dark. The dev process got a fake `NEXT_PUBLIC_GOOGLE_CLIENT_ID` in its own environment (`.env.local` unchanged). Tool rounds and the `gmail_send` call were stubbed as before. New this round: Google's sign-in script and the Gmail API were stubbed in the browser too, so the click on Send reaches the Gmail request and I could read the address it actually sends to.
+
+**1 bug found (minor, already on `main`, not from this PR).** R3-1 is fixed. The privacy checks fail closed as the review asked.
+
+## Bug
+
+### R4-1. A reply card with an empty To shows a plain "Send" that is enabled, and pressing it fails (minor, already on `main`)
+
+- **Where:** `EmailDraftCard`, `components/folder-activity.tsx:243` (Send is enabled for a reply with an empty To) and `lib/connectors/mail-calendar.ts:176` (sending needs an address). The rule came in with PR 8a (#172) and is on `main`. Seen in Orbit at 375×667.
+- **Steps (stubbed tool round):**
+  1. Sign in at 375×667. Tools → Plugins, tick Gmail, then Done.
+  2. Send "Email my prof asking for an extension". The AI asks for `gmail_send` with `reply_to` set and an empty `to` (`{to:"", subject:"", body:"Thanks, I will be there — Étudiant", reply_to:"synthetic-msg-0"}`).
+  3. Press Send.
+- **Expected:** either the card fills in the person being replied to and Send names them, or Send stays disabled until there's an address.
+- **Actual:** the To box is empty with the placeholder "The person you're replying to", and the button reads just "Send", with no recipient, and it's enabled. Pressing it closes the card. The step fails with "Error: Who should it go to? Add an email address." Nothing is sent, so no email goes to anyone the student didn't see. But the placeholder suggests Orbit knows who to reply to, and the student only learns otherwise after pressing Send.
+- **Test:** none added (it was already on `main`). Screenshot: `shots/reply-orbit-375x667-reply.png`. The script is `t1r.mjs` in the scratch folder.
+
+## R3-1 re-checked: fixed
+
+Measured once the card arrived, after editing To, and after Send, in Orbit and ChatGPT:
+
+| Case | Send reads | Send box | Don't send | Send fully visible | Sideways scroll |
+|---|---|---|---|---|---|
+| Orbit 375×667 light / dark, short email | Send to prof.synthetic@example.test | 308×44 | 114×44 | yes (y 187–231; transcript 64–350) | 0 |
+| Orbit 375×812 light / dark, 10-line body, 130-character address | Send to maximilienne…example.test (wraps to 4 lines) | 317×132 | 114×44 | yes (y 244–376; transcript 64–495) | 0 |
+| Orbit 1280×800 light, short | Send to prof.synthetic@example.test | 308×44 | 114×44, beside it | yes | 0 |
+| Orbit 1280×800 dark, long | Send to maximilienne…example.test (2 lines) | 710×60 | 114×44, below | yes | 0 |
+| ChatGPT 375×812 light, short | Send to prof.synthetic@example.test | 315×44 | 117×44 | yes, whole card visible | 0 |
+| ChatGPT 375×667 dark, long | Send to maximilienne…example.test | 317×132 | 117×44 | yes | 0 |
+| ChatGPT 1280×800 light, short | Send to prof.synthetic@example.test | 315×44 | 117×44 | yes, whole card visible | 0 |
+
+- Send and Don't send never overlap. The card never scrolls sideways (`scrollWidth` equals `clientWidth`) and the button text is never clipped. As round 3 found, the heading and To line are still above the visible area at 375×667 and with a long body at 375×812, but Send now names the recipient there.
+- **It updates as To changes** (every case above): clearing To gives "Send", disabled. Typing `tä.synthétique+r4@example.test, second.ta@example.test` gives "Send to tä.synthétique+r4@example.test, second.ta@example.test" right away (317×84 at 375, one line at 1280). Spaces only give "Send", disabled. The button's accessible name matches the text.
+- **What is actually sent matches the label:** with Google sign-in and the Gmail API stubbed, I changed To to `new.prof@example.test` and pressed "Send to new.prof@example.test". The Gmail request had `To: new.prof@example.test`, and the tool result said "Sent to new.prof@example.test … The student edited the draft before confirming." I saw the same in Orbit at 375×667 and 1280×800, and in ChatGPT at 375×812 and 1280×800. Double-clicking Send sent one email and one round.
+- **Keyboard:** Tab from To goes Cc → Subject → Email text → "Send to …" → Don't send.
+- **Contrast:** white text on `rgb(21,87,224)` is 6.0:1 (light). `rgb(10,10,10)` on `rgb(77,163,255)` is 7.5:1 (dark).
+
+## Privacy checks fail closed
+
+**Plugin chat with an unparseable reply.** I took student A's Orbit Wikipedia chat (`47e7bd3c-…`), renamed it "R4 wolfram rewritten chat" and set its saved reply's `orbit_details.plugins` to `["wolfram"]` in the local database.
+- `GET /api/orbit?conversationId=…` gives `usedApps: true`.
+- `POST /api/orbit` with `voice:true` gives 409 `{"error":"voice_tools","tool":true}`.
+- A follow-up through curl and from the screen (375×812 light, 1280×800 dark) goes to the tool path with one AI: meta has `orbit: true`, `modelId: xai-default` and `details.version: orbit-tools-v1`. A plain new Orbit chat gives `path: "legacy"`, for comparison.
+- On screen, after opening the chat from the sidebar: "One AI reads this: Grok 4.7 (xAI)." and "Orbit doesn't save memories from chats that use your folder or apps." show, before and after typing and after the follow-up. Talk with Orbit shows "Voice isn't available while a plugin is chosen, or in a chat that has used plugins or apps." and sends no request. The chat loads with no page error, and nothing scrolls sideways.
+
+**Folder chat without `demo`.** I made a folder chat with a demo POST (`folder: {name: "Synthetic notes R4"}`, saved `tools: ["folder"]`), renamed it "R4 folder no-demo chat" and removed `demo` from the saved reply's details.
+- `GET` gives `usedFolder: true`. Voice POST gives 409 `voice_tools`. A follow-up goes to the tool path with one AI (`orbit-tools-v1`, xai-default).
+- On screen at both sizes: the one-AI line, the memory line and "Voice isn't available while Run Python or Folder is on, or in a chat that has used your folder." show.
+
+## Regression pass
+
+- **Add from apps → GitHub `octocat/Hello-World`, README (375×812 dark, 1280×800 light):** same as round 3. No page reload, "Explain this repo to me 🙂 é" is kept, README (1 KB) is added, the one-AI and memory lines show, the send carries `appFiles` equal to `attachmentIds` in one POST, and meta has `modelId: xai-default`. Voice is refused afterwards.
+- **Plugins page closing (375×812 dark, 1280×800):** picking a chat, New chat (focus on New chat) and opening "CHEM 1301 Synthetic" each close it. Settings → Plugins & skills puts focus on "‹ Back to chat". At 375 the drawer is closed. Voice with an @Wikipedia mention and in the seeded plugin chat is refused with the plugin reason.
+- **Isolation, student B with A's IDs (both new test chats):** `GET /api/conversations/<id>`, `GET /api/orbit?conversationId`, the follow-up POST, the voice POST, PATCH title and DELETE all give 404 `not_found`. A round on A's reply gives 400. Both chats are unchanged for A afterwards. In the browser at 375 and 1280, B sees none of A's titles, even with A's ID in the URL, and B's plugin chooser says "No plugins with tools are installed and connected yet."
+- **Wolfram:** `POST /api/plugins/public` with `wolfram_query` gives 400, or 401 when signed out. `PUT /api/extensions` with wolfram gives 400. `POST /api/orbit` with `plugins:["wolfram"]` or `mentions:["wolfram"]` gives 400, including in the rewritten chat.
+- **Signed out:** `GET /api/orbit?conversationId`, `GET /api/extensions`, `GET /api/conversations/<id>` and `POST /api/orbit` give 401. `/chat` gives 307 to `/login`.
+- No sideways scroll on any screen I checked.
+- Unit tests: `components/orbit-email-r3.test.tsx`, `app/api/orbit/plugins-route.test.ts`, `components/orbit-plugins.test.tsx`, `components/orbit-plugins-r1.test.tsx`, `components/orbit-plugins-tester.test.tsx` and `components/orbit-scroll-r2.test.tsx` pass (87 tests).
+
+## Noticed, not counted
+
+- An earlier attempt opened the test chats with `/?c=<id>`. That URL doesn't open a chat: it shows a new chat, and sending from there made four new demo chats in student A's list ("Follow-up R4 …"). This is test data. I'm not counting it as a bug because nothing in the app links to `?c=`.
+
+## Not checked, and why
+
+- **That plugin, app and folder chats save no memories in a live reply:** needs live models (demo Orbit never saves memories). The screen line and the tool path were checked.
+- **Real Gmail send and real Google sign-in:** need a real OAuth client and a test Google account. The browser stub stands in for both.
+- **A real phone keyboard:** a headless browser has none.
+
+Harness scripts, screenshots and logs are in `/tmp/claude-0/s/782726663303/scratchpad/pr8b-r4/` (not in the repository).
+
+## Test files
+
+None added or changed in round 4.
