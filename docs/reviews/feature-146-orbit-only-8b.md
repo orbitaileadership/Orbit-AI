@@ -842,3 +842,63 @@ HUMAN REVIEW REQUIRED:
 - the Wolfram test deletions in `lib/plugins/public.test.ts`, and the audit-test edit in `components/plugins-page.plugins-audit.test.tsx`.
 
 Noah or Jake reviews it on the needs-human PR, and a second-model review is needed before merge.
+
+### Round 9 — 2026-12-22 — commit 5a4a26e — CHANGES_REQUESTED (HUMAN REVIEW REQUIRED kept)
+
+Reviewed the merge of `origin/main` `f54b7bd` (PR 8c, #174) into this branch: merge commit `46dc127` (parents `19e1393` and `f54b7bd`), checked with `git show --remerge-diff 46dc127`, and the follow-up commit (`git diff 46dc127 5a4a26e`).
+
+**Scope:** `origin/main` is now the merge base (`f54b7bd`). Against it, the branch is the 46 files from earlier rounds plus `lib/orbit/retry-target.ts` (the follow-up's fix). The follow-up touches 7 files: the route, `retry-target.ts`, `orbit-chat.tsx`, the test file, `docs/ORBIT_MODE.md`, the handoff and the PR description. All of them are allowed. No harnesses, screenshots, logs, dependencies or refactors.
+
+**No test from main edited:** none of 8c's test files show up in `git diff origin/main...HEAD`. That covers `retry-route`, `study-memory-route`, `course-only-route`, `python-folder-route`, `retry`, `orbit-edit-restore`, `orbit-study-retry` and `orbit-study-tester`. The only main tests edited are the two already listed for human review (`lib/plugins/public.test.ts`, `components/plugins-page.plugins-audit.test.tsx`). The follow-up only adds lines to `app/api/orbit/plugins-route.test.ts` (108 added, 0 deleted).
+
+**Conflict resolution:** **met.** Each conflict keeps both sides:
+- route imports and the GET fields (`usedApps` with `mode`, `quizState` and `modeLocked`);
+- 8b's `refuse()` next to 8c's `savedMode`/`modeText`/`prior`;
+- `leadSystemFor` with 8c's `modeText` and 8b's `skills`;
+- adaptive constraints `[quiz, study, modeText, skillText]`;
+- `ToolBody`; 8c's `quizMode` with 8b's `usedApps` in the sticky check and the existing-chat quiz check (the 8b `|| appFiles.length` refusal kept);
+- the engine body (plugins, mentions and skills, plus mode); the round's refusal of `appFiles`/`mentions` and of `retry`/`edit`/`mode`;
+- `turn.ts` (imports only); the `orbit-tools.tsx` order (Plugins after Folder, then Study mode);
+- in `orbit-chat.tsx`, both props, resets, the load (`resetStudy` with `setSavedAppsChat` and saved activity), `acceptTurn` (`keepMode`/`swap` with the plugin-once reset), the refusal handling (`appsChatAfterRefusal` with `studyRefusal`) and both status lines.
+
+**8b behaviour kept:** privacy gates and `usedApps`/`usedFolder` (unchanged), `keepKinds` (`turn.ts:835`, and the memory guard at `:954`), `APP_FILES_MARKER` (`turn.ts:283`, and an edit only rewrites `content`/`web_results` in `replaceForRetry`), `unlinkAppFiles`, `skills_too_long` with `shortestNotice`, `refuse()` deleting a new chat, the quiz-chat `appFiles` refusal, and the Wolfram removal (no file changes there in this round). All 61 tests in `plugins-route.test.ts` pass.
+**8c behaviour kept:** `lib/chat/turn.ts` differs from the 8b parent only in imports. So 8c's reserve-before-delete (`turn.ts:800-808`), saving the mode after reservation, `history_unavailable`, `orbitLatestFiles`, `earlierQuestions` `beforeSeq` and the voice-retry level all come from main as they were, and all of 8c's test files pass unedited.
+
+**Cross-PR fixes:**
+- *`privateKinds` passed as `keepKinds`* (`retry-target.ts:26-34, 68-69`; `route.ts:768, 936`): **met.** The kinds are read raw from every replaced reply, like `usedApps`, so the check fails closed. Mutations: dropping the `keepKinds` spread fails 2 tests, and forcing `privateKinds = []` fails 3.
+- *503 `orbit_tool_unavailable`* (`route.ts:768-769`): **met.** It's in `toolTurn`'s validation block, before the lease (claimed later in `toolTurn`) and before any write. The test asserts the messages are byte-identical and there's no charge. Mutation: removing it fails the test.
+- *400 on a retry with `plugins`/`mentions`/`appFiles`* (`retry-target.ts:115-116`): **met.** This runs in `prepareRetry`, before any write. Without it, `prepareRetry` rebuilds the body and silently drops them, so the 400 isn't redundant. Mutation: removing it fails the test. Saved plugins are re-run from parsed details only (`:148`), and skills come with the retry. Mutating either fails the plugin-Regenerate test.
+- *Quiz me refused in private chats* (`route.ts:116, 121, 176, 517-521`): **met on the server.** `privateChat` fails closed on either read. With `mode: "quiz"`, plugins, mentions or appFiles get a 400. Mutations: dropping `|| mode === "quiz"` fails the test, and switching both `privateChat` sites back to `usedFolder` fails it. Switching only one site doesn't fail it, because the other site still refuses (see suggestion 1).
+- *Plain-path failures through `refuse()`* (`route.ts:217, 259, 264`): **met, and they only delete a chat this request created.** `createdChat` is `null` whenever `body.conversationId` is set. A retry or edit always has one (`prepareRetry` requires `isUuid`). The mode save at `:259` runs only when `body.conversationId` is set, so there `refuse()` is just `release()`. The delete also filters by `user_id`. On a retry, `saved` is synthetic and can't fail.
+- *`leadSystemFor` carries `modeText`* (`route.ts:241`): **met.** The `fits` check and the real `leadSystem` (`leadSystemFor(contextNotice, skillText)`) are built by the same function with the same `modeText`, and `shortestNotice` is non-empty only when `contextNotice` is too. So the check is still a true lower bound. The R6-1 and tester round 6 sweep tests still pass.
+- *The 6 new tests* (`plugins-route.test.ts:756-866`): each fails without its fix, per the mutations above. The Edit test passes without the follow-up's fixes, as expected, since the marker is kept by design. It does fail when `keepKinds` is dropped.
+
+**Problems:**
+
+Defects:
+1. `components/orbit-chat.tsx:1509-1511` — **What's wrong:** in a chat that has already used a plugin or Add from apps (`appsChat`), Quiz me is shown disabled with `ORBIT_PLUGIN_TEXT.quiz`. That text reads "Plugins and Add from apps aren't available in quiz chats. Turn plugins off in Tools." The chat is sticky, so turning plugins off doesn't make Quiz me available. The student is told to do something that won't work, and the first sentence describes quiz chats, not this chat. The server's own refusal has the same gap: `orbit_quiz_private` maps to `STUDY_TEXT.quizPrivate` ("…chats with files, your folder or Only my course material"), which doesn't mention plugins or apps. **Done looks like:** in an `appsChat`, Quiz me shows a reason that is true for the chat, for example "Quiz me isn't available in chats that have used plugins or Add from apps." The text lives next to the existing ones (`STUDY_TEXT` or `ORBIT_PLUGIN_TEXT`), and the server's `orbit_quiz_private` text covers plugins and apps too. "Turn plugins off in Tools" stays only for the case where plugins are chosen but not yet used. A component test covers both cases.
+
+Suggestions (not blocking):
+1. `app/api/orbit/route.ts:176`: the `privateChat` check under the lease has no test of its own. The pre-lease check at `:116` hides it. A test where the pre-lease read sees a plain chat and the under-lease read sees a plugin chat would pin it down.
+2. `lib/chat/turn.ts:531, 835`: if the AI a plugin retry goes to lacks `FOLDER_ACCESS`, `pluginIds` would be empty while `keepKinds` still adds "plugin", which saves details with no `plugins`. That can't happen today (D3: same AI as the saved reply, which ran plugins), and it fails closed. Noted for later.
+3. Carried over: the outer `catch` could delete `createdChat`; the regex test in `components/orbit-plugins-r4.test.tsx`.
+
+**Checks run** (through `safe-env.sh`, `LIVE_MODELS=off`, no paid calls, in place at 5a4a26e):
+- `npm run lint`: exit 0.
+- `npm run typecheck`: exit 0.
+- `npm test`: 241 files, 3,035 tests. Run 1: 3,034 passed, plus 1 timeout (`lib/eval/orbit.test.ts`, 5 s). Run 2: 4 files failed on timeouts (`test/financial-database.test.ts` and `test/usage-windows-database.test.ts` on the 30 s PGlite hook, `lib/eval/orbit.test.ts`, `app/api/files/route.test.ts`). Both runs shared the machine with mutation runs and another session's vitest and eslint (load about 15 on 4 cores). Rerun alone, those 4 files pass, 71 of 71. None of them is touched by this branch. Every other file passed in both runs.
+- `npm run build`: exit 0 ("Compiled successfully").
+- Mutation runs of `plugins-route.test.ts` in a temporary detached worktree of 5a4a26e outside the repository, since removed. The baseline passed 61 of 61. The 10 mutations are as listed above.
+
+**Student tester:** not re-run since the merge. The merge changes what students see (Quiz me disabled in plugin and app chats; Try again, Regenerate and Edit in plugin, app and folder chats). It needs the tester at 375×812 and 1280×800 after the fix above.
+
+**Checklist status:** every item is met in code and route tests, apart from problem 1 (the text a student sees). The tester re-check after the merge is pending.
+
+**Next action:** the updater fixes problem 1 with a test. The tester then re-checks Regenerate, Try again and Edit in a plugin chat and an app-files chat, and Quiz me's disabled reason there, at both sizes. Then comes reviewer round 10.
+
+HUMAN REVIEW REQUIRED:
+- `config/economics.ts`, `app/api/orbit/route.ts`, `lib/chat/turn.ts`, `lib/orbit/details.ts`, `lib/orbit/plugins.ts`, `lib/orbit/retry-target.ts` (this round: it decides which privacy marks and plugins a retry keeps, before the replaced replies are deleted after reservation);
+- `lib/plugins/public.ts`, `lib/plugins/public-tools.ts`, `app/api/plugins/public/route.ts`, `lib/plugins/state.ts`, `lib/plugins/connect.ts`;
+- the Wolfram test deletions in `lib/plugins/public.test.ts`, and the audit-test edit in `components/plugins-page.plugins-audit.test.tsx`.
+
+Noah or Jake reviews it on the needs-human PR, and a second-model review is needed before merge. Commits pushed after the Slack post need a person to merge on GitHub.
