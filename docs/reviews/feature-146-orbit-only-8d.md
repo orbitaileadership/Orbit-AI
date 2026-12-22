@@ -226,3 +226,40 @@ All were run in `/home/user/Orbit-AI-8d` through `safe-env.sh` (`LIVE_MODELS` of
 ### Not verifiable here
 
 Tester bugs 1 and 2 (the phone Export menu position, and no sideways scroll at 375px in light and dark) need tester round 2 in a browser.
+
+## Round 3 (December 22, 2026, `e082b20`)
+
+**Verdict: PASS.** Reviewer round 2's one problem is fixed, with a test. Tester round 2's one minor bug (320px sideways scroll) has a narrow-only layout fix that uses tokens only. The updater measured it in headless Chrome, and the tester re-check running in parallel confirms it in the browser. If that re-check reports an open bug, the loop goes back to the updater.
+
+**Safe.** No HUMAN REVIEW REQUIRED. `git diff --stat origin/main...HEAD -- app/api/orbit lib config proxy.ts app/login app/signup supabase package.json package-lock.json` is empty. No paid call, migration or dependency.
+
+Reviewed: `git diff 3a5388d..HEAD`, which is tester round 2 (`0d65caa`) and fix round 2 (`e082b20`).
+
+### Points checked
+
+- **Save to course (`components/orbit-chat.tsx:1049`):** success now calls `clearManageError()`, and there is no blanket `setError("")`. `clearManageError` (`:828`) uses the pure `manage.errorAfterManageSuccess(current, old)` (`components/orbit-manage.ts:104`). It clears only when a management text was shown (`old !== null`) and is still the text on screen. `manageError` now starts as `null`, so an empty error can't count as a match. An upload or send error shown since stays. Tested at `components/orbit-chat-manage.test.tsx:133-148`. That test includes a source check that the save path has no `setError("")`. It is brittle to reformatting, but acceptable as a guard in the PR's own test file.
+- **Dropped ref suggestion:** accepted. `react-hooks/refs` rejects reading a ref in functions that are passed to JSX during render. The state version is correct for one click and then one await, as round 2 noted.
+- **Below-360px header (`:1261-1276`):** `max-[360px]` (width < 360) and `min-[360px]` (width ≥ 360) don't overlap, so exactly one of the three `ExportMenu` copies shows at any width (<360 `align="right"`, 360–639 `align="left"`, ≥640 desktop). The app icons' wrapper is `contents` except when a chat is open below 360px. There it takes a full-width second line, right-aligned. `canExport` needs `active`, so a new chat keeps one row. The header is `min-h-14`, so it can grow. Only layout utilities are used: no colours, no arbitrary values beyond the breakpoints. Export, Archive and Delete keep `h-11 w-11`. From 360px up, the classes are as before.
+- **Tests from main:** none edited. `git diff origin/main...HEAD --numstat` on test files shows 0 deleted lines. This round adds 18 lines to the PR's own `components/orbit-chat-manage.test.tsx`.
+- **Closing keywords:** 0 in `git log 3a5388d..HEAD`.
+- **Scope:** this round touches `components/orbit-chat.tsx`, `components/orbit-manage.ts`, the PR's own test, the handoff, the PR description and the tester report. There are no harnesses, screenshots or logs. The updater's harness stayed in the scratchpad.
+
+### Checklist status
+
+Items 1–21 are met, with evidence in rounds 1–2 and tester rounds 1–2. Item 22 (student-tester report): round 2 is done, and its one bug is fixed in `e082b20` and measured by the updater at 320, 352, 359, 360, 375 and 1280 wide. The tester's browser re-check of that fix runs in parallel with this review.
+
+### Suggestions (not blocking)
+
+- `components/orbit-chat-manage.test.tsx:143-147`: the source-text assertions will break on harmless reformatting. A DOM test setup would be the better long-term guard. Don't add one in this PR.
+
+### Checks run by the reviewer
+
+All were run in `/home/user/Orbit-AI-8d` through `safe-env.sh` (`LIVE_MODELS` off, no paid calls). No server was started, and the tester's server on 3048 was left alone.
+- `npm run lint`: exit 0
+- `npm run typecheck`: exit 0
+- `npm test`: exit 0, 218 test files, 2,608 tests passed
+- `npm run build`: exit 0, 43/43 static pages
+
+### Not verifiable here
+
+The 320px layout in a real browser, real phones and iOS Safari, and screen readers.
