@@ -92,6 +92,9 @@ export const ORBIT_TOOLS = Object.freeze({
   // #146 PR 8a: the files/folder preview reads at most this many of a company's earliest and latest tool replies to name
   // it among the AIs that read the chat's files, so one unreadable row doesn't hide a company that has valid ones.
   readerRows: 5,
+  // #146 PR 8c: an Orbit tool turn reads at most this many of the chat's newest messages (newest first, then in order),
+  // so in a chat longer than the database's 1,000-row reply its newest question and replies are always read.
+  historyRows: 1_000,
 });
 
 /** #146 PR 9a: Create image in Orbit. Only OpenAI makes Orbit's images (docs/ORBIT_TOOLS_PLAN.md section 5; the issue's

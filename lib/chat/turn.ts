@@ -35,7 +35,8 @@ import { toolLog, type Step } from "@/lib/folder/run";
 import type { ThinkingLevel } from "@/config/thinking";
 import { ORBIT_TOOLS } from "@/config/orbit";
 import { type PagesRead, type SearchState, type ToolFinishReason, type ToolKind, type ToolNotice, type ToolTurnDetails, type WaitingName } from "@/lib/orbit/details";
-import { answerFits, checkCall, largestInput, readTurnSpend, SEARCH_MICROS, TOOL_TURN_MAX_CALLS, SEARCH_RESULT_TOKENS, summaryBoundMicros, ToolBudgetError, type TurnSpend } from "@/lib/orbit/tool-budget";
+import { answerFits, checkCall, largestInput, lookupBoundMicros, readTurnSpend, SEARCH_MICROS, TOOL_TURN_MAX_CALLS, SEARCH_RESULT_TOKENS, summaryBoundMicros, ToolBudgetError, type TurnSpend } from "@/lib/orbit/tool-budget";
+import { replaceForRetry, type OrbitRetryTarget } from "@/lib/orbit/retry-target";
 
 import type { ModelOption, ProviderId } from "@/config/models";
 
@@ -59,6 +60,9 @@ type AppUser = Exclude<Awaited<ReturnType<typeof requireAppUser>>, { error: Resp
 export type ChatTurnInput = {
   body: ChatTurnBody; startedAt: number; provider: ProviderId; homeProvider: ProviderId; model: ModelOption; retry: boolean; edit: boolean;
   folderName: string | null; run: { replyId: string; steps: Step[] } | null; content: string; attachmentIds: string[];
+  // #146 PR 8c: an Orbit retry or edit names the turn it replaces, found by app/api/orbit/route.ts newest first and
+  // bounded (lib/orbit/retry-target.ts), never from this engine's oldest-first read. Orbit only.
+  orbitRetry?: OrbitRetryTarget;
 };
 /**
  * How a caller runs the engine. The four chats pass CHAT_POLICY, which changes nothing.
@@ -221,6 +225,13 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
     // Optional activity storage (migration 0004): its absence must not break a valid continuation.
     const { data: previousActivity } = await supabase.from("messages").select("tool_log").eq("id", reply.id).maybeSingle();
     toolContextWasCompacted = Array.isArray(previousActivity?.tool_log) && previousActivity.tool_log.some((entry: { contextLimited?: boolean } | null) => entry?.contextLimited === true);
+  } else if (retry && orbit) {
+    // #146 PR 8c: Orbit's checked target (newest question and the replies after it); refused without one.
+    const target = input.orbitRetry;
+    if (!target) return json({ error: "bad_request", conversationId: conversation.id }, 400);
+    retryAfterSeq = target.questionSeq;
+    if (edit) editQuestionId = target.questionId;
+    userMessageId = target.questionId;
   } else if (retry) {
     const { data: msgs } = await supabase.from("messages").select("id, role, seq").eq("conversation_id", conversation.id).eq("kind", "text").order("seq");
     const lastUser = [...(msgs ?? [])].reverse().find((m) => m.role === "user");
@@ -248,11 +259,11 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
   const voice = body.voice === true; // voice conversation: quick, short, no tools
 
   // ---- history
-  const { data: rawRows } = await supabase
-    .from("messages")
-    .select("id, seq, role, content, status, kind, attachment_ids, model_id")
-    .eq("conversation_id", conversation.id)
-    .order("seq");
+  // #146 PR 8c: Orbit reads its newest rows (then puts them in order), so a chat longer than the database's 1,000-row
+  // reply still sends its newest question and replies. The four chats keep their read (a separate task).
+  const historyQuery = supabase.from("messages").select("id, seq, role, content, status, kind, attachment_ids, model_id").eq("conversation_id", conversation.id);
+  const { data: historyRows } = orbit ? await historyQuery.order("seq", { ascending: false }).limit(ORBIT_TOOLS.historyRows) : await historyQuery.order("seq");
+  const rawRows = orbit ? [...(historyRows ?? [])].reverse() : historyRows;
   // Saved replies keep their hidden "Related" line (lib/chat/related.ts); it never goes back to a model, a summary or
   // retrieval, all of which read these rows.
   // #146 PR 9a: in Orbit, a created image stays in the history as a neutral marker (lib/orbit/image-marker.ts), never
@@ -329,10 +340,17 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
   let wantsWeb = (body.web === true || Boolean(searchCall)) && !conversation.course_only;
   let currentSearch = false;
   let previousWeb: SavedSearch | null = null;
+  const orbitEdit = Boolean(orbit && editQuestionId); // #146 PR 8c
+  let editSearch: SavedSearch | null | undefined; // an Orbit edit's new search, saved with the new words once the answer is reserved
   {
-    const { data: saved, error: savedErr } = await supabase.from("messages").select("id, seq, role, web_results").eq("conversation_id", conversation.id).order("seq");
+    // #146 PR 8c: Orbit reads only the newest questions (it uses the last three), newest first and bounded.
+    const savedQuery = supabase.from("messages").select("id, seq, role, web_results").eq("conversation_id", conversation.id);
+    const { data: saved, error: savedErr } = orbit
+      ? await savedQuery.eq("role", "user").order("seq", { ascending: false }).limit(3).then((r) => ({ ...r, data: r.data ? [...r.data].reverse() : r.data }))
+      : await savedQuery.order("seq");
     if (!savedErr) {
-      const asked = (saved ?? []).filter((m) => m.role === "user");
+      // #146 PR 8c (item 61): an edited question's old search was for its old words, so it is never reused as its own.
+      const asked = (saved ?? []).filter((m) => m.role === "user").map((m) => (orbitEdit && m.id === userMessageId ? { ...m, web_results: null } : m));
       const mine = asked.find((m) => m.id === userMessageId);
       // This question's search (a retry or a tool round), else the latest from the last two questions (a follow-up).
       const recent = asked.slice(-3).reverse().find((m) => m.web_results);
@@ -366,7 +384,8 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
       const query = searchCall?.query ?? searchQuery(question, previousQ);
       if (request.signal.aborted) return json({error:"cancelled",conversationId:conversation.id},499);
       // One ledger claim per question, even when two continuation requests race or saving results fails.
-      const searchHex = createHash("sha256").update(`web-search:${user.id}:${userMessageId}`).digest("hex").slice(0,32);
+      // #146 PR 8c: an Orbit edit's search is a new one for its new words, inside the new reply's $0.15.
+      const searchHex = createHash("sha256").update(`web-search:${user.id}:${userMessageId}${orbitEdit ? `:edit:${replyId}` : ""}`).digest("hex").slice(0,32);
       const searchId = `${searchHex.slice(0,8)}-${searchHex.slice(8,12)}-${searchHex.slice(12,16)}-${searchHex.slice(16,20)}-${searchHex.slice(20)}`;
       const cost = Math.ceil(WEB_SEARCH.pricePerSearch * 1_000_000);
       if (deadline?.aborted) return json({error:"orbit_turn_timeout",conversationId:conversation.id},504);
@@ -379,16 +398,22 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
         web = { query, results:[...(earlier?.results ?? []),...results], at: new Date().toISOString(),
           ...(earlier?.results.length ? {earlier:{count:earlier.results.length,at:earlier.at}} : {}) };
         currentSearch = true;
+        if (orbitEdit) editSearch = web; // saved with the new words once the answer is reserved (item 61)
+        else {
         const savedSearch = await supabase.from("messages").update({ web_results: web }).eq("id", userMessageId).select("id").maybeSingle();
         if (savedSearch.error || !savedSearch.data) return json({error:"search_save_failed",conversationId:conversation.id},503);
+        }
         if (!results.length) webNotes.push(`A web search for "${query}" found nothing. Say so, and answer from what you know, clearly marked as not from a search.`);
       } catch {
         await settle(searchId, "uncertain", 0, undefined, "search_failed");
         // Remember the failed attempt too: later Python/tool rounds must not silently buy another search.
         web = {query,results:[],at:new Date().toISOString(),failed:true};
         currentSearch = true;
+        if (orbitEdit) editSearch = web;
+        else {
         const savedFailure = await supabase.from("messages").update({web_results:web}).eq("id",userMessageId).select("id").maybeSingle();
         if (savedFailure.error || !savedFailure.data) return json({error:"search_save_failed",conversationId:conversation.id},503);
+        }
       }
     }
   }
@@ -578,7 +603,21 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
   }
 
   const keptIds = new Set(rows.slice(rows.length-ctx.turns.length).map(r=>r.id));
-  const retrieval = !orbit && live && (ctx.dropped || personal.memories.length>12) ? await retrieveRelevant({supabase,userId:user.id,conversationId:conversation.id,userMessageId,parentRequestId:replyId,
+  // #146 PR 8c (item 28, D4): on an Orbit tool turn the older-message lookup runs in round 1 only, never in a folder chat,
+  // and only if it, the answer and (with tools offered) a final answer after them fit the turn's $0.15 and 8 calls.
+  // Otherwise it is skipped (the answer still runs and the AI isn't told of excerpts it wasn't given). Later rounds run
+  // without it; no second lookup is bought. A ledger that can't be read refuses the turn, as every Orbit pre-check does.
+  let orbitLookup = false;
+  if (orbit && live && !run && !folderName && !orbit.folderChat && (ctx.dropped || personal.memories.length>12) && personal.profile?.memory_enabled && process.env.SMART_MEMORY_ENABLED === "on") {
+    const lookupMicros = lookupBoundMicros();
+    let spend: TurnSpend;
+    try { spend = await turnSpend(); }
+    catch { return json({ error: "reserve_failed", conversationId: conversation.id }, 503); }
+    const answerAfter = reservationMicros(model, contextTarget + heldToolTokens(), orbitMaxOutput) + (tools ? reservationMicros(model, contextTarget + heldToolTokens() + toolHeadroom, orbitMaxOutput) : 0);
+    try { if (spend.calls + 2 + (tools ? 1 : 0) > TOOL_TURN_MAX_CALLS) throw new ToolBudgetError("orbit_call_limit"); checkCall(spend, lookupMicros, answerAfter); orbitLookup = true; }
+    catch (error) { if (!(error instanceof ToolBudgetError) || error.code === "orbit_budget_unreadable") return json({ error: "reserve_failed", conversationId: conversation.id }, 503); }
+  }
+  const retrieval = (!orbit || orbitLookup) && live && (ctx.dropped || personal.memories.length>12) ? await retrieveRelevant({supabase,userId:user.id,conversationId:conversation.id,userMessageId,parentRequestId:replyId,
     enabled:Boolean(personal.profile?.memory_enabled),query:question,excluded:new Set([...keptIds,...selectedMemories.map(m=>m.id)]),memories:personal.memories,
     sources:[...(summary ? [{id:conversation.id,kind:"summary" as const,content:summary}] : []),
       ...rows.filter(r=>!keptIds.has(r.id)).reverse().map(r=>({id:r.id,kind:"message" as const,content:r.content}))]}) : {block:"",count:0};
@@ -685,14 +724,23 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
   }
 
   // ---- retry/edit: only now, with the answer reserved, rewrite the question and drop the reply it replaces
-  if (editQuestionId) {
+  if (orbit && retry) {
+    // #146 PR 8c (item 36): exactly the replies after the newest question, with the delete's error checked. On failure
+    // the reservation is given back and the turn refused; the old question and reply stay as they were.
+    const target = input.orbitRetry!;
+    const ok = await replaceForRetry(supabase, user.id, conversation.id, target, orbitEdit ? { content, web: editSearch !== undefined ? editSearch : null } : undefined);
+    if (!ok) {
+      if (live) await settle(requestId, "released", 0, undefined, "save_failed");
+      return json({ error: "save_failed", conversationId: conversation.id }, 503);
+    }
+  } else if (editQuestionId) {
     const { error } = await supabase.from("messages").update({ content }).eq("id", editQuestionId);
     if (error) {
       if (live) await settle(requestId, "released", 0, undefined, "save_failed");
       return dbError(error, "save_failed");
     }
   }
-  if (retryAfterSeq !== null) await supabase.from("messages").delete().eq("conversation_id", conversation.id).eq("role", "assistant").gt("seq", retryAfterSeq);
+  if (retryAfterSeq !== null && !orbit) await supabase.from("messages").delete().eq("conversation_id", conversation.id).eq("role", "assistant").gt("seq", retryAfterSeq);
 
   // ---- placeholder reply row (a tool run keeps adding to the same one), then stream
   const round = (run?.steps.length ?? 0) + 1;

@@ -50,11 +50,16 @@ import { chatShortcut, SearchChats } from "@/components/search-chats";
 import { ExportMenu } from "@/components/export-menu";
 import { saveFile } from "@/lib/export/export";
 import * as manage from "@/components/orbit-manage";
+import { EditQuestion, isStudyMode, MemoryUpdated, QuizProgress, quizRefusal, RetryButton, STUDY_TEXT, studyErrorText } from "@/components/orbit-study-mode";
+import { orbitRetryBody, retryOffered, retryTargetFor, type RetryTarget } from "@/lib/orbit/retry";
+import type { StudyMode } from "@/lib/chat/context";
+import type { QuizState } from "@/lib/chat/quiz";
 import { claimSend, IMAGE_PRICE_MICROS, IMAGE_TEXT, imageModeAfterEdit, imageOutcome, isImageMessage, orbitImageBody, OrbitImageReply, sendTarget } from "@/components/orbit-image";
 
 type Message = { id: string; displayKey?: string; role: "user" | "assistant"; content: string; status?: string; model_id?: string; orbit_details?: OrbitDetails | null; attachments?: UploadedFile[];
   sources?: Source[] | null; finishReason?: string; notices?: readonly string[]; search?: string; kind?: string; imageUrl?: string | null; error?: string;
-  activity?: Activity[] }; // #146 PR 8a: Python runs and folder actions while the reply is written (this page only)
+  activity?: Activity[]; // #146 PR 8a: Python runs and folder actions while the reply is written (this page only)
+  serverId?: string; remembered?: string[] }; // #146 PR 8c: a streamed question's saved ID; memories this reply saved
 type Chat = { id: string; title: string; projectId: string | null; sectionFolderId?: string | null; updatedAt?: string };
 const PHASES: Record<string,string> = {tool_python:"Running Python…",tool_folder:"Reading your folder…",tool_waiting:"Waiting for your OK…",tool_answering:"Orbit is answering…",tool_searching:"Searching the web…",preparing:"Preparing this turn…",planning:"Planning this request…",adaptive_summarizing:"Updating the conversation summary…",adaptive_working:"Working on coordinated tasks…",adaptive_verifying:"Checking a selected task…",adaptive_escalating:"Reworking one deficient task…",adaptive_synthesizing:"Integrating the accepted work…",adaptive_answering:"Answering directly…",voting:"Checking availability and collecting votes…",voting_without_google:"Google is unavailable. Three AIs are voting without it…",retrying_google:"Google is temporarily unavailable. Retrying its vote once…",summarizing:"Updating conversation context…",collaborating:"A specialist is contributing…",answering:"The lead is answering…"};
 /** Where the other AIs are: icons at the top right on a phone (AppSwitcher), the bar on the left on a computer (AppRail). */
@@ -535,7 +540,7 @@ function orbitErrorText(code: unknown, phase: "start" | "finish") {
 }
 
 /** The POST /api/orbit body. Auto thinking sends no thinkingLevel, so the server keeps its own default. */
-export function orbitRequestBody(i: { content: string; thinkingLevel: OrbitThinking; startQuiz: boolean; attachmentIds: string[]; conversationId: string | null; projectId?: string; web?: boolean; continueReply?: boolean; courseOnly?: boolean; voice?: boolean; code?: boolean; folder?: string | null }) {
+export function orbitRequestBody(i: { content: string; thinkingLevel: OrbitThinking; startQuiz: boolean; attachmentIds: string[]; conversationId: string | null; projectId?: string; web?: boolean; continueReply?: boolean; courseOnly?: boolean; voice?: boolean; code?: boolean; folder?: string | null; mode?: StudyMode }) {
   // #146 PR 9b: a voice turn sends what was heard, with no files, no thinking level (voice ignores it) and no quiz start.
   // Search only with the standing Search the web (the caller decides web; never with course-only). Only my course
   // material (#146 PR 7b) is sent as on a typed send, so a voice turn in a course-only chat stays course-only.
@@ -543,7 +548,7 @@ export function orbitRequestBody(i: { content: string; thinkingLevel: OrbitThink
     ...(i.courseOnly !== undefined ? { courseOnly: i.courseOnly } : {}) };
   // Continue on a cut-off tool answer stays on the tool path with the same AI (the server checks), and never forces a search.
   if (i.continueReply && i.conversationId) return { content: i.content, ...(i.thinkingLevel === "auto" ? {} : { thinkingLevel: i.thinkingLevel }), startQuiz: false, conversationId: i.conversationId, continueReply: true };
-  return { content: i.content, ...(i.thinkingLevel === "auto" ? {} : { thinkingLevel: i.thinkingLevel }), startQuiz: i.startQuiz, ...(i.attachmentIds.length ? { attachmentIds: i.attachmentIds } : {}), ...(i.conversationId ? { conversationId: i.conversationId } : { projectId: i.projectId }), ...(i.web ? { web: true } : {}),
+  return { ...(i.mode ? { mode: i.mode } : {}), content: i.content, ...(i.thinkingLevel === "auto" ? {} : { thinkingLevel: i.thinkingLevel }), startQuiz: i.startQuiz, ...(i.attachmentIds.length ? { attachmentIds: i.attachmentIds } : {}), ...(i.conversationId ? { conversationId: i.conversationId } : { projectId: i.projectId }), ...(i.web ? { web: true } : {}),
     // #146 PR 7b: sent wherever it is offered, so turning it off is saved on this send (D8). Continue keeps the chat's setting.
     ...(i.courseOnly !== undefined ? { courseOnly: i.courseOnly } : {}),
     // #146 PR 8a: Run Python and the folder (its name only), only when chosen; never on voice or Continue (above).
@@ -758,7 +763,8 @@ export const SUBTITLE = "Ask anything. Orbit chooses which AIs help answer.";
 export const USER_BUBBLE_CLASS = "min-w-0 max-w-[85%] whitespace-pre-wrap wrap-anywhere rounded-3xl bg-surface-200 px-5 py-2.5 text-[16px] leading-7";
 const greetingFor = (name: string) => { const h = new Date().getHours(); return `${h < 5 || h >= 18 ? "Good evening" : h < 12 ? "Good morning" : "Good afternoon"}${name ? `, ${name}` : ""}`; };
 
-export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, account, onUsage, visible=true, dots, onActivity }: { userId: string; onUsage?: () => void; account?: (compact: boolean) => ReactNode; visible?: boolean; dots?: Partial<Record<ProviderId | "orbit", "running" | "done">>; onActivity?: (state: "running" | "done" | null) => void; onSelectProvider: (provider: ProviderId) => void; onCourses?:()=>void; courseLaunch?:(import("@/lib/courses/types").CourseLaunch & {key:number})|null }) {
+export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, account, onUsage, onMemory, visible=true, dots, onActivity }: { userId: string; onUsage?: () => void;
+  /** #146 PR 8c: a reply saved memories (true: open Settings → Memory). */ onMemory?: (open: boolean) => void; account?: (compact: boolean) => ReactNode; visible?: boolean; dots?: Partial<Record<ProviderId | "orbit", "running" | "done">>; onActivity?: (state: "running" | "done" | null) => void; onSelectProvider: (provider: ProviderId) => void; onCourses?:()=>void; courseLaunch?:(import("@/lib/courses/types").CourseLaunch & {key:number})|null }) {
   const [thinkingLevel,setThinkingLevel]=useState<OrbitThinking>(DEFAULT_THINKING_LEVEL);
   const [archivesOpen,setArchivesOpen]=useState(false);
   const [archiveStatus,setArchiveStatus]=useState("");
@@ -787,6 +793,9 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
   const [searchAI,setSearchAI]=useState<{modelId:string;label:string;company:string}|null>(null);
   // #146 PR 7b: "Only my course material", saved with the chat (GET and the meta event say what is saved).
   const [courseOnly,setCourseOnly]=useState(false), [quizChat,setQuizChat]=useState(false), [toolNote,setToolNote]=useState("");
+  // #146 PR 8c: the study mode chosen for the next send, the chat's saved one, whether it can change, and quiz progress.
+  const [studyMode,setStudyMode]=useState<StudyMode>("chat"), [savedMode,setSavedMode]=useState<StudyMode>("chat"), [modeLocked,setModeLocked]=useState(false), [quizState,setQuizState]=useState<QuizState|null>(null);
+  const resetStudy=(mode:StudyMode="chat",locked=false,quiz:QuizState|null=null)=>{setStudyMode(mode);setSavedMode(mode);setModeLocked(locked);setQuizState(quiz);};
   // #146 PR 9a: Tools → "Create image" for the next message only. Cleared once the server accepts the request.
   const [imageMode,setImageMode]=useState(false), [creating,setCreating]=useState(false);
   const [usage,setUsage]=useState<{live:boolean;allowance:number;spent:number;reserved:number;available?:number;typical?:Record<string,number>}|null>(null);
@@ -943,7 +952,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
     try {
       const res=await fetch(`/api/orbit?conversationId=${id}`);if(!res.ok)throw new Error();
       const data=await res.json();if(token!==view.current)return;
-      setCourse(data.course??null);setCourseOnly(data.courseOnly===true&&data.quiz!==true);setQuizChat(data.quiz===true);setActive(id);setSavedFolderChat(folderChatFromLoad(data)?id:null);setMessages(data.messages.map((message:Message)=>({...message,orbit_details:readOrbitDetails(message.orbit_details)})));setDropped(data.olderMessages);setDecision(null);
+      setCourse(data.course??null);setCourseOnly(data.courseOnly===true&&data.quiz!==true);setQuizChat(data.quiz===true);resetStudy(isStudyMode(data.mode)?data.mode:"chat",data.modeLocked===true,data.quizState??null);setActive(id);setSavedFolderChat(folderChatFromLoad(data)?id:null);setMessages(data.messages.map((message:Message)=>({...message,orbit_details:readOrbitDetails(message.orbit_details)})));setDropped(data.olderMessages);setDecision(null);
       setQuizReadyIds(previous=>{const next=new Set(previous);if(data.quizStartReady)next.add(id);else next.delete(id);return next;});
       if(data.quizStartReady&&data.course?.id&&!preserveInput)void fetch(`/api/courses/${data.course.id}/quiz?conversationId=${id}`)
         .then(r=>r.ok?r.json():null).then(saved=>{if(saved?.prompt&&token===view.current)setInput(current=>current||saved.prompt);}).catch(()=>{});
@@ -971,9 +980,9 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
     setInput(courseLaunch.prompt+(courseLaunch.startQuiz?'':courseLaunch.item?`\n\nAssignment: ${courseLaunch.item.title}\nDue: ${courseLaunch.item.due??"unconfirmed"}\n${courseLaunch.item.details}`:""));setSearchOnce(null);setPythonOnce(null);setImageMode(false); // a course launch replaces the text (searchOnceAfterEdit with replaced: true)
     if(courseLaunch.conversationId)setQuizReadyIds(previous=>{const next=new Set(previous);if(courseLaunch.startQuiz)next.add(courseLaunch.conversationId!);else next.delete(courseLaunch.conversationId!);return next;});
     if(courseLaunch.conversationId){void openChatRef.current(courseLaunch.conversationId,true);return;}
-    view.current++;setActive(null);setMessages([]);setDecision(null);setDropped(false);setLoading(false);setCourseOnly(false);setQuizChat(false);setToolNote("");setPythonOn(false);setFolderOn(false);
+    view.current++;setActive(null);setMessages([]);setDecision(null);setDropped(false);setLoading(false);setCourseOnly(false);setQuizChat(false);resetStudy();setToolNote("");setPythonOn(false);setFolderOn(false);
   },[courseLaunch]);
-  function newChat(){cancelLaunch();setCourseOnly(false);setQuizChat(false);setToolNote("");setSearchOn(false);setSearchOnce(null);setImageMode(false);resetTools();setUsageLink(false);setFiles([]);setCourse(draftFolder??folderFilter);view.current++;setLoading(false);setActive(null);setMessages([]);setDecision(null);setDropped(false);setError("");setNote("");setSidebar(false);}
+  function newChat(){cancelLaunch();setCourseOnly(false);setQuizChat(false);resetStudy();setToolNote("");setSearchOn(false);setSearchOnce(null);setImageMode(false);resetTools();setUsageLink(false);setFiles([]);setCourse(draftFolder??folderFilter);view.current++;setLoading(false);setActive(null);setMessages([]);setDecision(null);setDropped(false);setError("");setNote("");setSidebar(false);}
   // #146 PR 8d: archive and delete work on any Orbit chat (header: the open one; row menu: any). A failure shows where
   // it was asked: the header's under the chat, the row menu's in the sidebar. A 401 asks the student to sign in again.
   const fetcher:manage.Fetcher=(url,init)=>fetch(url,init);
@@ -1059,7 +1068,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
     setFiles(prev=>prev.filter(f=>f.id!==id));
     requestAnimationFrame(()=>{const next=document.querySelectorAll<HTMLButtonElement>("[data-orbit-file-remove]")[index];(next??messageBox.current)?.focus();});
   }
-  async function send(asked?: string, opts?: { continueReply?: boolean; voice?: boolean }): Promise<VoiceSendResult> {
+  async function send(asked?: string, opts?: { continueReply?: boolean; voice?: boolean; retry?: { target: RetryTarget; edit?: string } }): Promise<VoiceSendResult> {
     // #146 PR 9b: a voice turn sends what the voice screen heard. Like a Related question it is sent on its own, and it
     // never takes or clears the composer's draft, file chips, image mode or one-message search. It reports back to the
     // voice screen what went wrong (voiceSendResult), so a refusal with no reply row is still shown there.
@@ -1072,54 +1081,82 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
     const showError=(text:string)=>{if(text)shown=voiceText??text;setError(text&&composerText?composerText:text);};
     if(voice&&(busy||loading||sendLock.current))return {error:VOICE_TEXT.wait};
     if(voice&&(pythonOn||folderOn||folderChat))return {error:VOICE_TOOLS_TEXT}; // #146 PR 8a: the server refuses it too
+    // #146 PR 8c: Try again, Regenerate or Edit replaces the newest turn. It is sent on its own, like Continue: the draft,
+    // the chips, image mode and one-message choices stay; the server takes the path, AI, search and Python from the saved
+    // reply. Until the server confirms the old reply is replaced, a refusal or failure puts the screen back as it was.
+    const retrying=opts?.retry&&active&&!voice?opts.retry:null;
+    const questionAt=retrying?messages.findLastIndex(m=>m.role==="user"):-1;
+    if(retrying&&questionAt<0)return;
     // A Related question or Continue is sent on its own: the typed draft and attached files stay as they are.
-    const content=(asked??input).trim();if((!content&&(asked!==undefined||!files.length))||busy||loading||sendLock.current)return;
+    const content=(retrying?retrying.edit??messages[questionAt].content:asked??input).trim();
+    if(retrying?busy||loading||sendLock.current:(!content&&(asked!==undefined||!files.length))||busy||loading||sendLock.current)return;
     // #146 PR 9a: only Tools → "Create image" sends to /api/images; no typed words ever do.
-    if(sendTarget({imageMode,related:asked!==undefined})==="/api/images"){if(content)await createImage(content);return;}
-    if(!voice&&asked!==undefined&&files.length){showError("Send or remove the attached files first.");return;}
-    if(!voice&&files.some(f=>f.status==="queued"||f.status==="processing")){showError(FILE_STILL_READING_TEXT);return;}
+    if(!retrying&&sendTarget({imageMode,related:asked!==undefined})==="/api/images"){if(content)await createImage(content);return;}
+    if(!retrying&&!voice&&asked!==undefined&&files.length){showError("Send or remove the attached files first.");return;}
+    if(!retrying&&!voice&&files.some(f=>f.status==="queued"||f.status==="processing")){showError(FILE_STILL_READING_TEXT);return;}
     consumeQuizSubmit(quizLaunch?.submitQuiz);sendLock.current=true;
     // #146 PR 8a: Run Python and the folder, only as chosen; never on voice, Continue, a quiz start or in a quiz chat.
     // A Related question gets the standing Run Python, not an accepted one-message suggestion.
-    const startsQuiz=!voice&&Boolean(active&&quizReadyIds.has(active)), continuing=Boolean(opts?.continueReply&&active);
-    const code=pythonSupported&&!quizChat&&pythonForSend({pythonOn,pythonOnce:pythonOnce!==null,quizStart:startsQuiz,continueReply:continuing,related:asked!==undefined,voice});
-    const link=folderOn&&!voice&&!quizChat&&!startsQuiz&&!continuing?folderLink:null;
+    const startsQuiz=!voice&&!retrying&&Boolean(active&&quizReadyIds.has(active)), continuing=Boolean(opts?.continueReply&&active);
+    // #146 PR 8c: a retried tool reply runs its own tools again (the server checks); Quiz me chosen now has none.
+    const retryReply=retrying&&"replyId" in retrying.target?messages.find(m=>"replyId" in retrying.target&&m.id===retrying.target.replyId):undefined;
+    const retryTools=retryReply?.orbit_details&&isToolDetails(retryReply.orbit_details)?retryReply.orbit_details.tools:[];
+    const quizNow=studyMode==="quiz";
+    const code=retrying?pythonSupported&&retryTools.includes("run_python"):pythonSupported&&!quizNow&&pythonForSend({pythonOn,pythonOnce:pythonOnce!==null,quizStart:startsQuiz,continueReply:continuing,related:asked!==undefined,voice});
+    const link=retrying?retryTools.includes("folder")?folderLink:null:folderOn&&!voice&&!quizNow&&!startsQuiz&&!continuing?folderLink:null;
     if(link&&!folderOnline){
       // The browser asks again on this click; nothing is sent until access is allowed (the dialog's Allow access step).
       const ok=(await permission(link.handle,true).catch(()=>"denied"))==="granted";
       setFolderOnline(ok);
       if(!ok){sendLock.current=false;setFolderDialog(true);showError(FOLDER_DENIED_TEXT);return voice?{error:FOLDER_DENIED_TEXT}:undefined;}
     }
-    const sentFiles=voice?[]:files,attachmentIds=sentFiles.map(f=>f.id),knownChats=new Set(chats.map(c=>c.id)),newChat=!active;
-    setBusy(true);showError("");setUsageLink(false);if(asked===undefined)setInput("");if(!voice)setFiles([]);setDecision(null);
-    const userId=crypto.randomUUID(),localReply=crypto.randomUUID();let terminal=false,completed=false,accepted=false,responded=false,refused=false,serverReply:string|undefined;
-    setMessages(prev=>[...prev,{id:userId,role:"user",content,attachments:sentFiles},{id:localReply,displayKey:localReply,role:"assistant",content:"",status:"streaming"}]);
+    const sentFiles=voice||retrying?[]:files,attachmentIds=sentFiles.map(f=>f.id),knownChats=new Set(chats.map(c=>c.id)),newChat=!active;
+    setBusy(true);showError("");setUsageLink(false);if(asked===undefined&&!retrying)setInput("");if(!voice&&!retrying)setFiles([]);setDecision(null);
+    const before=messages; // #146 PR 8c: what a refused retry puts back
+    const userId=retrying?messages[questionAt].id:crypto.randomUUID(),localReply=crypto.randomUUID();let terminal=false,completed=false,accepted=false,responded=false,refused=false,serverReply:string|undefined;
+    const streaming:Message={id:localReply,displayKey:localReply,role:"assistant",content:"",status:"streaming"};
+    if(retrying)setMessages(prev=>[...prev.slice(0,questionAt),{...prev[questionAt],content},streaming]);
+    else setMessages(prev=>[...prev,{id:userId,displayKey:userId,role:"user",content,attachments:sentFiles},streaming]);
+    // #146 PR 8c: the study mode goes with a send only when it changed (never with voice, Continue or a quiz start).
+    const modeSent=!retrying&&!voice&&!continuing&&!startsQuiz&&studyMode!==savedMode?studyMode:undefined;
+    const keepMode=()=>{if(modeSent){setSavedMode(modeSent);setQuizChat(modeSent==="quiz");}};
+    const studyRefusal=(code:unknown)=>studyErrorText(code)??(retrying&&code==="orbit_tool_unavailable"?TOOL_TEXT.unavailable:null);
     const abort=new AbortController();controller.current=abort;
     const patch=(change:Partial<Message>)=>setMessages(prev=>prev.map(m=>m.id===localReply||m.id===serverReply?{...m,...change}:m));
+    // #146 PR 8c: the question's saved ID (for Edit and a retry with no saved reply), and what a finished reply saved.
+    const markQuestion=(id:unknown)=>{if(typeof id==="string")setMessages(prev=>prev.map(m=>m.id===userId?{...m,serverId:id}:m));};
+    const finished=(ev:{remembered?:unknown;quiz?:unknown})=>{
+      const saved=Array.isArray(ev.remembered)?ev.remembered.map((r:{content?:unknown}|null)=>r?.content).filter((c):c is string=>typeof c==="string"):[];
+      if(saved.length){patch({remembered:saved});onMemory?.(false);}
+      const quiz=ev.quiz as QuizState|null|undefined;
+      if(quiz&&typeof quiz==="object"&&typeof quiz.asked==="number")setQuizState(quiz);
+    };
     const firstQuizTurn=!voice&&Boolean(active&&quizReadyIds.has(active));
     const withFiles=sentFiles.length>0||chatHasFiles;
     const continueReply=Boolean(opts?.continueReply&&active);
     const related=asked!==undefined; // a Related question (or Continue) is not the typed text a one-message search belongs to
     // #146 PR 7b: never with Only my course material (they are kept apart on the screen; the server refuses both).
-    const web=!courseOnly&&searchForSend({searchOn,searchOnce:searchOnce!==null,quizStart:firstQuizTurn,continueReply,related});let toolPath=false;
+    const web=retrying?retryTools.includes("web_search"):!courseOnly&&!quizNow&&searchForSend({searchOn,searchOnce:searchOnce!==null,quizStart:firstQuizTurn,continueReply,related});let toolPath=false;
     const toolsOn={search:web,python:code,folder:Boolean(link)};
     const voiceRefusal=(code:unknown)=>{if(voice){voiceText=voiceErrorText(code,{searchOn:web});composerText=voiceComposerText(code,{searchOn:web});}};
-    const offered=courseOnlyOffered({course:Boolean(course),on:courseOnly,quiz:quizChat||firstQuizTurn});setToolNote("");
+    const offered=!retrying&&courseOnlyOffered({course:Boolean(course),on:courseOnly,quiz:quizNow||firstQuizTurn});setToolNote("");
     setPhase(startingPhase({web,live:usage?.live}));
     // Once the server accepts the turn, an accepted suggestion has been used: the next message is plain again.
     // Tester round 3 (S5): like Stop, an error after Orbit confirmed the turn leaves the files on the saved question.
     const restoreAfter=()=>{const back=chipsToRestore({accepted,sent:sentFiles});if(back.length)setFiles(back);};
-    const acceptTurn=()=>{accepted=true;setSearchOnce(prev=>searchOnceAfterSend(prev,{carriedWeb:web&&!related,accepted:true}));setPythonOnce(prev=>searchOnceAfterSend(prev,{carriedWeb:code&&!related,accepted:true}));};
+    const acceptTurn=()=>{accepted=true;keepMode();if(retrying)return;setSearchOnce(prev=>searchOnceAfterSend(prev,{carriedWeb:web&&!related,accepted:true}));setPythonOnce(prev=>searchOnceAfterSend(prev,{carriedWeb:code&&!related,accepted:true}));};
     try {
       let text="",chatId:string|null=active;
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- each server event is checked field by field
       const event=(ev:any)=>{
         if(ev.t==="meta"&&ev.orbit){
           // A tool turn (#146 PR 6): one AI, through the shared chat engine.
-          acceptTurn();toolPath=true;setActive(ev.conversationId);if(typeof ev.conversationId==="string")chatId=ev.conversationId;setDropped(Boolean(ev.dropped));setPhase("tool_answering");if(typeof ev.courseOnly==="boolean")setCourseOnly(ev.courseOnly);
+          acceptTurn();toolPath=true;markQuestion(ev.userMessageId);setActive(ev.conversationId);if(typeof ev.conversationId==="string")chatId=ev.conversationId;setDropped(Boolean(ev.dropped));setPhase("tool_answering");if(typeof ev.courseOnly==="boolean")setCourseOnly(ev.courseOnly);
           serverReply=ev.replyId;patch({id:ev.replyId,model_id:ev.modelId,notices:Array.isArray(ev.notices)?ev.notices:undefined,orbit_details:streamedToolDetails(ev)??null});
         }
-        else if(ev.t==="meta"){acceptTurn();setActive(ev.conversationId);setDropped(ev.dropped);if(ev.path==="adaptive")setPhase("planning");}
+        // #146 PR 8c: a plain retry is accepted once its old reply is replaced (after the lead's reservation), not here.
+        else if(ev.t==="meta"){if(!retrying)acceptTurn();markQuestion(ev.userMessageId);setActive(ev.conversationId);setDropped(ev.dropped);if(ev.path==="adaptive")setPhase("planning");}
+        else if(ev.t==="replaced"){acceptTurn();}
         else if(ev.t==="stage")setPhase(ev.stage);
         else if(ev.t==="decision"){const details=readOrbitDetails(ev.decision);setDecision(details);patch({orbit_details:details});}
         else if(ev.t==="adaptive_run"){const details=readOrbitDetails(ev.run);if(details&&isAdaptiveDetails(details)){setDecision(details);patch({orbit_details:details});}}
@@ -1129,15 +1166,18 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
           terminal=true;completed=ev.status==="complete";finalStatus=typeof ev.status==="string"?ev.status:null;
           patch({content:ev.content,status:ev.status==="complete"?"complete":ev.status==="error"?"error":"partial",finishReason:ev.finishReason,sources:ev.grounding==="none"?undefined:ev.sources,
             notices:Array.isArray(ev.notices)?ev.notices:undefined,search:typeof ev.search==="string"?ev.search:undefined,...(streamedToolDetails(ev)?{orbit_details:streamedToolDetails(ev)}:{})});
+          finished(ev);
         }
-        else if(ev.t==="done"){terminal=true;completed=true;patch({content:ev.content,status:"complete"});if(ev.warning)showError(orbitErrorText(ev.warning,"finish"));}
+        else if(ev.t==="done"){terminal=true;completed=true;patch({content:ev.content,status:"complete"});finished(ev);if(ev.warning)showError(orbitErrorText(ev.warning,"finish"));}
+        else if(ev.t==="error"&&retrying&&!accepted){terminal=true;refused=true;setMessages(before);showError(studyRefusal(ev.code)??orbitErrorText(ev.code,"start"));}
         else if(ev.t==="error"&&toolPath){terminal=true;patch({status:"partial",...(streamedToolDetails(ev)?{orbit_details:streamedToolDetails(ev)}:{})});restoreAfter();voiceRefusal(ev.code);showError(toolErrorText(ev.code,withFiles||courseOnly,toolsOn));}
         else if(ev.t==="error"){terminal=true;patch({status:ev.code==="study_widget_invalid"?"error":"partial",...(ev.code==="study_widget_invalid"?{content:STUDY_WIDGET_ERROR_TEXT}:{})});if(ev.code==="study_widget_invalid"){setInput("Regenerate the interactive study set.");setSearchOnce(prev=>searchOnceAfterEdit(prev,{text:"Regenerate the interactive study set.",replaced:true}));setPythonOnce(null);}restoreAfter();showError(orbitErrorText(ev.code,"finish"));}
       };
       // #146 PR 8a: one request per round. When the AI asks to run Python or use the folder (only when chosen), the calls
       // run here (after the student's OK for a change) and the results go back to continue the same reply. Each round is
       // checked and charged by the server; the round number comes from its ledger, never from here.
-      let body:object=orbitRequestBody({content,thinkingLevel,startQuiz:firstQuizTurn,attachmentIds,conversationId:active,projectId:course?.id,web,continueReply,courseOnly:offered?courseOnly:undefined,voice,code,folder:link?.name??null});
+      let body:object=retrying&&active?orbitRetryBody({conversationId:active,target:retrying.target,...(retrying.edit!==undefined?{edit:content}:{}),thinkingLevel,folder:link?.name??null})
+        :orbitRequestBody({content,thinkingLevel,startQuiz:firstQuizTurn,attachmentIds,conversationId:active,projectId:course?.id,web,continueReply,courseOnly:offered?courseOnly:undefined,voice,code,folder:link?.name??null,mode:modeSent});
       const steps:Step[]=[], dataCache=new Map<string,RunFile>();
       const dataFiles=[...messages.flatMap(m=>m.attachments??[]),...sentFiles].filter((f,i,all)=>f.status!=="failed"&&DATA_FILE.test(f.name)&&all.findIndex(x=>x.name===f.name)===i);
       for(;;){
@@ -1150,6 +1190,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
           voiceRefusal(d.error);
           // A refused file turn in a new chat may already have saved the chat with the files in it: resend there.
           if(d.tool&&!active&&sentFiles.length&&typeof d.conversationId==="string")setActive(d.conversationId);
+          const study=studyRefusal(d.error);if(study)throw new OrbitSendError(study);
           throw new OrbitSendError(d.tool||res.status===401?toolErrorText(d.error,withFiles||courseOnly,toolsOn,steps.length>0):orbitErrorText(d.error,accepted?"finish":"start"));
         }
         if(!res.body)throw new OrbitSendError("The response connection could not be opened.");
@@ -1193,6 +1234,8 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
         else if(next.kind==="drop")showError(MAYBE_SAVED_TEXT);
         else{setFiles(sentFiles);showError(failure);}
       }
+      // #146 PR 8c: a retry or edit that wasn't accepted puts the old question and reply back, as the server kept them.
+      else if(!accepted&&retrying)setMessages(before);
       // A refused voice turn leaves the draft and chips alone: what was heard isn't put in the box (#146 PR 9b).
       else if(!accepted){setMessages(prev=>prev.filter(m=>m.id!==userId&&m.id!==localReply));if(!voice){setInput(content);setFiles(chipsToRestore({accepted,sent:sentFiles}));}}
       // Stopped or cut off after the answer started: the files are saved on the stopped message, so no chips come back.
@@ -1313,7 +1356,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
   const previewAI=voicePreview?.voice??null;
   const answeredAI=newestReply&&newestReply.id!==voiceBaseline&&newestReply.status!=="streaming"?replyAI(newestReply.model_id):null;
   const empty=!messages.length&&!loading;
-  const openFolder=(folder:{id:string;name:string;parent_course_id?:string|null})=>{cancelLaunch();setCourseOnly(false);setQuizChat(false);setToolNote("");setSearchOnce(null);setImageMode(false);resetTools();view.current++;setSidebar(false);setLoading(false);setError("");setFolderFilter({id:folder.parent_course_id??folder.id,name:courseGroups.find(c=>c.id===folder.parent_course_id)?.name??folder.name});setCourse({id:folder.id,name:folder.name});setDraftFolder(folder.parent_course_id?{id:folder.id,name:folder.name}:null);setActive(null);setMessages([]);setInput("");setDecision(null);setDropped(false);};
+  const openFolder=(folder:{id:string;name:string;parent_course_id?:string|null})=>{cancelLaunch();setCourseOnly(false);setQuizChat(false);resetStudy();setToolNote("");setSearchOnce(null);setImageMode(false);resetTools();view.current++;setSidebar(false);setLoading(false);setError("");setFolderFilter({id:folder.parent_course_id??folder.id,name:courseGroups.find(c=>c.id===folder.parent_course_id)?.name??folder.name});setCourse({id:folder.id,name:folder.name});setDraftFolder(folder.parent_course_id?{id:folder.id,name:folder.name}:null);setActive(null);setMessages([]);setInput("");setDecision(null);setDropped(false);};
   // #146 PR 8d: the row menu on every Orbit chat (course tree and Chats): rename, move, archive, delete. 44px.
   const targets=manage.moveTargets(courseGroups,courseFolders,archivedCourseIds);
   const rowMenu=(c:Chat)=><div data-orbit-chat-menu={c.id} className="shrink-0 pr-0.5"><ChatRowMenu touch disabled={busy||loading} title={c.title||"Untitled"} folders={targets}
@@ -1324,11 +1367,22 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
   const searching=(searchOn||searchOnce!==null)&&!imageMode; // Create image (#146 PR 9a) doesn't search
   const searchSuggest=!imageMode&&!courseOnly&&suggestSearch({input,searchOn:searching,disabled:busy||loading}); // no search suggestion while course-only is on (D3)
   // #146 PR 8a: "Run Python for this?" never in a quiz chat, with course-only or in Create image; one suggestion at a time.
-  const quizHere=quizChat||Boolean(active&&quizReadyIds.has(active));
+  const quizHere=studyMode==="quiz"||Boolean(active&&quizReadyIds.has(active)); // #146 PR 8c: the mode chosen now
+  // #146 PR 8c: Study mode in Tools, and Try again / Regenerate / Edit on the newest turn (lib/orbit/retry.ts).
+  const chooseMode=(mode:StudyMode)=>{
+    setStudyMode(mode);
+    if(mode==="quiz"){const any=searchOn||searchOnce!==null||pythonOn||pythonOnce!==null||folderOn||courseOnly;setSearchOn(false);setSearchOnce(null);resetTools();setCourseOnly(false);setToolNote(any?STUDY_TEXT.quizTools:"");}
+    messageBox.current?.focus();
+  };
+  const studyTools=modeLocked||Boolean(active&&quizReadyIds.has(active))?undefined:{mode:studyMode,onMode:chooseMode,quizBlocked:quizRefusal({files:chatHasFiles||files.length>0,folder:folderChat||folderOn,courseOnly})};
+  const replySaved=(m:{id:string;displayKey?:string})=>m.displayKey===undefined||m.id!==m.displayKey;
+  const retryTarget=busy||loading||!active||studyMode==="quiz"||quizChat?null:retryTargetFor(messages,replySaved);
+  const lastQuestion=messages.findLastIndex(m=>m.role==="user");
+  const retry=(edit?:string)=>{if(retryTarget)void send(undefined,{retry:{target:retryTarget,...(edit!==undefined?{edit}:{})}});};
   const pythonSuggest=pythonSupported&&!imageMode&&!courseOnly&&!quizHere&&pythonOnce===null&&suggestPython({input,pythonOn,dataFile:hasDataFile(files),disabled:busy||loading});
   const shownSuggestion=composerSuggestion({python:pythonSuggest,search:searchSuggest,dataFile:hasDataFile(files)});
   const suggest=shownSuggestion==="search";
-  const offerCourseOnly=courseOnlyListed({course:Boolean(course),on:courseOnly,quiz:quizChat||Boolean(active&&quizReadyIds.has(active))});
+  const offerCourseOnly=courseOnlyListed({course:Boolean(course),on:courseOnly,quiz:quizHere});
   // D3: Only my course material and Search the web are never on together; the short note says what was turned off.
   const chooseTool=(change:{courseOnly:boolean}|{searchOn:boolean})=>{const next=exclusiveTools({courseOnly,searchOn,searchOnce:searchOnce!==null},change);
     // #146 PR 8a: course-only also turns Run Python and the folder off (and the other way round, chooseCodeTool).
@@ -1362,6 +1416,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
   const composer=(
     <form onSubmit={e=>{e.preventDefault();const by=(e.nativeEvent as SubmitEvent).submitter;if(acceptSubmit({stopping:stopping.current,submitter:by?(by.hasAttribute("data-orbit-send")?"send":"other"):null}))void send();}} className="relative w-full">
       {dragging&&<div aria-hidden className="pointer-events-none absolute inset-0 z-10 grid place-items-center rounded-[28px] border-2 border-dashed border-brand bg-surface-100/90 text-[16px] font-medium text-ink">{dropOverlayText({imageMode})}</div>}
+      {quizChat&&<QuizProgress quiz={quizState} busy={busy||loading} onPractise={text=>void send(text)}/>}
       {error&&<p ref={errorLine} role="alert" className="mx-auto mb-2 max-w-3xl rounded-xl border border-line-strong bg-surface-100 px-4 py-3 text-sm">{error}{usageLink&&onUsage&&<>{" "}<button type="button" onClick={onUsage} className="inline-flex min-h-11 items-center px-1 font-medium text-brand underline underline-offset-4">Open Usage</button></>}</p>}
       {lowForSearch&&searchModel&&<p role="status" className="mx-auto mb-2 max-w-3xl rounded-xl border border-line bg-surface-200 px-4 py-2.5 text-sm">
         {remainingNow<perSearchAnswer?`Not enough allowance left for an answer with ${searchModel.label}.`:`Running low: ${answersText(answersLeft(remainingNow,searchModel,usage?.typical))} with ${searchModel.label}. A search answer can use more.`}
@@ -1404,7 +1459,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
             courseOnly={courseOnly} onCourseOnly={offerCourseOnly?on=>chooseTool({courseOnly:on}):undefined}
             image={imageMode} onImage={chooseImage} canImage={!files.length&&!uploading}
             python={pythonOn} onPython={pythonSupported&&!quizHere?on=>chooseCodeTool({pythonOn:on}):undefined}
-            folder={folderOn&&folderLink?folderLink.name:null} onFolder={!quizHere?openFolderTool:undefined}
+            folder={folderOn&&folderLink?folderLink.name:null} onFolder={!quizHere?openFolderTool:undefined} study={studyTools}
             canAddFiles={!uploading&&!imageMode&&files.length<ORBIT.maxAttachments} onAddFiles={()=>picker.current?.click()}
             addFilesHint={addFilesHint({imageMode,count:files.length})}
             course={course} onClearCourse={active?undefined:()=>{setCourse(null);setCourseOnly(false);setFolderFilter(null);setDraftFolder(null);}}/>
@@ -1536,7 +1591,8 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
                 const unsaved=manage.unsavedFiles(m.attachments,courseFiles.ids);
                 return unsaved.length>0&&<button type="button" disabled={savingFiles||busy} onClick={()=>void saveToCourse(unsaved.map(f=>f.id))}
                   className="inline-flex min-h-11 items-center px-2 text-sm font-medium text-ink-muted underline-offset-4 hover:text-ink hover:underline disabled:opacity-40">{manage.saveFilesLabel(unsaved.length,course.name)}</button>;
-              })()}{m.content&&<div className="opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 max-md:opacity-100"><CopyButton text={m.content}/></div>}</div>
+              })()}{(m.content||(idx===lastQuestion&&retryTarget))&&<div className="flex items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 max-md:opacity-100">{m.content&&<CopyButton text={m.content}/>}
+                {idx===lastQuestion&&retryTarget&&!isImageMessage(messages[messages.length-1])&&<EditQuestion text={m.content} maxChars={ORBIT.messageChars} disabled={busy||loading} onSave={text=>retry(text)}/>}</div>}</div>
               : isImageMessage(m) ? <article key={m.displayKey??m.id} className="msg-in mb-8 min-w-0">
                 <OrbitImageReply m={m} last={idx===messages.length-1} disabled={busy||loading} onRetry={()=>void createImage(m.content,m.id)}/>
               </article>
@@ -1556,7 +1612,10 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
                 {m.status!=="streaming"&&m.sources&&m.sources.length>0&&<SourceList sources={m.sources}/>}
                 {m.status!=="streaming"&&(()=>{const lines=[...(m.notices??(m.orbit_details&&isToolDetails(m.orbit_details)?m.orbit_details.notices:[])).map(n=>TOOL_NOTICE_TEXT[n]),SEARCH_STATE_TEXT[m.search??(m.orbit_details&&isToolDetails(m.orbit_details)?m.orbit_details.search??"":"")],...(m.orbit_details&&isToolDetails(m.orbit_details)?m.orbit_details.pagesRead??[]:[]).map(pagesReadText)].filter(Boolean);
                   return lines.length?<ul role="status" className="mt-2 space-y-1 text-sm text-ink-muted">{[...new Set(lines)].map(line=><li key={line}>{line}</li>)}</ul>:null;})()}
-                {m.status!=="streaming"&&m.content.trim()&&<div className="mt-1.5 -ml-1.5 flex items-center gap-0.5"><CopyButton text={spokenAnswer(m.content)}/>{showListen(m)&&<SpeakButton compact id={m.id} text={spokenAnswer(m.content)}/>}{idx===messages.length-1&&m.model_id&&<span className="ml-1 text-xs text-ink-subtle">{getModel(m.model_id)?.label}</span>}</div>}
+                <MemoryUpdated items={m.remembered} onManage={onMemory?()=>onMemory(true):undefined}/>
+                {(()=>{const again=Boolean(retryTarget)&&retryOffered({message:m,last:idx===messages.length-1,quiz:quizHere,busy:busy||loading,studyError:m.status==="error"&&m.content===STUDY_WIDGET_ERROR_TEXT});
+                  return m.status!=="streaming"&&(m.content.trim()||again)&&<div className="mt-1.5 -ml-1.5 flex items-center gap-0.5">{m.content.trim()&&<><CopyButton text={spokenAnswer(m.content)}/>{showListen(m)&&<SpeakButton compact id={m.id} text={spokenAnswer(m.content)}/>}</>}
+                    {again&&<RetryButton status={m.status} disabled={busy||loading} onRetry={()=>retry()}/>}{idx===messages.length-1&&m.model_id&&<span className="ml-1 text-xs text-ink-subtle">{getModel(m.model_id)?.label}</span>}</div>;})()}
                 <RelatedQuestions questions={hasWebResults(m)?relatedFor({kind:"text",status:m.status??"",content:m.content}):[]} disabled={busy||loading} onAsk={q=>void send(q)}/>
               </article>)}
             <div ref={bottom}/>

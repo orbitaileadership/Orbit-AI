@@ -1,0 +1,444 @@
+// #146 PR 8c: Try again, Regenerate and Edit on Orbit replies (docs/reviews/feature-146-orbit-only-8c.md items 36 and
+// 58–65), on the tool path (the shared chat engine), plain voting and adaptive Orbit. Mocked auth, database, ledger,
+// lease, providers and Tavily (a fetch stub): no live model or search call, no money. Synthetic data only.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fakeSupabase } from "@/test/fake-supabase";
+import type { StreamEvent } from "@/lib/providers/types";
+
+type Meta = Record<string, unknown>;
+type Row = Record<string, unknown>;
+const s = vi.hoisted(() => ({
+  fake: null as ReturnType<typeof import("@/test/fake-supabase").fakeSupabase> | null,
+  live: true, keys: { xai: true, anthropic: true, openai: true, google: true } as Record<string, boolean>,
+  claimed: true, rpc: vi.fn(), user: "u1",
+  args: [] as { provider: string; system?: string; history: { role?: string; content?: string }[]; thinkingLevel?: string; tools?: { name: string }[] }[],
+  rounds: [] as StreamEvent[][],
+  // Runs before the first event of each answer stream (not votes): a look at the saved chat mid-call.
+  onAnswer: null as (() => void) | null,
+  // Refuse reservations for these operations (the allowance), or fail the next messages delete.
+  refuse: [] as string[], failDelete: false,
+}));
+vi.mock("@/lib/auth/session", () => ({ getUserAccess: async () => ({ user: { id: s.user }, access: "allowed" }) }));
+vi.mock("@/lib/analytics/events", () => ({ trackEvent: vi.fn(async () => {}) }));
+/** The fake client, with one failing delete on messages when the test asks for it. */
+function client() {
+  const real = s.fake!.client;
+  return { ...real, from: (table: string) => {
+    const q = real.from(table) as unknown as { delete: () => unknown };
+    if (table === "messages" && s.failDelete) {
+      const del = q.delete.bind(q);
+      q.delete = () => { s.failDelete = false; const r = del() as { then: unknown }; r.then = (ok: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { message: "synthetic delete failure" } }).then(ok); return r; };
+    }
+    return q;
+  } };
+}
+vi.mock("@/lib/api", async orig => {
+  const real = await orig<typeof import("@/lib/api")>();
+  return { ...real, requireAppUser: async () => ({ user: { id: s.user }, supabase: client() }) };
+});
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ rpc: s.rpc, from: (t: string) => s.fake!.client.from(t) }) }));
+vi.mock("@/lib/billing/budget", () => ({
+  reserve: vi.fn(async (userId: string, requestId: string, modelId: string, _kind: string, bound: number, metadata: Meta = {}) => {
+    const ledger = (s.fake!.db.ledger ??= []);
+    if (ledger.some(r => r.request_id === requestId)) return { ok: false, reason: "duplicate" };
+    if (s.refuse.includes(String(metadata.operation ?? "chat"))) return { ok: false, reason: "budget" };
+    ledger.push({ request_id: requestId, user_id: userId, model_id: modelId, conversation_id: metadata.conversationId ?? null, operation: metadata.operation ?? "chat", metadata, state: "reserved", reserved_micros: Math.ceil(bound), actual_micros: null });
+    return { ok: true, remaining: 1 };
+  }),
+  settle: vi.fn(async (requestId: string, state: string, actual: number) => {
+    const row = s.fake!.db.ledger?.find(r => r.request_id === requestId);
+    if (row) { row.state = state; row.actual_micros = state === "settled" ? Math.ceil(actual) : 0; }
+  }),
+  isProviderDisabled: vi.fn(async () => false), overRateLimit: vi.fn(async () => false), adaptiveDispatchGate: vi.fn(async () => "ok"),
+}));
+vi.mock("@/lib/profile/personal", () => ({ loadPersonal: async () => ({ profile: null, memories: [] }), personalPrompt: () => "", relevantMemories: () => [],
+  parseRemember: (text: string) => ({ clean: text, saved: [] }), saveMemories: vi.fn(async () => []) }));
+vi.mock("@/lib/chat/summary", async orig => ({ ...await orig<typeof import("@/lib/chat/summary")>(), updateSummary: vi.fn(async () => null) }));
+vi.mock("@/lib/providers", async () => {
+  const PROVIDERS = ["xai", "anthropic", "openai", "google"];
+  const adapter = (provider: string) => ({ id: provider, async *stream(args: (typeof s.args)[number]): AsyncGenerator<StreamEvent> {
+    s.args.push({ ...args, provider });
+    // A plain-path vote: the next provider leads, no specialist.
+    if (args.system?.includes("routing voter")) {
+      yield { delta: JSON.stringify({ nominee: PROVIDERS[(PROVIDERS.indexOf(provider) + 1) % 4], collaborate: false, specialist: null }) };
+      yield { finish: "stop" }; yield { usage: { input: 50, output: 10, reasoning: 0, cached: 0 } }; return;
+    }
+    s.onAnswer?.();
+    const round = s.rounds.shift() ?? [{ delta: "Synthetic new answer." }, { finish: "stop" }, { usage: { input: 100, output: 20, reasoning: 0, cached: 0 } }];
+    for (const e of round) yield e;
+  } });
+  return { isLive: () => s.live, liveFor: () => s.live, apiKeyFor: (p: string) => s.keys[p] ? "synthetic-key" : null,
+    ADAPTERS: { xai: adapter("xai"), anthropic: adapter("anthropic"), openai: adapter("openai"), google: adapter("google") } };
+});
+
+import { POST } from "./route";
+import * as budget from "@/lib/billing/budget";
+import { readOrbitDetails } from "@/lib/orbit/details";
+
+const usage = { input: 100, output: 20, reasoning: 0, cached: 0 };
+const page = { title: "Synthetic library news", url: "https://example.org/news", content: "The synthetic library opens at 9." };
+const tavily = vi.fn();
+const post = (body: object) => new Request("http://x/api/orbit", { method: "POST", body: JSON.stringify(body) });
+async function events(res: Response) { return (await res.text()).trim().split("\n").filter(Boolean).map(l => JSON.parse(l)); }
+const msgs = (chat: string) => s.fake!.db.messages.filter(m => m.conversation_id === chat).sort((a, b) => (a.seq as number) - (b.seq as number));
+const after = (chat: string, seq: number) => msgs(chat).filter(m => (m.seq as number) > seq);
+const newestQuestion = (chat: string) => msgs(chat).filter(m => m.role === "user").at(-1)!;
+const newestReply = (chat: string) => msgs(chat).filter(m => m.role === "assistant").at(-1)!;
+const snapshot = () => JSON.stringify(s.fake!.db.messages);
+const ops = () => (s.fake!.db.ledger ?? []).map(r => r.operation);
+const claims = () => s.rpc.mock.calls.filter(c => c[0] === "claim_orbit_turn").length;
+const tavilyCalls = () => tavily.mock.calls.filter(c => String(c[0]).includes("tavily")).length;
+
+/** Older synthetic turns in a new chat, inserted through the fake so their seq comes first. */
+async function olderChat(turns: number, user = "u1") {
+  const chat = crypto.randomUUID();
+  s.fake!.db.conversations.push({ id: chat, user_id: user, orbit_mode: true, mode: "chat", title: "Synthetic chat", provider: "openai", model_id: "openai-default", course_only: false,
+    summary: null, summary_upto: null, project_id: null, section_folder_id: null, section_unavailable: false, study_config: null, quiz_state: null });
+  const rows: Row[] = [];
+  for (let i = 0; i < turns; i++) rows.push(
+    { conversation_id: chat, user_id: user, role: "user", content: `Synthetic older question ${i}`, status: "complete", model_id: null },
+    { conversation_id: chat, user_id: user, role: "assistant", content: `Synthetic older answer ${i}`, status: "complete", model_id: "openai-default" });
+  if (rows.length) await s.fake!.client.from("messages").insert(rows);
+  return chat;
+}
+/** A finished search (tool) turn in a chat: the question and its saved reply. */
+async function searchTurn(chat?: string) {
+  s.rounds = [[{ delta: "Synthetic first answer [W1]." }, { finish: "stop" }, { usage }]];
+  const ev = await events(await POST(post({ content: "When does the synthetic library open?", web: true, ...(chat ? { conversationId: chat } : {}) })));
+  expect(ev.at(-1)).toMatchObject({ t: "done", status: "complete" });
+  const id = ev[0].conversationId as string;
+  return { chat: id, question: newestQuestion(id), reply: newestReply(id) };
+}
+/** A finished plain (voting) turn. */
+async function plainTurn(chat?: string) {
+  s.rounds = [[{ delta: "Synthetic first plain answer." }, { finish: "stop" }, { usage }]];
+  const ev = await events(await POST(post({ content: "Explain photosynthesis in one line", ...(chat ? { conversationId: chat } : {}) })));
+  expect(ev.at(-1)).toMatchObject({ t: "done" });
+  const id = ev[0].conversationId as string;
+  return { chat: id, question: newestQuestion(id), reply: newestReply(id) };
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.stubEnv("ORBIT_MODE_ENABLED", "on"); vi.stubEnv("ORBIT_ADAPTIVE_ENABLED", "off"); vi.stubEnv("TAVILY_API_KEY", "synthetic-search-key");
+  s.fake = fakeSupabase({ ledger: [] }); s.live = true; s.claimed = true; s.args = []; s.rounds = []; s.user = "u1"; s.onAnswer = null; s.refuse = []; s.failDelete = false;
+  s.keys = { xai: true, anthropic: true, openai: true, google: true };
+  s.rpc.mockImplementation(async (name: string) => ({ data: name === "claim_orbit_turn" ? s.claimed : null, error: null }));
+  tavily.mockReset(); tavily.mockResolvedValue(Response.json({ results: [page] })); vi.stubGlobal("fetch", tavily);
+});
+afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
+
+describe("tool path: Regenerate and Try again (item 36)", () => {
+  it("a retry reserves its own answer before the old reply goes, then leaves exactly one new reply after the question", async () => {
+    const { chat, question, reply } = await searchTurn();
+    const searches = tavilyCalls(), before = s.fake!.db.ledger!.length;
+    let seen: { old: boolean; reserved: number } | null = null;
+    s.onAnswer = () => { seen = { old: s.fake!.db.messages.some(m => m.id === reply.id), reserved: s.fake!.db.ledger!.length - before }; };
+    const ev = await events(await POST(post({ conversationId: chat, retry: { replyId: reply.id } })));
+    expect(ev[0]).toMatchObject({ t: "meta", orbit: true, userMessageId: question.id });
+    expect(ev.at(-1)).toMatchObject({ t: "done", status: "complete", content: "Synthetic new answer." });
+    expect(seen).toEqual({ old: false, reserved: 1 }); // the new answer was reserved, and the old reply already gone
+    const rest = after(chat, question.seq as number);
+    expect(rest).toHaveLength(1);
+    expect(rest[0].id).not.toBe(reply.id);
+    expect(rest[0]).toMatchObject({ role: "assistant", status: "complete", content: "Synthetic new answer." });
+    expect(newestQuestion(chat)).toMatchObject({ id: question.id, content: question.content });
+    // item 61: the saved search is reused with no second Tavily call or reservation.
+    expect(tavilyCalls()).toBe(searches);
+    expect(ops().filter(o => o === "search")).toHaveLength(1);
+    expect(readOrbitDetails(rest[0].orbit_details)).toMatchObject({ tools: ["web_search"], status: "complete" });
+  });
+  it("a retry refused by the allowance keeps the old reply and question byte-for-byte", async () => {
+    const { chat, reply } = await searchTurn();
+    const saved = snapshot();
+    s.refuse = ["chat"];
+    const res = await POST(post({ conversationId: chat, retry: { replyId: reply.id } }));
+    expect(res.status).toBe(402);
+    expect(snapshot()).toBe(saved);
+  });
+  it("a delete that fails gives the reservation back and keeps the old reply (503 save_failed)", async () => {
+    const { chat, reply } = await searchTurn();
+    const saved = snapshot(), args = s.args.length;
+    s.failDelete = true;
+    const res = await POST(post({ conversationId: chat, retry: { replyId: reply.id } }));
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ error: "save_failed" });
+    expect(snapshot()).toBe(saved);
+    expect(s.fake!.db.ledger!.at(-1)).toMatchObject({ operation: "chat", state: "released" });
+    expect(s.args).toHaveLength(args); // no provider call
+  });
+  it("the thinking level chosen now is used, and one the same AI can't take is refused, never dropped (item 65)", async () => {
+    const { chat, reply } = await searchTurn();
+    const ev = await events(await POST(post({ conversationId: chat, retry: { replyId: reply.id }, thinkingLevel: "high" })));
+    expect(ev.at(-1)).toMatchObject({ t: "done", status: "complete" });
+    expect(s.args.at(-1)!.thinkingLevel).toBe("high");
+    // A saved reply by an AI that takes no thinking level (Haiku, a voice AI): the retry with one is refused.
+    const latest = newestReply(chat);
+    latest.orbit_details = { ...(latest.orbit_details as Row), modelId: "anthropic-haiku-5-5", provider: "anthropic" };
+    latest.model_id = "anthropic-haiku-5-5";
+    const saved = snapshot(), reserved = s.fake!.db.ledger!.length;
+    const res = await POST(post({ conversationId: chat, retry: { replyId: latest.id }, thinkingLevel: "high" }));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: "orbit_thinking_unavailable" });
+    expect(snapshot()).toBe(saved); expect(s.fake!.db.ledger!.length).toBe(reserved);
+  });
+  it("the AI that wrote the reply is gone: refused, with no other AI (orbit_tool_unavailable)", async () => {
+    const { chat, reply } = await searchTurn();
+    const author = readOrbitDetails(reply.orbit_details) as { provider: string };
+    s.keys[author.provider] = false;
+    const saved = snapshot();
+    const res = await POST(post({ conversationId: chat, retry: { replyId: reply.id } }));
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ error: "orbit_tool_unavailable" });
+    expect(snapshot()).toBe(saved);
+  });
+});
+
+describe("tool path: Edit (items 36, 61)", () => {
+  it("an edit runs a new search for the new words inside the new reply's turn, and rewrites only the newest question", async () => {
+    const chat = await olderChat(2);
+    const first = await searchTurn(chat);
+    const olderQuestions = msgs(chat).filter(m => m.role === "user").slice(0, -1).map(m => JSON.stringify(m));
+    const searches = tavilyCalls();
+    const ev = await events(await POST(post({ conversationId: chat, retry: { replyId: first.reply.id }, edit: true, content: "When does the synthetic gym open?" })));
+    expect(ev.at(-1)).toMatchObject({ t: "done", status: "complete" });
+    expect(tavilyCalls()).toBe(searches + 1);
+    expect(JSON.parse(String(tavily.mock.calls.at(-1)![1].body)).query).toContain("gym");
+    const q = newestQuestion(chat);
+    expect(q).toMatchObject({ id: first.question.id, content: "When does the synthetic gym open?" });
+    expect((q.web_results as { query: string }).query).toContain("gym");
+    // The new search is inside the new reply's turn (parentRequestId), not the old question's.
+    const search = s.fake!.db.ledger!.filter(r => r.operation === "search").at(-1)!;
+    expect((search.metadata as Meta).parentRequestId).toBe(after(chat, q.seq as number)[0].id);
+    expect(msgs(chat).filter(m => m.role === "user").slice(0, -1).map(m => JSON.stringify(m))).toEqual(olderQuestions);
+    expect(after(chat, q.seq as number)).toHaveLength(1);
+    // The AI was sent the new words, never the old reply.
+    const sent = JSON.stringify(s.args.at(-1)!.history);
+    expect(sent).toContain("synthetic gym"); expect(sent).not.toContain("Synthetic first answer");
+  });
+  it("an edit refused after its search keeps the old words and the old search together", async () => {
+    const { chat, question, reply } = await searchTurn();
+    const saved = snapshot();
+    s.refuse = ["chat"];
+    const res = await POST(post({ conversationId: chat, retry: { replyId: reply.id }, edit: true, content: "When does the synthetic pool open?" }));
+    expect(res.status).toBe(402);
+    expect(snapshot()).toBe(saved);
+    expect(newestQuestion(chat)).toMatchObject({ content: question.content, web_results: question.web_results });
+  });
+  it("an empty or too-long edit is refused before any read, lease or charge", async () => {
+    const { chat, reply } = await searchTurn();
+    const saved = snapshot(), leases = claims();
+    for (const content of ["   ", "x".repeat(15_001)]) {
+      const res = await POST(post({ conversationId: chat, retry: { replyId: reply.id }, edit: true, content }));
+      expect([400, 413]).toContain(res.status);
+    }
+    expect(snapshot()).toBe(saved); expect(claims()).toBe(leases);
+  });
+});
+
+describe("explicit targets (items 62, 63)", () => {
+  it("malformed retries are refused with 400 before anything is read", async () => {
+    const { chat, reply } = await searchTurn();
+    const leases = claims();
+    for (const body of [
+      { conversationId: chat, retry: reply.id }, { conversationId: chat, retry: { replyId: "not-a-uuid" } }, { conversationId: chat, retry: { replyId: reply.id, questionId: reply.id } },
+      { conversationId: chat, edit: true, content: "x" }, { conversationId: chat, retry: { replyId: reply.id }, attachmentIds: [crypto.randomUUID()] },
+      { conversationId: chat, retry: { replyId: reply.id }, mode: "explain" }, { conversationId: chat, retry: { replyId: reply.id }, continueReply: true },
+      { conversationId: chat, retry: { replyId: reply.id }, voice: true }, { conversationId: chat, retry: { replyId: reply.id }, content: "words without edit" },
+      { retry: { replyId: reply.id } },
+    ]) expect((await POST(post(body))).status).toBe(400);
+    expect(claims()).toBe(leases);
+  });
+  it("another student's chat or reply is 404, with nothing reserved or deleted", async () => {
+    const { chat, reply } = await searchTurn();
+    const saved = snapshot(), reserved = s.fake!.db.ledger!.length;
+    s.user = "u2";
+    const res = await POST(post({ conversationId: chat, retry: { replyId: reply.id } }));
+    expect(res.status).toBe(404);
+    expect(snapshot()).toBe(saved); expect(s.fake!.db.ledger!.length).toBe(reserved);
+  });
+  it("a stale target (not the chat's newest turn) is refused with 409 and changes nothing", async () => {
+    const first = await searchTurn();
+    await searchTurn(first.chat);
+    const saved = snapshot();
+    const res = await POST(post({ conversationId: first.chat, retry: { replyId: first.reply.id } }));
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: "orbit_retry_stale" });
+    expect(snapshot()).toBe(saved);
+  });
+  it("two retries at once: the second gets orbit_busy from the lease", async () => {
+    const { chat, reply } = await searchTurn();
+    const saved = snapshot();
+    s.claimed = false;
+    const res = await POST(post({ conversationId: chat, retry: { replyId: reply.id } }));
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: "orbit_busy" });
+    expect(snapshot()).toBe(saved);
+  });
+  it("a retry that names the question of a turn with no saved reply answers it once, with no second question", async () => {
+    const { chat, question, reply } = await searchTurn();
+    s.fake!.db.messages = s.fake!.db.messages.filter(m => m.id !== reply.id); // the send saved no reply
+    const ev = await events(await POST(post({ conversationId: chat, retry: { questionId: question.id } })));
+    expect(ev.at(-1)).toMatchObject({ t: "done", status: "complete" });
+    expect(msgs(chat).filter(m => m.role === "user")).toHaveLength(1);
+    expect(after(chat, question.seq as number)).toHaveLength(1);
+  });
+  it("a questionId that is answered already is stale", async () => {
+    const { chat, question } = await searchTurn();
+    const res = await POST(post({ conversationId: chat, retry: { questionId: question.id } }));
+    expect(res.status).toBe(409);
+  });
+  it("is not offered in a quiz chat: refused, quiz progress unchanged (D5, item 64)", async () => {
+    const { chat, reply } = await searchTurn();
+    const conv = s.fake!.db.conversations.find(c => c.id === chat)!;
+    conv.mode = "quiz"; conv.quiz_state = { asked: 2, correct: 1, concepts: {} };
+    const saved = snapshot();
+    const res = await POST(post({ conversationId: chat, retry: { replyId: reply.id } }));
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: "orbit_retry_quiz" });
+    expect(snapshot()).toBe(saved);
+    expect(conv.quiz_state).toEqual({ asked: 2, correct: 1, concepts: {} });
+  });
+});
+
+describe("rounds and long chats (items 58, 59, 60)", () => {
+  const py = { id: "call_py_1", name: "run_python", args: { code: "print(4)" } };
+  it("a round never carries retry, edit or a mode (item 59)", async () => {
+    const { chat, reply } = await searchTurn();
+    const leases = claims();
+    for (const extra of [{ retry: { replyId: reply.id } }, { edit: true }, { mode: "explain" }]) {
+      const res = await POST(post({ conversationId: chat, run: { replyId: reply.id, steps: [] }, code: true, ...extra }));
+      expect(res.status).toBe(400);
+    }
+    expect(claims()).toBe(leases);
+  });
+  it("a waiting Python reply that is retried can't be continued: its late round is refused with no charge (item 58)", async () => {
+    s.rounds = [[{ delta: "Let me check." }, { toolCall: py }, { usage }]];
+    const first = await events(await POST(post({ content: "Work out 2 + 2", code: true })));
+    const chat = first[0].conversationId as string, waiting = newestReply(chat);
+    expect(waiting.status).not.toBe("complete");
+    // Copy B (a round for the waiting reply) stalls at the lease; the retry runs and finishes meanwhile.
+    let reached!: () => void, open!: () => void;
+    const atLease = new Promise<void>(r => { reached = r; }), gate = new Promise<void>(r => { open = r; });
+    let stall = true;
+    s.rpc.mockImplementation(async (name: string) => {
+      if (name === "claim_orbit_turn" && stall) { stall = false; reached(); await gate; }
+      return { data: name === "claim_orbit_turn" ? s.claimed : null, error: null };
+    });
+    const round = { conversationId: chat, run: { replyId: waiting.id, steps: [{ text: "Let me check.", calls: [py], results: [{ id: py.id, name: py.name, output: "4", status: "ok" }] }] }, code: true };
+    const b = POST(post(round));
+    await atLease;
+    s.rounds = [[{ delta: "2 + 2 is 4." }, { finish: "stop" }, { usage }]];
+    const retried = await events(await POST(post({ conversationId: chat, retry: { replyId: waiting.id } })));
+    expect(retried.at(-1)).toMatchObject({ t: "done", status: "complete" });
+    expect(s.fake!.db.messages.some(m => m.id === waiting.id)).toBe(false);
+    const saved = snapshot(), ledger = JSON.stringify(s.fake!.db.ledger), calls = s.args.length;
+    open();
+    const res = await b;
+    expect(res.status).toBe(400);
+    expect(snapshot()).toBe(saved); expect(JSON.stringify(s.fake!.db.ledger)).toBe(ledger); expect(s.args).toHaveLength(calls);
+  });
+  it("in a chat longer than the row cap, a retry answers the newest question and deletes only its reply (tool path)", async () => {
+    s.fake = fakeSupabase({ ledger: [] }, { messages: 60 });
+    const chat = await olderChat(80);
+    const { question, reply } = await searchTurn(chat);
+    const count = s.fake!.db.messages.length;
+    const ev = await events(await POST(post({ conversationId: chat, retry: { replyId: reply.id } })));
+    expect(ev.at(-1)).toMatchObject({ t: "done", status: "complete" });
+    expect(s.fake!.db.messages.length).toBe(count); // one reply out, one in
+    expect(s.fake!.db.messages.filter(m => m.role === "assistant" && String(m.content).startsWith("Synthetic older answer"))).toHaveLength(80);
+    expect(after(chat, question.seq as number)).toHaveLength(1);
+    // The AI was sent the newest question.
+    expect(JSON.stringify(s.args.at(-1)!.history)).toContain("synthetic library open");
+  });
+});
+
+describe("plain path: voting (item 36)", () => {
+  it("a regenerate votes again, removes the old reply only once the lead's answer is reserved, and leaves one reply", async () => {
+    const { chat, question, reply } = await plainTurn();
+    expect(s.args.filter(a => a.system?.includes("routing voter"))).toHaveLength(4);
+    let seen: { old: boolean; lead: boolean } | null = null;
+    s.onAnswer = () => { seen = { old: s.fake!.db.messages.some(m => m.id === reply.id), lead: s.fake!.db.ledger!.filter(r => r.operation === "orbit_answer").length === 2 }; };
+    const ev = await events(await POST(post({ conversationId: chat, retry: { replyId: reply.id } })));
+    expect(ev.some(e => e.t === "replaced")).toBe(true);
+    expect(ev.at(-1)).toMatchObject({ t: "done", content: "Synthetic new answer." });
+    expect(seen).toEqual({ old: false, lead: true });
+    expect(s.args.filter(a => a.system?.includes("routing voter"))).toHaveLength(8);
+    const rest = after(chat, question.seq as number);
+    expect(rest).toHaveLength(1);
+    expect(rest[0]).toMatchObject({ status: "complete", content: "Synthetic new answer." });
+    expect(rest[0].id).not.toBe(reply.id);
+    expect(msgs(chat).filter(m => m.role === "user")).toHaveLength(1);
+    // The AIs never saw the old reply.
+    expect(JSON.stringify(s.args.slice(4))).not.toContain("Synthetic first plain answer");
+  });
+  it("the lead's allowance refusal keeps the old reply and question byte-for-byte; the votes stay charged", async () => {
+    const { chat, reply } = await plainTurn();
+    const saved = snapshot();
+    s.refuse = ["orbit_answer"];
+    const ev = await events(await POST(post({ conversationId: chat, retry: { replyId: reply.id } })));
+    expect(ev.at(-1)).toMatchObject({ t: "error", code: "budget" });
+    expect(ev.some(e => e.t === "replaced")).toBe(false);
+    expect(snapshot()).toBe(saved);
+  });
+  it("a vote failure keeps the old reply and question", async () => {
+    const { chat, reply } = await plainTurn();
+    const saved = snapshot();
+    s.refuse = ["orbit_vote"];
+    const ev = await events(await POST(post({ conversationId: chat, retry: { replyId: reply.id } })));
+    expect(ev.at(-1)).toMatchObject({ t: "error" });
+    expect(snapshot()).toBe(saved);
+  });
+  it("an edit sends the new words to the votes and the lead, and saves them only with the lead reserved", async () => {
+    const { chat, question, reply } = await plainTurn();
+    let textAtLead: unknown = null;
+    s.onAnswer = () => { textAtLead = s.fake!.db.messages.find(m => m.id === question.id)?.content; };
+    const ev = await events(await POST(post({ conversationId: chat, retry: { replyId: reply.id }, edit: true, content: "Explain respiration in one line" })));
+    expect(ev.at(-1)).toMatchObject({ t: "done" });
+    expect(textAtLead).toBe("Explain respiration in one line");
+    const votes = s.args.slice(4).filter(a => a.system?.includes("routing voter"));
+    expect(votes.every(v => JSON.stringify(v.history).includes("respiration") && !JSON.stringify(v.history).includes("photosynthesis"))).toBe(true);
+    expect(newestQuestion(chat)).toMatchObject({ id: question.id, content: "Explain respiration in one line" });
+    expect(after(chat, question.seq as number)).toHaveLength(1);
+  });
+  it("a failed edit (lead refused) keeps the old words", async () => {
+    const { chat, question, reply } = await plainTurn();
+    s.refuse = ["orbit_answer"];
+    await events(await POST(post({ conversationId: chat, retry: { replyId: reply.id }, edit: true, content: "Explain respiration in one line" })));
+    expect(newestQuestion(chat)).toMatchObject({ content: question.content });
+  });
+  it("a delete that fails releases the lead's reservation and keeps the old reply", async () => {
+    const { chat, reply } = await plainTurn();
+    const saved = snapshot();
+    s.failDelete = true;
+    const ev = await events(await POST(post({ conversationId: chat, retry: { replyId: reply.id } })));
+    expect(ev.at(-1)).toMatchObject({ t: "error", code: "save_failed" });
+    expect(snapshot()).toBe(saved);
+    expect(s.fake!.db.ledger!.filter(r => r.operation === "orbit_answer").at(-1)).toMatchObject({ state: "released" });
+  });
+  it("in a chat longer than the row cap, the newest turn is replaced and every earlier reply stays (plain path)", async () => {
+    s.fake = fakeSupabase({ ledger: [] }, { messages: 60 });
+    const chat = await olderChat(80);
+    const { question, reply } = await plainTurn(chat);
+    const ev = await events(await POST(post({ conversationId: chat, retry: { replyId: reply.id } })));
+    expect(ev.at(-1)).toMatchObject({ t: "done" });
+    expect(s.fake!.db.messages.filter(m => m.role === "assistant" && String(m.content).startsWith("Synthetic older answer"))).toHaveLength(80);
+    expect(after(chat, question.seq as number)).toHaveLength(1);
+  });
+});
+
+describe("plain path: adaptive Orbit (demo, no provider call)", () => {
+  it("a retry replaces the old reply once the answer would be reserved, with one reply after the question", async () => {
+    vi.stubEnv("ORBIT_ADAPTIVE_ENABLED", "on");
+    s.live = false;
+    const { chat, question, reply } = await plainTurn();
+    const ev = await events(await POST(post({ conversationId: chat, retry: { replyId: reply.id } })));
+    expect(ev.findIndex(e => e.t === "replaced")).toBeGreaterThan(-1);
+    expect(ev.findIndex(e => e.t === "replaced")).toBeLessThan(ev.findIndex(e => e.t === "delta"));
+    expect(ev.at(-1)).toMatchObject({ t: "done" });
+    const rest = after(chat, question.seq as number);
+    expect(rest).toHaveLength(1);
+    expect(rest[0].id).not.toBe(reply.id);
+    expect(budget.reserve).not.toHaveBeenCalled();
+  });
+});

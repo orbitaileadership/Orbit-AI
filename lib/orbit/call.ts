@@ -25,6 +25,9 @@ type CallOptions = {
   userId: string; conversationId: string; model: ModelOption;
   thinkingLevel?: ThinkingLevel; userMessageId?: string;
   system: string; history: ChatTurn[]; maxOutput: number; signal: AbortSignal; delta?: (text: string) => void;
+  // #146 PR 8c: runs once this call's reservation succeeded and before it is sent (a retry's old reply is removed only
+  // then). If it throws, the reservation is released and nothing is sent.
+  onReserved?: () => Promise<void>;
 };
 export type AdaptiveCallOptions = CallOptions & {
   operation: AdaptiveOperation; adaptive: { admission: AdaptiveTurnAdmission; stage: AdaptiveStage; taskId?: string };
@@ -53,6 +56,10 @@ export async function orbitCall(o: LegacyCallOptions | AdaptiveCallOptions): Pro
     conversationId:o.conversationId,...(o.userMessageId ? {userMessageId:o.userMessageId} : {}),provider:o.model.provider,operation:o.operation,inputEstimate:input,
   });
   if (!r.ok) throw new OrbitError(r.reason === "global_stop" ? "paused" : r.reason === "error" ? "reserve_failed" : r.reason);
+  if (o.onReserved) {
+    try { await o.onReserved(); }
+    catch (error) { await settle(id,"released",0,undefined,"save_failed"); throw error instanceof OrbitError ? error : new OrbitError("save_failed"); }
+  }
   let text = "", usage: Usage | undefined, finish: FinishReason = "unknown";
   try {
     for await (const event of ADAPTERS[o.model.provider].stream({ model:o.model,system:o.system,history:o.history,maxOutput:o.maxOutput,...(o.thinkingLevel ? {thinkingLevel:o.thinkingLevel} : {}),...(o.operation === "orbit_vote" && o.model.apiModel === "claude-haiku-5-5" ? {disableThinking:true} : {}),...(o.operation === "orbit_answer" && (o.model.provider === "openai" || o.model.provider === "anthropic") ? {cacheKey:answerCacheKey(o.userId,o.conversationId)} : {}),apiKey:key,signal:o.signal })) {
@@ -95,7 +102,7 @@ async function adaptiveCall(o: AdaptiveCallOptions): Promise<{ text: string; fin
   const identity = admission.identity;
   if (identity.userId !== o.userId || identity.conversationId !== o.conversationId || identity.userMessageId !== o.userMessageId) throw new OrbitError("orbit_admission_required");
   // Dispatch exactly the request priced below, even if its caller mutates options during an await.
-  const system = o.system, maxOutput = o.maxOutput, thinkingLevel = o.thinkingLevel, delta = o.delta, signal = o.signal, lifecycle = o.lifecycle;
+  const system = o.system, maxOutput = o.maxOutput, thinkingLevel = o.thinkingLevel, delta = o.delta, signal = o.signal, lifecycle = o.lifecycle, onReserved = o.onReserved;
   const history = o.history.map(turn => Object.freeze({ role: turn.role, content: turn.content }));
   Object.freeze(history);
   if (!registryModel?.enabled || !ADAPTIVE_MODEL_POLICY.some(p => p.modelId === registryModel.id)) throw new OrbitError("orbit_provider_unavailable");
@@ -137,6 +144,8 @@ async function adaptiveCall(o: AdaptiveCallOptions): Promise<{ text: string; fin
     reserveKnown = true;
     if (!r.ok) throw new OrbitError(r.reason === "global_stop" ? "paused" : r.reason === "error" ? "reserve_failed" : r.reason);
     reserved = true;
+    // #146 PR 8c: a throw here is caught below: reserved and not dispatched, so the reservation is released.
+    if (onReserved) await onReserved();
     await gate();
     permit.dispatch(); dispatched = true;
     // Synchronous handoff: final callers can detach browser cancellation at this exact boundary.
