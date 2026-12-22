@@ -806,3 +806,62 @@ All other items stay as in round 4.
   These make paid live provider calls under `docs/code_review.md`.
 - **HUMAN REVIEW REQUIRED:** folder privacy (the memory rule, `usedFolder` on load, the readers preview and the sticky one-AI path) in `app/api/orbit/route.ts`, `lib/chat/turn.ts` and `components/orbit-chat.tsx`.
 - The second-model re-check of fix round 5 and the merge is still required before merge (`docs/DECISIONS.md`, October 19). This PR ends with `needs-human` and Slack approval, never auto-merge. New commits after the Slack post need a person to merge on GitHub.
+
+## Round 6 — 2026-12-22, commit a5ed2a9
+
+**Verdict: CHANGES_REQUESTED.** Reviewed fix round 6 (`git diff 66a3113..a5ed2a9`), the fix for tester bug 9. The split label works when the folder part is squeezed to nothing, but a file name is still cut at its start while part of the folder is still on screen. This breaks the rule the fix sets itself ("the file's own name gives way only once the folder part is gone"). HUMAN REVIEW REQUIRED still applies (see the end of this round).
+
+### Checks run by the reviewer (this worktree, safe-env wrapper, `LIVE_MODELS` off, no live or paid call, no server started)
+
+| Check | Result |
+|---|---|
+| `npm run lint` | pass (exit 0) |
+| `npm run typecheck` | pass (exit 0) |
+| `npm test` | pass: 226 files, 2,775 tests |
+| `npx vitest run components/folder-step-names-tester.test.tsx components/folder-activity-wrap.test.tsx` | pass: 2 files, 3 tests |
+| `npm run build` | pass (exit 0) |
+| Built CSS (`.next/static/chunks/*.css`) | contains `.shrink-\[1000\]{flex-shrink:1000}` and `.\[direction\:rtl\]{direction:rtl}` |
+
+### Browser probe (headless Chrome, built app CSS, markup copied from `StepLabel`, synthetic labels; scratch files outside the repo)
+
+375px wide, row `data-step-row`, sizes as visible width / full width:
+
+- Two long names in `synthetic-notes/week-03/` (the bug 9 case): the folder part is 0px, and the rows read "Read …rding-transcript-cleaned.txt · Done" and "Read …-transcript-denied-copy.txt · Done". They can be told apart. The status stays whole and nothing scrolls sideways.
+- **Defect:** `Read synthetic-notes/week-03/abc-defghijklmnop.txt`: the folder part shows 63 of 197px, yet the file part is 166 of 167px and shows "…c-defghijklmnop.txt". The row reads "Read synth… …c-defghijklmnop.txt". `notes (1).txt` shows as "…tes (1).txt" with "synthetic-notes/…" still visible. `Move synthetic-notes/old-name.txt → synthetic-notes/archive/new-name.txt` shows "…w-name.txt".
+- Cause: flex shrink is weighted by base size, so the file part still takes about 1/1000 of the overflow (here about 0.1px). Any overflow at all makes `text-overflow: ellipsis` swap one or two of the first glyphs for "…". Two files in the same folder whose names differ only in their first characters (for example `ab-notes.txt` and `cd-notes.txt`) can still read the same. That is the same kind of bug as bug 9.
+- For comparison, overriding the weight to `flex-shrink: 1000000` in the same page keeps every one of these file names whole ("abc-defghijklmnop.txt", "notes (1).txt", "new-name.txt") while the folder part shortens. This only shows the cause; it is not a required fix.
+- Bidi cases (all fine): `notes (1).txt`, `a.b.` and `.env` keep their punctuation in place (the inner `dir="ltr"` span isolates them). A Hebrew name, `שלום-עולם.txt`, shows as it did before. "Looked in notes/" (trailing "/") and `Searched for "x"` (no "/") render as one plain span, as before. "Read a/b.txt" and "Read notes (copy)/x.txt" fit and show in full.
+- Accessibility: the DOM order is verb, folder, file name, so screen readers read the label in its natural order and in full. `direction: rtl` is CSS only, and the `dir="ltr"` span keeps the text's own order. There is no `title` and no `aria-label`, so nothing is read twice.
+
+### Tests
+
+- `components/folder-step-names-tester.test.tsx` (the tester's test, unchanged): it passes, but **only in structure**. It checks that the innermost element holding the name has no `truncate` class. The inner `dir="ltr"` span has no class, while its parent is still `truncate`. The test would pass even if the name were cut. It can't prove behaviour (no layout in jsdom), so bug 9 needs the student-tester's browser re-check.
+- `components/folder-activity-wrap.test.tsx` (added on this branch, so not a test from `main`): the regex at `:37` now also accepts `shrink-[1000]`. The long-label check at `:52-53` now compares the row's whole text with the tags removed (`${longPath}· Failed`) instead of one span. This is still a real check: one row, no `flex-wrap`, the status whole in its own span, the reason below. The edit is fine.
+- `git diff --stat 66a3113..a5ed2a9` changes no test from `main`: only `folder-activity-wrap.test.tsx`, `folder-activity.tsx`, the handoff and the PR description.
+
+### Scope
+
+There are 4 files in this round: the component, the branch's own test, the handoff and the PR description. There are no harnesses, screenshots, logs or new dependencies. The updater's Playwright harness stayed in the scratchpad.
+
+### Problems
+
+**Blocking**
+
+1. `components/folder-activity.tsx:154-155` — Problem: the file-name part still shrinks while the folder part has room. On a 375px row, "abc-defghijklmnop.txt" shows as "…c-defghijklmnop.txt" next to "synth…", and "notes (1).txt" as "…tes (1).txt". So names that differ only in their first characters can still look the same, and the rule in the `:142` comment is not met. Done looks like: a file name is never cut while any of the folder part is visible. For example, make the file part's share of the shrink too small to matter, or keep it from shrinking until the folder part is at 0. The student-tester's browser re-check at 320 and 375 must show it, using a short name in a long folder whose folder part is only partly cut (for example `Read synthetic-notes/week-03/abc-defghijklmnop.txt` and `Read synthetic-notes/week-03/notes (1).txt`), plus the bug 9 pair.
+2. `docs/handoffs/2026-12-19-orbit-only.md:570` and `docs/reviews/feature-146-orbit-only-8a-pr.md` (the line added under `folder-activity.tsx`) — Problem: both say the folder part goes "all the way to nothing" before the file name shortens. That is not what the browser shows today. Done looks like: the text matches the behaviour after fix 1.
+
+**Suggestions (not blocking)**
+
+- `components/folder-activity.tsx:150`: in a label with no verb, a path with a space in it before the last "/" treats the first word as the verb (it never shortens). Today every folder label starts with a verb (`lib/folder/tools.ts:86-95`), so this is fine. A short comment would help.
+- `Move a → b` labels put the source file name inside the folder part, so it shortens first. Only the destination name stays readable. This is acceptable, but the tester could note it.
+
+### Safeguards
+
+This round changes only UI markup and classes in a shared component. Billing, reserve → call → reconcile, ownership, logging, secrets, payments and `config/` are all unchanged. Design tokens are unchanged, and no colour was added.
+
+### HUMAN REVIEW REQUIRED
+
+As in round 5, unchanged by this round:
+- **HUMAN REVIEW REQUIRED:** AI-requested paid tool rounds and cost accounting in `app/api/orbit/route.ts`, `lib/chat/turn.ts`, `lib/providers/anthropic.ts`, `google.ts`, `openai.ts`, `xai.ts`, `types.ts`, `lib/orbit/tool-budget.ts`, `lib/orbit/tool-route.ts` and `lib/orbit/details.ts`.
+- **HUMAN REVIEW REQUIRED:** folder privacy in `app/api/orbit/route.ts`, `lib/chat/turn.ts` and `components/orbit-chat.tsx`.
+- This PR ends with `needs-human` and Slack approval, never auto-merge.
