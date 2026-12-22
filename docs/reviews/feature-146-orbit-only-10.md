@@ -151,6 +151,7 @@ None block building. The decisions above are the feature session's call and can 
 |---|---|---|---|---|
 | 2026-12-22 | `dc399cd` (updater `911d298`) | CHANGES_REQUESTED | 5 must-fix (below) | lint pass, typecheck pass, test 1 failed / 3,180 passed (256 files), build pass |
 | 2026-12-22 | `715ff92` (updater `952c232`) | CHANGES_REQUESTED | 4 must-fix (round 2 below) | lint pass, typecheck pass, test 3,191 passed (256 files), build pass |
+| 2026-12-22 | `f3c1a9e` (updater `790df3f`) | CHANGES_REQUESTED | 2 must-fix (round 3 below) | lint pass, typecheck pass, test 3,196 passed (256 files), build pass |
 
 ### Round 1 — 2026-12-22, `dc399cd`
 
@@ -258,3 +259,33 @@ Through `safe-env.sh` (provider keys unset, `LIVE_MODELS` off, no paid call): `n
 - Handoff: after this round, update the PR 10 section's Status and "Checks actually run" lines (they still describe round 0/1).
 
 **HUMAN REVIEW REQUIRED:** unchanged from round 1. The whole PR removes student-facing features; `docs/PRODUCT_SPEC.md` (Jake); `vitest.config.mts` (`test.env` line); the `docs/ORBIT_TOOLS_PLAN.md` section 13 production checks. No file under `lib/auth`, `proxy.ts`, `app/login`, `app/signup`, `lib/billing`, `config/economics.ts`, reserve/settle code or `supabase/migrations` is touched, and no live paid call was made. `needs-human`, no auto-merge, second-model review. Approver note stands: the switch defaults to off when unset, so merging with `SINGLE_AI_CHATS_ENABLED` unset in Vercel removes the four chats in production at once.
+
+### Round 3 — 2026-12-22, `f3c1a9e`
+
+**Verdict: CHANGES_REQUESTED** (and HUMAN REVIEW REQUIRED stays).
+
+Reviewed `git diff 28b050f..f3c1a9e` (updater fix commit `790df3f`, tester round 3 `f3c1a9e`) and re-checked the PR as a whole against `origin/main` `e50bb83`.
+
+#### Checks run by the reviewer
+
+Through `safe-env.sh` (provider keys unset, `LIVE_MODELS` off, no paid call): `npm run lint` pass; `npm run typecheck` pass; `npm test` pass, 256 files, 3,196 tests; `npm run build` pass (43/43 pages). `git status` clean afterwards.
+
+#### Round 2 must-fix items
+
+1. R2-4 phone Tab stops: **met**. `components/orbit-chat.tsx:1732` adds `max-md:invisible` only when `olderOpenId` is set and the phone sidebar is closed; tester saw no hidden stops at 375 and a usable sidebar at md+.
+2. R2-1 rename/move of the open old chat: **met** for the header, Export and course chips (`onOlderChanged` → `patchConvs` in `app/chat/single-ai.ts`). The standalone-folder chip is still missing for non-starting apps (R3-2, below).
+3. R2-3 Ctrl+K over an old chat: **met** (`app/chat/chat-app.tsx:262` switches to Orbit only for `"new"`).
+4. R2-2 focus after Ctrl+Shift+O: **met** (`boxFocus` counter plus effect). The archive/delete half is not (R3-1, below).
+
+Switch on is still unchanged: `onOlderChanged` fires only for rows in `older` (empty with the switch on), `setBoxFocus` is called only from `answerRequest` (fed only by the old-chat screen) and from archive/delete when `olderOpenId` is set, and the `invisible` class needs `olderOpenId`. Hidden Orbit still cannot send (its `<main>` stays `hidden`). No main test edited, no route, dependency, WOLFRAM line or `eslint-disable` added.
+
+#### Must fix in this PR
+
+1. `components/orbit-chat.tsx:1609` (the `boxFocus` effect), with the `setBoxFocus` calls in `archiveChat` (about `:1138`) and `deleteChat` (about `:1150`) — **R3-1: after archiving or deleting the open old chat, focus falls to `<body>`.** Both call `setBoxFocus` while `loading` is still true; the message box is `disabled={busy||loading}` (`:1676`), so `focus()` does nothing and is never retried. The handoff's fix-round-2 note says this was fixed, which is not true yet. Done looks like: the effect runs on `[boxFocus, loading, busy]`, focuses only when `!loading && !busy`, and consumes each request once (for example remember the last handled `boxFocus` in a ref), so a later `loading` change never steals focus. Correct the handoff note. Test: a source check that the effect depends on `loading` and guards on it.
+2. `app/chat/chat-app.tsx:650` (`openOlder`) and `:373` (`activeProject` reads `projects[provider]`) — **R3-2: an old Claude, Gemini or Grok chat in a standalone folder shows no folder chip** (and so no way to its folder dialog), because `openOlder` seeds `convs[p]`, so the per-app loader at `:429` never fetches `/api/projects?provider=p` for that app. Done looks like: when `openOlder` opens a chat for an app whose folders haven't been loaded, it fetches `/api/projects?provider=<p>` once (an owner-filtered read, no model call) and stores it in `projects[p]`; a failure leaves the chat open with no chip and no error loop. Switch on: unchanged. Test: a source or unit check that `openOlder` loads that app's folders when missing.
+
+#### Follow-ups (not blocking)
+
+Unchanged from round 2: off-screen Tab stops on Orbit's own phone home screen (older than this PR), the Load more double-click read, bug 6 (Search and Archived don't name the AI), the stale-tab course quiz reload, the hidden ChatApp's wasted reads, and metered Read aloud. Update the handoff's Status and checks lines after this round.
+
+**HUMAN REVIEW REQUIRED:** unchanged. The whole PR removes student-facing features; `docs/PRODUCT_SPEC.md` (Jake); `vitest.config.mts` (`test.env` line); the `docs/ORBIT_TOOLS_PLAN.md` section 13 production checks. No file under `lib/auth`, `proxy.ts`, `app/login`, `app/signup`, `lib/billing`, `config/economics.ts`, reserve/settle code or `supabase/migrations` is touched; no live paid call. `needs-human`, no auto-merge, second-model review. Approver note stands: merging with `SINGLE_AI_CHATS_ENABLED` unset in Vercel removes the four chats in production at once.
