@@ -825,3 +825,99 @@ describe("review round 5", () => {
     expect(conv().mode).toBe("explain");
   });
 });
+
+// Second-model re-check after review round 6: an Orbit Regenerate, Try again or Edit picks files exactly as the original
+// send did (lib/chat/turn.ts orbitLatestFiles): the retried question's own files, else the latest earlier files, never
+// one attached after it. Synthetic files only; mocked providers, no money.
+describe("file chats: Regenerate and Edit read the same files as the original send (review round 6 re-check)", () => {
+  function upload(o: Row = {}) {
+    const id = crypto.randomUUID();
+    const row = { id, user_id: "u1", name: "synthetic-notes.txt", kind: "document", status: "ready", mime: "text/plain", char_count: 200, page_count: 1, size_bytes: 200,
+      project_id: null, conversation_id: null, storage_path: `u1/${id}/file`, visual_pages: null, image_count: 0, created_at: "2026-12-01", ...o };
+    s.fake!.db.files.push(row);
+    return row;
+  }
+  function textFile(marker: string) {
+    const f = upload({ name: `synthetic-${marker.toLowerCase()}.txt` });
+    s.fake!.db.file_chunks.push({ file_id: f.id, user_id: "u1", page: 1, chunk_index: 0, content: `${marker} synthetic passage: water moves toward more solute.` });
+    return f;
+  }
+  async function scanFile() {
+    const { PDFDocument } = await import("pdf-lib");
+    const d = await PDFDocument.create(); d.addPage([200, 200]);
+    const f = upload({ name: "synthetic-scan.pdf", mime: "application/pdf", status: "needs_ocr", char_count: 0, visual_pages: [1] });
+    s.fake!.storage[f.storage_path as string] = { bytes: await d.save(), type: "application/pdf" };
+    return f;
+  }
+  const sentDocs = () => (s.args.at(-1)!.history as unknown as { documents?: { mime: string }[] }[]).flatMap(t => t.documents ?? []);
+  const lastSystem = () => String(s.args.at(-1)!.system);
+  async function send(body: object) {
+    s.rounds = [[{ delta: "Synthetic ok." }, { finish: "stop" }, { usage }]];
+    const res = await POST(post(body));
+    const ev = await events(res);
+    return { status: res.status, done: ev.at(-1) };
+  }
+
+  it("Regenerate and Edit of a follow-up after a small text file still read the file", async () => {
+    const chat = await olderChat(0);
+    const f = textFile("ZEBRA-MARKER");
+    expect((await send({ content: "Summarise my notes", attachmentIds: [f.id], conversationId: chat })).done).toMatchObject({ t: "done", status: "complete" });
+    const original = (await send({ content: "Which way does it go?", conversationId: chat })).done;
+    expect(original).toMatchObject({ t: "done", status: "complete" });
+    expect(original.grounding).not.toBe("none");
+    expect(lastSystem()).toContain("ZEBRA-MARKER");
+    const followUp = newestQuestion(chat);
+
+    s.args = [];
+    const regen = await send({ conversationId: chat, retry: { replyId: newestReply(chat).id } });
+    expect(regen.done).toMatchObject({ t: "done", status: "complete", grounding: original.grounding });
+    expect(lastSystem()).toContain("ZEBRA-MARKER");
+    expect(after(chat, followUp.seq as number)).toHaveLength(1);
+
+    s.args = [];
+    const edit = await send({ conversationId: chat, retry: { replyId: newestReply(chat).id }, edit: true, content: "Which way exactly?" });
+    expect(edit.done).toMatchObject({ t: "done", status: "complete", grounding: original.grounding });
+    expect(lastSystem()).toContain("ZEBRA-MARKER");
+    expect(newestQuestion(chat)).toMatchObject({ id: followUp.id, content: "Which way exactly?" });
+    expect(after(chat, followUp.seq as number)).toHaveLength(1);
+  });
+
+  it("Regenerate and Edit of a follow-up after a scanned PDF still send its pages", async () => {
+    const chat = await olderChat(0);
+    const f = await scanFile();
+    expect((await send({ content: "Read this scan", attachmentIds: [f.id], conversationId: chat })).done).toMatchObject({ t: "done" });
+    expect((await send({ content: "Which page has the diagram?", conversationId: chat })).done).toMatchObject({ t: "done" });
+    expect(sentDocs()).toHaveLength(1);
+    const provider = s.args.at(-1)!.provider;
+
+    s.args = [];
+    expect((await send({ conversationId: chat, retry: { replyId: newestReply(chat).id } })).done).toMatchObject({ t: "done" });
+    expect(s.args.at(-1)!.provider).toBe(provider);
+    expect(sentDocs()).toHaveLength(1);
+    expect(sentDocs()[0].mime).toBe("application/pdf");
+
+    s.args = [];
+    expect((await send({ conversationId: chat, retry: { replyId: newestReply(chat).id }, edit: true, content: "Which page shows the diagram?" })).done).toMatchObject({ t: "done" });
+    expect(sentDocs()).toHaveLength(1);
+  });
+
+  it("a retried question with its own file reads that file, as its original send did", async () => {
+    const chat = await olderChat(0);
+    const a = textFile("ALPHA-MARKER");
+    expect((await send({ content: "Summarise my first notes", attachmentIds: [a.id], conversationId: chat })).done).toMatchObject({ t: "done" });
+    const b = textFile("BRAVO-MARKER");
+    expect((await send({ content: "Now summarise these notes", attachmentIds: [b.id], conversationId: chat })).done).toMatchObject({ t: "done" });
+    expect(lastSystem()).toContain("BRAVO-MARKER");
+    const question = newestQuestion(chat);
+    expect(question.attachment_ids).toEqual([b.id]);
+
+    s.args = [];
+    expect((await send({ conversationId: chat, retry: { replyId: newestReply(chat).id } })).done).toMatchObject({ t: "done", status: "complete" });
+    expect(lastSystem()).toContain("BRAVO-MARKER");
+
+    s.args = [];
+    expect((await send({ conversationId: chat, retry: { replyId: newestReply(chat).id }, edit: true, content: "Now summarise these notes briefly" })).done).toMatchObject({ t: "done", status: "complete" });
+    expect(lastSystem()).toContain("BRAVO-MARKER");
+    expect(newestQuestion(chat)).toMatchObject({ id: question.id, attachment_ids: [b.id] });
+  });
+});

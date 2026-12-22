@@ -324,6 +324,9 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
     }
     if(project){const context=await courseContext(supabase,user.id,contextProjectId!,content,false);project.instructions += "\n"+context.block;}
   }
+  // The files an Orbit turn reads as if just attached (#146 PR 7a, PR 8c): the newest question's with files, no newer
+  // than the retried question on a retry or edit.
+  const orbitLatestFiles = [...rows].reverse().find((r) => r.role === "user" && r.attachment_ids?.length && (retryAfterSeq === null || r.seq <= retryAfterSeq))?.attachment_ids ?? [];
   const attachmentImageCandidates = [...new Set(rows.flatMap(r => r.attachment_ids ?? []))];
   const { data: imageFiles } = attachmentImageCandidates.length
     ? await supabase.from("files").select("id").in("id", attachmentImageCandidates).eq("kind", "image")
@@ -336,7 +339,12 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
     conversationId: conversation.id, projectId: project?.course_data ? null : contextProjectId, parentFileId: parentSyllabusId, parentProjectId: project?.parent_course_id ?? (project?.course_data ? contextProjectId : null), question,
     // #146 PR 7a: an Orbit follow-up (or Continue) with no new file reads the chat's latest files as if just attached
     // (whole small files, scanned pages), so the one AI still sees them (plan section 10). The four chats are unchanged.
-    newAttachmentIds: retry ? rows.at(-1)?.attachment_ids ?? [] : orbit && !linked.length ? [...rows].reverse().find(r => r.role === "user" && r.attachment_ids?.length)?.attachment_ids ?? [] : linked,
+    // #146 PR 8c (review round 6): an Orbit Try again, Regenerate or Edit picks files exactly as the original send did:
+    // the latest files as of the retried question (its own, else the newest earlier question's), never a file attached
+    // after it. Without this a follow-up's retry read no file and lost the grounded reply it replaced.
+    newAttachmentIds: orbit
+      ? (retry || !linked.length ? orbitLatestFiles : linked)
+      : retry ? rows.at(-1)?.attachment_ids ?? [] : linked,
     pdfInput: PDF_INPUT[provider], imageSlots: Math.max(0, MAX_IMAGES - imageCount),
     tokenBudget: largeMaterialTask ? CONTEXT.largeTaskMaterialTokens : CONTEXT.materialTokens,
     referencedAttachmentIds: [...rows].reverse().find(r => r.role === "user" && r.attachment_ids?.length)?.attachment_ids ?? [],
