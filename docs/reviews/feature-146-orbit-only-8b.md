@@ -650,3 +650,87 @@ HUMAN REVIEW REQUIRED (unchanged):
 - the Wolfram test deletions in `lib/plugins/public.test.ts`, and the audit-test edit in `components/plugins-page.plugins-audit.test.tsx`.
 
 Noah or Jake reviews it on the needs-human PR, and a second-model review is needed before merge. This PASS does not replace that review.
+
+### Round 6 — 2026-12-22 — commit aef29e7 — CHANGES_REQUESTED (HUMAN REVIEW REQUIRED kept)
+
+Reviewed `git diff 0b5e3b1..aef29e7`, fix round 4 for the second-model review. Changed files: `app/api/orbit/route.ts`, `lib/chat/turn.ts`, `components/orbit-chat.tsx`, the tests `app/api/orbit/plugins-route.test.ts` (added in this PR) and `components/orbit-plugins-r4.test.tsx` (new), the handoff and the PR description. No harnesses, screenshots, logs, dependencies or migrations. No test from `main` is edited in this round.
+
+**Checks run by the reviewer** at aef29e7, in a temporary detached worktree outside the repo (since removed), through the session's safe-env wrapper with LIVE_MODELS off and no paid calls:
+- `npm run lint`: passes (exit 0).
+- `npm run typecheck`: passes (exit 0).
+- `npm test`: 234 files and 2,890 tests pass.
+- `npm run build`: passes ("Compiled successfully").
+
+**Do the new tests fail without the fixes?** Each fix was removed on its own in the temporary worktree, and the two new test files were run each time:
+
+| Fix removed | Result |
+|---|---|
+| the `keepKinds` loop | "problem 1" fails |
+| the question's marker | "problem 2: refused after its question is saved" fails |
+| the unlink | "problem 2: … unlinked again" fails |
+| the `skills_too_long` check | "problem 3" fails |
+| `usedApps` counting question rows | "problem 2: refused after its question is saved" fails |
+| the screen's `setSavedAppsChat` on meta | "problem 1: an accepted send …" fails |
+
+With every fix in place, all 50 tests pass. Met.
+
+**Problem 1, `keepKinds`** (`app/api/orbit/route.ts:926, 936-938`; `lib/chat/turn.ts:92, 733, 852`): **met.**
+- `keepKinds` is taken from `recheck`, the details read again under the lease. It keeps only `app`, `plugin` and `folder` from them. `turn.ts:733` adds each one missing from `orbitKinds`, without duplicates. So a round's saved `tools` always include every privacy kind of the saved reply.
+- The parser's rules still hold:
+  - `folder`: `checkReply` already requires the folder to be present exactly when saved `folder` is.
+  - `plugin`: it requires `plugins` to be non-empty. `checkReply` already refuses a saved plugin list that no longer parses, so `orbitPlugins` is non-empty whenever `plugin` is kept.
+  - Kinds stay unique and are at most `TOOL_KINDS.length`.
+- Memory is off: `turn.ts:852` adds `orbit.keepKinds?.length`. The memory rule was already closed through `folderChat` from `usedApps`/`usedFolder`, so this second guard isn't covered by its own test. That is acceptable.
+- A round with no privacy kinds spreads nothing (`...(keepKinds.length ? … : {})`), and the loop doesn't run. Nothing changes for those rounds.
+
+**Problem 2, the question's `APP_FILES_MARKER`** (`lib/chat/turn.ts:100, 253`; `app/api/orbit/route.ts:442`): **met.**
+- Every query that reads `orbit_details` was found (repo-wide grep; no message query uses `select("*")`, and no SQL constraint or view uses the column):
+  - GET `route.ts:60/78`: `readOrbitDetails` returns null for the marker, because it has no `version`. The test asserts this.
+  - Continue-reply `route.ts:753` and the round's `checkReply` at `:875`: both read the newest row and need valid tool details (and `role === "assistant"` for rounds). The marker parses as null, so they refuse, as they did before.
+  - Readers list `route.ts:592-606`: the folder, plugin and app starts are assistant-only, and the tool replies need `version`. The question row already starts the list through `fileRow`, because it has attachments. Unchanged.
+  - The screen `orbit-chat.tsx:92-112, 1022`: assistant rows only, or parsed.
+  - History building (`route.ts:179`, `turn.ts`), retry target, quiz, summary, analytics and the four chats: none of them select `orbit_details`.
+- Owner-scoped and bounded: the insert sets `user_id`. `usedApps` filters `conversation_id` and `user_id`, adds `user` to the roles only for `app`, and uses `.limit(1)`. The marker is a fixed, frozen object.
+
+**Problem 2, the unlink on `attachment_unavailable`** (`lib/chat/turn.ts:215`): **safe.**
+- `linked` holds only the files this turn moved from unused (`project_id` and `conversation_id` null, `:203-205`), so files the chat already had from earlier turns are never in it.
+- The update also filters `.eq("conversation_id", conversation.id).eq("user_id", user.id)`. It only undoes this turn's own link.
+- Nothing is saved or charged before it. There is no return between `:216` and the question insert at `:253`, so every later refusal leaves the marker.
+
+**Problem 1, the screen's `savedAppsChat`** (`components/orbit-chat.tsx:1205`): **met.**
+- It is set to the conversation id from this turn's accepted meta, and only when this send carried `appFiles` or `plugins` (locals from `:1187-1188`).
+- `appsChat` (`:983`) compares it with `active`. Opening another chat resets it (`:1022`), and a new chat has a different id, so it can't leak across chats.
+- At worst it makes the screen stricter, never looser.
+
+**Problem 3, `skills_too_long`** (`app/api/orbit/route.ts:204-224`):
+- *It refuses before saving or charging:* met. It runs before the message insert (`:213`) and before any reservation, and it releases the lease. The only earlier writes are the existing conversation create and the course-only setting, as for every other early refusal in this route.
+- *`leadSystemFor` gives the same prompt:* met. A script compared the old `leadSystem` template with `leadSystemFor`, substituting `skills` for `skillText` and `notice` for `contextNotice`. They are identical. `quizInstructions` only moved up; its inputs are the same.
+- *It doesn't refuse turns that would have fit:* **not met** (finding R6-1).
+
+**Problems (most serious first):**
+
+R6-1 (real defect): `app/api/orbit/route.ts:210`.
+- **What is wrong.** The check always measures the lead prompt with `OMITTED_NOTICE`, about 23 tokens. The real preflight (`:262`, checking every candidate and both Google cases, the same as this check) uses `contextNotice`, which is `""` in a chat with no omitted history, such as a new chat. A turn inside that margin is refused with `skills_too_long` even though it fits.
+- **Measured.** At the 12-skill, 16,000-character limit on a new chat:
+  - aef29e7 answers questions of up to 141 characters and refuses 142 to 234 characters with `skills_too_long`;
+  - with the check removed, or measured with an empty notice, the same route answers up to 234 characters, and only then gives `context_too_large`.
+- **What done looks like.**
+  - Measure with the notice the shortest possible history would get, for example `(previous?.length??0)>=ORBIT.contextRows?OMITTED_NOTICE:""`. With fewer rows the notice can be empty, and the real prompt is never shorter than that, so the check stays a lower bound and never refuses a turn that fits.
+  - Add a test that, on a new chat at the skill limits, the largest question the route answers with the check removed is still answered (not 413). For example, find that largest length the same way as "problem 3", or assert directly that a question just under the threshold answers.
+
+**Suggestions (not blocking):**
+- `lib/chat/turn.ts:852`: the `orbit.keepKinds?.length` memory guard has no test of its own, because `folderChat` already covers it. A round test with `folderChat` false would pin it down.
+- `components/orbit-plugins-r4.test.tsx:11-14` is a source-text regex test. It is brittle to formatting; a behaviour test would be better when a DOM harness exists.
+
+**Student tester:** round 5 on this commit is still pending. No open bugs from round 4.
+
+**Checklist status:** the privacy gates (one AI, voice refused, no memories) are now met through tool rounds and through turns refused after the question is saved. The legacy-voting skills item is not met until R6-1 is fixed. Every other item is unchanged from round 5.
+
+**Next action:** updater fixes R6-1 with a test. Then student-tester round 5, then reviewer round 7.
+
+HUMAN REVIEW REQUIRED (unchanged):
+- `config/economics.ts`, `app/api/orbit/route.ts`, `lib/chat/turn.ts`, `lib/orbit/details.ts`, `lib/orbit/plugins.ts`;
+- `lib/plugins/public.ts`, `lib/plugins/public-tools.ts`, `app/api/plugins/public/route.ts`, `lib/plugins/state.ts`, `lib/plugins/connect.ts`;
+- the Wolfram test deletions in `lib/plugins/public.test.ts`, and the audit-test edit in `components/plugins-page.plugins-audit.test.tsx`.
+
+Noah or Jake reviews it on the needs-human PR, and a second-model review is needed before merge.
