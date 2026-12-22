@@ -553,11 +553,13 @@ const EARLIER_ROWS = 20;
 /**
  * The student's earlier questions in this chat (before the one being sent), newest first, at most FOLLOW_UP_LOOKBACK:
  * the rows the engine's history keeps (text, not failed, not empty; lib/chat/turn.ts), so a follow-up resolves to the
- * same file here as in gatherMaterial. Bounded and owner-checked.
+ * same file here as in gatherMaterial. Bounded and owner-checked. For a retry or an edit, beforeSeq is the retried
+ * question's seq: it is saved already, so only the questions before it count, as on its original send (fix round 7).
  */
-async function earlierQuestions(supabase: AppUser["supabase"], userId: string, conversationId: string): Promise<string[] | "load_failed"> {
-  const found = await supabase.from("messages").select("content, kind, status, attachment_ids").eq("conversation_id", conversationId).eq("user_id", userId)
-    .eq("role", "user").order("seq", { ascending: false }).range(0, EARLIER_ROWS - 1);
+async function earlierQuestions(supabase: AppUser["supabase"], userId: string, conversationId: string, beforeSeq?: number): Promise<string[] | "load_failed"> {
+  const query = supabase.from("messages").select("content, kind, status, attachment_ids").eq("conversation_id", conversationId).eq("user_id", userId)
+    .eq("role", "user");
+  const found = await (beforeSeq === undefined ? query : query.lt("seq", beforeSeq)).order("seq", { ascending: false }).range(0, EARLIER_ROWS - 1);
   if (found.error) return "load_failed";
   return ((found.data ?? []) as { content: unknown; kind: unknown; status: unknown; attachment_ids: unknown }[])
     .filter(m => m.kind === "text" && m.status !== "error" && (m.content || (Array.isArray(m.attachment_ids) && m.attachment_ids.length)))
@@ -788,7 +790,7 @@ async function toolTurn(request: Request, auth: AppUser, body: ToolBody, started
   // (choiceFiles), so it goes to a page reader that reads it. Earlier questions are loaded only when they can matter.
   let earlier: string[] = [];
   if (course.some(isCourseScan) && isUuid(body.conversationId) && isFollowUp(content)) {
-    const found = await earlierQuestions(supabase, user.id, body.conversationId);
+    const found = await earlierQuestions(supabase, user.id, body.conversationId, retry?.target.questionSeq);
     if (found === "load_failed") return json({ error: "load_failed", tool: true }, 500);
     earlier = found;
   }
