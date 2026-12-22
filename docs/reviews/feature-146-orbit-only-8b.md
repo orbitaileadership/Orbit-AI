@@ -616,3 +616,37 @@ HUMAN REVIEW REQUIRED (unchanged, plus this round's gate change):
 - the Wolfram test deletions in `lib/plugins/public.test.ts`, and the audit-test edit in `components/plugins-page.plugins-audit.test.tsx`.
 
 Noah or Jake reviews it on the needs-human PR, and a second-model review is needed before merge.
+
+### Round 5 — 2026-12-22 — commit 011e9d8 — PASS (HUMAN REVIEW REQUIRED kept)
+
+Reviewed `git diff 6d04562..011e9d8`. It touches one file, `docs/reviews/feature-146-orbit-only-8b-tester.md` (79 lines added, the tester's round 4 report). No app code, test, config or migration changed since round 4, so round 4's lint, typecheck and build results still apply to this code.
+
+**Checks run by the reviewer** (through the session's safe-env wrapper, LIVE_MODELS off, no paid call):
+- `npm test`: 233 files, 2,882 tests pass.
+- Lint, typecheck and build were not re-run: no code changed since round 4, where all three passed at 21d8c95 (the code at 011e9d8 is identical).
+
+**Scope.** Only the tester report changed. Met.
+
+**Student tester round 4 (on 21d8c95):**
+- R3-1 is fixed. "Send to …" names the To that is actually sent (Gmail request checked with a browser stub), in Orbit and the four chats, at 375×667, 375×812 and 1280×800, light and dark. It updates as To changes, the button stays at least 44px, wraps long addresses without sideways scroll, follows keyboard order and has 6.0:1 and 7.5:1 contrast.
+- The privacy gates fail closed in the browser: a plugin chat whose saved reply doesn't parse, and a folder chat without `demo`, both get voice refused, one AI and the no-memory line.
+- The regression pass (Add from apps, Plugins page closing, isolation with student B, Wolfram refused, signed out) passes.
+- R4-1 (minor) is already on `main` from 8a and is not from this PR. Nothing is sent wrongly, and the student is told. The session made it a follow-up.
+
+**Checklist status:** item 42 (the write card at 375px, 44px targets, contrast) is now **met** by tester round 4. Every other item is as in round 4: met, or not verifiable here for the reasons given in earlier rounds (live memory behaviour, real Gmail and Google sign-in, a real phone keyboard). No blocking items are open.
+
+**Follow-ups (not blocking, for later PRs):**
+1. R4-1: `components/folder-activity.tsx:243` and `lib/connectors/mail-calendar.ts:176`. A Gmail reply card with an empty To shows an enabled "Send" that then fails with "Who should it go to?". Done looks like: either the card fills in the person being replied to and Send names them, or Send stays disabled until there's an address. Already on `main` from 8a.
+2. Naming Cc recipients on Send: `components/folder-activity.tsx:210-212` names only To. Consider "Send to X (+N cc)" so a student on a short phone, where the Cc row can be off screen, knows who else gets it.
+3. An `orbit_details`-unparseable reply reaches the screen as null on reopen (GET returns it through `readOrbitDetails`, `app/api/orbit/route.ts:78`). The server's `usedApps` and `usedFolder` flags keep the gates closed, but the saved details for that reply are not shown.
+4. The history read failure in the four chats is not mentioned in the review, the tester report or the handoff, so no follow-up is recorded for it from this PR.
+5. Carried over: `components/orbit-scroll-r2.test.tsx:26-30` is a source-text test.
+
+**Next action:** updater runs the final checks, updates the handoff and PR description, and opens the PR with the `needs-human` label and no auto-merge.
+
+HUMAN REVIEW REQUIRED (unchanged):
+- `config/economics.ts`, `app/api/orbit/route.ts`, `lib/chat/turn.ts`, `lib/orbit/details.ts`, `lib/orbit/plugins.ts`;
+- `lib/plugins/public.ts`, `lib/plugins/public-tools.ts`, `app/api/plugins/public/route.ts`, `lib/plugins/state.ts`, `lib/plugins/connect.ts`;
+- the Wolfram test deletions in `lib/plugins/public.test.ts`, and the audit-test edit in `components/plugins-page.plugins-audit.test.tsx`.
+
+Noah or Jake reviews it on the needs-human PR, and a second-model review is needed before merge. This PASS does not replace that review.
