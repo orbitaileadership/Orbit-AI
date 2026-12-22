@@ -406,3 +406,32 @@ Independent review of `git diff origin/main...HEAD` (base `e50bb83`, code at `1b
 Checks run through `safe-env.sh` with `LIVE_MODELS` off and no paid calls: `npm run lint` clean; `npm run typecheck` pass; `npm test` 256 files / 3,198 tests pass; `npm run build` pass.
 
 HUMAN REVIEW REQUIRED stays (the PR removes features).
+
+## Second-model re-check (December 22, 2026)
+
+Re-check of `git diff a5793d8..af8fb1f` (fix round 4) and of `docs/reviews/feature-146-orbit-only-10-pr.md`.
+
+**Verdict: CHANGES_REQUESTED, PR description text only.** The code passes. Once item 1 is corrected, this verdict is a PASS with no further code check needed from the second reviewer.
+
+### Must fix
+
+1. `docs/reviews/feature-146-orbit-only-10-pr.md:176-179`: the decisions are listed under **"Owner decisions"**, but the linked comment (7960865673) says they are the feature session's decisions, which Noah or Jake can overrule. An approver could read them as already approved. Done: head them as the feature session's decisions, not yet approved. Also say that the production check on line 178 was relayed by the dispatcher session, as the linked comment does.
+
+### Suggestions (same file)
+
+- Line 31: "It nothing logs" should be "It logs nothing".
+- Line 99: tester rounds 2 and 3 also found new bugs (4 and 2, all minor, all fixed).
+- Line 160: nothing in fix round 4 has been checked in a browser by the updater or tester, not only the layer change. The static-markup check below covers the layer.
+
+### Fixes confirmed
+
+- **Layer (item 1 above in the first pass):** `z-40` is in the built CSS. In headless Chromium with that CSS and the class strings copied into static markup (not the running app), at 375x812, 768x800 and 1280x800: the file preview covers the whole window and the file name is on top; the toast and a modal `<dialog>` are on top; at 768 and 1280 the sidebar's account menu and row menu stay on top beside an old chat; with Orbit shown, the phone drawer's menus are unaffected. The only path I found that opens an old chat from the phone drawer closes the drawer first.
+- **Long-chat notice:** hidden only when read-only; switch on unchanged.
+- **Archived chats line:** changed only for `provider="all"`, which only the switch-off screen asks for.
+- **Older chats load failure:** a lasting `role="alert"` with a 44px Try again; a failed older read no longer rejects the rest of the refresh. Read from the code, not run in a browser.
+- No new route, billing, ownership or dependency change. Tests from main are still unedited.
+- The PR description says "Part of #146", has no closing keyword, ends with both attribution lines, and lists all 25 rows of `ORBIT_TOOLS_PLAN.md` section 13.
+
+Checks run through `safe-env.sh` with `LIVE_MODELS` off and no paid calls: `npm run lint` clean; `npm run typecheck` pass; `npm test` 256 files / 3,202 tests pass; `npm run build` pass (43/43 pages).
+
+HUMAN REVIEW REQUIRED stays (the PR removes features).
