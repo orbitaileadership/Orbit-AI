@@ -67,6 +67,16 @@ Part of #146
 
 **Docs**: `docs/ORBIT_MODE.md` dated note; `docs/ORBIT_TOOLS_PLAN.md` "Where PR 8 differs" line; handoff PR 8c section.
 
+## Shared code the four chats also use
+
+Most of this PR is Orbit-only. These parts touch code the four single-AI chats (OpenAI, Claude, Gemini, Grok) share:
+
+- `lib/chat/turn.ts`: every change is behind the engine's `orbit` flag (retry target from the route, reserve before delete, newest-first bounded history and saved-search reads, the 503 `history_unavailable` refusal, the study mode saved after the reservation, the files a retry reads). The four chats' retry, delete, history read and file rules are unchanged; their history read still ignores a read error (follow-up).
+- `lib/orbit/call.ts` and `lib/orbit/direct.ts`: a new optional `onReserved` hook, called only by Orbit's plain path. Callers that don't pass it behave as before.
+- `components/course-chat-tree.tsx` (shared sidebar tree): disabled chat rows and course and section names now dim (`disabled:opacity-50`). In the four chats this is visible only while their tree is already disabled; nothing else changes.
+- `app/chat/chat-app.tsx`: one prop line passing `onMemory` to `OrbitChat`, which bumps the memory list and can open Settings → Memory. The four chats' code is unchanged.
+- No migration, no new column, no new dependency, no config change outside `config/orbit.ts` (`ORBIT_TOOLS.historyRows`).
+
 ## Cost per question (estimates from plan section 7, no live call)
 
 - A retry, regenerate or edit is a new turn with its own $0.15 limit: about the same as the first try (plain question about $0.0107; search about $0.0272, with no second search on a plain retry; an edit with search on pays one new search, $0.008).
@@ -75,6 +85,7 @@ Part of #146
 
 ## How it was tested
 
+- **Final checks (round 8 head `97f0b71`, `origin/main` `6ad0dc6` unchanged, `LIVE_MODELS` off, synthetic data, mocked providers, no paid call):** `npm run lint`: pass, no warnings. `npm run typecheck`: pass. `npm test`: 232 files, 2,904 tests pass. `npm run build`: pass (only the existing Google Sans font fallback warning).
 - Fix round 1: `npm run lint`: pass. `npm run typecheck`: pass. `npm test`: 231 files, 2,867 tests pass. `npm run build`: pass. Local, synthetic data, `LIVE_MODELS` off, mocked providers, Tavily and embeddings; no paid call.
 - New tests: `app/api/orbit/retry-route.test.ts` (tool, voting and adaptive paths: reserve before delete, one reply after the question, refused retries byte-for-byte, delete failure releases, edit search, thinking level, other student 404, stale, busy, quiz chats, waiting-reply round, long chats with a row cap), `app/api/orbit/study-memory-route.test.ts` (modes, Quiz me refusals, locked mode, GET fields, Memory updated, lookup), `lib/orbit/retry.test.ts`, `components/orbit-study-retry.test.tsx`. No test from `main` edited.
 - Fix round 1 added 21 tests: adaptive retries with mocked live providers (swap after the reservation, allowance refusal and a late dispatch refusal keep the old turn byte-for-byte, a failed delete releases the reservation), folder-chat retry and edit (tool path, same AI, no voting, no memory saved), the lookup near $0.15, across two Python rounds and in folder chats, logs during failed retries and lookups (no student text), the summary checkpoint with a row cap, and Quiz me under the lease. Each server test was checked to fail with its fix reverted.
@@ -96,14 +107,17 @@ Part of #146
 
 ## Reviewer verdict
 
-Round 1: CHANGES_REQUESTED, HUMAN REVIEW REQUIRED (9 problems, all fixed in fix round 1). Round 2: tester re-check outstanding, 4 suggestions (3 done in fix round 2; render tests not added, as the repository has no DOM test setup). Round 3: tester re-check outstanding, 2 suggestions (both done in fix round 3: the history-read refusal and the owner-filter test). Round 4: CHANGES_REQUESTED (2 problems: the history-read text on a later tool round, and a restored edit box reopening after use or Cancel; both fixed in fix round 4) and tester round 4 outstanding (done). Round 5: code clean, tester round 5 outstanding (done; B5-1 and B5-2 fixed in fix round 5). Second-model review: 4 items, all fixed in fix round 5. Round 6: CHANGES_REQUESTED only for a tester round to confirm B5-1 and B5-2 (done: tester round 6 found no bugs); the code was clean. Second-model re-check: 1 defect (files on a follow-up's retry), fixed in fix round 6. Round 7 (at `f51f5d0`): PASS, HUMAN REVIEW REQUIRED. Second-model re-check of fix round 6: PASS, with one low-severity finding (a course-only retry or edit looked back one question less), fixed in fix round 7. Review file: `docs/reviews/feature-146-orbit-only-8c.md`.
+Round 1: CHANGES_REQUESTED, HUMAN REVIEW REQUIRED (9 problems, all fixed in fix round 1). Round 2: tester re-check outstanding, 4 suggestions (3 done in fix round 2; render tests not added, as the repository has no DOM test setup). Round 3: tester re-check outstanding, 2 suggestions (both done in fix round 3: the history-read refusal and the owner-filter test). Round 4: CHANGES_REQUESTED (2 problems: the history-read text on a later tool round, and a restored edit box reopening after use or Cancel; both fixed in fix round 4) and tester round 4 outstanding (done). Round 5: code clean, tester round 5 outstanding (done; B5-1 and B5-2 fixed in fix round 5). Second-model review: 4 items, all fixed in fix round 5. Round 6: CHANGES_REQUESTED only for a tester round to confirm B5-1 and B5-2 (done: tester round 6 found no bugs); the code was clean. Second-model re-check: 1 defect (files on a follow-up's retry), fixed in fix round 6. Round 7 (at `f51f5d0`): PASS, HUMAN REVIEW REQUIRED. Second-model re-check of fix round 6: PASS, with one low-severity finding (a course-only retry or edit looked back one question less), fixed in fix round 7. Round 8 (at `c337143`, fix round 7): PASS, HUMAN REVIEW REQUIRED, no problems or suggestions; its own mutation check showed the Try again and Edit tests fail without the fix. Second-model result: the full review found 4 items (fixed in fix round 5), the re-check found 1 defect (fixed in fix round 6), and the re-check of fix round 6 passed with 1 low-severity finding (fixed in fix round 7). Review file: `docs/reviews/feature-146-orbit-only-8c.md`.
 
 ## HUMAN REVIEW REQUIRED
 
-- Paid-call, delete and context paths: the reserve-before-delete swap on both Orbit paths, the lookup's reservation, edits' searches, and the long-chat summary checkpoint (items 28, 36, 58, 60–63). Quiz me's private-chat check, before and under the lease. The new history-read refusal (503 `history_unavailable`) on Orbit tool turns and tool rounds. When a retry asks for a new search (fix round 5), which files a retry or edit reads and which earlier questions pick its AI (fix rounds 6 and 7), and the voice-reply exception to the thinking-level rule. Needs the second-model review (item 68) and Noah or Jake.
+- Paid-call, delete and context paths: the reserve-before-delete swap on both Orbit paths, the lookup's reservation, edits' searches, and the long-chat summary checkpoint (items 28, 36, 58, 60–63). Quiz me's private-chat check, before and under the lease. The new history-read refusal (503 `history_unavailable`) on Orbit tool turns and tool rounds. When a retry asks for a new search (fix round 5), which files a retry or edit reads and which earlier questions pick its AI (fix rounds 6 and 7), and the voice-reply exception to the thinking-level rule. Second-model review (item 68) done. Needs Noah or Jake.
+- Files: `lib/chat/turn.ts`, `app/api/orbit/route.ts`, `lib/orbit/retry-target.ts`, `lib/orbit/call.ts`, `lib/orbit/direct.ts`, `lib/orbit/tool-budget.ts`, `config/orbit.ts`.
+- The PR carries the `needs-human` label; auto-merge is off.
 
 ## Not verified yet
 
+- Staging and signed-in checks; real costs; "Memory updated" and the lookup with live models (live tests are not allowed on #146). Not deployed.
 - Fix rounds 6 and 7 (files on a follow-up's retry; a course-only retry's earlier questions) are route-tested only, not checked in a browser. Fix round 5's server fixes are route-tested and spot-checked by tester round 6 in demo mode. Fix round 4 in a browser at 375×812 and 1280×800 (the reopened edit box after each kind of refusal; the box staying closed after Cancel then Regenerate or a new message; the later-round history text; dimmed rows); staging; signed-in checks; real costs; "Memory updated" and the lookup with live models.
 
 ## Follow-ups (not in this PR)
@@ -112,6 +126,7 @@ Round 1: CHANGES_REQUESTED, HUMAN REVIEW REQUIRED (9 problems, all fixed in fix 
 - Reviewer round 4 suggestion 2: a turn that was accepted and then fails after a chat switch shows its alert on the other chat. Older than 8c, same reachability.
 - Reviewer round 4 suggestion 3: a refused plain send (`history_unavailable`, like `reserve_failed`) leaves its saved question without a reply; sending again makes a second copy. Older than 8c.
 - The four chats' history read still ignores a read error.
+- PR 8b (#173) is open and touches `app/api/orbit/route.ts` and `lib/chat/turn.ts` too. Whichever merges second will need a merge from `main` with conflicts in those two files, then the four checks again.
 - Second-model review, speculative (not reproduced): a Python reply's retry on a browser without Python support; Stop pressed before the old answer is replaced; a duplicate question after a refused send; a Quiz me race with a folder turn.
 
 ## Rollback
@@ -119,3 +134,5 @@ Round 1: CHANGES_REQUESTED, HUMAN REVIEW REQUIRED (9 problems, all fixed in fix 
 Revert the PR. No migration; saved modes stay in `conversations.mode`, which the four chats already read.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
+https://claude.ai/code/session_01FCUyNGHFTXWuWS5F67wavg
