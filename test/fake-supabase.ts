@@ -6,7 +6,7 @@ const jsonContains = (a: unknown, b: unknown): boolean =>
     : b && typeof b === "object" ? Boolean(a) && typeof a === "object" && !Array.isArray(a) && Object.entries(b).every(([k, x]) => jsonContains((a as Row)[k], x))
     : a === b;
 
-export function fakeSupabase(tables: Record<string, Row[]> = {}, rowCaps: Record<string, number> = {}, options: { groupCourseChats?: boolean; missingColumns?: string[] } = {}) {
+export function fakeSupabase(tables: Record<string, Row[]> = {}, rowCaps: Record<string, number> = {}, options: { groupCourseChats?: boolean; missingColumns?: string[]; honorLimit?: boolean } = {}) {
   let seq = 0;
   const db: Record<string, Row[]> = { conversations: [], messages: [], projects: [], files: [], file_chunks: [], ...tables };
   const storage: Record<string, { bytes: Uint8Array; type: string; sizeOverride?: number }> = {};
@@ -53,7 +53,9 @@ export function fakeSupabase(tables: Record<string, Row[]> = {}, rowCaps: Record
       return this;
     }
     order(c: string,o?:{ascending?:boolean}) { this.ordering.push({column:c,descending:o?.ascending===false}); return this; }
-    limit() { return this; }
+    // limit() is ignored unless honorLimit is set (opt-in, so existing tests keep their behaviour).
+    private limitRows: number | null = null;
+    limit(n?: number) { if (options.honorLimit && typeof n === "number") this.limitRows = n; return this; }
     range(from: number, to: number) { this.bounds = [from, to]; return this; }
     private run(): Row[] {
       const t = (db[this.table] ??= []);
@@ -76,7 +78,8 @@ export function fakeSupabase(tables: Record<string, Row[]> = {}, rowCaps: Record
       if (this.op === "update") hit.forEach((r) => Object.assign(r, this.payload));
       if (this.op === "delete") db[this.table] = t.filter((r) => !hit.includes(r));
       if (this.ordering.length) hit.sort((a,b)=>{ for (const {column,descending} of this.ordering) { const x=a[column] as string|number,y=b[column] as string|number; const n=x===y?0:x<y?-1:1; if(n)return descending?-n:n; } return 0; });
-      return this.bounds ? hit.slice(this.bounds[0], this.bounds[1] + 1) : hit;
+      const bounded = this.bounds ? hit.slice(this.bounds[0], this.bounds[1] + 1) : hit;
+      return this.limitRows !== null && this.op === "select" ? bounded.slice(0, this.limitRows) : bounded;
     }
     async single() { if (this.missing) return { data: null, error: this.missingError }; const r = this.run(); return { data: r[0] ?? null, error: r[0] ? null : { message: "none" } }; }
     async maybeSingle() { if (this.missing) return { data: null, error: this.missingError }; return { data: this.run()[0] ?? null, error: null }; }

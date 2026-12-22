@@ -11,6 +11,7 @@ import { CONTEXT } from "@/config/context";
 import { trackEvent } from "@/lib/analytics/events";
 import { usageContext } from '@/lib/analytics/context';
 import { retrieveRelevant } from "@/lib/chat/retrieval";
+import { readAllMessages } from "@/lib/chat/history-pages";
 import { randomUUID, createHash } from "node:crypto";
 import { FOLDER_ACCESS, PDF_INPUT } from "@/config/models";
 import { dbError, isUuid, json, type requireAppUser } from "@/lib/api";
@@ -142,7 +143,8 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
   let conversation: { id: string; title: string; provider: string; project_id: string | null; section_folder_id: string | null; section_unavailable: boolean; mode: string; study_config: unknown | null; course_only: boolean; summary: string | null; summary_upto: number | null };
   const convCols = "id, title, provider, project_id, section_folder_id, section_unavailable, mode, study_config, course_only, summary, summary_upto, orbit_mode";
   if (isUuid(body.conversationId)) {
-    const { data, error } = await supabase.from("conversations").select(convCols).eq("id", body.conversationId).maybeSingle();
+    // The owner filter backs up RLS, as the reads of this chat's messages below rely on this check.
+    const { data, error } = await supabase.from("conversations").select(convCols).eq("id", body.conversationId).eq("user_id", user.id).maybeSingle();
     if (error) return dbError(error, "load_failed");
     if (!data) return json({ error: "not_found" }, 404);
     if (!orbit && data.orbit_mode) return json({ error: "bad_request" }, 400); // Orbit chats always use the voting endpoint.
@@ -222,13 +224,24 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
   if (run) {
     // Review round 5 (problem 3): Orbit reads the newest rows, bounded and owner-filtered like its history read below, so
     // a chat longer than the database's 1,000-row reply still finds its waiting reply; a failed read is refused, never
-    // taken as an empty chat. The four chats keep their read.
-    const runQuery = supabase.from("messages").select("id, role, seq, content, model_id").eq("conversation_id", conversation.id);
-    const { data: msgs, error: msgsError } = orbit ? await runQuery.eq("user_id", user.id).order("seq", { ascending: false }).limit(ORBIT_TOOLS.historyRows) : await runQuery.order("seq");
-    if (orbit && msgsError) return json({ error: "history_unavailable", conversationId: conversation.id }, 503);
-    const list = orbit ? [...(msgs ?? [])].reverse() : msgs ?? [];
-    const reply = list.at(-1);
-    const lastUser = [...list].reverse().find((m) => m.role === "user");
+    // taken as an empty chat. The four chats read just the newest row and the newest question, owner-filtered, so a chat
+    // past 1,000 rows finds them too; a failed read is refused the same way.
+    const runQuery = supabase.from("messages").select("id, role, seq, content, model_id").eq("conversation_id", conversation.id).eq("user_id", user.id);
+    let reply: { id: string; role: string; content: string | null; model_id: string | null } | undefined;
+    let lastUser: { id: string } | undefined;
+    if (orbit) {
+      const { data: msgs, error: msgsError } = await runQuery.order("seq", { ascending: false }).limit(ORBIT_TOOLS.historyRows);
+      if (msgsError) return json({ error: "history_unavailable", conversationId: conversation.id }, 503);
+      const list = [...(msgs ?? [])].reverse();
+      reply = list.at(-1);
+      lastUser = [...list].reverse().find((m) => m.role === "user");
+    } else {
+      const newest = (q: typeof runQuery) => q.order("seq", { ascending: false }).limit(1);
+      const [tail, asked] = await Promise.all([newest(runQuery), newest(supabase.from("messages").select("id, role, seq, content, model_id").eq("conversation_id", conversation.id).eq("user_id", user.id).eq("role", "user"))]);
+      if (tail.error || asked.error) return json({ error: "history_unavailable", conversationId: conversation.id }, 503);
+      reply = tail.data?.[0];
+      lastUser = asked.data?.[0];
+    }
     // Only the newest reply can be continued.
     if (!reply || reply.id !== run.replyId || reply.role !== "assistant" || !lastUser || (reply.model_id && reply.model_id!==model.id)) return json({ error: "bad_request" }, 400);
     userMessageId = lastUser.id;
@@ -244,8 +257,11 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
     if (edit) editQuestionId = target.questionId;
     userMessageId = target.questionId;
   } else if (retry) {
-    const { data: msgs } = await supabase.from("messages").select("id, role, seq").eq("conversation_id", conversation.id).eq("kind", "text").order("seq");
-    const lastUser = [...(msgs ?? [])].reverse().find((m) => m.role === "user");
+    // The newest question only (owner-filtered), so a chat past 1,000 rows retries its newest question, not row 1,000.
+    const { data: msgs, error: msgsError } = await supabase.from("messages").select("id, role, seq").eq("conversation_id", conversation.id).eq("user_id", user.id)
+      .eq("kind", "text").eq("role", "user").order("seq", { ascending: false }).limit(1);
+    if (msgsError) return json({ error: "history_unavailable", conversationId: conversation.id }, 503);
+    const lastUser = msgs?.[0];
     if (!lastUser) return json({ error: "nothing_to_retry" }, 400);
     retryAfterSeq = lastUser.seq;
     if (edit && content) editQuestionId = lastUser.id;
@@ -271,14 +287,22 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
 
   // ---- history
   // #146 PR 8c: Orbit reads its newest rows (then puts them in order), so a chat longer than the database's 1,000-row
-  // reply still sends its newest question and replies. The four chats keep their read (a separate task).
-  const historyQuery = supabase.from("messages").select("id, seq, role, content, status, kind, attachment_ids, model_id").eq("conversation_id", conversation.id);
+  // reply still sends its newest question and replies. The four chats read every saved row, page by page
+  // (lib/chat/history-pages.ts), so the summary and retrieval still see every older row, as they did under 1,000 rows.
+  const historyColumns = "id, seq, role, content, status, kind, attachment_ids, model_id";
   // Review round 2 (suggestion 2): Orbit's read also names the owner, on top of RLS ("own messages": user_id = auth.uid()).
-  const { data: historyRows, error: historyError } = orbit ? await historyQuery.eq("user_id", user.id).order("seq", { ascending: false }).limit(ORBIT_TOOLS.historyRows) : await historyQuery.order("seq");
-  // Review round 3 (suggestion 2): an Orbit turn whose history can't be read is refused, never sent with no history.
+  const { data: historyRows, error: historyError } = orbit
+    ? await supabase.from("messages").select(historyColumns).eq("conversation_id", conversation.id).eq("user_id", user.id).order("seq", { ascending: false }).limit(ORBIT_TOOLS.historyRows)
+    // The conversation is owner-checked above and RLS keeps rows to the student's own. No user_id query filter, as
+    // this read was before paging (test fixtures from main seed rows without user_id); instead a row saved under
+    // another student's id is dropped here (tester round 1, bug 3). In production user_id is NOT NULL and equals the
+    // owner, so nothing changes there.
+    : await readAllMessages<Row & { user_id?: string | null }>(supabase, conversation.id, null, `${historyColumns}, user_id`).then((r) =>
+      r.error ? r : { data: r.data.filter((m) => m.user_id == null || m.user_id === user.id), error: null });
+  // Review round 3 (suggestion 2): a turn whose history can't be read is refused, never sent with no or partial history.
   // This is before any reservation or provider call; nothing is deleted (a retry keeps its old reply), and
-  // runChatTurn gives the lease back. The four chats keep their read as before (a follow-up in the handoff).
-  if (orbit && historyError) return json({ error: "history_unavailable", conversationId: conversation.id }, 503);
+  // runChatTurn gives the lease back.
+  if (historyError) return json({ error: "history_unavailable", conversationId: conversation.id }, 503);
   const rawRows = orbit ? [...(historyRows ?? [])].reverse() : historyRows;
   // #146 PR 8c (review round 1, problem 1): when that read is cut short (the row cap, or the database's own reply cap),
   // rows older than it may never have been summarized. If any saved row sits between the summary's checkpoint and the
@@ -383,11 +407,11 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
   const orbitEdit = Boolean(orbit && editQuestionId); // #146 PR 8c
   let editSearch: SavedSearch | null | undefined; // an Orbit edit's new search, saved with the new words once the answer is reserved
   {
-    // #146 PR 8c: Orbit reads only the newest questions (it uses the last three), newest first and bounded.
+    // #146 PR 8c: Orbit reads only the newest questions (it uses the last three), newest first and bounded. The four chats
+    // do the same, owner-filtered, so a chat past 1,000 rows still finds its newest saved search.
     const savedQuery = supabase.from("messages").select("id, seq, role, web_results").eq("conversation_id", conversation.id);
-    const { data: saved, error: savedErr } = orbit
-      ? await savedQuery.eq("role", "user").order("seq", { ascending: false }).limit(3).then((r) => ({ ...r, data: r.data ? [...r.data].reverse() : r.data }))
-      : await savedQuery.order("seq");
+    const { data: saved, error: savedErr } = await (orbit ? savedQuery : savedQuery.eq("user_id", user.id))
+      .eq("role", "user").order("seq", { ascending: false }).limit(3).then((r) => ({ ...r, data: r.data ? [...r.data].reverse() : r.data }));
     if (!savedErr) {
       // #146 PR 8c (item 61): an edited question's old search was for its old words, so it is never reused as its own.
       const asked = (saved ?? []).filter((m) => m.role === "user").map((m) => (orbitEdit && m.id === userMessageId ? { ...m, web_results: null } : m));
