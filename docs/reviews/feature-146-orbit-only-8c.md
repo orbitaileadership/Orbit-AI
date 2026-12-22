@@ -879,3 +879,86 @@ Eight files, all allowed: `components/orbit-chat.tsx`, `lib/chat/turn.ts`, three
   - item 68, the second-model review.
 
 **HUMAN REVIEW REQUIRED.** This round touches no new risky file, but the PR still changes context transfer and the paid-call paths: `app/api/orbit/route.ts`, `lib/chat/turn.ts`, `lib/orbit/call.ts`, `lib/orbit/retry-target.ts`, `lib/orbit/direct.ts`, `lib/orbit/tool-budget.ts` and `config/orbit.ts`. A later PASS won't replace Noah's or Jake's review, or the second-model review (item 68). The PR ends with `needs-human`, never auto-merge.
+
+### Round 6 — December 22, 2026, `e086d24`
+
+**Verdict: CHANGES_REQUESTED.** The code is clean. The second-model review's four findings and the tester's B5-1 and B5-2 are fixed, the new tests fail without their fixes, and every check passes. The only open item is a tester round that confirms B5-1 and B5-2 in a browser (item 67): both were found by tester round 5 and are so far checked only by source-text tests and the updater's own scratch script.
+
+#### What changed (`git diff 1124adb..e086d24`)
+
+- `b0c173b`: tester round 5 report (no test files changed).
+- `e086d24`: fix round 5. `lib/orbit/retry-target.ts`, `app/api/orbit/route.ts`, `lib/chat/turn.ts`, `components/orbit-study-mode.tsx`, `components/course-chat-tree.tsx`, tests in `app/api/orbit/retry-route.test.ts` and `components/orbit-edit-restore.test.tsx`, and the handoff and PR description.
+- Scope: against `origin/main` (`6ad0dc6`) the PR is still the same 27 files: the change, its tests, and the review, tester, handoff and PR description files. No harness, screenshot, log, dependency or `package.json` change.
+
+#### Checks run (by the reviewer, through `safe-env.sh`, LIVE_MODELS off, no paid calls)
+
+- `npm run lint`: passed (exit 0).
+- `npm run typecheck`: passed (exit 0).
+- `npm test`: the first run had 1 failure, a 5-second timeout in `lib/eval/orbit.test.ts` ("a complete synthetic matrix remains unmeasured…"). That file is not in this PR's diff; it passed alone (18/18, 1.3 s) while the load average was about 13. A second full run passed (exit 0): 232 files, 2,898 tests.
+- `npm run build`: passed in a temporary detached worktree at `e086d24`, outside the repo ("Compiled successfully", 43/43 static pages). The worktree was removed afterwards.
+- Fail-without-fix, in that worktree, with the five source files put back to `1124adb` and the new tests kept: 9 tests fail (the 7 server tests the updater named, plus B5-1 and B5-2). The eighth server test ("a question whose own search couldn't run asks for it again") passes on the old code, as the handoff says. With only the naive fix (`web = tool ? Boolean(target.oldWeb) : …`) it fails, so it guards the `unavailable`/`skipped` branch.
+
+#### Retry web search (`lib/orbit/retry-target.ts:124-128`)
+
+- **Met.** `web` is now true for a tool reply only when the replaced question saved its own search (`target.oldWeb`), or its `search` state is `unavailable` or `skipped`. Case by case, against `lib/chat/turn.ts:372-454`:
+  - **Its own search (ok, empty or failed):** the results, or the failure record, are saved on the question row, so `oldWeb` is set and the retry asks again. A plain Regenerate finds `mine.web_results` and reuses it with no new Tavily call (a failed search is not bought again). An Edit clears `mine` (`:385`) and buys one new search for the new words, keyed by the edit. Same as before this round.
+  - **Unavailable (demo mode or no key) or skipped (no room in the $0.15):** nothing was saved on the question, so only the state brings the search back. It is asked again, never silently dropped.
+  - **A reused search (a Continue, or a follow-up with Python):** `oldWeb` is null and the state is `ok`/`empty` from the reused set, so no search is asked. The engine still reuses the earlier set from the last questions (`:388`), so the citations stay. Shown by the Continue and Python follow-up tests (Tavily count stays 1, the earlier results still reach the AI).
+  - **A plain reply (not a tool reply):** unchanged (`!target.reply && Boolean(target.oldWeb)`).
+  - **Course-only:** `wantsWeb` is always false in a course-only chat (`turn.ts:372`), so a course-only reply can't be `unavailable` or `skipped`, and a reused search no longer turns into `web: true`. `course_only` is only ever turned off outside a send (`route.ts:216`), so a chat can't become course-only between the turn and its retry. The `course_only_web` refusal (`route.ts:775`) is no longer reached by a Regenerate. Shown by the course-only test.
+  - One edge, not a defect: a Python reply whose AI asked for a search in a later round (`searchCall`) that couldn't run gets `web: true` on retry. That is the same as before this round, and is what the saved reply ran.
+
+#### Voice-retry thinking level (`app/api/orbit/route.ts:804-810`, `:844`)
+
+- **Met.** `retryVoice` is true only when `retryTool.modelId` is in `ORBIT_TOOLS.voiceModels` (Haiku 5.5, Luna). Neither is in `searchModels` or `pageModels`, so in practice only voice replies and Continues of them are written by those AIs. It skips only the "can't take this level" refusal and the level in the policy. A text AI that can't take the level (GPT-6 Astra) is still refused with 400 `orbit_thinking_unavailable`.
+- **Documented truthfully.** The PR description (`-pr.md:57`) and the handoff (`:733`) call it an exception to item 65 and give the reason, which is true: voice turns never send a level (`ORBIT_TOOLS` comment, `route.ts:844`), so it never shaped the original reply. I accept it as an amendment to item 65 for voice-AI replies only. The issue has no comment for this decision yet (AGENTS.md "Features" step 7 asks for one); see the suggestions.
+
+#### The run-path read (`lib/chat/turn.ts:223-229`)
+
+- **Met.** For Orbit it is filtered by the chat and `user_id`, ordered `seq` descending, limited to `ORBIT_TOOLS.historyRows` (1,000), then reversed, so `list.at(-1)` is still the newest row. A read error returns 503 `history_unavailable` before any reservation, AI call or write. The client shows it with the finish-phase text on a run round (`orbit-chat.tsx:1215`, `:541`), the same path as the existing history refusal at `turn.ts:281`.
+- **Four chats unchanged:** for `!orbit` it is exactly the old query (`.eq("conversation_id")…order("seq")`, error ignored as before).
+- Shown by the 1,200-row test (the waiting reply is found and completed) and the failed-read test (503, ledger, messages and AI calls unchanged, lease released).
+
+#### The mode save after reservation (`lib/chat/turn.ts:189-195`, `:781`)
+
+- **Met.** For Orbit, the mode is used in this turn through a copy (`conversation = { ...conversation, mode }`) and saved at `:781`, after the answer's reservation and question save, filtered by chat and `user_id`. Every refusal before that (search 402, answer 402, save failures) leaves the saved mode alone. Shown by the problem 4 test.
+- **Four chats unchanged:** `!orbit` still runs `settings.mode = conversation.mode = body.mode` and saves it in the early update. The copy changes nothing else: `conversation` is a `let` read through the variable, nothing holds the old object, and the quiz checks above run before it. `course_only` still saves early, as before (not in this round's scope).
+- **Plain Orbit path unchanged:** it saves its mode in `app/api/orbit/route.ts:220`, which this round doesn't touch.
+
+#### The item 65 test edit (`app/api/orbit/retry-route.test.ts:214-218`)
+
+- **Allowed.** `app/api/orbit/retry-route.test.ts` is not on `main` (`git cat-file -e origin/main:…` fails; it was added by this PR in `71620cd`). So this is this PR's own test, not an existing case from `main`. It now uses GPT-6 Astra for the refused case, and the voice case has its own test.
+
+#### B5-1 (`components/orbit-study-mode.tsx:148-156`, `:174`)
+
+- **Met in code; awaiting browser confirmation.** `EditQuestion` is unmounted while busy, so a restored box mounts with `restored` set, and the effect runs once on that mount. `requestAnimationFrame` runs it after the parent's same-commit scrolls (the smooth scroll to the bottom at `orbit-chat.tsx:906` and the alert at `:872`); the instant `scrollIntoView({block:"nearest"})` then moves the box only as far as needed. A fresh Edit tap or a mount with no restore doesn't scroll. The frame is cancelled on unmount.
+- The test is a source-text check plus a static render. The real layout was checked only by the updater's scratch script, not by the tester.
+
+#### B5-2 (`components/course-chat-tree.tsx:42`, `:50`)
+
+- **Met in code; awaiting browser confirmation.** Both buttons get `disabled:opacity-50`, like the chat rows. The four chats pass no `disabled` to the tree (`app/chat/chat-app.tsx:1669`), so their look doesn't change. The render test checks both buttons.
+
+#### Problems
+
+1. `docs/reviews/feature-146-orbit-only-8c-tester.md`: **blocking, item 67 (tester round 6).**
+   - **What is wrong:** B5-1 and B5-2 were found by the tester and are fixed only in code. The PASS rule needs the tester to find no open bugs.
+   - **Done looks like:** a short tester round confirming, with no new bugs:
+     - At 375×812 light and dark, after a refused Edit (409, and 402 with Open Usage), the reopened box and its words are fully visible below the top bar, and the alert is still in view. Desktop 1280×800 is unchanged.
+     - The course and section names in the Orbit course tree are dimmed and can't be used while a request is pending (375 dark and 1280 light).
+     - A quick regression of this round's server changes in the browser: Regenerate after a Continue or a Python follow-up that reused a search shows no new search; Regenerate on a voice reply works with the default thinking level; a refused send with a study mode keeps the chat's mode.
+
+#### Suggestions (not blocking)
+
+- Post the voice-retry thinking-level exception as a decision comment on #146, as AGENTS.md "Features" step 7 asks, so Noah or Jake can overrule it.
+- Round 4's suggestions 2 and 3 still stand as follow-ups for the handoff.
+
+#### Checklist status at `e086d24`
+
+- Everything met in round 5 is still met. Item 65 is met with the documented voice-AI exception.
+- **Not met:** item 67 (tester round 6, B5-1 and B5-2 confirmation).
+- **Not verifiable here:**
+  - live "Memory updated" and the live lookup (live tests are not allowed on #146);
+  - staging;
+  - item 68, the second-model review: its four findings are fixed and tested here, but whether it has re-checked the fixes is not shown.
+
+**HUMAN REVIEW REQUIRED.** This round touches the paid-call and context paths again: `app/api/orbit/route.ts`, `lib/chat/turn.ts` and `lib/orbit/retry-target.ts`. The PR as a whole also changes `lib/orbit/call.ts`, `lib/orbit/direct.ts`, `lib/orbit/tool-budget.ts` and `config/orbit.ts`. A later PASS won't replace Noah's or Jake's review, or the second-model review (item 68). The PR ends with `needs-human`, never auto-merge.
