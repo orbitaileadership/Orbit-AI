@@ -11,13 +11,14 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn(), refres
 vi.mock("@/app/login/actions", () => ({ signOut: vi.fn() }));
 
 import { ChatApp } from "@/app/chat/chat-app";
-import { OrbitChat, olderAppName, olderChats, NOT_ENABLED_TEXT } from "./orbit-chat";
+import { OrbitChat, OLDER_PAGE, addOlderPage, olderAppName, olderChats, NOT_ENABLED_TEXT, type OlderChat } from "./orbit-chat";
+import { olderLayout } from "@/app/chat/single-ai";
 import { CourseQuiz } from "./course-quiz";
 import { AssignmentWorkspace } from "./assignment-workspace";
 import { IMPORT_TARGETS, ImportHistory, importIntroText } from "./import-history";
 import { planLines } from "./settings-dialog";
 import { courseAi, syllabusAfterText } from "./course-workspace";
-import { NEW_ORBIT_CHAT_TEXT, olderChatText, SINGLE_AI_OFF, SINGLE_AI_OFF_TEXT, singleAIRefusalText } from "@/lib/chat/single-ai-text";
+import { BACK_TO_ORBIT_TEXT, OLDER_LOAD_FAILED_TEXT, olderChatText, SINGLE_AI_OFF, SINGLE_AI_OFF_TEXT, singleAIRefusalText } from "@/lib/chat/single-ai-text";
 
 const noop = () => {};
 const item: CourseItem = { id: "s1", title: "Synthetic Midterm", kind: "exam", due: null, weight: "", details: "", sourceId: null, status: "todo", folderId: "f1" } as CourseItem;
@@ -26,7 +27,10 @@ const course: Course = { id: "c1", name: "Synthetic Biology", instructions: "", 
 const APPS = ["ChatGPT", "Claude", "Gemini", "Grok"];
 
 describe("the old-chat screen (ChatApp) with the four chats off", () => {
-  const off = renderToStaticMarkup(createElement(ChatApp, { email: "student@example.test", userId: "u", singleAI: false }));
+  // Fix round 1: with the switch off Orbit renders too (its sidebar sits beside an old chat), so the old-chat screen's
+  // own markup is the part from its layer on.
+  const whole = renderToStaticMarkup(createElement(ChatApp, { email: "student@example.test", userId: "u", singleAI: false }));
+  const off = whole.slice(whole.indexOf('<div class="fixed inset-0 flex md:left-72'));
   const on = renderToStaticMarkup(createElement(ChatApp, { email: "student@example.test", userId: "u", singleAI: true }));
   it("renders no app rail, switcher, chat list or menu button (no hidden tab stops)", () => {
     expect(off).not.toContain('aria-label="AI apps"');
@@ -41,13 +45,13 @@ describe("the old-chat screen (ChatApp) with the four chats off", () => {
     expect(off).not.toContain('aria-label="Voice conversation"');
     expect(off).not.toContain("Quiz me");
     expect(off).toContain(olderChatText("ChatGPT"));
-    const buttons = [...off.matchAll(/<button[^>]*data-new-orbit-chat[^>]*>([\s\S]*?)<\/button>/g)];
+    const buttons = [...off.matchAll(/<button[^>]*data-back-to-orbit[^>]*>([\s\S]*?)<\/button>/g)];
     expect(buttons).toHaveLength(1);
     expect(buttons[0][0]).toMatch(/min-h-11/);
     expect(buttons[0][0]).toMatch(/min-w-11/);
-    expect(buttons[0][1]).toBe(NEW_ORBIT_CHAT_TEXT);
+    expect(buttons[0][1]).toBe(BACK_TO_ORBIT_TEXT);
     expect(on).toContain("data-composer");
-    expect(on).not.toContain("data-new-orbit-chat");
+    expect(on).not.toContain("data-back-to-orbit");
   });
   it("uses Orbit's neutral tokens (no per-AI data-theme) and no AI disclaimer", () => {
     expect(off).not.toMatch(/data-theme="/);
@@ -183,5 +187,103 @@ describe("import and settings with the four chats off", () => {
     expect(off).toContain("OpenAI, Anthropic, Google and xAI");
     expect(off).not.toMatch(/unlimited|each app/i);
     expect(planLines(true)[0]).toBe("Monthly AI usage shared across ChatGPT, Claude, Gemini, Grok and Orbit");
+  });
+});
+
+// Fix round 1 (reviewer round 1, must-fix 1 to 5).
+const chat = (n: number, app = "openai"): OlderChat => ({ id: `old-${n}`, title: `Synthetic old chat ${n}`, modelId: "m", projectId: null, updatedAt: "2026-11-01T00:00:00Z", app });
+
+describe("fix 1: Settings and Sign out at every size with the switch off", () => {
+  const account = (compact: boolean) => createElement("span", { "data-account": compact ? "compact" : "full" }, "student1@example.test");
+  const wrappers = (html: string) => [...html.matchAll(/<(\w+) class="([^"]*)"[^>]*><span data-account="(compact|full)"/g)].map(m => m[2].split(/\s+/));
+  it("Orbit's sidebar account menu is not phone-only with the switch off, and stays as on main with it on", () => {
+    const off = renderToStaticMarkup(createElement(OrbitChat, { userId: "u", onSelectProvider: vi.fn(), account, singleAI: false }));
+    const on = renderToStaticMarkup(createElement(OrbitChat, { userId: "u", onSelectProvider: vi.fn(), account, singleAI: true }));
+    expect(wrappers(off)).toHaveLength(1);
+    expect(wrappers(off)[0]).not.toContain("md:hidden");
+    expect(wrappers(on).some(c => c.includes("md:hidden"))).toBe(true); // the phone copy, beside the rail's compact one
+  });
+  it("the old-chat screen keeps Orbit's sidebar (with its account menu) rendered beside it", () => {
+    const whole = renderToStaticMarkup(createElement(ChatApp, { email: "student@example.test", userId: "u", singleAI: false }));
+    const layer = whole.indexOf('<div class="fixed inset-0 flex md:left-72');
+    expect(layer).toBeGreaterThan(0);
+    const orbit = whole.slice(0, layer);
+    expect(orbit).toContain('aria-label="Orbit chats"');
+    expect(orbit).toContain("student@example.test"); // AccountMenu
+    expect(orbit).not.toMatch(/^<div hidden/);
+  });
+});
+
+describe("fix 2: an old chat sits beside Orbit's sidebar, and Back to Orbit keeps Orbit as it was", () => {
+  it("layout: switch on as on main; switch off Orbit always shows and an old chat covers only its chat area at md+", () => {
+    expect(olderLayout(true, true)).toEqual({ orbitHidden: false, olderOpen: false, chatClass: "flex h-dvh" });
+    expect(olderLayout(true, false)).toEqual({ orbitHidden: true, olderOpen: false, chatClass: "flex h-dvh" });
+    expect(olderLayout(false, false)).toEqual({ orbitHidden: false, olderOpen: true, chatClass: "fixed inset-0 flex md:left-72" });
+    expect(olderLayout(false, true).olderOpen).toBe(false);
+  });
+  it("with an old chat open, Orbit hides only its chat area and keeps its sidebar, New chat and Older chats", () => {
+    const html = renderToStaticMarkup(createElement(OrbitChat, { userId: "u", onSelectProvider: vi.fn(), singleAI: false, olderOpenId: "old-1" }));
+    expect(html).toMatch(/<main hidden=""/);
+    expect(html).toContain("<aside");
+    expect(html).toContain("New chat");
+    expect(html).toContain('aria-label="Orbit chats"');
+    const shown = renderToStaticMarkup(createElement(OrbitChat, { userId: "u", onSelectProvider: vi.fn(), singleAI: false }));
+    expect(shown).not.toMatch(/<main hidden=""/);
+  });
+  it("Back to Orbit only shows Orbit (a 'show' request), never a new chat (source)", () => {
+    const app = readFileSync("app/chat/chat-app.tsx", "utf8");
+    const back = app.slice(app.indexOf("function backToOrbit()"), app.indexOf("function openOlder("));
+    expect(back).toContain('kind: "show"');
+    expect(back).not.toMatch(/newChat|kind: "new"/);
+    expect(app).toContain("onClick={backToOrbit}");
+    const orbit = readFileSync("components/orbit-chat.tsx", "utf8");
+    expect(orbit).toContain('if(kind==="new"&&!busy&&!loading)newChat();');
+    // Picking Orbit's own open chat beside an old chat just shows it again (no reload that would drop its files).
+    expect(orbit).toContain("if(olderOpenId){onShowOrbit?.();if(chat.id===active)return;}");
+    expect(orbit).toContain("function newChat(){showOrbit();");
+  });
+});
+
+describe("fix 3: every old chat is reachable (Load more)", () => {
+  it("adds a full page and asks for the next offset; a short page ends it; nothing is listed twice", () => {
+    const first = Array.from({ length: OLDER_PAGE }, (_, i) => chat(i));
+    const one = addOlderPage([], first, 0);
+    expect(one.older).toHaveLength(200);
+    expect(one.next).toBe(200);
+    const two = addOlderPage(one.older, [chat(199), chat(200, "anthropic"), chat(201, "orbit")], 200);
+    expect(two.older.map(c => c.id).slice(-1)).toEqual(["old-200"]);
+    expect(two.older).toHaveLength(201);
+    expect(two.next).toBeNull();
+    expect(addOlderPage([], null, 0)).toEqual({ older: [], next: null });
+  });
+  it("Load more is a 44px named button that fetches the next offset, and Search covers every loaded row (source)", () => {
+    const orbit = readFileSync("components/orbit-chat.tsx", "utf8");
+    expect(orbit).toMatch(/data-older-more[\s\S]{0,160}aria-label="Load more older chats"\s+className="[^"]*min-h-11/);
+    expect(orbit).toContain("fetch(`/api/conversations?provider=older&offset=${from}`)");
+    expect(orbit).toContain("chats={[...chats.filter(c=>!archivedCourseIds.has(c.projectId??'')),...older]");
+  });
+});
+
+describe("fix 4: an old chat that fails to load says so and can be read again", () => {
+  const app = readFileSync("app/chat/chat-app.tsx", "utf8");
+  it("with the switch off a failed read leaves a lasting alert; with it on, the toast as on main", () => {
+    expect(app.match(/if \(readOnly\) setOlderLoadFailed\(id\); else alertLine\("Could not open this chat\. Reopen it to try again\."\);/g)).toHaveLength(2);
+    expect(app).toMatch(/<div role="alert" data-older-load-failed[\s\S]{0,300}\{OLDER_LOAD_FAILED_TEXT\}/);
+    expect(OLDER_LOAD_FAILED_TEXT).toMatch(/still saved/);
+  });
+  it("Try again (44px) only re-reads that chat", () => {
+    expect(app).toMatch(/onClick=\{\(\) => \{ setOlderLoadFailed\(null\); setOlderRetry\(\(n\) => n \+ 1\); \}\}\s+className="[^"]*min-h-11[^"]*"\>\s+Try again/);
+    expect(app).toContain("}, [active, messages, handleAuth, quizLaunch, readOnly, olderRetry]);");
+  });
+});
+
+describe("fix 5: focus moves to the old chat's title when it opens", () => {
+  it("the title heading is focusable (tabIndex -1) and openOlder asks for focus", () => {
+    const whole = renderToStaticMarkup(createElement(ChatApp, { email: "student@example.test", userId: "u", singleAI: false }));
+    expect(whole).toMatch(/<h1 tabindex="-1" class="min-w-0 truncate/);
+    const app = readFileSync("app/chat/chat-app.tsx", "utf8");
+    const open = app.slice(app.indexOf("function openOlder("), app.indexOf("newChatRef.current = () => newChat();"));
+    expect(open).toContain("setTitleFocus((n) => n + 1)");
+    expect(app).toContain("useEffect(() => { if (titleFocus) requestAnimationFrame(() => titleRef.current?.focus()); }, [titleFocus]);");
   });
 });

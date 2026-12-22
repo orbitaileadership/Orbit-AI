@@ -12,3 +12,14 @@ export function launchFor<L extends { provider: string; conversationId?: string;
   delete rest.submitQuiz;
   return rest;
 }
+
+/**
+ * #146 PR 10 fix round 1: how the two screens sit together. Switch on: as on main (one shows at a time). Switch off:
+ * Orbit always shows, and an open old chat covers only Orbit's chat area, so on a computer (md and up) Orbit's sidebar
+ * (its chats, Older chats, Settings and Sign out) stays beside it; on a phone the old chat fills the screen and Back to
+ * Orbit returns. olderOpen tells Orbit to hide its own chat area (kept as it was, not reset).
+ */
+export function olderLayout(singleAI: boolean, orbitMode: boolean) {
+  if (singleAI) return { orbitHidden: !orbitMode, olderOpen: false, chatClass: "flex h-dvh" };
+  return { orbitHidden: false, olderOpen: !orbitMode, chatClass: "fixed inset-0 flex md:left-72" };
+}

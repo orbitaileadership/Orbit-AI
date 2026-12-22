@@ -19,7 +19,8 @@ import { UsageShortcut } from "@/components/usage-meter";
 import { ChatRowMenu } from "@/components/chat-row-menu";
 import { ToolsMenu, type ConnectedApp, type StudyMode } from "@/components/tools-menu";
 import { startApp } from "./start-app";
-import { NEW_ORBIT_CHAT_TEXT, olderChatText, singleAIRefusalText } from "@/lib/chat/single-ai-text";
+import { olderLayout } from "./single-ai";
+import { BACK_TO_ORBIT_TEXT, OLDER_LOAD_FAILED_TEXT, olderChatText, singleAIRefusalText } from "@/lib/chat/single-ai-text";
 import { FolderBrowser } from "@/components/folder-browser";
 import { ProjectDialog } from "@/components/project-dialog";
 import { FileChip } from "@/components/file-chip";
@@ -238,8 +239,16 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
   const [mentions, setMentions] = useState<PluginId[]>([]);
   const [orbitPlugins, setOrbitPlugins] = useState<{ tab: "plugins" | "skills"; n: number } | null>(null); // #146 PR 8b
   // #146 PR 10: a request to Orbit (a new chat with focus in its message box, or Search chats), from an old chat.
-  const [orbitRequest, setOrbitRequest] = useState<{ kind: "new" | "search"; n: number } | null>(null);
+  // Fix round 1: "show" only shows Orbit as it was (Back to Orbit); "new" and "search" are the two shortcuts.
+  const [orbitRequest, setOrbitRequest] = useState<{ kind: "new" | "search" | "show"; n: number } | null>(null);
   const readOnly = !singleAI;
+  // Fix round 1: an old chat whose messages could not be read (a lasting line with Try again), and moving focus to
+  // its title heading when one opens.
+  const [olderLoadFailed, setOlderLoadFailed] = useState<string | null>(null);
+  const [olderRetry, setOlderRetry] = useState(0);
+  const [titleFocus, setTitleFocus] = useState(0);
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { if (titleFocus) requestAnimationFrame(() => titleRef.current?.focus()); }, [titleFocus]);
   const [mention, setMention] = useState<{ query: string; at: number; index: number } | null>(null);
   const [isMac, setIsMac] = useState(false);
   // Shortcuts the apps share: ⌘/Ctrl+K search chats, ⌘/Ctrl+Shift+O new chat.
@@ -515,7 +524,7 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
     const id = active.id;
     (async () => {
       const res = await fetch(`/api/conversations/${id}`).catch(() => null);
-      if (!res || handleAuth(res) || !res.ok) { consumeQuizSubmit(quizLaunch?.conversationId===id?quizLaunch.submitQuiz:undefined); alertLine("Could not open this chat. Reopen it to try again."); return; }
+      if (!res || handleAuth(res) || !res.ok) { consumeQuizSubmit(quizLaunch?.conversationId===id?quizLaunch.submitQuiz:undefined); if (readOnly) setOlderLoadFailed(id); else alertLine("Could not open this chat. Reopen it to try again."); return; }
       const out = (await res.json()) as { messages: Message[]; mode?: StudyMode; courseOnly?: boolean; summarized?: boolean; summaryIncomplete?: boolean; quiz?: QuizState | null; quizStartReady?: boolean };
       setQuizReadyIds(previous => { const next = new Set(previous); if (out.quizStartReady) next.add(id); else next.delete(id); return next; });
       if (out.quizStartReady && quizLaunch?.conversationId !== id) {
@@ -525,10 +534,11 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
       const withActivity = out.messages.map((m) =>
         m.toolLog?.length ? { ...m, toolContextCompacted: m.toolLog.some(t => t.contextLimited), activity: m.toolLog.map((t, i) => ({ id: `${m.id}-${i}`, name: t.name, label: t.label, status: t.status, code: t.code, stdout: t.output, links: t.links })) } : m,
       );
+      setOlderLoadFailed((failed) => (failed === id ? null : failed));
       setMessages((prev) => (prev[id] ? prev : { ...prev, [id]: withActivity }));
       setSettings((prev) => (prev[id] ? prev : { ...prev, [id]: { mode: out.mode ?? "chat", courseOnly: Boolean(out.courseOnly), summarized: out.summarized, summaryIncomplete:out.summaryIncomplete, quiz: out.quiz } }));
-    })().catch(()=>{consumeQuizSubmit(quizLaunch?.conversationId===id?quizLaunch.submitQuiz:undefined);alertLine("Could not open this chat. Reopen it to try again.");});
-  }, [active, messages, handleAuth, quizLaunch]);
+    })().catch(()=>{consumeQuizSubmit(quizLaunch?.conversationId===id?quizLaunch.submitQuiz:undefined);if (readOnly) setOlderLoadFailed(id); else alertLine("Could not open this chat. Reopen it to try again.");});
+  }, [active, messages, handleAuth, quizLaunch, readOnly, olderRetry]);
 
   // Follow the reply while the student is at the bottom; if they scroll up to read, stay put and show a ↓ button.
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -626,11 +636,14 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
     setSidebarOpen(false);
   }
 
-  /** #146 PR 10: "New chat in Orbit" from an old chat: Orbit opens a new chat with focus in its message box. */
-  function newOrbitChat() {
+  /**
+   * #146 PR 10 fix round 1: Back to Orbit from an old chat only shows Orbit again, exactly as it was (its open chat,
+   * draft and pending files), with focus in its message box. It never starts a new chat; Orbit's sidebar has New chat.
+   */
+  function backToOrbit() {
     cancelLaunch();
     setOrbitMode(true);
-    setOrbitRequest((r) => ({ kind: "new", n: (r?.n ?? 0) + 1 }));
+    setOrbitRequest((r) => ({ kind: "show", n: (r?.n ?? 0) + 1 }));
   }
   /** #146 PR 10: an old chat picked in Orbit's Older chats, Search chats or a course: shown here read-only. */
   function openOlder(c: { id: string; app: string; title: string; modelId: string; projectId: string | null; sectionFolderId?: string | null; updatedAt: string }) {
@@ -642,7 +655,9 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
     setProjectFilter((prev) => ({ ...prev, [p]: null }));
     setActiveIds((prev) => ({ ...prev, [p]: c.id }));
     setProvider(p); setPage("chat"); setInput(""); setImageMode(false); setPending([]); setEditing(null); setSidebarOpen(false);
+    setOlderLoadFailed(null);
     setOrbitMode(false);
+    setTitleFocus((n) => n + 1); // fix round 1: focus moves to the chat's title heading
   }
   newChatRef.current = () => newChat();
   function newChat() {
@@ -1551,12 +1566,22 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
   const olderPanel = (
     <div className="chat-column mx-auto flex w-full max-w-3xl flex-col items-center gap-3 rounded-3xl border border-line bg-surface-100 px-4 py-3 text-center sm:flex-row sm:justify-between sm:text-left">
       <p className="text-[16px] text-ink">{olderChatText(THEMES[provider]?.appName)}</p>
-      <button type="button" data-new-orbit-chat onClick={newOrbitChat}
+      <button type="button" data-back-to-orbit onClick={backToOrbit}
         className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-full bg-brand px-5 py-2 text-[16px] font-medium text-on-brand transition hover:bg-brand-strong">
-        {NEW_ORBIT_CHAT_TEXT}
+        {BACK_TO_ORBIT_TEXT}
       </button>
     </div>
   );
+  // Fix round 1: an old chat that couldn't be read never looks empty: a lasting line, and Try again re-reads only it.
+  const olderLoadError = readOnly && activeId && olderLoadFailed === activeId ? (
+    <div role="alert" data-older-load-failed className="chat-column mx-auto mb-3 flex w-full max-w-3xl flex-col items-center gap-2 rounded-3xl border border-line-strong bg-surface-100 px-4 py-3 text-center sm:flex-row sm:justify-between sm:text-left">
+      <p className="text-[16px] text-ink">{OLDER_LOAD_FAILED_TEXT}</p>
+      <button type="button" onClick={() => { setOlderLoadFailed(null); setOlderRetry((n) => n + 1); }}
+        className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-full border border-line-strong px-5 py-2 text-[16px] font-medium text-ink transition hover:bg-surface-200">
+        Try again
+      </button>
+    </div>
+  ) : null;
 
   const sidebarIcon = (
     <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden><rect x="2.75" y="3.75" width="14.5" height="12.5" rx="2.25" fill="none" stroke="currentColor" strokeWidth="1.5" /><path d="M7.75 4v12" stroke="currentColor" strokeWidth="1.5" /></svg>
@@ -1592,16 +1617,18 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
     ...(run ? { [run.provider]: "running" } : {}),
   };
 
+  const layout = olderLayout(singleAI, orbitMode); // #146 PR 10 fix round 1: Orbit's sidebar beside an old chat (md+)
   return (
     <>
-    {(orbitMode || orbitLoaded) && <div hidden={!orbitMode}>
+    {(orbitMode || orbitLoaded || readOnly) && <div hidden={layout.orbitHidden}>
       <OrbitChat pluginsRequest={orbitPlugins} onUsage={() => setSettingsOpen("usage")} onMemory={(open) => { setMemoryVersion((v) => v + 1); if (open) setSettingsOpen("memory"); }}
         extensions={{ ext: extensions.ext, skills: activeSkills(extensions.ext),
           page: ({ tab, onTry }) => <PluginsPage key={tab} ext={extensions} appName="Orbit" orbit initialTab={tab} isAdmin={isAdmin} onTry={onTry} /> }} visible={orbitMode} dots={railDots} onActivity={setOrbitDot} userId={userId} onCourses={onCourses} courseLaunch={courseLaunch?.provider === "orbit" ? courseLaunch : null}
         account={(compact) => <AccountMenu compact={compact} isAdmin={isAdmin} email={email} onSettings={() => setSettingsOpen("general")} signOut={signOut} />}
-        onSelectProvider={(p) => { setOrbitMode(false); pickProvider(p); }} singleAI={singleAI} onOpenOlder={openOlder} request={orbitRequest} />
+        onSelectProvider={(p) => { setOrbitMode(false); pickProvider(p); }} singleAI={singleAI} onOpenOlder={openOlder} request={orbitRequest}
+        olderOpenId={layout.olderOpen ? activeId ?? null : null} onShowOrbit={() => { cancelLaunch(); setOrbitMode(true); }} />
     </div>}
-    <div data-theme={singleAI ? provider : undefined} hidden={orbitMode} className="flex h-dvh bg-surface-000 font-ui text-ink">
+    <div data-theme={singleAI ? provider : undefined} hidden={orbitMode} className={`${layout.chatClass} bg-surface-000 font-ui text-ink`}>
       {/* App rail (#146 PR 10: not rendered with the four chats off) */}
       {singleAI && <AppRail active={provider} dots={railDots} onOrbit={() => { cancelLaunch(); setOrbitMode(true); }} onProvider={pickProvider}
         account={<AccountMenu compact isAdmin={isAdmin} email={email} onSettings={() => setSettingsOpen("general")} signOut={signOut} />} />}
@@ -1731,7 +1758,7 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
           {singleAI && <button onClick={() => setSidebarOpen(true)} className="rounded-md p-1 text-ink-muted hover:text-ink md:hidden" aria-label="Open menu">
             <svg viewBox="0 0 16 16" width="18" height="18" aria-hidden><path d="M2.5 4h11M2.5 8h11M2.5 12h11" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" /></svg>
           </button>}
-          {readOnly && <h1 className="min-w-0 truncate text-[16px] font-medium">{active?.title || "Untitled"}</h1>}
+          {readOnly && <h1 ref={titleRef} tabIndex={-1} className="min-w-0 truncate text-[16px] font-medium">{active?.title || "Untitled"}</h1>}
           {activeProject && (
             <button onClick={() => openCourse(activeProject)} title={activeProjectIsFolder ? "Folder settings and files" : "Course workspace"}
               className="flex min-w-16 items-center gap-2 rounded-full px-2 py-1.5 text-sm text-ink-muted hover:bg-surface-200 hover:text-ink sm:min-w-0 sm:px-3">
@@ -1774,7 +1801,7 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
                 )}
               </div>
             )}
-            {readOnly ? olderPanel : <>
+            {readOnly ? <>{olderLoadError}{olderPanel}</> : <>
             <h1 className={`mb-8 flex items-center justify-center gap-3 text-center ${theme.greetingClass}`}>
               {theme.greetingLogo && !imageMode && chatSettings.mode === "chat" && <span className="shrink-0"><ProviderLogo provider={provider} size={32} /></span>}
               <span>{imageMode ? "What should I create?" : chatSettings.mode === "quiz" ? "What should I quiz you on?" : chatSettings.mode === "hints" ? "What are you working on?" : chatSettings.mode === "explain" ? "What should I explain?" : firstName && theme.greetingFor ? theme.greetingFor(firstName, new Date().getHours()) : theme.greeting}</span>
