@@ -87,3 +87,102 @@ Part of #146. Tested at HEAD `911d298`, 2026-12-22. `LIVE_MODELS` off, provider 
 ## Test files added
 
 - `components/single-ai-off.tester.test.tsx` (fails on bug 1, by design).
+
+---
+
+# Round 2 (HEAD `952c232`, 2026-12-22)
+
+4 bugs found (all minor). Round 1 bugs 1 to 5 are fixed. Bug 6 is a follow-up, so I didn't retest it.
+
+## How it was tested
+
+- I rebuilt the same Vite and headless Chrome harness from `/tmp/claude-0/s/782726663303/scratchpad/test10/harness/` against `952c232`. Nothing from it is committed. I didn't retry Supabase.
+- I added three things to the stub:
+  - paging for `provider=older`, using `offset` and 200 rows a page;
+  - `&many=1`, which adds 250 synthetic old chats, for 257 in all;
+  - an `/api/orbit?conversationId=` read.
+- I also replaced the browser storage client with a stub, so an Orbit file attach finishes and shows a pending file (`lab-notes.txt`, synthetic).
+- I ran 375×812, 768×800 and 1280×800, in light and dark, with the switch off, plus a spot check with the switch on. `LIVE_MODELS` stayed off and no paid call was made.
+- The PR's tests pass: 4 files, 66 tests, including `components/single-ai-off.tester.test.tsx`, which now passes.
+
+## Fixes confirmed
+
+- **Bug 1:** the account menu ("student1@example.test", with Settings, Send feedback and Sign out) shows at 768 and 1280, including beside an open old chat. On a phone it's in the menu.
+- **Bug 2:** offline, an old chat shows "Couldn't load this chat. Your chat is still saved." with a 44px "Try again". Contrast passes in light and dark.
+  - Try again while still offline keeps the alert.
+  - Online, Try again loads the chat and the alert goes away.
+  - The course card above it still says "Loading files…", but the alert makes the state clear.
+- **Bug 3:** "Back to Orbit" returns to the same Orbit chat. Its draft ("My draft about pH 🧪 é") and pending file (`lab-notes.txt`) are both kept, and focus goes to "Message Orbit". This held at all three sizes, light and dark.
+  - Clicking the same Orbit chat in the sidebar while an old chat shows (768 and 1280) brings Orbit back with no request and nothing lost.
+  - At 768 and 1280 the Orbit sidebar stays beside the old chat, and the open old chat is highlighted.
+  - On a phone the old chat covers the screen, and Back to Orbit is the way out.
+- **Bug 4:** opening an old chat from Older chats or Search puts focus on its title heading.
+- **Bug 5:** with 257 old chats, 200 show, then "Load more" brings the list to 257 rows, all different, and the button goes away. Search finds "Bulk old chat 249", which came from page 2, and Enter opens it.
+- **Other checks:**
+  - Archiving or deleting the open old chat from the sidebar brings Orbit back and removes the row.
+  - Search chats, Archived chats, Usage & limits (Settings) and Courses all work from the sidebar beside an old chat. Escape from the sidebar's Search returns to the old chat with focus on its title.
+  - Opening the same row twice in a row, and switching fast between ChatGPT, Claude and Grok (400 ms server delay), ends on Grok's title, content and read-only line.
+  - Orbit's composer can't be reached while an old chat is open.
+  - Nothing scrolls sideways at any size. The old-chat screen has no text under 4.5:1.
+- **Switch on:** unchanged. The rail and switcher are there, the Claude composer and model label work, and nothing is fetched for older chats. A stale tab still shows the read-only refusal text.
+
+## Bugs
+
+### R2-1. Minor: renaming the open old chat leaves its old title on screen and in exports
+
+- **Where:** the old-chat screen at 768 and 1280, where the sidebar is beside it. `app/chat/chat-app.tsx`: the header `h1` and `chatOptions` (about line 361, `active?.title`) read ChatApp's own copy of the chat. Orbit's rename (`components/orbit-chat.tsx` `renameChat`) only updates Orbit's lists.
+- **Steps:**
+  1. Switch off, 1280×800. Open "Claude: lab report review" from Older chats.
+  2. In the sidebar, open its options, choose Rename, type "Claude renamed while open" and press Enter.
+- **Expected:** the header (and Export's file name and heading) show the new name.
+- **Actual:**
+  - The sidebar row and the server have "Claude renamed while open".
+  - The open chat's header still says "Claude: lab report review".
+  - Export → Whole chat uses the old title for its file name and heading.
+  - Opening the chat again shows the new name.
+- Moving the open old chat probably leaves the header's folder chip stale the same way. I didn't run that.
+
+### R2-2. Minor: Ctrl+Shift+O from an old chat doesn't put focus in the message box when Orbit had a chat open
+
+- **Where:** 1280×800 and 375×812. The ChatApp shortcut handler, then Orbit's `answerRequest` ("new"), which calls `newChat()` and then focuses `messageBox` in `requestAnimationFrame` (`components/orbit-chat.tsx`, about line 1603).
+- **Steps:**
+  1. Open an Orbit chat.
+  2. Open an old chat.
+  3. Press Ctrl+Shift+O.
+- **Expected:** a new Orbit chat with focus in "Message Orbit", as the handoff and checklist item 12 describe.
+- **Actual:** the new chat opens, but focus is on `<body>`. It works when Orbit had no chat open. My guess is that the open-chat composer is swapped for the empty-chat one after the focus call. The draft text also carries into the new chat, which is how Orbit's New chat already behaves.
+
+### R2-3. Minor: Ctrl+K from an old chat closes the old chat
+
+- **Where:** both sizes.
+- **Steps:**
+  1. Open an old chat.
+  2. Press Ctrl+K.
+  3. Press Escape.
+- **Expected:** the same as the sidebar's Search chats button beside an old chat, which keeps the old chat and, after Escape, puts focus back on its title.
+- **Actual:**
+  - The keyboard path switches to Orbit first (`setOrbitMode(true)` in the ChatApp key handler).
+  - After Escape the old chat is gone, Orbit shows, and focus is on `<body>`.
+
+### R2-4. Minor: on a phone, Tab goes through Orbit's hidden sidebar behind an open old chat
+
+- **Where:** 375×812. Orbit's closed phone sidebar (`components/orbit-chat.tsx`, the `aside` with `-translate-x-full`) stays focusable.
+- **Steps:**
+  1. Open an old chat on a phone.
+  2. Press Tab past "Back to Orbit".
+- **Expected:** Tab stays on what's visible.
+- **Actual:** after the 7 visible controls, the next 32 Tab stops are Orbit sidebar buttons that are off-screen and covered by the old chat, such as "New chat", the Older chats rows, "Usage & limits" and the account menu. Pressing Enter on one acts unseen.
+- The same off-screen stops exist on main's Orbit home screen on a phone (12 of the first 12 stops in my baseline), so the pattern is older than this PR. The new layer makes it worse, because they now sit behind a full-screen read-only chat.
+
+## Observations (not counted)
+
+- A synchronous double click on "Load more" sends `offset=200` twice. The guard is React state, which hasn't updated yet. `addOlderPage` removes the duplicates, so the rows stay unique. A real double tap usually sees the button already disabled.
+- After archiving or deleting the open old chat from the sidebar, Orbit shows again but focus goes to `<body>`.
+
+## Not checked
+
+The same limits as round 1 apply: no database or server, course screens only through tests, and no live models.
+
+## Test files added or changed in round 2
+
+None. These bugs need a DOM test environment to pin.
