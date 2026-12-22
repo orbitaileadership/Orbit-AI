@@ -150,6 +150,7 @@ None block building. The decisions above are the feature session's call and can 
 | Date | Commit | Verdict | Problems | Checks run |
 |---|---|---|---|---|
 | 2026-12-22 | `dc399cd` (updater `911d298`) | CHANGES_REQUESTED | 5 must-fix (below) | lint pass, typecheck pass, test 1 failed / 3,180 passed (256 files), build pass |
+| 2026-12-22 | `715ff92` (updater `952c232`) | CHANGES_REQUESTED | 4 must-fix (round 2 below) | lint pass, typecheck pass, test 3,191 passed (256 files), build pass |
 
 ### Round 1 — 2026-12-22, `dc399cd`
 
@@ -216,3 +217,44 @@ Met = evidence seen in the diff, tests or tester report. Not verifiable = no bro
 - **Switch default and how it reaches the browser:** default off when unset (decision 1). Note for the approver: merging and deploying with the variable unset in Vercel removes the four chats in production at once; set `SINGLE_AI_CHATS_ENABLED=on` before merge if that is not wanted yet.
 
 **HUMAN REVIEW REQUIRED:** the whole PR (removes student-facing features), `docs/PRODUCT_SPEC.md` (Jake), `vitest.config.mts` (the `test.env` line that runs main's tests with the switch on), and the `docs/ORBIT_TOOLS_PLAN.md` section 13 production checks. No file under `lib/auth`, `proxy.ts`, `app/login`, `app/signup`, `lib/billing`, `config/economics.ts`, reserve/settle code or `supabase/migrations` is touched, and no live paid call was made. `needs-human`, no auto-merge, second-model review.
+
+### Round 2 — 2026-12-22, `715ff92`
+
+**Verdict: CHANGES_REQUESTED** (and HUMAN REVIEW REQUIRED stays).
+
+Reviewed `git diff eeeac00..715ff92` (updater fix commit `952c232`, tester round 2 `715ff92`) and re-read the whole PR diff against `origin/main` `e50bb83`.
+
+#### Checks run by the reviewer
+
+Through `safe-env.sh` (provider keys unset, `LIVE_MODELS` off, no paid call): `npm run lint` pass; `npm run typecheck` pass; `npm test` pass, 256 files, 3,191 tests (including `components/single-ai-off.tester.test.tsx`); `npm run build` pass (43/43 pages). `git status` clean afterwards.
+
+#### Round 1 must-fix items
+
+1. Account menu at every size with the switch off: **met** (`components/orbit-chat.tsx` sidebar footer drops `md:hidden` only when `singleAI` is false; tester saw it at 768 and 1280 and beside an old chat; tester test passes).
+2. Orbit kept beside an old chat, Back to Orbit keeps the open chat, draft and files: **met** (`app/chat/single-ai.ts` `olderLayout`, `backToOrbit` sends `"show"`, which never calls `newChat`; tester confirmed at three sizes).
+3. Load more: **met** (`addOlderPage`, `loadMoreOlder`, `refresh` reloads as many pages as were loaded; tester reached 257 rows and found a page-2 chat in Search).
+4. Lasting load error with Try again (a read only): **met**.
+5. Focus to the title on open: **met**.
+
+#### New layering: can hidden Orbit send, and is switch on unchanged?
+
+- **Hidden Orbit cannot send.** With an old chat open, Orbit's `<main>` (composer, Tools, voice, header actions) is `hidden`, so nothing in it can be focused or clicked, and Orbit's own shortcuts stay off because `visible` is still `orbitMode`. A turn that was already running when the old chat opened keeps streaming in Orbit; that is the same turn, not a new send. The sidebar controls that stay reachable (New chat, chat rows, course tree, folders, Search, Archived, Usage, account) only open or manage chats, and each calls `showOrbit()` first. None calls `/api/orbit` or another paid route. The old-chat layer still refuses every send (`readOnly` guards plus the server refusal).
+- **Switch on is unchanged.** `olderLayout(true, …)` returns `orbitHidden: !orbitMode` and `chatClass: "flex h-dvh"`, as on main; the Orbit wrapper condition only adds `readOnly`, which is false; `olderOpenId` is always null, so `showOrbit`, `shownActive` and the Search `open` condition behave as before; the account footer keeps `md:hidden`. Main's suite passes unedited with the switch on.
+- No main test edited (`git diff --name-status origin/main...HEAD -- '*.test.ts' '*.test.tsx'` lists only added files). No new route, dependency, WOLFRAM line or `eslint-disable`. Server routes unchanged since round 1, so B5–B8 stand as reviewed.
+
+#### Must fix in this PR (most serious first)
+
+1. `components/orbit-chat.tsx:1724` (the `aside`), with the old-chat layer from `app/chat/chat-app.tsx:1629` — **R2-4: on a phone, 32 Tab stops go through Orbit's off-screen sidebar behind an open old chat, and Enter on one acts unseen** (checklist items 25 and 26: no dead stop on an old chat). Done looks like: while an old chat is open (`olderOpenId` set) and Orbit's phone sidebar is closed, the `aside` is out of the tab order below `md` only, for example `max-md:invisible` (visibility removes it from the tab order and the accessibility tree) or `inert` driven by a `md` media query. At md+ the sidebar stays usable beside the old chat. Orbit's `<main>` is already `hidden`, so it needs nothing more. The same off-screen stops on main's Orbit home screen are older than this PR: leave that as a follow-up, not in this diff. Test: a source or render check that the `aside` gets the phone-only hiding class when `olderOpenId` is set and the sidebar is closed, and not with the switch on.
+2. `components/orbit-chat.tsx:1159` (`renameChat`) and `:1175` (`moveChat`), with `app/chat/chat-app.tsx:361`, `:336` and `:1761` (`active?.title`) — **R2-1: renaming (or moving) the open old chat from the sidebar leaves the old title in its header and in Export's file name and heading.** The header names the wrong title for history the student just renamed. Done looks like: when Orbit renames or moves the chat whose id is `olderOpenId`, it tells `ChatApp` (a small callback such as `onOlderChanged(id, { title } | { projectId, sectionFolderId })`), and `ChatApp` patches that row in `convs[provider]`, so the header, Export and the folder chip show the new values at once. Switch on: no change. Test: a unit or source check that the callback is called for the open old chat and that ChatApp patches its summary.
+3. `app/chat/chat-app.tsx:261` — **R2-3: Ctrl+K from an old chat closes it** (it calls `setOrbitMode(true)` before asking Orbit for Search). Done looks like: for `"search"` the handler only sends the request and leaves `orbitMode` false, so Search opens over the old chat, as the sidebar's Search button already does (`SearchChats` opens when `olderOpenId` is set), and Escape returns focus to the old chat's title. Ctrl+Shift+O keeps switching to Orbit. Test: source check on the handler.
+4. `components/orbit-chat.tsx:1603` (`answerRequest`) — **R2-2: Ctrl+Shift+O from an old chat, while Orbit had a chat open, leaves focus on `<body>`**; one `requestAnimationFrame` runs before the empty-chat composer replaces the open-chat one. Done looks like: focus is moved after the new-chat render commits, for example by bumping a counter in `answerRequest` and focusing `messageBox` in a `useEffect` keyed on that counter (the pattern `titleFocus` already uses in `ChatApp`), for both `"new"` and `"show"`. Test: source check.
+
+#### Follow-ups (not blocking)
+
+- Off-screen Orbit sidebar Tab stops on Orbit's own phone home screen (older than this PR).
+- After archiving or deleting the open old chat from the sidebar, focus goes to `<body>` (tester observation). Fix it alongside must-fix 4 if the same focus helper covers it; otherwise follow-up.
+- A synchronous double click on Load more sends `offset=200` twice; `addOlderPage` drops the duplicates, so rows stay unique. A ref guard would stop the extra read; not blocking.
+- Round 1 follow-ups stand: bug 6 (Search and Archived don't name the AI), the stale-tab course quiz reload, the hidden ChatApp's wasted reads, and metered Read aloud.
+- Handoff: after this round, update the PR 10 section's Status and "Checks actually run" lines (they still describe round 0/1).
+
+**HUMAN REVIEW REQUIRED:** unchanged from round 1. The whole PR removes student-facing features; `docs/PRODUCT_SPEC.md` (Jake); `vitest.config.mts` (`test.env` line); the `docs/ORBIT_TOOLS_PLAN.md` section 13 production checks. No file under `lib/auth`, `proxy.ts`, `app/login`, `app/signup`, `lib/billing`, `config/economics.ts`, reserve/settle code or `supabase/migrations` is touched, and no live paid call was made. `needs-human`, no auto-merge, second-model review. Approver note stands: the switch defaults to off when unset, so merging with `SINGLE_AI_CHATS_ENABLED` unset in Vercel removes the four chats in production at once.
