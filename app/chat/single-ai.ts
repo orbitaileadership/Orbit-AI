@@ -23,3 +23,17 @@ export function olderLayout(singleAI: boolean, orbitMode: boolean) {
   if (singleAI) return { orbitHidden: !orbitMode, olderOpen: false, chatClass: "flex h-dvh" };
   return { orbitHidden: false, olderOpen: !orbitMode, chatClass: "fixed inset-0 flex md:left-72" };
 }
+
+/**
+ * Pure (fix round 2): an old chat renamed or moved in Orbit's sidebar, patched in the old-chat screen's lists, so its
+ * header, Export names and folder chip show the new values at once. Lists without it are returned unchanged.
+ */
+export function patchConvs<K extends string, C extends { id: string }>(convs: Record<K, C[] | null>, id: string, patch: Partial<C>): Record<K, C[] | null> {
+  let changed = false;
+  const next = Object.fromEntries((Object.entries(convs) as [K, C[] | null][]).map(([k, list]) => {
+    if (!list?.some((c) => c.id === id)) return [k, list];
+    changed = true;
+    return [k, list.map((c) => (c.id === id ? { ...c, ...patch } : c))];
+  })) as Record<K, C[] | null>;
+  return changed ? next : convs;
+}

@@ -19,7 +19,7 @@ import { UsageShortcut } from "@/components/usage-meter";
 import { ChatRowMenu } from "@/components/chat-row-menu";
 import { ToolsMenu, type ConnectedApp, type StudyMode } from "@/components/tools-menu";
 import { startApp } from "./start-app";
-import { olderLayout } from "./single-ai";
+import { olderLayout, patchConvs } from "./single-ai";
 import { BACK_TO_ORBIT_TEXT, OLDER_LOAD_FAILED_TEXT, olderChatText, singleAIRefusalText } from "@/lib/chat/single-ai-text";
 import { FolderBrowser } from "@/components/folder-browser";
 import { ProjectDialog } from "@/components/project-dialog";
@@ -258,7 +258,8 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
       // #146 PR 8d: nothing while Orbit is shown; Orbit handles both shortcuts itself (its own search, a new Orbit chat).
       const action = chatShortcut(e, !orbitModeRef.current);
       // #146 PR 10: from an old (read-only) chat both shortcuts go to Orbit: its Search chats, or a new Orbit chat.
-      if (action && !singleAI) { e.preventDefault(); setOrbitMode(true); setOrbitRequest((r) => ({ kind: action, n: (r?.n ?? 0) + 1 })); return; }
+      // Fix round 2: Search opens over the old chat (as the sidebar's Search does); only a new chat switches to Orbit.
+      if (action && !singleAI) { e.preventDefault(); if (action === "new") setOrbitMode(true); setOrbitRequest((r) => ({ kind: action, n: (r?.n ?? 0) + 1 })); return; }
       if (action === "search") { e.preventDefault(); setSearchOpen((o) => !o); }
       if (action === "new") { e.preventDefault(); newChatRef.current(); }
     };
@@ -1626,7 +1627,8 @@ export function ChatApp({ email, userId, isAdmin = false, onCourses, courseLaunc
           page: ({ tab, onTry }) => <PluginsPage key={tab} ext={extensions} appName="Orbit" orbit initialTab={tab} isAdmin={isAdmin} onTry={onTry} /> }} visible={orbitMode} dots={railDots} onActivity={setOrbitDot} userId={userId} onCourses={onCourses} courseLaunch={courseLaunch?.provider === "orbit" ? courseLaunch : null}
         account={(compact) => <AccountMenu compact={compact} isAdmin={isAdmin} email={email} onSettings={() => setSettingsOpen("general")} signOut={signOut} />}
         onSelectProvider={(p) => { setOrbitMode(false); pickProvider(p); }} singleAI={singleAI} onOpenOlder={openOlder} request={orbitRequest}
-        olderOpenId={layout.olderOpen ? activeId ?? null : null} onShowOrbit={() => { cancelLaunch(); setOrbitMode(true); }} />
+        olderOpenId={layout.olderOpen ? activeId ?? null : null} onShowOrbit={() => { cancelLaunch(); setOrbitMode(true); }}
+        onOlderChanged={(id, patch) => setConvs((prev) => patchConvs(prev, id, patch))} />
     </div>}
     <div data-theme={singleAI ? provider : undefined} hidden={orbitMode} className={`${layout.chatClass} bg-surface-000 font-ui text-ink`}>
       {/* App rail (#146 PR 10: not rendered with the four chats off) */}

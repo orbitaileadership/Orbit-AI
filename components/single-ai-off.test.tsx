@@ -12,7 +12,7 @@ vi.mock("@/app/login/actions", () => ({ signOut: vi.fn() }));
 
 import { ChatApp } from "@/app/chat/chat-app";
 import { OrbitChat, OLDER_PAGE, addOlderPage, olderAppName, olderChats, NOT_ENABLED_TEXT, type OlderChat } from "./orbit-chat";
-import { olderLayout } from "@/app/chat/single-ai";
+import { olderLayout, patchConvs } from "@/app/chat/single-ai";
 import { CourseQuiz } from "./course-quiz";
 import { AssignmentWorkspace } from "./assignment-workspace";
 import { IMPORT_TARGETS, ImportHistory, importIntroText } from "./import-history";
@@ -285,5 +285,62 @@ describe("fix 5: focus moves to the old chat's title when it opens", () => {
     const open = app.slice(app.indexOf("function openOlder("), app.indexOf("newChatRef.current = () => newChat();"));
     expect(open).toContain("setTitleFocus((n) => n + 1)");
     expect(app).toContain("useEffect(() => { if (titleFocus) requestAnimationFrame(() => titleRef.current?.focus()); }, [titleFocus]);");
+  });
+});
+
+// Fix round 2 (reviewer round 2, R2-1 to R2-4).
+describe("R2-4: on a phone the closed Orbit sidebar behind an old chat has no Tab stops", () => {
+  const aside = (html: string) => html.match(/<aside class="([^"]*)"/)?.[1].split(/\s+/) ?? [];
+  it("is visibility-hidden below md only, with an old chat open; usable from md; unchanged otherwise", () => {
+    const open = renderToStaticMarkup(createElement(OrbitChat, { userId: "u", onSelectProvider: vi.fn(), singleAI: false, olderOpenId: "old-1" }));
+    expect(aside(open)).toContain("max-md:invisible");
+    expect(aside(open).some(c => c === "invisible" || c.startsWith("md:invisible"))).toBe(false);
+    const none = renderToStaticMarkup(createElement(OrbitChat, { userId: "u", onSelectProvider: vi.fn(), singleAI: false }));
+    expect(aside(none)).not.toContain("max-md:invisible");
+    const on = renderToStaticMarkup(createElement(OrbitChat, { userId: "u", onSelectProvider: vi.fn(), singleAI: true }));
+    expect(aside(on)).not.toContain("max-md:invisible");
+    // An opened phone sidebar is never hidden (source).
+    expect(readFileSync("components/orbit-chat.tsx", "utf8")).toContain('${olderOpenId&&!sidebar?" max-md:invisible":""}');
+  });
+});
+
+describe("R2-1: renaming or moving the open old chat updates its header and Export", () => {
+  it("patchConvs patches that chat in whichever list holds it, and leaves the rest alone", () => {
+    const row = { id: "old-1", title: "Synthetic old title", modelId: "m", projectId: null as string | null, sectionFolderId: null as string | null, updatedAt: "" };
+    const other = { ...row, id: "old-2", title: "Other" };
+    const convs: Record<"openai" | "anthropic" | "google" | "xai", (typeof row)[] | null> = { openai: [row, other], anthropic: null, google: [], xai: [] };
+    const renamed = patchConvs(convs, "old-1", { title: "Synthetic new title" });
+    expect(renamed.openai?.map(c => c.title)).toEqual(["Synthetic new title", "Other"]);
+    expect(renamed.anthropic).toBeNull();
+    const moved = patchConvs(renamed, "old-1", { projectId: "course-1", sectionFolderId: "sec-1" });
+    expect(moved.openai?.[0]).toMatchObject({ title: "Synthetic new title", projectId: "course-1", sectionFolderId: "sec-1" });
+    expect(patchConvs(convs, "missing", { title: "x" })).toBe(convs);
+  });
+  it("Orbit tells ChatApp about a renamed (or restored) or moved old chat, and ChatApp patches its lists (source)", () => {
+    const orbit = readFileSync("components/orbit-chat.tsx", "utf8");
+    expect(orbit).toContain("setOlder(prev=>prev.map(named));if(isOlder)onOlderChanged?.(id,{title:to});");
+    expect(orbit).toContain("if(older.some(c=>c.id===id))onOlderChanged?.(id,{projectId:place.projectId,sectionFolderId:place.sectionFolderId});");
+    const app = readFileSync("app/chat/chat-app.tsx", "utf8");
+    expect(app).toContain("onOlderChanged={(id, patch) => setConvs((prev) => patchConvs(prev, id, patch))}");
+  });
+});
+
+describe("R2-3: Ctrl+K from an old chat opens Search over it; Ctrl+Shift+O goes to Orbit", () => {
+  it("only a new chat switches to Orbit (source)", () => {
+    const app = readFileSync("app/chat/chat-app.tsx", "utf8");
+    expect(app).toContain('if (action && !singleAI) { e.preventDefault(); if (action === "new") setOrbitMode(true); setOrbitRequest((r) => ({ kind: action, n: (r?.n ?? 0) + 1 })); return; }');
+    const orbit = readFileSync("components/orbit-chat.tsx", "utf8");
+    expect(orbit).toContain("open={searchOpen&&(visible||Boolean(olderOpenId))}");
+  });
+});
+
+describe("R2-2: the message box gets focus after the render that shows it commits", () => {
+  it("new and show bump a counter; an effect on it focuses; archiving or deleting the open old chat does too (source)", () => {
+    const orbit = readFileSync("components/orbit-chat.tsx", "utf8");
+    expect(orbit).toContain('if(kind==="new"&&!busy&&!loading)newChat();setBoxFocus(n=>n+1);};});');
+    expect(orbit).toContain("useEffect(()=>{if(boxFocus)messageBox.current?.focus();},[boxFocus]);");
+    expect(orbit.match(/if\(id===olderOpenId\)\{onShowOrbit\?\.\(\);setBoxFocus\(n=>n\+1\);\}/g)).toHaveLength(2);
+    const answer = orbit.slice(orbit.indexOf("answerRequest.current=kind=>"), orbit.indexOf("useEffect(()=>{if(boxFocus)"));
+    expect(answer).not.toContain("requestAnimationFrame");
   });
 });
