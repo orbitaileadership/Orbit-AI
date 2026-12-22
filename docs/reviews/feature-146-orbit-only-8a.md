@@ -865,3 +865,65 @@ As in round 5, unchanged by this round:
 - **HUMAN REVIEW REQUIRED:** AI-requested paid tool rounds and cost accounting in `app/api/orbit/route.ts`, `lib/chat/turn.ts`, `lib/providers/anthropic.ts`, `google.ts`, `openai.ts`, `xai.ts`, `types.ts`, `lib/orbit/tool-budget.ts`, `lib/orbit/tool-route.ts` and `lib/orbit/details.ts`.
 - **HUMAN REVIEW REQUIRED:** folder privacy in `app/api/orbit/route.ts`, `lib/chat/turn.ts` and `components/orbit-chat.tsx`.
 - This PR ends with `needs-human` and Slack approval, never auto-merge.
+
+## Round 7 — 2026-12-22, commit 9396329
+
+**Verdict: PASS** (with HUMAN REVIEW REQUIRED, as in rounds 5 and 6; this PR ends with `needs-human`).
+
+Reviewed `git diff 41b972f..9396329` (fix round 7, answering round 6's CHANGES_REQUESTED).
+
+### Scope
+
+Five files changed in this round: `components/folder-activity.tsx` (the change), `components/folder-activity-wrap.test.tsx` (this branch's own test), `lib/folder/tools.ts` (a doc comment only), the handoff and the PR description. There are no harnesses, screenshots, logs, temporary configs or new dependencies. The updater's harness stayed in the scratchpad.
+
+### Round 6 problems
+
+1. File name cut while the folder showed (`components/folder-activity.tsx:154-155` in round 6) — **met.** `StepLabel` (`components/folder-activity.tsx:148-162`) now puts the folder part (`min-w-0 truncate`) and the file name (`max-w-full shrink-0 truncate [direction:rtl]` with an inner `dir="ltr"` span) inside a `flex min-w-0 flex-1` path wrapper. The file name can't shrink, so only the folder part gives way; once that is at 0, the file name is capped at the wrapper's width and cut from its start. The built CSS has `.max-w-full{max-width:100%}`, `.shrink-0{flex-shrink:0}` and `[direction:rtl]`.
+2. Docs said "all the way to nothing" before it was true — **met.** `docs/handoffs/2026-12-19-orbit-only.md:570` and the PR description's `folder-activity.tsx` line now describe the round 7 behaviour, and the handoff records round 6's defect and fix round 7. The round 6 browser-check line (`:572`) is kept as the historical record for that round.
+3. Suggestion (verb comment) — done in `components/folder-activity.tsx:145-146` and `lib/folder/tools.ts:83-86`.
+
+### Browser probe (reviewer's own)
+
+Headless Chrome, the real `StepLabel` and row markup copied from `components/folder-activity.tsx` (folded list rows plus two live-list app rows with a 16px logo), styled with the CSS from this round's `npm run build`, container 300, 320, 375 and 1280px wide, light and dark. Each row was checked for: its height equal to one line (24px), every span inside the row's box, the status not cut and inside the row, no row overflow, and "file name cut while the folder part is wider than 0". Labels: `abc-defghijklmnop.txt`, `notes (1).txt`, a Move, the bug 9 pair (`…-cleaned.txt` Done, `…-denied-copy.txt` Failed), Hebrew file name, Hebrew folder and file, an Arabic and Latin mixed name, `a/b.txt`, `.env`, `a.b.`, `/x.txt`, `notes (copy)/x.txt`, a 92-character name, "Looked in …/" (trailing "/") and `Searched for "…"` (no "/").
+
+- All 18 rows at all four widths, light and dark: one 24px line, status whole, no row overflow. The container's scroll width equals its width at every size (no sideways scroll). Light and dark measure the same.
+- No row anywhere has its file name cut while the folder part is wider than 0.
+- `abc-defghijklmnop.txt` (folder / file, px): 300: 0 / 135 of 167 (cut from the start, "…fghijklmnop.txt"); 320: 0 / 155 of 167; 375: 44 / 167 of 167 whole ("Read syn… abc-defghijklmnop.txt"); 1280: both whole. Round 6's "Read synth… …c-defghijklmnop.txt" is gone.
+- `notes (1).txt`: whole (89 of 89) at every width while the folder part shortens (46, 66, 121, 197 px).
+- Bug 9 pair: at 300 "Read …ript-cleaned.txt · Done" and "Read …enied-copy.txt · Failed"; at 375 "…ing-transcript-cleaned.txt" and "…anscript-denied-copy.txt"; whole at 1280. They read differently at every size. App rows: "…ed.txt · Needs sign-in" vs "…enied-copy.txt · Done" at 300.
+- Move: the destination name `draft-essay-final.md` is whole at 320 and up (154 of 154), cut from its start at 300 (132 of 154) with the folder part at 0.
+- Bidi: `notes (1).txt`, `.env`, `a.b.` keep their punctuation in place. The Hebrew name `שלום-עולם.txt` is whole at every width. The Arabic and Latin mix is whole until the folder part is gone. A Hebrew file name that doesn't fit at 300 keeps ".txt" and the name's first words and loses its last words (the visual start of an RTL run); still readable, not a defect. A Hebrew folder part cut to 13px at 375 shows only a fragment; that is plain `truncate` behaviour on RTL text, the same as before 8a.
+- No "/" and trailing "/": one plain `min-w-0 truncate` span, as before.
+
+### Tests
+
+- `components/folder-activity-wrap.test.tsx` is added on this branch (`git cat-file -e origin/main:` fails), so it is not a test from `main`. The round 7 edit drops `shrink-[1000]` from the `:37` regex and adds a structural case (`:84-113`) for three labels: verb `shrink-0`, path wrapper `flex min-w-0 flex-1`, exactly the folder part (`min-w-0 truncate` only) then the file part with `shrink-0`, `max-w-full`, `truncate`, `[direction:rtl]` and no other shrink, min-width or flex class. It is structural (jsdom has no layout); the browser probe above covers the behaviour.
+- No test from `main` changed in this round: `git diff --name-status 41b972f..9396329` lists only the five files above.
+- The working tree has an uncommitted, insert-only edit (34 lines) to `components/folder-step-names-tester.test.tsx`, apparently from the student-tester still running. It is not part of the commit under review; my `npm test` run included it and passed.
+
+### Checks run (reviewer, through `safe-env.sh`, `LIVE_MODELS` off, no paid call)
+
+- `npm run lint`: pass.
+- `npm run typecheck`: pass.
+- `npm test`: 226 files / 2,777 tests pass (2,776 committed plus the tester's uncommitted addition).
+- `npm run build`: pass.
+
+### Problems
+
+**Blocking:** none.
+
+**Suggestions (not blocking)**
+
+- `components/folder-activity.tsx:157`: when the folder part is cut to a few pixels it shows "syn…" next to the file name with a visible gap; a hard cut at 0 below some width would look tidier. Cosmetic only.
+- `Move a → b`: the source file name sits in the folder part, so only the destination stays readable on a phone (noted in round 6; acceptable).
+
+### Safeguards
+
+This round changes UI markup and classes in a shared component, a test and docs only. Billing, reserve → call → reconcile, ownership and RLS, logging, secrets, payments and `config/` are unchanged. No colour or token was added; light and dark measure the same.
+
+### HUMAN REVIEW REQUIRED
+
+Unchanged from rounds 5 and 6:
+- **HUMAN REVIEW REQUIRED:** AI-requested paid tool rounds and cost accounting in `app/api/orbit/route.ts`, `lib/chat/turn.ts`, `lib/providers/anthropic.ts`, `google.ts`, `openai.ts`, `xai.ts`, `types.ts`, `lib/orbit/tool-budget.ts`, `lib/orbit/tool-route.ts` and `lib/orbit/details.ts`.
+- **HUMAN REVIEW REQUIRED:** folder privacy in `app/api/orbit/route.ts`, `lib/chat/turn.ts` and `components/orbit-chat.tsx`.
+- This PR ends with `needs-human` and Slack approval, never auto-merge.
