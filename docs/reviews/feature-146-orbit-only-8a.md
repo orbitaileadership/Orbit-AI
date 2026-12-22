@@ -627,3 +627,87 @@ The round 2 table holds:
 - **HUMAN REVIEW REQUIRED:** AI-requested paid tool rounds and cost accounting in `app/api/orbit/route.ts`, `lib/chat/turn.ts` (including the room check), `lib/orbit/tool-budget.ts`, `lib/orbit/tool-route.ts` and `lib/orbit/details.ts`. These make paid live provider calls under `docs/code_review.md`.
 - **HUMAN REVIEW REQUIRED:** folder privacy (the memory rule and the sticky one-AI path) in `app/api/orbit/route.ts`, `lib/chat/turn.ts` and `components/orbit-chat.tsx`.
 - A second-model review is still required before merge (`docs/DECISIONS.md`, October 19). This PR ends with `needs-human` and Slack approval, never auto-merge.
+
+## Round 4 — 2026-12-22, commit b79687d
+
+**Verdict: PASS.** Fix round 3 (`git diff 1d4f63c..b79687d`) fixes the five findings of the second-model review of `ebed7c7`. Each fix is proven by a test that fails when the fix is taken out (mutation probes below). The checks pass, and the student-tester has no open bug. HUMAN REVIEW REQUIRED still applies (end of this round). This PASS does not replace the human review, the second-model re-check or the `needs-human` Slack approval.
+
+### Checks run by the reviewer (this worktree, safe-env wrapper, `LIVE_MODELS` off, no live or paid call, no server started)
+
+| Check | Result |
+|---|---|
+| `npm run lint` | pass (exit 0) |
+| `npm run typecheck` | pass (exit 0) |
+| `npm test` | pass: 220 files, 2,726 tests |
+| `npm run build` | pass (exit 0) |
+| Probe 1: lease re-check disabled (`app/api/orbit/route.ts:838`) | The finding 1 replay test fails |
+| Probe 2: `.contains(...)` removed from `usedFolder` (`route.ts:399`) | The finding 4 long-chat test fails |
+| Probe 3: `heldTools` forced off (`lib/chat/turn.ts:475`) | The three per-provider finding 2 tests and the stray-call test fail |
+| Probe 4: `priorRunTokens` measured raw again (`turn.ts:448`) | The finding 3 test fails |
+| Probe 5: room check disabled (`turn.ts:618`) | The round 2 room test and the new read-4 test both fail, so suggestion 1 of round 3 is now covered |
+| Worktree after probes | Clean (`git checkout`, `git status` empty) |
+| Existing tests from `main` | No removed lines in any test file from `main` (`git diff origin/main...HEAD`), including `test/fake-supabase.ts` |
+| Added `console.*` or `eslint-disable` lines | None in code (matches are only in docs) |
+| Closing keywords in commits | None (`Part of #146`) |
+
+### Fix round 3, finding by finding
+
+1. **A replayed round charged twice: fixed.** `toolRound` runs the same `checkReply` before the lease and again once `claim_orbit_turn` succeeds (`app/api/orbit/route.ts:795-815`, `:836-841`). A round marks the reply `running` before its provider call (`lib/chat/turn.ts:715`) and gives the lease back only after the reply is saved (`turn.ts:728`). So a copy that waited for the lease sees a reply that is no longer `waiting` for those calls, and is refused (400) with its lease released and nothing reserved, called or written. The test (`python-folder-route.test.ts`, "finding 1") interleaves the two copies and asserts exactly that: 2 reservations, 2 provider calls, messages and ledger unchanged, 3 claims and 3 releases. A copy refused before line 715 (for example a budget refusal) charged nothing, so letting the next copy through is correct.
+2. **Withheld rounds without tool definitions: fixed, Orbit only.** `heldTools` (`turn.ts:475`) applies only when `orbit`, tools are not offered, the student chose Python or the folder, and the request already has tool steps. The same definitions go with `toolChoice: "none"`. They count in `fixedFor`, `inputFor` (and so the reservation and the 413 check) and `usageContext.toolTokens`. A tool call made anyway is never kept (`tools` is unset) and the reply ends `partial` with `finishReason: "unknown"`, which shows as unfinished, not complete. The adapters add `tool_choice` / `toolConfig` only when `toolChoice` is set and tools are present. Gemini's `countTokens` wraps the same body in `generateContentRequest`, which accepts `toolConfig`. `lib/providers/tool-choice.test.ts` checks each adapter's request body with mocked `fetch`, and that nothing changes without the option.
+3. **Raw steps size: fixed.** `priorRunTokens` uses `fitToolContext(...)?.tokens`, falling back to the raw size when the results can't fit at all, so headroom is then 0 and tools are withheld as before.
+4. **Unbounded folder query: fixed.** `usedFolder` filters with jsonb containment `{"tools": ["folder"]}` (`orbit_details` is `jsonb`, migration 0014), and the parse still decides. The long-chat test uses a 1,000-row cap.
+5. **Wording: fixed.** See the note on the four chats below.
+
+Round 3 suggestion 1 (tell the room check's read from the reservation's read) is added and pinned by probe 5.
+
+### `test/fake-supabase.ts`: accepted
+
+The change only adds a `contains` method and a `jsonContains` helper. No existing line or method changes, and `contains` calls `this.uses([c])` like the other filters, so `missingColumns` still works. Item 44 protects existing tests and assertions. A new method on the shared fake changes no existing test's behaviour, and every test from `main` passes unedited. This is consistent with "existing tests unedited".
+
+### The four chats (item 44)
+
+- `lib/chat/turn.ts`: every new path is behind `orbit` (`heldTools`, `strayCall`), and `requestTools()` returns `{ tools }` unchanged when nothing is held. The four chats send the same request as before.
+- `lib/providers/*`: the new field is optional and only Orbit sets it. The "without a tool choice nothing changes" test covers all four adapters.
+- **One visible change to the four chats:** `lib/folder/browser-fs.ts:392` (finding 5). The folder permission error, which `app/chat/chat-app.tsx:1215` and `:1236` also use, now says "Connect the folder again and retry." instead of "Reconnect it from the + menu." It is still true in the four chats, no test names the old text, and the handoff records it. I accept it as a feature-session decision, like the `min-h-11` change in `components/folder-activity.tsx` in round 2. It is not blocking.
+
+### Problems
+
+None blocking.
+
+**Suggestions (not blocking)**
+
+1. `docs/reviews/feature-146-orbit-only-8a-pr.md:55` — the "Nit" line doesn't say that the folder message is shared with the four chats. Add "(shared with the four chats; still true there)" so the human reviewer sees the one change outside Orbit. Optionally record it on the issue as a decision comment too.
+2. `app/api/orbit/route.ts:838` — `recheck.modelId !== details.modelId || recheck.thinkingLevel !== details.thinkingLevel` can't be true once `checkReply` passes, because both are checked against the same body. It is harmless.
+
+### Student-tester
+
+Fix round 3 changes server logic and one string that the AI receives as a tool result. There is no layout or control change, so no new browser round is needed. Route and adapter tests prove the change. Tester round 2 has no open bug, and bug 6 is fixed.
+
+### Checklist status changes since round 3
+
+| Item | Status | Evidence |
+|---|---|---|
+| 1 Genuine round | Met, strengthened | Check under the lease; finding 1 test; probe 1 |
+| 2 One ledger ID per round | Met | Replay refused before a second reservation (finding 1 test) |
+| 3 Lease per round | Met | The refused copy releases its lease (3 claims, 3 releases) |
+| 5 Headroom, tools withheld | Met | Findings 2 and 3 tests; probes 3–5 |
+| 8 Never shown complete early | Met | Stray call on a withheld round → `partial`, `unknown` |
+| 26 Folder memory rule | Met | Finding 4 test; probe 2 |
+| 44 Four chats unchanged | Met, with one recorded wording change | Above |
+| 46 Tests for every part | Met | Probes 1–5 |
+| 47 Checks | Met | Table above |
+
+All other items stay as in round 3.
+
+### Safeguards
+
+- Reserve → call → reconcile: the replay is refused before reservation. Held tool definitions are counted in the estimate and the reservation. A stray call can't start another round.
+- Ownership: `checkReply` and the conversation query still filter by `user_id`.
+- No silent substitution: the same AI is kept. Incomplete answers stay marked unfinished.
+- No student content in logs, no secrets, payments untouched, no `config/` change, no new dependency.
+
+### HUMAN REVIEW REQUIRED
+
+- **HUMAN REVIEW REQUIRED:** AI-requested paid tool rounds and cost accounting in `app/api/orbit/route.ts` (including the re-check under the lease), `lib/chat/turn.ts` (held tools counted as input, room check), `lib/providers/anthropic.ts`, `google.ts`, `openai.ts`, `xai.ts` and `types.ts` (tool choice "none" on paid requests), `lib/orbit/tool-budget.ts`, `lib/orbit/tool-route.ts` and `lib/orbit/details.ts`. These make paid live provider calls under `docs/code_review.md`.
+- **HUMAN REVIEW REQUIRED:** folder privacy (the memory rule, now with the jsonb folder query, and the sticky one-AI path) in `app/api/orbit/route.ts`, `lib/chat/turn.ts` and `components/orbit-chat.tsx`.
+- The second-model re-check of `b79687d` is still pending and is required before merge (`docs/DECISIONS.md`, October 19). This PR ends with `needs-human` and Slack approval, never auto-merge.
