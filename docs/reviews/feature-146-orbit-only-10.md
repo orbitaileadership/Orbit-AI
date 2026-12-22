@@ -149,3 +149,70 @@ None block building. The decisions above are the feature session's call and can 
 
 | Date | Commit | Verdict | Problems | Checks run |
 |---|---|---|---|---|
+| 2026-12-22 | `dc399cd` (updater `911d298`) | CHANGES_REQUESTED | 5 must-fix (below) | lint pass, typecheck pass, test 1 failed / 3,180 passed (256 files), build pass |
+
+### Round 1 — 2026-12-22, `dc399cd`
+
+**Verdict: CHANGES_REQUESTED** (and HUMAN REVIEW REQUIRED stays, see the end).
+
+Reviewed `git diff origin/main...HEAD` (base `e50bb83`, updater commit `911d298`, tester commit `dc399cd`), the updater's handoff section and the tester report `docs/reviews/feature-146-orbit-only-10-tester.md`.
+
+#### Checks run by the reviewer
+
+All through `safe-env.sh` (provider keys unset, `LIVE_MODELS` off, no paid call):
+
+- `npm run lint`: pass (no output from eslint).
+- `npm run typecheck`: pass.
+- `npm test`: **fail**. 256 files, 3,181 tests: 3,180 passed, 1 failed: `components/single-ai-off.tester.test.tsx` > "is still reachable on a computer with the switch off, not only in the phone sidebar" (the tester's test for bug 1, failing on purpose).
+- `npm run build`: pass (compiled, 43/43 static pages).
+- `git status` clean afterwards.
+
+#### Must fix in this PR (most serious first)
+
+1. `components/orbit-chat.tsx:1682` and `:1748`, and `app/chat/chat-app.tsx:1604-1606` — **with the switch off a computer has no Settings or Sign out.** The only desktop account menu was the `AppRail` one, which is no longer rendered; Orbit's other copy is `md:hidden`, and the old-chat screen has none at any size (the rail and the four-chat sidebar that held it are both gone). A student on a shared computer cannot sign out. Done looks like: with the switch off, Orbit at md+ renders `account(...)` (Settings, Sign out) in a visible place (for example the sidebar footer without `md:hidden`, or the header), and the old-chat screen has a way to the same menu or keeps the Orbit sidebar that holds it (item 2). Switch on stays exactly as on main. `components/single-ai-off.tester.test.tsx` passes unedited.
+2. `app/chat/chat-app.tsx:630` (`newOrbitChat`), `components/orbit-chat.tsx:1574` (`answerRequest` calls `newChat()`), `app/chat/chat-app.tsx:1604` (`hidden={orbitMode}` full-screen layout) — **leaving an old chat throws away the open Orbit chat and its pending files, and on a computer the Orbit sidebar disappears while an old chat is open.** Reading old chats must not cost the student their Orbit place. Done looks like: at md+ the Orbit sidebar (Chats, courses, Older chats, account) stays visible beside an open old chat, so the student can pick an Orbit chat or another old chat in one click; and the control that leaves an old chat returns to Orbit as it was (same open chat, draft and pending files), with a separate "New chat" still available in Orbit's sidebar. If keeping the button labelled "New chat in Orbit", it must not drop the previous Orbit chat's pending files without the student asking; a "Back to Orbit" that just shows Orbit is the smaller option. Phone keeps one clear way back. Item 12 is updated in spirit: one control returns to Orbit, and it no longer discards anything. Test: render test that the Orbit sidebar is present with an old chat open at md+ (switch off), and a source/unit check that returning does not call `newChat`.
+3. `components/orbit-chat.tsx:957` and `app/api/conversations/route.ts:29` — **only the newest 200 old chats can be reached** (before this PR each AI listed its own 200; now all four share one page, and Search only searches what is loaded). Checklist item 9 requires every old chat to be findable. Done looks like: Older chats has a "Load more" (44px, accessible name) that fetches `provider=older&offset=200…` and appends until a page returns fewer than 200 rows, and Search chats includes every loaded row. The route already pages; no route change needed. Test: a unit test for the paging helper or the append logic with a synthetic 200-row first page.
+4. `app/chat/chat-app.tsx:518` and `:530` — **an old chat that fails to load looks like an empty chat**; the only error is a toast that disappears, and in read-only mode there is no composer or Try again, so a student can think their history is gone (a dropped-history impression the safeguards forbid). Done looks like: with the switch off, a failed `GET /api/conversations/:id` leaves a lasting `role="alert"` line on the old-chat screen ("Couldn't load this chat. Your chat is saved." or similar) with a 44px "Try again" that reloads only that chat (a read, no model call). Switch on stays as on main. Test: render or source test for the switch-off error branch.
+5. `app/chat/chat-app.tsx:636` (`openOlder`) and the old-chat header `h1` (`readOnly && <h1 …>`) — **focus goes to `<body>` when an old chat opens**, so nothing is announced (item 25/27). Done looks like: after opening an old chat from Older chats, Search or Archived, focus moves to the chat's title heading (`tabIndex={-1}`, no visible ring change needed beyond the global one). Test: source or render check that the heading is focusable and focused on open.
+
+#### Follow-ups (not blocking; record in the handoff "Follow-ups")
+
+- Tester bug 6: Search chats and Archived chats don't say which AI an old chat came from. The old-chat screen names it on open and the Older chats list names it, so nothing is mislabelled; adding a subtitle means changing the shared `components/search-chats.tsx` and `ArchivedChats` row shape. Follow-up.
+- Stale tab: `courseFetch` in the course quiz treats the 403 refusal as signed out and reloads `/` (tester observation; the reload lands in the correct state). Already in "Known risks"; keep it there.
+- With the switch off the hidden `ChatApp` still loads the four apps' lists and the first ChatGPT chat on every app load (tester observation). Wasted reads, no leak; follow-up when the hidden code is deleted.
+- Read aloud in an old chat uses `/api/speak` (Orbit's metered route, reserve → call → reconcile unchanged). Acceptable; it is a student-initiated action, not a continuation. Keep it in "Known risks".
+
+#### Checklist and safeguards, item by item
+
+Met = evidence seen in the diff, tests or tester report. Not verifiable = no browser/DB here.
+
+- **A1** met: `config/orbit.ts:34-39` adds `SINGLE_AI_CHATS` and `singleAIChatsAvailable()` only; `config/orbit-single-ai.test.ts`.
+- **A2** met: `app/page.tsx` passes `singleAI={singleAIChatsAvailable()}`; the only `process.env.SINGLE_AI_CHATS_ENABLED` read is `config/orbit.ts:34`; no `NEXT_PUBLIC_` variant (`app/page.single-ai.test.tsx` pins unset → off, `on` → on, Orbit off → on, and no client read). The browser gets a boolean prop only.
+- **A3** met: `.env.example` adds the variable with one comment line.
+- **A4** met for tests: main's suite passes unedited with the switch on (`vitest.config.mts` `test.env`); tester spot-checked switch on in the harness.
+- **B5** met: refusal placement checked per route. `/api/chat` right after `requireAppUser`, before the body is parsed; `/api/images` after the `orbit: true` branch and before any read or reserve; `/api/import` before validation or insert; course quiz before `isUuid` and the course read; `PATCH /api/conversations/[id]` with `modelId` before the lookup. `requireAppUser` (`lib/api.ts:8`) only reads the session; it counts nothing. Tests in `app/api/single-ai-chats.test.ts` assert no reserve, provider or insert. Reviewer grep of `app/api/**/route.ts` for `provider`, `modelId`, `isProvider`, `body.provider`: the only other routes are `orbit` (Orbit's own; every lookup filters `orbit_mode = true`, so an old chat id can't be continued there), `speak`/`transcribe` (no AI choice), `courses/import` (configured provider), `projects`, `courses`, `courses/[id]`, `assignments/[itemId]` and `usage` (no AI choice taken from the student). None missed.
+- **B6** met by tests: Orbit route tests on main pass unedited; appended switch-off success tests for images `orbit: true`, import `"orbit"`, quiz `'orbit'`, and conversation rename/move/archive/delete/read.
+- **B7** met: refusal before lookup, same 403 for another student's id (test at `app/api/single-ai-chats.test.ts:106`); main's ownership tests pass. `provider=older|all` keep `.eq("user_id", auth.user.id)` and the archived filter on every branch (`app/api/conversations/route.ts:22-25`), tested against another student's rows (`:218`, `:234`). RLS untouched.
+- **B8** met: `singleAIRefusal()` logs nothing.
+- **C9** not met: item 3 above (200-row cap). Otherwise listed in Older chats, Search and Archived (`all`); tester opened one of each kind.
+- **C10** met in the harness (tester): messages, Wolfram/Python steps without Run again, quiz chat; incomplete/partial markers untouched in code.
+- **C11** met: tests on the routes and tester for rename, move, archive, restore, delete; export and save-to-course remain on the old-chat screen.
+- **C12** partly met: composer, Tools, model menu, voice, Edit, Continue, Regenerate, Try again, Related and Run again are not rendered (render and source tests). Not met: item 2 (leaving drops the Orbit chat) and item 1 (no account menu).
+- **C13** met: `/api/chat` and `/api/images` 403s map to `SINGLE_AI_OFF_TEXT`, `retryPlan: "unknown"`, no resend (tester stale-tab check). Course quiz stale-tab reload is a follow-up.
+- **C14** met: no `data-theme` with the switch off; tester measured 4.5:1 on visible text in light and dark.
+- **D15** met: `startApp` always opens Orbit; `launchFor` sends non-Orbit launches without a `conversationId` to Orbit and drops `submitQuiz` for old chats (`app/chat/single-ai.test.ts`).
+- **D16** met by render tests; not verified in a browser (tester had no course fixtures).
+- **D17** met: no select when off, `dest` forced to `"orbit"`, `IMPORT_TARGETS` unchanged; tester imported into Orbit.
+- **D18** met: `courseAi()` in `components/course-workspace.tsx`.
+- **E19/E20/E21** met: rail, switcher and pickers gated on `singleAI`; copy switched only when off; plan line names the four companies without offering a choice or unlimited use. `NOT_ENABLED_TEXT` stays true because Orbit off keeps the four chats.
+- **F22** met: `git diff --name-status origin/main...HEAD -- '*.test.ts' '*.test.tsx'` shows only added files (`A`), no edited main test.
+- **F23** met except the failing tester test.
+- **F24** not met: `npm test` has 1 failure (must-fix 1).
+- **G25** met by render tests (rail, switcher, pickers absent). **G26** met per tester (44px button, no sideways scroll at 375). **G27** not met: item 5 (focus).
+- **H28** met: `git diff origin/main...HEAD | grep WOLFRAM` shows only context lines and the handoff and checklist notes; nothing sets or stubs either variable. **H29** met (handoff line).
+- **I30** met: dated sections in `docs/PRODUCT_SPEC.md`, `docs/ORBIT_MODE.md`, `docs/ARCHITECTURE.md`; history kept; `ORBIT_TOOLS_PLAN.md` "As built" note with reasons. `CURRENT_STATE.md`/`DECISIONS.md` untouched. The PRODUCT_SPEC section says Jake owns it and is marked awaiting approval. Update the handoff "Status" line after the fixes (it still says "awaiting tester and reviewer").
+- **I31** met. **I32** not yet written (PR step). **I33** met: every file is the change, its tests, `.env.example`, the one `vitest.config.mts` line, the four docs, the handoff, the checklist or tester report; `package.json`/`package-lock.json` unchanged; no `eslint-disable`.
+- **Safeguards:** secrets server-side (met; a boolean prop only); no message content logged (met); ownership/RLS (met, B7); reserve → call → reconcile (met: refusals come before any reserve, Orbit paths untouched, `lib/billing`, `config/economics.ts`, `app/api/orbit`, `lib/orbit`, `lib/chat/turn.ts` unchanged); no silent substitution (met: old chats are never continued in Orbit; non-Orbit launches without a chat go to Orbit openly as new Orbit chats); no dropped history (met for content; see must-fix 4 for the failed-load impression); payments disabled (unchanged); config in `config/` (met); design tokens (met: `bg-brand`, `text-on-brand`, `border-line`, `bg-surface-100`, `text-ink` from `app/globals.css`); no migration (met).
+- **Switch default and how it reaches the browser:** default off when unset (decision 1). Note for the approver: merging and deploying with the variable unset in Vercel removes the four chats in production at once; set `SINGLE_AI_CHATS_ENABLED=on` before merge if that is not wanted yet.
+
+**HUMAN REVIEW REQUIRED:** the whole PR (removes student-facing features), `docs/PRODUCT_SPEC.md` (Jake), `vitest.config.mts` (the `test.env` line that runs main's tests with the switch on), and the `docs/ORBIT_TOOLS_PLAN.md` section 13 production checks. No file under `lib/auth`, `proxy.ts`, `app/login`, `app/signup`, `lib/billing`, `config/economics.ts`, reserve/settle code or `supabase/migrations` is touched, and no live paid call was made. `needs-human`, no auto-merge, second-model review.
