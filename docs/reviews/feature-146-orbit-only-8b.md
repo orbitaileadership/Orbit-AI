@@ -788,3 +788,57 @@ HUMAN REVIEW REQUIRED (unchanged):
 - the Wolfram test deletions in `lib/plugins/public.test.ts`, and the audit-test edit in `components/plugins-page.plugins-audit.test.tsx`.
 
 Noah or Jake reviews it on the needs-human PR, and a second-model review is needed before merge.
+
+### Round 8 — 2026-12-22 — commit b9f8c8c — PASS (HUMAN REVIEW REQUIRED kept)
+
+Reviewed `git diff e8e8d4d..b9f8c8c`: tester round 6 (`3052bf4`) and fix round 6 (`b9f8c8c`), which closes the two gaps from the second-model re-check.
+
+**Scope:** 6 files, all allowed: `lib/chat/turn.ts`, `app/api/orbit/route.ts`, their test (`app/api/orbit/plugins-route.test.ts`, new on this branch), and the handoff, PR description and tester report. No harnesses, screenshots, logs, dependencies or refactors. Against `origin/main` the branch is still the 46 files from earlier rounds. (The local `main` ref is stale, so `origin/main` was used.)
+
+**No test from main edited in this round:** the only test file changed is `app/api/orbit/plugins-route.test.ts`, which isn't on `origin/main`, and the round deletes no lines from it. Fix round 6 only adds a new `describe` after the tester's test (`git diff 3052bf4 b9f8c8c` deletes no lines). The earlier main-test edits are unchanged and still listed for human review below.
+
+**`unlinkAppFiles`** (`lib/chat/turn.ts:203-212`, called at `:220`, `:222` and `:264`): **met.**
+- *Only what this request linked:* `justLinked = linked` is set right after the linking update. `linked` is the select of files with `conversation_id is null` (and no project), so a file the chat already had is never in it. The unlink also requires `conversation_id = conversation.id` and `user_id = user.id`, on the student's own RLS client (policy "own files", for all).
+- *Only for app turns:* it does nothing unless `orbit.appFiles` is set and something was linked. Plain uploads on the same app turn are unlinked too, which puts them back to unused. That's harmless.
+- *Every refusal between linking and the question save:* there are three. They are the ownership re-read error (`:220`), `attachment_unavailable` (`:222`) and the question insert failure (`:264`). Nothing else returns between `:213` and `:264`.
+- *A failed unlink:* a Supabase error result doesn't throw, and a thrown error is caught. Either way the original refusal is returned.
+- Mutations, each run in a temporary worktree of b9f8c8c:
+  - dropping the call at `:220` fails the load_failed test;
+  - dropping the call at `:264` fails the save_failed test;
+  - unlinking every `attachmentIds` entry instead of `justLinked` fails the save_failed test, because the earlier file `c` is unlinked;
+  - letting the unlink throw escape fails the "unlink fails too: true" case.
+
+  The `user_id` and `conversation_id` filters can't be told apart by the one-user fake. They were checked by reading the code.
+
+**Quiz chat refusal for appFiles** (`app/api/orbit/route.ts:749-753`): **met.** Between the start of `toolTurn` and this line, everything is validation or a read (the owned-chat select). The lease is claimed at `:821`, after this line, and reservations come later still. The test asserts 400 `tools_quiz_chat`, `claims() === 0`, no messages, the file not linked and no charge. Mutation: dropping `|| appFiles.length` fails it.
+
+**The tester's new test** (`plugins-route.test.ts`, "tester round 6"): **sound.**
+- It sweeps first messages of 200 to 6,000 characters in steps of 100, with four 4,000-character skills. It asserts that each length is either a 413 `skills_too_long` that leaves no chat, or an answer that finishes with no `context_too_large`.
+- It isn't vacuous: instrumented, 37 lengths were answered (200 to 3,800) and 3,900 and up were refused. That matches the tester's API results.
+- Mutation: loosening the up-front check at `:219` (`<= ORBIT.inputTokens * 2`) makes it fail at 3,900 characters. It guards the opposite direction to the R6-1 test.
+
+**Problems:** none blocking.
+
+**Suggestions (not blocking):**
+- `lib/chat/turn.ts:209`: if the unlink itself fails, the files stay linked with no app marker. That needs two database failures in one turn, and the test documents it (`unlinkFails: true`). A later retry could still clean it up. It's acceptable as is.
+- Carried over: the outer `catch` at `app/api/orbit/route.ts` could also delete `createdChat`; a dedicated test for the `orbit.keepKinds?.length` memory guard; replacing the source-text regex test in `components/orbit-plugins-r4.test.tsx`.
+
+**Checks run** (through `safe-env.sh`, `LIVE_MODELS=off`, no paid calls):
+- `npm run lint`: exit 0.
+- `npm run typecheck`: exit 0.
+- `npm test`: 235 files, 2,902 tests passed.
+- `npm run build`: exit 0 ("Compiled successfully"). Run in a temporary detached worktree of b9f8c8c outside the repository, then removed. The first try failed only because Turbopack rejects a symlinked `node_modules`, so it was rerun with a copy.
+- Mutation runs of `plugins-route.test.ts` as above. The baseline passed 55 of 55.
+
+**Student tester:** round 6 (at 1046b73) found no bugs. It covered R5-1 and R5-2 at 375×812 and 1280×800, light and dark, plus isolation (student B with A's IDs gets 404), signed-out access (401) and a regression run. The round-6 server fixes have no screen change. They are covered by route tests, and the tester hasn't re-run at b9f8c8c. Seen in passing and not from this PR: Escape doesn't close the sidebar drawer at 375.
+
+**Checklist status:** every item is met.
+
+**Next action:** the updater runs the final checks, writes the handoff and opens the PR with the `needs-human` label (no auto-merge). Then comes a second-model review and Noah or Jake's approval.
+
+HUMAN REVIEW REQUIRED:
+- `config/economics.ts`, `app/api/orbit/route.ts`, `lib/chat/turn.ts`, `lib/orbit/details.ts`, `lib/orbit/plugins.ts`;
+- `lib/plugins/public.ts`, `lib/plugins/public-tools.ts`, `app/api/plugins/public/route.ts`, `lib/plugins/state.ts`, `lib/plugins/connect.ts`;
+- the Wolfram test deletions in `lib/plugins/public.test.ts`, and the audit-test edit in `components/plugins-page.plugins-audit.test.tsx`.
+
+Noah or Jake reviews it on the needs-human PR, and a second-model review is needed before merge.
