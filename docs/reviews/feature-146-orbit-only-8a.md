@@ -711,3 +711,98 @@ All other items stay as in round 3.
 - **HUMAN REVIEW REQUIRED:** AI-requested paid tool rounds and cost accounting in `app/api/orbit/route.ts` (including the re-check under the lease), `lib/chat/turn.ts` (held tools counted as input, room check), `lib/providers/anthropic.ts`, `google.ts`, `openai.ts`, `xai.ts` and `types.ts` (tool choice "none" on paid requests), `lib/orbit/tool-budget.ts`, `lib/orbit/tool-route.ts` and `lib/orbit/details.ts`. These make paid live provider calls under `docs/code_review.md`.
 - **HUMAN REVIEW REQUIRED:** folder privacy (the memory rule, now with the jsonb folder query, and the sticky one-AI path) in `app/api/orbit/route.ts`, `lib/chat/turn.ts` and `components/orbit-chat.tsx`.
 - The second-model re-check of `b79687d` is still pending and is required before merge (`docs/DECISIONS.md`, October 19). This PR ends with `needs-human` and Slack approval, never auto-merge.
+
+## Round 5 — 2026-12-22, commit ba80d32
+
+**Verdict: PASS.** Reviewed: fix round 4 (`1c89f63`, not covered by round 4), fix round 5 (`git diff 3d02a61..31514a2`), and the merge of `origin/main` `95dd98f` (PR 8d) at `ba80d32`. The checks pass, tester round 4 found no bug in 8a, and the merge keeps both sides. HUMAN REVIEW REQUIRED still applies (end of this round). This PASS does not replace the human review, the second-model re-check of fix round 5 or the `needs-human` Slack approval.
+
+### Checks run by the reviewer (this worktree, safe-env wrapper, `LIVE_MODELS` off, no live or paid call, no server started)
+
+| Check | Result |
+|---|---|
+| `npm run lint` | pass (exit 0) |
+| `npm run typecheck` | pass (exit 0) |
+| `npm test` | pass: 225 files, 2,774 tests |
+| `npm run build` | pass (exit 0) |
+| Probe 1: `flex-wrap` put back on the step row (`components/folder-activity.tsx:165`) | Both `folder-activity-wrap.test.tsx` cases fail |
+| Probe 2: readers read only the first early row again (`app/api/orbit/route.ts:571`) | The "fix round 5" readers test fails |
+| Worktree after probes | Clean (`git checkout`, `git status` empty) |
+| Tests from `main` | No removed lines in any test file that exists on `main` (`orbit-tools`, `tool-loop`, `tool-budget`, `tool-details`, `tool-route` tests and `test/fake-supabase.ts`, which only gains `neq` and `contains`) |
+| `console.*` / `eslint-disable` | Same count as `main` in `orbit-chat.tsx`, `turn.ts`, `route.ts` and `folder-activity.tsx`; added lines match only in docs |
+| Closing keywords | None in the commits, the PR description or the handoff (`Part of #146`) |
+| Needs-a-human paths | No change to `lib/auth`, `proxy.ts`, login, signup, `lib/billing`, `config/economics.ts`, `supabase/migrations` or `package*.json` |
+
+### Fix round 4 (`1c89f63`)
+
+- **Tester bug 7 (long folder chats).** `GET /api/orbit?conversationId=` now returns `usedFolder` from the same filtered query POST uses (`app/api/orbit/route.ts:66`, owner-filtered, `load_failed` on error). The screen keeps it per chat id (`savedFolderChat === active`, `components/orbit-chat.tsx`), so another chat never inherits it. The tester's test `components/orbit-long-folder-chat-tester.test.ts` passes.
+- **Bounded readers query** (second-model suggestion) and the **400-token allowance for held tools** (`lib/chat/turn.ts:479`): correct; the allowance is in the estimate and the reservation.
+- **Unreachable thinking-level comparison removed** under the lease (`route.ts`, `toolRound` re-check). The AI comparison stays. No behaviour change.
+
+### Fix round 5, finding by finding
+
+1. **Step rows: met.** Both rows (`components/folder-activity.tsx:164-171`, `:287-298`) are a `flex-col` `li` holding a one-line row (`flex min-w-0 items-center gap-2`, no wrap: dot or logo `shrink-0`, label `min-w-0 truncate`, status `shrink-0`) and, only for a failed step, the reason below it (`whitespace-normal break-words`, no `title`). Tokens only. Shared with the four chats; still correct there. The test checks the structure and fails on fix round 4 (probe 1). The updater's headless check at 300, 320 and 375 shows one 24px line per step with no sideways scroll. The student-tester has not re-checked this in a browser; it is a CSS-only change, so it is not blocking.
+2. **Readers preview: met, no under-disclosure versus POST.** For each company, `route.ts:561-573` reads up to `ORBIT_TOOLS.readerRows` (5, `config/orbit.ts:94`, a new additive key) of its earliest and its latest replies from the first file or folder message on. Both queries are filtered by `user_id`, `role`, the company's model IDs and `orbit_details @> {version}`. A company is named if any row read is a valid tool reply, in the order of its first one, labelled with its latest one's AI, as before 8a.
+   - Against what POST sends: after that start point a chat with files or a folder is sticky (every later turn is a tool turn), and every tool reply is saved with that same `version` (`isToolDetails` is the version check). So every company whose AI received the files or folder results has a matching row. The only rows that match the query but are skipped are records that fail the strict parser. The server never writes these; they arise only from corruption.
+   - Under-disclosure would now need at least 5 unreadable rows at both ends of one company's replies with a valid one between. That is strictly better than fix round 4, which read one row. It is a residual, not a defect.
+   - The number is a config value, as required. The fake's `limit()` is a no-op, so the test proves the fallback and labelling, not the cap (the handoff says so).
+3. **`heldToolSafetyTokens` metadata: met.** `turn.ts:478-479` and `:654`. When tools are held, `withholdTools` sets `toolSafetyAllowanceTokens = 0` and `toolAllowance()` returns 0 (no tools), so adding `heldToolSafetyTokens()` records the 400 once. `toolTokens` and the reservation are unchanged (they already counted it in fix round 4). The metadata only goes to `lib/analytics/context.ts` (token counts, no content). Test at `python-folder-route.test.ts:660-662`.
+4. **Header at 320px.** Superseded by the merge: the header in `ba80d32` is byte-identical to `main`'s (8d's). Decision 16 and the PR description say so.
+
+### Merge resolution (`ba80d32`, `components/orbit-chat.tsx`)
+
+- `git show --remerge-diff ba80d32` shows four conflicts, each resolved by keeping both sides:
+  1. `Message` gets 8a's `activity`, and `Chat` gets 8d's `updatedAt`. `PHASES` keeps 8a's Python and folder phases.
+  2. The mount effect keeps 8d's `setIsMac` and 8a's `setPythonSupported`. The `eslint-disable` there is `main`'s own line.
+  3. `openChat` keeps 8d's `setNote("")` and 8a's `resetTools()`.
+  4. `newChat` and `openFolder` keep `resetTools()` with 8d's `archiveChat(id, from)`, `deleteChat`, `fetcher` and `rowMenu`. The header is 8d's (8a's `onClick={archiveChat}`, which would have passed the click event as an id, is gone).
+- `git diff origin/main..ba80d32 -- components/orbit-chat.tsx` removes only lines 8a replaces. The 8d markers have the same count on `main` and at HEAD: `rowMenu` 3, `searchOpen` 2, `ExportMenu` 4, the save-to-course state 7, `setNote("")` 3, `manage.` 24, `data-orbit-chat-menu` 2. 8d's tests (`orbit-chat-manage.test.tsx`, `course-chat-tree-rename.test.tsx`, the conversations and import route tests) pass unedited.
+- **`resetTools` runs on every chat switch:**
+  - `openChat` (`:942`), which also covers search results, row opens, the saved-chat resend (`:1192`) and course launches with a chat id (`:973`);
+  - `newChat` (`:976`), which archive and delete of the open chat call;
+  - `openFolder` (`:1316`);
+  - a course launch with no chat id, which clears all three states (`setPythonOnce(null)` at `:971`, then `setPythonOn(false)` and `setFolderOn(false)` at `:974`).
+
+### Scope
+
+There are 35 files against `origin/main`. Each is the change, its tests (including three tester tests named `*-tester.test.ts(x)`), or the review, tester, handoff or PR description files. There are no harnesses, screenshots, logs, temporary configs or new dependencies. The `orbit-chat.tsx` header no longer differs from `main`.
+
+### Problems
+
+None blocking.
+
+**Suggestions (not blocking)**
+
+1. `app/api/orbit/route.ts:569`: a company whose 10 sampled rows are all unreadable, with a valid reply between them, would still be left out. This can happen only through stored-data corruption. Optional: name a company when any matching row exists, readable or not, so the disclosure errs towards naming.
+2. `components/folder-activity.tsx:165`: the student-tester may re-check the one-line step rows and the merged header at 320 and 375 when it next runs. This is not required for this PASS.
+
+### Checklist status changes since round 4
+
+| Item | Status | Evidence |
+|---|---|---|
+| 24–26 Folder privacy and memory, readers line | Met, strengthened | `usedFolder` on load (bug 7); readers sample (probe 2) |
+| 38–43 UI and access | Met | Step rows (probe 1, updater headless check); header is 8d's |
+| 44 Four chats unchanged | Met, with recorded shared changes | `folder-activity.tsx` rows and `browser-fs.ts` message, both still true in the four chats |
+| 46 Tests for every part | Met | Probes 1–2; fix round 4 tests |
+| 47 Checks | Met | Table above |
+
+All other items stay as in round 4.
+
+### Safeguards
+
+- **Reserve → call → reconcile:** unchanged. Fix round 5 changes only metadata in `turn.ts`, and the estimate and reservation stay the same.
+- **Ownership:** every new query filters by `user_id`.
+- **Truthful disclosure:** the readers line names every company with a valid tool reply in the sampled rows.
+- **Privacy:** no student content in logs, no secrets, payments untouched.
+- **Config and dependencies:** the only `config/` change is the additive `readerRows`. No new dependency.
+
+### HUMAN REVIEW REQUIRED
+
+- **HUMAN REVIEW REQUIRED:** AI-requested paid tool rounds and cost accounting in:
+  - `app/api/orbit/route.ts`;
+  - `lib/chat/turn.ts` (held tools counted as input, the room check, usage metadata);
+  - `lib/providers/anthropic.ts`, `google.ts`, `openai.ts`, `xai.ts` and `types.ts` (tool choice "none");
+  - `lib/orbit/tool-budget.ts`, `lib/orbit/tool-route.ts` and `lib/orbit/details.ts`.
+
+  These make paid live provider calls under `docs/code_review.md`.
+- **HUMAN REVIEW REQUIRED:** folder privacy (the memory rule, `usedFolder` on load, the readers preview and the sticky one-AI path) in `app/api/orbit/route.ts`, `lib/chat/turn.ts` and `components/orbit-chat.tsx`.
+- The second-model re-check of fix round 5 and the merge is still required before merge (`docs/DECISIONS.md`, October 19). This PR ends with `needs-human` and Slack approval, never auto-merge. New commits after the Slack post need a person to merge on GitHub.
