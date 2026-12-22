@@ -26,7 +26,7 @@ for "all rows, oldest first" with no paging.
   - the history sent to the AI reads every saved row, so the summary, the older-message lookup and the "older messages
     left out" notice work exactly as they did in shorter chats;
   - Continue, Try again / Edit and saved web results read just the newest rows they need (newest first, small limit);
-  - a failed read is refused with `history_unavailable` (503) before any budget is reserved or any AI is called;
+  - a failed history, Continue or Try again / Edit read is refused with `history_unavailable` (503) before any budget is reserved or any AI is called;
   - the chat itself is now looked up with the student's id too (backs up the database's own access rules);
   - a history row saved under another student's id is dropped from the history (backs up the database's rules; in
     production every row's owner is the chat's owner, so nothing changes there).
@@ -114,6 +114,7 @@ Revert this PR's commit. No migration and no data change.
 
 ## Follow-ups
 
+- A failed saved-web-results read is still ignored, as on main (`lib/chat/turn.ts:413-415`, `if (!savedErr)`): a follow-up could go out without the earlier search results and without saying so. Separate task.
 Separate tasks, listed in `docs/handoffs/2026-12-22-history-1000.md` under "Next action":
 
 - whole-chat `.in(...)` lists that can exceed the URL length or the 1,000-row cap (`lib/chat/retrieval.ts`,
