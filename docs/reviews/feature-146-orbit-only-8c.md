@@ -1016,3 +1016,48 @@ Eight files, all allowed: `components/orbit-chat.tsx`, `lib/chat/turn.ts`, three
 - Files: `lib/chat/turn.ts`, `app/api/orbit/route.ts`, `lib/orbit/retry-target.ts`, `lib/orbit/call.ts`, `lib/orbit/direct.ts`, `lib/orbit/tool-budget.ts`, `config/orbit.ts`.
 - These are the paid-call, delete and context-transfer paths (items 28, 36, 58, 60–63).
 - This PASS doesn't replace Noah's or Jake's review or the second-model review (item 68). The PR ends with `needs-human`, never auto-merge.
+
+### Round 8 — 2026-12-22 — `c337143` — PASS (HUMAN REVIEW REQUIRED)
+
+Reviewed `git diff 5ae2500..c337143` (fix round 7, for the second-model re-check finding that `earlierQuestions` counted the retried question).
+
+#### Scope
+
+- `git diff --stat 5ae2500..c337143`: `app/api/orbit/route.ts` (+7/-5), `app/api/orbit/course-only-route.test.ts` (+50, appended), the handoff and the PR description. Nothing else. No harness, screenshot, log, config, dependency or refactor.
+- No test from main is edited: `git diff origin/main...HEAD` on every `*.test.*` file has 0 removed lines. `course-only-route.test.ts` (on main) only gains the new `describe` at the end.
+
+#### The fix (`app/api/orbit/route.ts:553-566`, call at `:793`)
+
+- **Met.** `earlierQuestions` takes an optional `beforeSeq`; when given it adds `.lt("seq", beforeSeq)` to the same query. The `conversation_id`, `user_id` (owner) and `role = user` filters, the newest-first order and the 20-row bound are kept, and the row filter after the read is unchanged.
+- The only caller (`:793`) passes `retry?.target.questionSeq`. `retry` is `toolTurn`'s parameter (`:678`), and `questionSeq` is the retried question's saved `seq` from `lib/orbit/retry-target.ts:57`. That is the same cut the history uses for a retry (`:202`, `lib/chat/turn.ts:243`), so the route and the engine look back over the same questions.
+- **New sends are unchanged:** with no retry, `beforeSeq` is `undefined` and the query is the old one.
+- **The four chats are unchanged:** this diff touches only the Orbit tool path; no `app/api/chat` or `lib/chat` file changes in it.
+- The `load_failed` 500 refusal before any write or reservation is kept.
+
+#### Tests (`app/api/orbit/course-only-route.test.ts`, "fix round 7", +3)
+
+- Synthetic data only. Each builds a scanned course file named in the first question, then three follow-ups, and checks the original "and why?" goes to Claude with 1 page and no notices.
+- Test 1 (Regenerate of a saved reply) is a guard: the saved tool reply keeps its AI (item 65).
+- Test 2 (Try again by `questionId`) and test 3 (Edit by `questionId` into "and how?", which also checks the question was rewritten) assert the same AI, the same page count and no notices as the original.
+- **Mutation check (mine):** in a scratch detached worktree at `c337143` with `app/api/orbit/route.ts` from `5ae2500`, `npx vitest run app/api/orbit/course-only-route.test.ts -t "fix round 7"` gives 2 failed (Try again, Edit) and 1 passed (Regenerate). Tests 2 and 3 fail without the fix, as the handoff says. Worktree removed.
+
+#### Checks run (by me, `safe-env.sh`, `LIVE_MODELS` off, no paid call, in place; no tester running)
+
+- `npm run lint`: pass, no warnings.
+- `npm run typecheck`: pass.
+- `npm test`: 232 files, 2,904 tests pass.
+- `npm run build`: pass.
+
+#### Problems
+
+- None blocking. No suggestions.
+
+#### Checklist status at `c337143`
+
+- Every item met in round 7 is still met. Item 68 (second-model review): its re-check of fix round 6 passed, per the handoff, and its one finding is fixed and tested here.
+- **Not verifiable here:** live "Memory updated" and the live lookup (live tests are not allowed on #146); staging; fix rounds 6 and 7 in a browser (route-tested only; they change no screen or event, so I don't require a tester round).
+
+**HUMAN REVIEW REQUIRED.**
+- Files: `lib/chat/turn.ts`, `app/api/orbit/route.ts`, `lib/orbit/retry-target.ts`, `lib/orbit/call.ts`, `lib/orbit/direct.ts`, `lib/orbit/tool-budget.ts`, `config/orbit.ts`.
+- These are the paid-call, delete and context-transfer paths (items 28, 36, 58, 60–63).
+- This PASS doesn't replace Noah's or Jake's review. The PR ends with `needs-human`, never auto-merge.
