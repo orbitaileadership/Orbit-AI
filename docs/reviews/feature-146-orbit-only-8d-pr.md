@@ -53,21 +53,30 @@ None of this calls an AI or uses the student's allowance. Signed out, each actio
   - Student-tester round 2 confirmed all three fixed and found 1 minor bug: on a 320px-wide phone an open chat still scrolled sideways and the Grok icon was off screen (already over 320 on `main`). Fixed in fix round 2: below 360px the app icons move to a second line in the header, and the Export menu opens leftward there. Measured afterwards at 320, 352, 359, 360, 375 and 1280 wide: no sideways scroll, the Export menu on screen, Export, Archive and Delete still 44px. 360px and up look as before.
   - Reviewer round 2: a successful save to course cleared an upload error shown under the chat. Fixed: it now clears only its own earlier error, with a test.
   - Also from the review and the tester's notes: Search chats no longer lists chats in archived courses; save to course offline says "Check your connection"; an export or header error under the chat clears after a later action succeeds.
+- Student-tester round 3 (at `7e5c850`): no bugs. At 320 and 359 wide an open chat no longer scrolls sideways (the app icons sit on a second line) and the Export menu stays on screen; 360, 375 and 1280 look as before; an upload error stays on screen after a successful save to course; an offline save error clears after a later online save; the round 1 and 2 regression list passes.
 
 ### Reviewer verdict
 
-Round 1 and round 2: CHANGES_REQUESTED, each item fixed (rounds 1 and 2 above). Final verdict: _to be filled_ (`docs/reviews/feature-146-orbit-only-8d.md`)
+Round 1 and round 2: CHANGES_REQUESTED, each item fixed (rounds 1 and 2 above). Round 3 (at `b063591`): **PASS**, safe, no HUMAN REVIEW REQUIRED (`docs/reviews/feature-146-orbit-only-8d.md`).
 
 ### Human review required
 
 None expected: no paid call, no migration, no auth or billing file.
 
+### Follow-ups (not in this PR)
+
+- In the four chats (ChatGPT), an open chat's header scrolls sideways at 320px wide. Not part of this PR, which changes only Orbit's header.
+- In ChatGPT's course tree, saving a rename with Enter leaves keyboard focus on the page body (older behaviour, not from this PR).
+- The shared course-tree rename change (Escape cancels, 16px box) also applies to the four chats. Accepted.
+
 ### Not verified yet
 
-The 320px fix was measured by the updater only (the tester may re-check it). Real phone hardware and iOS Safari, screen readers, staging, and a signed-in production check after merge.
+Real phone hardware and iOS Safari, screen readers, staging, and a signed-in production check after merge.
 
 ### Rollback
 
 Revert the PR. Chats imported into Orbit stay as Orbit chats and can be archived or deleted.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
+https://claude.ai/code/session_01FCUyNGHFTXWuWS5F67wavg
