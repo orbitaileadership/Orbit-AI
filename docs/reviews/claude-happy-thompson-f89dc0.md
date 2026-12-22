@@ -179,3 +179,86 @@ All runs used `safe-env.sh` (`LIVE_MODELS=off`, provider keys unset, no paid cal
 - Scratch copy with `user.id` passed at `turn.ts:298`: 1 failure, `app/api/chat/route.test.ts` "names the reply on a summary call too", which confirms the updater's claim.
 
 Student-tester report: not provided this round.
+
+### Round 2 — 2026-12-22 — commit 359cf2d (range 8d82466..359cf2d: tester commit 0043f2e, fix commit 359cf2d)
+
+**Verdict: PASS**, with HUMAN REVIEW REQUIRED. This PASS covers the code and the tests. Item 18 (phone and desktop) is still **Not verified yet**, so the PR stays needs-human with no auto-merge. Noah or Jake runs item 18 in staging, or explicitly accepts merging without it, before approving.
+
+HUMAN REVIEW REQUIRED: `lib/chat/turn.ts`. It is on the paid-call path for the four chats and Orbit tool turns (context transfer and cost accounting), and it needs the second-model review (the handoff records it as PASS) plus Noah's or Jake's approval. No auth, sign-up, billing or budget config, migration or live paid call is touched.
+
+Branch is up to date with origin/main (f54b7bd is an ancestor of HEAD).
+
+#### Round 1 problem and suggestions
+- **R1-1 (Continue text): fixed.** `lib/chat/resend.ts:59` `historyUnavailableText(accepted)` is used by `refusalText` at `:68`. `chat-app.tsx:987` passes `accepted`, which the first round's `meta` sets (`:996`) and which is never reset across tool-loop rounds. So a refused Continue gets the `true` text, and a new send, Try again or Edit gets the `false` text. `chat-app.tsx:131` (in-stream `error` events, where the server doesn't send this code) keeps the before-`meta` text.
+  - The Continue text is true. The 503 comes before any reserve, so "didn't run and wasn't charged" holds. "Earlier steps may use allowance" is hedged. "Reopen the chat before trying again" matches Orbit (`components/orbit-chat.tsx:541`). It is plain and short.
+  - `lib/chat/resend-history.test.ts`: 2 sound tests on the real `refusalText` with both `accepted` values, including a negative match on "wasn't started" and "nothing was charged".
+  - The PR description's "nothing is charged" line is reworded the same way.
+- **S1: done.** The PR description ends with "Merge: needs-human label, no auto-merge".
+- **S2: done.** `app/api/conversations/[id]/history-1000.test.ts` (appended): a signed image URL comes back for row 1,802 of 2,200.
+- **S3, S4:** recorded as follow-ups in the handoff, with more whole-chat `.in(...)` sites and the quiz `prior` read.
+
+#### Tester bugs
+- **Bug 1:** same as R1-1, fixed.
+- **Bug 2 (tool_log fallback): fixed.** At `app/api/conversations/[id]/route.ts:28` the read retries without `tool_log` only on `42703` or `PGRST204` (the same codes `app/api/files/route.ts:65` uses). Any other error is `load_failed`. The tester's test passes unedited.
+- **Bug 3 (foreign row): fixed.** At `lib/chat/turn.ts:296-301` the four chats' read now selects `user_id` and drops rows whose `user_id` is set and isn't the student's. Orbit's read and its columns are unchanged.
+  - **Item 12 ruling updated:** met. Every changed read is now owner-scoped: in the query, or for this one read by a post-filter on top of RLS and the owner-checked conversation.
+  - Round 1 called a filter that accepts null `user_id` "test-shaped". I accept it now. `messages.user_id` is `not null` (`supabase/migrations/0001_core.sql:37`), so in production it is exactly the owner filter, and the null branch only keeps main's fixtures working (items 14 and 15).
+  - The extra `user_id` field doesn't reach the adapter: `rows` is mapped to role and content further down.
+  - The filter runs on the complete paged result, so it can't turn a partial read into a "complete" one.
+  - The tester's test passes unedited.
+
+#### Tester tests (0043f2e)
+- `app/api/chat/history-1000-student.test.ts` (23 tests) and `app/api/courses/[id]/quiz/history-1000-student.test.ts` (8 tests) are in scope: new `*.test.ts` files only.
+- They use synthetic data and mocked budget and providers, with no live call.
+- The fake caps reads at 1,000 rows with `honorLimit`, and strips `tool_log` when it isn't selected, as a real database would.
+- `git diff 0043f2e 359cf2d` on both files is empty, so they are unedited. All 31 pass.
+
+#### Orbit timing test
+`app/api/orbit/route.test.ts:514` "preserves a retry budget rejection even if Google's deadline expires concurrently" is unrelated:
+- It exercises Orbit's plain path with `orbitCall` mocked, racing a 5 ms `helperTimeoutMs` against a 20 ms real timer, so it is sensitive to machine load.
+- This branch doesn't touch `app/api/orbit/route.ts`, `lib/orbit/*` or `config/orbit.ts`. The plain path doesn't go through `chatTurn`'s changed reads.
+- In the reviewer's full run it passed (240/240 files). Re-run with the other touched test files, it also passed (113/113).
+
+#### Checklist changes since round 1
+Items 1-7, 9-11, 13-17, 19 and 20 are as in round 1, and still met at 359cf2d.
+- 8: now fully met by tests, including image URLs past row 1,000 (S2).
+- 11: also covers a failed page on reopen, which is now `load_failed` and no longer silently drops `tool_log` (tester bug 2).
+- 12: met (ruling above).
+- 15: still met. The only modified non-test file under `test/` is the opt-in fixture. Every test file in `git diff --name-only origin/main...HEAD` is new.
+- 17: met (checks below).
+- 18: **Not verified yet.** The tester's report says no browser or database could start (Docker Hub data limit), and the session confirms Docker Hub is still exhausted. Route-level runs of send, retry, edit, continue, reopen, export, quiz, signed-out and another student's chat all pass. Still not checked:
+  - rendering and scrolling 2,200 messages;
+  - the "older messages" notice on screen;
+  - the network-cut reopen state;
+  - a real download;
+  - 375×812 and 1280×800 layout, focus and keyboard (the only UI change is error text, with no new controls).
+
+  The PR description and handoff record this as NOT run. It is the human approver's gate.
+- 20: met (S1).
+
+#### Scope
+20 files against origin/main: the change (`lib/chat/history-pages.ts`, `lib/chat/turn.ts`, `lib/chat/resend.ts`, the two GET routes, `config/context.ts`, `app/chat/chat-app.tsx`), 8 new test files, the opt-in fixture option, and the review, tester, handoff and PR files. No harness, screenshot, log, dependency or refactor. The round 2 diff is small and fits the fixes.
+
+#### Safeguards
+- **Secrets:** no change.
+- **Logs:** no logging added. The new text is static and has no content.
+- **Ownership and RLS:** item 12.
+- **Reserve, call, reconcile:** all new reads and refusals are before the first reserve, and billing code is untouched.
+- **No dropped history or false states:** the Continue text is now true, and reopen fails closed instead of dropping activity.
+- **Citations:** unchanged.
+- **Payments:** disabled and untouched.
+- **Config:** no new limits. `HISTORY_PAGE_ROWS` stays in `config/context.ts`.
+
+#### Suggestions (not blocking)
+- S5 `app/api/conversations/[id]/route.ts:28`: the missing-column branch (migration 0004 not run) has no test. A one-case test where the `tool_log` select returns `42703`, and the GET still returns 200 without `toolLog`, would pin it.
+- S6 `lib/chat/resend.ts:61`: "Part of the answer is saved" is slightly stronger than Orbit's "may be partly saved". The saved row can have no text when the first round only asked for a file. Consider "may be partly saved".
+
+#### Checks run by the reviewer
+All runs used `safe-env.sh` (`LIVE_MODELS=off`, provider keys unset, no paid calls), in `/home/user/Orbit-AI-hist` at 359cf2d.
+- `npm run lint`: exit 0.
+- `npm run typecheck`: exit 0.
+- `npm test`: 240 files and 2,974 tests passed, exit 0. No timeouts.
+- `npm run build`: exit 0.
+- `npx vitest run` on `app/api/orbit/route.test.ts`, both tester files, `lib/chat/resend-history.test.ts` and `app/api/conversations/[id]/history-1000.test.ts`: 5 files and 113 tests passed.
+
+Student-tester report: round 1 (`docs/reviews/claude-happy-thompson-f89dc0-tester.md`). All 3 bugs are fixed and proven by its own tests, unedited. There was no browser check (item 18).
