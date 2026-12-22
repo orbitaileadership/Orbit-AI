@@ -337,3 +337,91 @@ Harness scripts, screenshots and logs are in `/tmp/claude-0/s/782726663303/scrat
 ## Test files
 
 None added or changed in round 4.
+
+---
+
+# Round 5
+
+Tested December 22, 2026 on `feature/146-orbit-only-8b` at `aef29e7`, same worktree and accounts (`student8b1@example.test`, `student8b2@example.test`) as rounds 1 to 4, with `next dev -p 3048` started through `safe-env.sh` and stopped afterwards. `LIVE_MODELS` off, demo replies only, no paid or live model call. Headless Chrome through Playwright at 375×812 and 1280×800, light and dark.
+
+What was stubbed:
+- **GitHub.** GitHub's hourly limit for signed-out use was used up on this machine. The screen showed "GitHub's hourly limit was reached… Signing in with GitHub raises the limit.", which is a clear message. So the browser got a synthetic copy of `octocat/Hello-World` with one README.
+- **Python tool rounds, through the real server.** Demo replies never ask for tools. So the first answer was turned into a `run_python` request in the browser. Before each round reached the server, the saved reply was set to "waiting for exactly these calls" in the local database: the same hashes and thinking level a live AI's request would save, and the saved `tools` left as the server wrote them. The real `toolRound` then ran each round, three per chat. Python itself couldn't start (its download host is blocked here), so every run came back as an error result. That doesn't change what's saved.
+- **The refusal.** This is described under check 2.
+
+**2 bugs found (both minor).** The round-4 fixes work: app chats stay app chats after three Python rounds, a refused app turn still counts on the server, and long skills are refused with the right message, with the question kept.
+
+## Bugs
+
+### R5-1. A skills_too_long refusal in a new chat leaves an empty chat in the sidebar (minor)
+
+- **Where:** `POST /api/orbit`, plain (voting) path. A new chat is inserted at `app/api/orbit/route.ts:164`, and the skills check comes later, at `route.ts:204-212`. Seen at 375×812 and 1280×800, light and dark.
+- **Steps:**
+  1. Sign in as `student8b1@example.test`. In Plugins & skills, create skills so the 16,000-character total is used (I used 4 × 4,000 characters: one through Add → Create skill at 375×812, three through `PUT /api/extensions`). Turn other skills off.
+  2. In a new Orbit chat (no tools), paste a question of 4,000 characters or more and press Send.
+  3. Open the sidebar.
+- **Expected:** the refusal saves nothing, as the fix says ("refuse before saving or spending anything").
+- **Actual:** the screen shows "Your skills are too long for this question. Turn some off in Plugins & skills." and the question stays in the box. Both are correct. But a new chat titled with the first 60 characters of the question (e.g. "R5 skills 375-light 9000 — explain mitosis vs meiosis, é 🧬") now sits in the sidebar with 0 messages. Opening it shows an empty new-chat screen. Each Send makes another one: three refused sends at 1280×800 light left three empty chats with the same title. No message rows are saved, nothing is charged, and inside an existing chat nothing is added (2 rows before and after).
+- **Test:** `app/api/orbit/plugins-route.test.ts`, "tester round 5 (R5-1): a skills_too_long refusal in a new chat leaves no empty chat behind". It fails: 1 conversation where 0 are expected.
+
+### R5-2. Right after an app-file send is refused, voice still opens in that chat until it's reopened (minor)
+
+- **Where:** `components/orbit-chat.tsx:1239`: on a refusal (`d.tool`) the screen moves to the new chat, but `savedAppsChat` isn't set. The voice button comes from `appsChat || pluginsChosen` (`orbit-chat.tsx:1400`), and `appsChat` is false there. Seen at 375×812 light and 1280×800 dark.
+- **Steps (stubbed):**
+  1. In a new Orbit chat, type a question, then Tools → Add from apps → GitHub → `octocat/Hello-World` → README → Add to chat.
+  2. Press Send, and have the server refuse the turn after the question is saved (402 `{error:"budget", tool:true, conversationId}`).
+  3. Without reloading, press Talk with Orbit.
+- **Expected:** voice is refused with "Voice isn't available while a plugin is chosen, or in a chat that has used plugins or apps.", as it is once the chat is reopened.
+- **Actual:** the voice screen opens ("Voice · Orbit — One AI answers: Claude Haiku 5.5 (Anthropic)"). The one-AI and memory lines do show in the composer, and the file chip is kept. The server is safe: a voice POST to that chat gets 409 `voice_tools`. From the code, a spoken question would come back with that code, and the screen maps it to "Voice isn't available while Run Python or Folder is on, or in a chat that has used your folder." (`orbit-chat.tsx:370`), the wrong reason. I couldn't speak a question in the headless browser (its fake microphone never got past listening), so that last line is from reading the code, not seen. After opening the chat from the sidebar, everything is right.
+- **Test:** none added (needs a component-level send harness). Screenshots: `shots/t2-voicedialog-375-light-budget.png`, `shots/t2-refused-*.png`.
+
+## 1. App file + Run Python across rounds: fixed
+
+Four chats (375 light and dark, 1280 light and dark), each GitHub README plus Run Python, then three Python rounds through the real server:
+
+- The send carried `code:true` and `appFiles` (same id as `attachmentIds`). Meta tools were `["run_python","app"]`, model `xai-default`, one AI.
+- After each of rounds 1, 2 and 3 (all HTTP 200, `done: complete`), the saved reply's `orbit_details.tools` was still `["run_python","app"]`. The question row carries `{"tools":["app"]}`.
+- After the rounds: the memory line "Orbit doesn't save memories from chats that use your folder or apps." and "One AI reads this: Grok 4.7 (xAI)." show. `GET /api/orbit?conversationId` gives `usedApps: true`. A voice POST gives 409 `{"error":"voice_tools","tool":true}`. No sideways scroll.
+- **Voice on screen:** while Run Python is still on, Talk with Orbit shows the Python reason ("Voice isn't available while Run Python or Folder is on…"). With Run Python turned off, it shows the plugin/app reason. Only one reason shows at a time, and the Python one comes first. That's expected, but worth knowing.
+- **After a reload** (the page opens a new chat; I reopened the chat from the sidebar), Run Python is off, voice shows the plugin/app reason, the memory and one-AI lines show, `usedApps` is true, and a voice POST gives 409.
+- **A follow-up** ("and what about the license? ✨") went to the tool path with one AI (`orbit:true`, `xai-default`).
+
+## 2. App-file turn refused before a reply: fixed on the server
+
+Demo mode has no allowance check, so no real 402 can happen. To make one, the send went to the real server, which saved the chat and the question with its marker. The reply row was then deleted, and the browser got `402 {"error":"budget","tool":true,"conversationId}`, which is what a real out-of-allowance refusal leaves behind. At 375×812 light and 1280×800 dark:
+
+- The screen shows the allowance message with "Open Usage". The question and the README chip stay in the composer.
+- The DB question row has `orbit_details = {"tools": ["app"]}`, and the app file is linked to the chat. `GET` gives `usedApps: true`. A voice POST gives 409 `voice_tools`.
+- **Reopened from the sidebar:** the one-AI line, the memory line and the plugin/app voice reason all show, and voice doesn't open. A follow-up goes to one AI (`orbit:true`, `xai-default`).
+- **Without reopening:** voice opens (R5-2).
+
+## 3. Skills too long: works, with R5-1
+
+- **Making the skills:** the Create skill form at 375×812 stops the text at 4,000 characters (counter "4000/4000"), with no sideways scroll. All four 4,000-character skills went with each send (16,000 characters).
+- **A 9,000-character question** in a plain Orbit chat at all four size/theme combinations gives 413 `skills_too_long`. The screen says "Your skills are too long for this question. Turn some off in Plugins & skills.", and the question stays in the box. (At 1280 light the text came back 1 character shorter: the trailing space was trimmed. That's fine.)
+- **As a follow-up** in an existing chat, the same question is refused and no rows are added.
+- **A short question** ("what is osmosis? ✨") with the same skills answers on the voting path (HTTP 200, `done`).
+- **Through the API,** 14,990, 6,000 and 4,000 characters are refused, and 2,500 answers. So with the skills at the limit, any question of about 3,000 or more characters (a pasted page) is refused, though the box takes 15,000. This is how the 8,000-token limit is meant to work, not a bug. The message says to turn skills off but doesn't link to Plugins & skills.
+
+## Regression pass
+
+- **Plain Orbit chat (no app):** `usedApps: false`, and the question has no marker. No one-AI or memory line shows. Talk with Orbit opens the voice screen (375 light, 1280 dark). A voice POST gives 200.
+- **Retry in an app chat (375 dark, 1280 light):** sending while offline shows "You're offline or the connection dropped. Your message wasn't sent. Try again.", keeps the text and adds no rows. Send again goes to the same chat, one AI. Orbit has no Regenerate button, so I also tested Continue: with the last reply made unfinished in the DB (as a length cut-off leaves it), Continue appears and sends `continueReply:true` to the same chat (200, one AI). Voice is still refused afterwards, the memory line shows and `usedApps` is true.
+- **Isolation, student B with A's IDs** (an app chat, the refused chat, an empty skills chat): `GET /api/orbit?conversationId`, `GET /api/conversations/<id>`, a follow-up POST, a voice POST, PATCH title and DELETE all give 404 `not_found`. A round on A's reply gives 400. A's chats are unchanged. B sending A's app file as `appFiles` gives 404 `attachment_unavailable`, and no chat is made for B. B's `GET /api/extensions` shows no skills. B's `PUT` uninstalling A's skill id returns 200 but changes nothing for A. B's sidebar at 375 and 1280 shows none of A's R5 chats.
+- **Signed out:** `GET /api/orbit?conversationId`, `GET /api/extensions`, `POST /api/orbit` and `PUT /api/extensions` give 401.
+- **The four chats with the 4 × 4,000-character skills on (375 dark, 1280 light):** ChatGPT, Claude, Gemini and Grok each sent 4 skills and got HTTP 200 with a finished demo reply. No sideways scroll.
+- **Unit tests:** `app/api/orbit/plugins-route.test.ts`, `components/orbit-plugins-r4.test.tsx`, `components/orbit-plugins.test.tsx`, `components/orbit-plugins-r1.test.tsx`, `components/orbit-plugins-tester.test.tsx` and `lib/plugins/plugins.test.ts`: 104 pass, 1 fails (the new R5-1 test).
+
+## Not checked, and why
+
+- **That app chats save no memories in a live reply:** needs live models.
+- **A real 402:** demo mode never reserves allowance. It was made as described in check 2.
+- **A spoken voice question** in the refused chat: the headless browser's fake microphone never finished listening.
+- **Python output:** its download host is blocked here, so every run ended as an error result. The rounds and what they saved were unaffected.
+- **A real phone keyboard and touch:** a headless browser has none.
+
+Afterwards, student A's skills were put back as they were (the four R5 skills removed; Citation formatter and Pirate tutor turned back on). Scripts, screenshots and logs are in `/tmp/claude-0/s/782726663303/scratchpad/pr8b-r5/` (not in the repository).
+
+## Test files
+
+- Changed `app/api/orbit/plugins-route.test.ts`: added "tester round 5 (R5-1): a skills_too_long refusal in a new chat leaves no empty chat behind". It fails until R5-1 is fixed.

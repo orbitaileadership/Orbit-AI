@@ -620,4 +620,18 @@ describe("fix round 4: app chats stay private through rounds and refusals; skill
     const plain = await (await POST(post({ content: "y".repeat(12_000) }))).text();
     expect(plain).toContain('"t":"done"');
   });
+
+  it("tester round 5 (R5-1): a skills_too_long refusal in a new chat leaves no empty chat behind", async () => {
+    // Four 4,000-character skills (the 16,000 total) and a 9,000-character question: refused, naming skills.
+    const skills = Array.from({ length: 4 }, (_, i) => ({ name: `Synthetic long skill ${i}`, description: "Always", instructions: `SYNTHETIC-R5-${i} `.padEnd(SKILL_LIMITS.instructions, "x") }));
+    s.rounds = votes();
+    const chats = s.fake!.db.conversations.length, messages = s.fake!.db.messages.length;
+    const res = await POST(post({ content: "y".repeat(9_000), skills }));
+    expect(res.status).toBe(413);
+    expect(await res.json()).toEqual({ error: "skills_too_long" });
+    expect(s.fake!.db.messages).toHaveLength(messages);
+    // "Nothing saved": no new chat either (it would show in the sidebar, titled with the question, with no messages).
+    expect(s.fake!.db.conversations).toHaveLength(chats);
+    noCharge(0);
+  });
 });
