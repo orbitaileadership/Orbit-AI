@@ -14,6 +14,11 @@ export const CONTEXT = {
   summaryBatchChars: 16_000,
   summaryMaxPasses: 1,
 };
+/**
+ * Rows per read when a chat's saved messages are read in full (lib/chat/history-pages.ts). The database returns at most
+ * 1,000 rows per request (supabase/config.toml max_rows), so this must stay at or below 1,000.
+ */
+export const HISTORY_PAGE_ROWS = 1_000;
 /** A chat's name: the server keeps this many characters, and both rename boxes stop here too. */
 export const CHAT_TITLE_MAX_CHARS = 120;
 export const SEMANTIC_MEMORY = {

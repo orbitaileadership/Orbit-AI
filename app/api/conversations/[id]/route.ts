@@ -2,6 +2,7 @@ import { CHAT_TITLE_MAX_CHARS } from "@/config/context";
 import { getModel } from "@/config/models";
 import { dbError, isUuid, json, requireAppUser } from "@/lib/api";
 import { ownedCourseEvidenceFiles } from "@/lib/courses/evidence";
+import { readAllMessages } from "@/lib/chat/history-pages";
 
 // GET    /api/conversations/:id → messages (generated images come back as short-lived signed URLs)
 // PATCH  /api/conversations/:id { title?, projectId?, modelId? }
@@ -16,11 +17,15 @@ export async function GET(_: Request, ctx: RouteContext<"/api/conversations/[id]
   const { data: conv } = await auth.supabase.from("conversations").select("id, mode, course_only, summary, summary_upto, study_config").eq("id", id).eq("user_id", auth.user.id).maybeSingle();
   if (!conv) return json({ error: "not_found" }, 404);
   const { data: q } = await auth.supabase.from("conversations").select("quiz_state").eq("id", id).maybeSingle(); // migration 0006
-  const cols = "id, role, kind, content, image_path, model_id, status, attachment_ids, sources";
-  const load = (extra: string) => auth.supabase.from("messages").select(cols + extra).eq("conversation_id", id).order("seq");
-  // tool_log arrives with migration 0004; chats still load if it hasn't been run yet.
-  let { data: rows, error } = (await load(", tool_log")) as unknown as { data: Record<string, unknown>[] | null; error: { code?: string } | null };
-  if (error) ({ data: rows, error } = (await load("")) as unknown as { data: Record<string, unknown>[] | null; error: { code?: string } | null });
+  const cols = "id, seq, role, kind, content, image_path, model_id, status, attachment_ids, sources";
+  // Every saved message, page by page and owner-filtered (lib/chat/history-pages.ts): a plain read stops at the
+  // database's 1,000-row reply, and reopen and export must show the whole chat. A failed page fails the whole load.
+  const load = (extra: string) => readAllMessages<Record<string, unknown> & { seq: number }>(auth.supabase, id, auth.user.id, cols + extra);
+  // tool_log arrives with migration 0004; chats still load if it hasn't been run yet. Only a missing-column error
+  // (Postgres 42703, PostgREST PGRST204, as app/api/files/route.ts checks) reads again without it: any other failure
+  // (a timeout on one page) is load_failed, never a 200 with every reply's activity silently dropped.
+  let { data: rows, error } = await load(", tool_log");
+  if (error?.code === "42703" || error?.code === "PGRST204") ({ data: rows, error } = await load(""));
   if (error) return dbError(error, "load_failed");
 
   const paths = (rows ?? []).filter((m) => m.image_path).map((m) => m.image_path as string);
