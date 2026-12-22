@@ -734,3 +734,57 @@ HUMAN REVIEW REQUIRED (unchanged):
 - the Wolfram test deletions in `lib/plugins/public.test.ts`, and the audit-test edit in `components/plugins-page.plugins-audit.test.tsx`.
 
 Noah or Jake reviews it on the needs-human PR, and a second-model review is needed before merge.
+
+### Round 7 — 2026-12-22 — commit 1046b73 — PASS (HUMAN REVIEW REQUIRED kept; student-tester re-check of R5-1 and R5-2 pending)
+
+Reviewed `git diff 581e430..1046b73`: tester round 5 (`1d75c45`) and fix round 5 (`1046b73`).
+
+**Scope:** 7 files, all allowed: `app/api/orbit/route.ts`, `components/orbit-chat.tsx`, their tests (`app/api/orbit/plugins-route.test.ts`, new `components/orbit-plugins-r5.test.tsx`), and the handoff, PR description and tester report. No harnesses, screenshots, logs, dependencies or refactors.
+
+**R6-1, `shortestNotice`** (`app/api/orbit/route.ts:214-220`): **met.**
+- The real notice (`:230`) is `OMITTED_NOTICE` when `ctx.dropped || previous.length >= ORBIT.contextRows`. The check uses `OMITTED_NOTICE` only when `previous.length >= ORBIT.contextRows`, so the real notice is never shorter than the check's.
+- The check's history is just `[{user, content}]`. The real preflight measures `ctx.turns`, and `buildContext` always keeps the newest user message (`lib/chat/context.ts:13-28`; `buildEconomicContext` only shifts when more than one turn is kept), with the same content. `orbitInputTokens` is a sum, so the real input is at least the check's input.
+- Summary, label and both Google cases match the real preflight (`:269-272`). So the check is a true lower bound and can't refuse a turn the real preflight would answer.
+- Mutation: with `shortestNotice` set back to `OMITTED_NOTICE`, the new R6-1 test fails (230 characters was refused). It passes on 1046b73.
+
+**R5-1, `refuse(res)`** (`app/api/orbit/route.ts:169-173`, `:175-223`): **met.**
+- *Only a chat this request created:* `createdChat` is `null` whenever `body.conversationId` is set. That path loaded the chat by id, owner and `orbit_mode`, or already returned. Mutation: deleting in every case fails 6 existing quiz-launch tests, so the guard is covered.
+- *Owner-scoped:* `.eq("id", createdChat).eq("user_id", user.id)`, on the student's own RLS client (policy "own conversations", for all).
+- *Nothing references it yet.* Every `refuse` call is before the question insert (`:222`); that insert's own failure also goes through `refuse`. Files are linked only at `:395`, after the answer starts. `files.conversation_id` is `on delete cascade`, so this order matters, and it holds. No reply row exists before `:360`. No ledger, usage or analytics row exists before a reservation; those columns are `on delete set null` anyway. Memories cascade, and none exist. `project_id` and `section_folder_id` are columns of the chat itself. The only conversation trigger (`group_course_conversation`) is before insert/update. The turn lease (`orbit_turn_leases`) is per user, not per chat.
+- *Writes before the refusal:* `claimStudyStart` and the course-only update only touch the chat row itself, which the delete removes. On a new chat, `loadStudyInstructions` returns null (it isn't a quiz), so `claimStudyStart` is never reached there. `conversationScope`, `courseContext` and `loadPersonal` only read.
+- *Lease:* `release()` runs after the delete on every `refuse` path.
+- *If the delete fails:* the error is ignored, the lease is still released, and the original refusal is returned. The chat is left empty, as before this fix. Nothing is charged or exposed. Acceptable.
+- *Unexpected exceptions* between create and save (for example a throw in `courseContext` or `loadPersonal`): the outer `catch` (`:413-416`) releases and returns `orbit_failed`, but doesn't delete the new chat. This is pre-existing, harmless (empty and owner-only), and outside R5-1's reported case. It is a suggestion, not blocking.
+- Tests: the tester's R5-1 test is unedited (`git diff 1d75c45 1046b73` only adds the two tests above it). With the delete disabled, it, the new `invalid_quiz` test and the R6-1 test's "no chat left" half all fail.
+
+**R5-2, `appsChatAfterRefusal`** (`components/orbit-chat.tsx:113-121`, `:1252`, `:479-482`, `:1201`): **met.**
+- Server side (`lib/chat/turn.ts`): every Orbit refusal that carries `conversationId` comes after the question insert at `:253`, which saves `APP_FILES_MARKER` when `orbit.appFiles` is set. The one exception is `attachment_unavailable` (`:216`), which comes before the insert and unlinks this turn's app files. The insert's own failure (`dbError`) carries no `conversationId`. The Orbit wrapper adds `tool: true` to every refusal (`app/api/orbit/route.ts:848-849`). The `run` and `retry` paths don't save a question, but this wrapper always sends `retry: false`, and Continue with `appFiles` is refused at `:699` without a `conversationId`.
+- The client helper requires `tool`, `appFiles > 0`, a string `conversationId` and not `attachment_unavailable`, which is exactly the set above. Where it differs (a refusal with no `conversationId`), it is only less strict on the screen; the server still refuses voice and memory from the saved marker.
+- `:1252` sets `savedAppsChat`. `:1249` sets `active` for a new chat (app files are in `sentFiles`), so `appsChat` turns on for that chat. `voiceRefusal` (`:1201`) passes `appsChat && !folderChat`, so the folder text from 8a still applies to folder chats.
+- Mutations: dropping the `attachment_unavailable` exclusion, and dropping the `voice_tools` and `appsChat` line in `voiceErrorText`, each fail a test in `components/orbit-plugins-r5.test.tsx`.
+
+**Problems:** none blocking.
+
+**Suggestions (not blocking):**
+- `app/api/orbit/route.ts:413-416`: the outer `catch` could also delete `createdChat`. That would close the unexpected-exception gap, though `createdChat` would need hoisting.
+- Carried over from round 6: a dedicated test for the `orbit.keepKinds?.length` memory guard (`lib/chat/turn.ts:852`), and replacing the source-text regex test in `components/orbit-plugins-r4.test.tsx`.
+
+**Checks run** (through `safe-env.sh`, `LIVE_MODELS=off`, no paid calls):
+- `npm run lint`: exit 0.
+- `npm run typecheck`: exit 0.
+- `npm test`: 235 files, 2,897 tests passed.
+- `npm run build`: exit 0 ("Compiled successfully"). Run in a temporary detached worktree of 1046b73 outside the repository, then removed.
+- Mutation runs of `plugins-route.test.ts` and `orbit-plugins-r5.test.tsx` (54 tests) in that worktree, as above. The baseline passed 54 of 54.
+
+**Student tester:** round 5 reported R5-1 and R5-2 (both minor). Both are fixed in code and covered by tests. The tester hasn't re-checked them on phone (375×812) or desktop (1280×800) at this commit. **Only that tester re-check is pending.** If it finds a new bug, this PASS is withdrawn.
+
+**Checklist status:** every item is met, including the legacy-voting skills item (R6-1). The R5-1 and R5-2 screen behaviour still needs the tester re-check above.
+
+**Next action:** student-tester re-checks R5-1 (no empty chat after a refused first send, at 375 and 1280) and R5-2 (voice off right after a refused app send, without reopening). If clean, the updater runs the final checks and opens the PR with the `needs-human` label.
+
+HUMAN REVIEW REQUIRED (unchanged):
+- `config/economics.ts`, `app/api/orbit/route.ts`, `lib/chat/turn.ts`, `lib/orbit/details.ts`, `lib/orbit/plugins.ts`;
+- `lib/plugins/public.ts`, `lib/plugins/public-tools.ts`, `app/api/plugins/public/route.ts`, `lib/plugins/state.ts`, `lib/plugins/connect.ts`;
+- the Wolfram test deletions in `lib/plugins/public.test.ts`, and the audit-test edit in `components/plugins-page.plugins-audit.test.tsx`.
+
+Noah or Jake reviews it on the needs-human PR, and a second-model review is needed before merge.
