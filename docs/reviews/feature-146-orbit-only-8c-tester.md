@@ -561,3 +561,76 @@ I tested Edit, then Save and send, in the open chat at 1280 light, 1280 dark, 37
 
 ## Test files changed
 None this round. B5-1 needs real layout and B5-2 is a style check; neither fits the repository's unit tests.
+
+# Round 6
+
+Branch `feature/146-orbit-only-8c` at e086d24 (checked out at 1344151, which only adds the round 6 review file). Dev server on port 3049 through safe-env: LIVE_MODELS off, demo replies, no paid calls (0 ledger rows for student 1 during the round). Synthetic accounts student8c1 and student8c2@example.test. Headless Chrome (Playwright) at 1280×800 and 375×812, light and dark. Scratch files, harnesses, seeds and screenshots are in `/tmp/claude-0/s/782726663303/scratchpad/pr8c-r6/` and are not committed. Three synthetic search chats were seeded (`R6SEARCH-CONT`, `R6SEARCH-ORIG`, `R6SEARCH-COURSEONLY`), each question carrying a saved search with one result on `enzymes.example.test`.
+
+**No bugs found.** B5-1 and B5-2 are fixed.
+
+## B5-1 re-check: reopened Edit box after a refusal (fixed)
+- **How:** Edit, type, Save and send, with the request held 1.2 s and then refused with 409 (`orbit_retry_stale`) or 402 (`budget`, about 300 characters of words). Three chats: a one-turn chat, a four-turn chat, and LONGPLAIN (2,202 rows). 1280 light, 1280 dark, 375 light and 375 dark: 48 runs.
+- **Result in every run:**
+  - The reopened box is fully on screen and nothing covers its top or bottom line. On a phone its top is at y=177 to 253, or y=73 when the taller 402 alert is shown in the four-turn chat. All are below the 64 px top bar.
+  - Focus is in the box, and it holds the exact words.
+  - The alert is fully visible. With 402, Open Usage is on screen too.
+  - No sideways scroll.
+- Screenshot: `shots/b1-long-402-375-dark.png`.
+
+## B5-2 re-check: course tree while a request is pending (fixed)
+- While a held send is pending, "BIO 1001 Synthetic" and "R5 Section Lab" are disabled and at opacity 0.5, like the course chats under them. When idle they are at opacity 1.
+- Tapping them while pending changed nothing.
+- Checked at 1280 light, 1280 dark, 375 light and 375 dark. Screenshot: `shots/b2-tree-pending-375-dark.png`.
+
+## Search on retry (pass)
+Demo mode never calls Tavily: the server searches only when LIVE_MODELS is on. So I checked what each retry asks for and uses, shown by the reply's `search` state, the demo text ("I found 1 matching passage … enzymes.example.test") and `webSkipped`. The Tavily call counts are covered by `app/api/orbit/retry-route.test.ts`, which passed (58 tests with `components/orbit-edit-restore.test.tsx`). Checked at 1280 light, 375 light and 375 dark.
+- **Continue, then Regenerate the Continue:**
+  - The retry body was `{conversationId, retry: {replyId}, thinkingLevel}`, with no `web`.
+  - The new reply has `search: "ok"`: the earlier search was reused, its result reached the AI, and there was no "no search ran" note.
+  - The reply ID changed, and the chat still had one Continue question and one reply.
+  - The earlier reply's source (citation chip and `enzymes.example.test`) still shows.
+- **Regenerate the original search reply:** it kept its search, with `search: "ok"` and the saved result used. By design (item 61), a plain retry reuses the question's saved search with no new Tavily call; only an Edit searches anew (route test).
+- **A search that couldn't run (SEARCHCHAT, `search: "unavailable"`):** Regenerate asks for the search again. The meta event has `webSkipped: true`, which in demo means "no search ran".
+- **Course-only chat, Regenerate the follow-up after a search:** 200, `search: "ok"`, with no `course_only_web` refusal and no alert. Screenshot: `shots/b3-co-regen-375.png`.
+
+## Voice reply Regenerate (pass)
+- Speech can't be driven headless, so the voice turn was sent as the screen sends it (`{content, voice: true}`) from the signed-in page. It was answered by `anthropic-haiku-5-5`.
+- I opened the chat and pressed Regenerate with the default thinking level. The body carried `thinkingLevel: "medium"`.
+- The result was 200 with a new reply ID, still by `anthropic-haiku-5-5`, one question and one reply, and no alert.
+- Checked at 1280 dark and 375 light.
+
+## Study mode after a refusal (pass)
+- **How:** in a chat whose saved mode is `chat`, I turned on Search the web (a tool turn), picked Explain (the chip read "Study mode: Explain") and sent. The request (body `mode: "explain"`, `web: true`) was refused with a stubbed 402 after 1.2 s.
+- **After the refusal:**
+  - The allowance alert showed and the typed words stayed in the composer.
+  - The database mode was still `chat`.
+- **Then I switched back to Chat and sent:**
+  - The chip was gone.
+  - The body carried no `mode`.
+  - The demo reply had no ", explain mode" tag, so it was answered in Chat.
+  - The database mode was still `chat`.
+- Checked at 1280 light and 375 dark, with no sideways scroll.
+- **Limitation:** the 402 was stubbed in the browser, because demo mode makes no reservation. The server-side rule ("saved only once the answer is reserved") is covered by the route test "a study mode is saved only once the answer is reserved", which passed.
+
+## Quick regression (all pass)
+- **A refused Edit restores the words** (375 dark):
+  - 402, 409, 503 `history_unavailable`, a stream error, offline and Stop each reopened the box with the exact words and focus in it, restored the old screen exactly and left the database unchanged.
+  - The restore is used once: after Regenerate, a refused Regenerate, a new message or a later good edit, the old words don't come back.
+- **One reply per retry:** a double-clicked Regenerate (375 dark) left one question and one reply with a new ID, and no alert.
+- **Long tool chat notice (LONGTOOL, 375 dark):**
+  - "Older messages weren't summarized" shows with `summary_upto` null and with A1001.
+  - It doesn't show with A1000 or when the summary is up to date.
+  - The row count stayed 2,202 and the AI stayed Grok.
+- **Another student:** student 2 got these results on student 1's plain chat and on the SEARCHCHAT tool chat. Both chats were byte-identical afterwards, and `/?c=<id>` showed none of student 1's text.
+  - 404 for retry by reply, retry by question, an edit (`edit: true`), a follow-up, `mode` and `GET`.
+  - 400 for the malformed edit shape.
+- **Signed out:** POST retry, edit and send, and `GET`, all returned 401. `/orbit` redirects to `/login`, and `/?c=<id>` shows the public landing page with no chat text.
+- **Four-chat regenerate:** a double-clicked Regenerate in ChatGPT, Claude, Gemini and Grok left the row count unchanged, all complete, with no alert.
+
+## Not checked, and why
+- **Live models:** a real Tavily call or a real allowance refusal. LIVE_MODELS stayed off, so searches and server-side 402s don't happen in demo. Both are covered only by route tests.
+- **A spoken voice turn:** microphone and transcription can't be driven headless. The voice request was sent directly.
+- **Screen reader output.**
+
+## Test files changed
+None this round. The new fixes are covered by the route and component tests the updater added, and everything else needed a real browser layout.
