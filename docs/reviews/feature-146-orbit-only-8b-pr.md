@@ -194,11 +194,21 @@ New tests (appended to `app/api/orbit/plugins-route.test.ts`; no test from `main
 
 Checks after the merge (local, live models off): `npm run lint` clean, `npm run typecheck` pass, `npm test` 241 files / 3,035 tests pass, `npm run build` pass. Not yet re-checked in a browser.
 
+### Merge fix round
+
+After the merge, reviewer round 9 found one problem (R9-1) and suggested one test, and the second-model merge check passed with three notes. This round fixes R9-1, notes 1 and 3, and adds the suggested test:
+- **Quiz me's reason in plugin and app chats (R9-1):** a chat that has used plugins or Add from apps now says "Quiz me isn't available in chats that have used plugins or Add from apps." It used to tell the student to turn plugins off in Tools, which doesn't help because these chats stay private. That advice now shows only when plugins are chosen but not yet used. The message the server sends when it refuses Quiz me now mentions plugins and Add from apps too (`components/orbit-chat.tsx`, `components/orbit-plugins.tsx`, `components/orbit-study-mode.tsx`).
+- **Try again without plugins (note 1):** Try again on a question that saved no reply can't run plugins (the server refuses them there). With plugins chosen, the screen now says "Trying again without plugins. Send your question again to use them." Before, it named only Run Python and the folder (`components/orbit-chat.tsx`, `components/orbit-plugins.tsx`).
+- **A failed save no longer loses the old reply (note 3, from 8c's code):** a retry now saves its new reply first and only then removes the old one, still after the cost is reserved. If the save fails, the reservation is given back and the turn is refused (503 `save_failed`). The old reply, which in a plugin chat is what keeps the chat private, stays as it was (`lib/chat/turn.ts`).
+- **Under-lease Quiz me check (reviewer suggestion):** a new route test covers it.
+- Tests: new `components/orbit-plugins-r9.test.tsx`, plus two cases appended to `app/api/orbit/plugins-route.test.ts`. Each route case fails without its fix. No test from `main` edited.
+- Checks (local, live models off): `npm run lint` clean, `npm run typecheck` pass, `npm test` 242 files / 3,044 tests pass, `npm run build` pass.
+
 ## Reviewer verdict
 
-Round 1: CHANGES_REQUESTED, with HUMAN REVIEW REQUIRED. Findings 1–15 were addressed in fix round 1. Round 2 found no code defects and waited for the tester's round 2, whose one bug is fixed in fix round 2. Round 3: CHANGES_REQUESTED for one defect (the plugin and app check failed open on replies that no longer pass the strict check), fixed in fix round 3 together with 8a's folder check. Round 4 found no code defects and waited for the tester's round 4, which confirmed R3-1 fixed. Round 5: PASS, with HUMAN REVIEW REQUIRED, on `011e9d8`. The second-model review then found the three problems fixed in fix round 4. Round 6 found one defect (R6-1, the skills check refusing questions that fit in a new chat), fixed in fix round 5 with the tester's round 5 bugs. Round 7: PASS, with HUMAN REVIEW REQUIRED, on `1046b73`. The second-model re-check then passed, and flagged two small gaps (app files left in the chat when saving fails after they were added; app files in an existing quiz chat not refused), both fixed in fix round 6. Round 8 (on `b9f8c8c`, fix round 6 and tester round 6): PASS, with HUMAN REVIEW REQUIRED kept.
+Round 1: CHANGES_REQUESTED, with HUMAN REVIEW REQUIRED. Findings 1–15 were addressed in fix round 1. Round 2 found no code defects and waited for the tester's round 2, whose one bug is fixed in fix round 2. Round 3: CHANGES_REQUESTED for one defect (the plugin and app check failed open on replies that no longer pass the strict check), fixed in fix round 3 together with 8a's folder check. Round 4 found no code defects and waited for the tester's round 4, which confirmed R3-1 fixed. Round 5: PASS, with HUMAN REVIEW REQUIRED, on `011e9d8`. The second-model review then found the three problems fixed in fix round 4. Round 6 found one defect (R6-1, the skills check refusing questions that fit in a new chat), fixed in fix round 5 with the tester's round 5 bugs. Round 7: PASS, with HUMAN REVIEW REQUIRED, on `1046b73`. The second-model re-check then passed, and flagged two small gaps (app files left in the chat when saving fails after they were added; app files in an existing quiz chat not refused), both fixed in fix round 6. Round 8 (on `b9f8c8c`, fix round 6 and tester round 6): PASS, with HUMAN REVIEW REQUIRED kept. Round 9 (the merge with PR 8c): one defect (R9-1, Quiz me's reason in plugin and app chats) and one suggested test, both handled in the merge fix round; the reviewer checks that round next.
 
-Second-model review: the first review found three problems (fixed in fix round 4). Its re-check at `1046b73` passed, with the two small gaps fixed in fix round 6; reviewer round 8 covered that delta.
+Second-model review: the first review found three problems (fixed in fix round 4). Its re-check at `1046b73` passed, with the two small gaps fixed in fix round 6; reviewer round 8 covered that delta. Its merge check passed, with three notes: notes 1 (Try again without plugins) and 3 (a failed save losing the old reply) are fixed in the merge fix round, and note 2 is a follow-up (below).
 
 The review file is `docs/reviews/feature-146-orbit-only-8b.md`.
 
@@ -214,6 +224,7 @@ The review file is `docs/reviews/feature-146-orbit-only-8b.md`.
   4. The four chats' history read failure isn't mentioned in the review, tester report or handoff, so no follow-up is recorded for it from this PR.
   5. Carried over: `components/orbit-scroll-r2.test.tsx:26-30` is a source-text test.
 - Follow-up, already on `main` (tester round 6): at 375×812 Escape doesn't close the open sidebar drawer; the × button does. The drawer isn't changed in this PR.
+- Follow-up (second-model merge note 2): a plugin retry runs the reply's saved plugins but drops the original @mentions, because they aren't saved with the reply.
 - Possible follow-up from fix round 4: a column on `files` saying a file came from Add from apps (a migration, so needs-human) would let the server recognise app files without the question's mark.
 
 ## HUMAN REVIEW REQUIRED
@@ -225,6 +236,7 @@ The review file is `docs/reviews/feature-146-orbit-only-8b.md`.
 - Privacy of plugins and apps: the sticky path (including fix round 3's change to 8a's `usedFolder`, and fix round 4's privacy marks kept through rounds and saved on app-file questions), the memory rule (D5), the plain path's new `skills_too_long` refusal, fix round 5's deletion of a just-created chat on early refusals, and `lib/plugins/state.ts` and `lib/plugins/connect.ts` (Wolfram lines only).
 - Fix round 6's unlinking of app files on the two failed saves, and the quiz-chat refusal of app files (`lib/chat/turn.ts`, `app/api/orbit/route.ts`).
 - The second-model re-check passed; its two gaps are fixed in fix round 6, which the human reviewer should look at.
+- The merge fix round's reordering in `lib/chat/turn.ts`: an Orbit retry saves its new reply before removing the old one (after the reservation), and gives the reservation back if either step fails.
 - The merge with PR 8c: retry and edit in plugin, app and folder chats (the kept privacy marks and the refused unrunnable plugin retry, `lib/orbit/retry-target.ts`, `app/api/orbit/route.ts`), and Quiz me refused in plugin and app chats.
 
 ## Not verified yet
@@ -232,7 +244,7 @@ The review file is `docs/reviews/feature-146-orbit-only-8b.md`.
 - Fix rounds 4 and 5 in a browser (route and unit tests only so far): an app file with Run Python over several rounds, then voice and the no-memory line; a skills-too-long refusal on the screen, with no empty chat left; voice right after a refused app-file send.
 - Real connector sign-ins (Google, Microsoft, Notion); these need test accounts.
 - Live answer quality and costs with plugins; live tests aren't allowed on #146.
-- The merge with PR 8c in a browser: Regenerate, Try again and Edit in a plugin chat and an app-files chat, and Quiz me disabled there, at 375×812 and 1280×800.
+- No browser check after the merge. Local Supabase can't start in this session because Docker Hub's data limit is exhausted. Still to check at 375×812 and 1280×800: Regenerate, Try again and Edit in a plugin chat and an app-files chat, Quiz me disabled there with the new reason, and the Try again note with plugins chosen.
 - Staging.
 
 After merge, Noah removes `WOLFRAM_APP_ID` and `WOLFRAM_REQUEST_USD_MICROS` from production.

@@ -860,3 +860,55 @@ describe("merge with #146 PR 8c: Try again, Regenerate and Edit in plugin and ap
     noCharge(calls);
   });
 });
+
+describe("merge fix round (#146 PR 8b): a retry's reply row that can't be saved, and Quiz me under the lease", () => {
+  const getChat = async (chat: string) => (await GET(new Request(`http://x/api/orbit?conversationId=${chat}`))).json();
+  /** The next insert of a reply row into messages fails (nothing is saved), as a database outage would. */
+  function failReplyInsert() {
+    const from = s.fake!.client.from.bind(s.fake!.client);
+    let armed = true;
+    s.fake!.client.from = (t: string) => {
+      const q = from(t) as unknown as Record<string, unknown>;
+      if (t === "messages" && armed) {
+        const insert = (q.insert as (p: Record<string, unknown>) => unknown).bind(q);
+        q.insert = (p: Record<string, unknown>) => {
+          if (p.role !== "assistant") return insert(p);
+          armed = false;
+          const failed = { select: () => failed, single: async () => ({ data: null, error: { message: "synthetic outage" } }) };
+          return failed;
+        };
+      }
+      return q as never;
+    };
+  }
+  it("second-model note 3: Regenerate in a plugin chat whose new reply can't be saved keeps the old reply, gives the reservation back and refuses", async () => {
+    const chat = await pluginChat();
+    const old = reply(), before = JSON.stringify(s.fake!.db.messages), calls = s.args.length;
+    vi.mocked(budget.reserve).mockClear();
+    failReplyInsert();
+    const res = await POST(post({ conversationId: chat, retry: { replyId: old.id } }));
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ error: "save_failed" });
+    // The old reply, and with it the chat's only plugin marker, is exactly as it was.
+    expect(JSON.stringify(s.fake!.db.messages)).toBe(before);
+    expect(parseToolDetails(reply().orbit_details)?.tools).toContain("plugin");
+    expect((await getChat(chat)).usedApps).toBe(true);
+    // Reserved first (8c's guarantee), then given back; no provider call.
+    expect(reserves()).toHaveLength(1);
+    expect(s.fake!.db.ledger!.at(-1)).toMatchObject({ operation: "chat", state: "released" });
+    expect(s.args).toHaveLength(calls);
+  });
+  it("Quiz me is refused under the lease when a plugin turn from another tab finished after the first check", async () => {
+    const chat = await pluginChat();
+    const saved = reply(), details = saved.orbit_details;
+    // The first check (before the lease) sees a plain chat; the plugin reply lands just as the lease is claimed.
+    saved.orbit_details = null;
+    s.rpc.mockImplementation(async (name: string) => { if (name === "claim_orbit_turn") saved.orbit_details = details; return { data: name === "claim_orbit_turn" ? s.claimed : null, error: null }; });
+    vi.mocked(budget.reserve).mockClear(); const calls = s.args.length;
+    const res = await POST(post({ content: "Quiz me on this", conversationId: chat, mode: "quiz" }));
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: "orbit_quiz_private" });
+    expect(s.rpc.mock.calls.filter(c => c[0] === "release_orbit_turn")).toHaveLength(claims());
+    noCharge(calls);
+  });
+});

@@ -797,17 +797,9 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
     }
   }
 
-  // ---- retry/edit: only now, with the answer reserved, rewrite the question and drop the reply it replaces
-  if (orbit && retry) {
-    // #146 PR 8c (item 36): exactly the replies after the newest question, with the delete's error checked. On failure
-    // the reservation is given back and the turn refused; the old question and reply stay as they were.
-    const target = input.orbitRetry!;
-    const ok = await replaceForRetry(supabase, user.id, conversation.id, target, orbitEdit ? { content, web: editSearch !== undefined ? editSearch : null } : undefined);
-    if (!ok) {
-      if (live) await settle(requestId, "released", 0, undefined, "save_failed");
-      return json({ error: "save_failed", conversationId: conversation.id }, 503);
-    }
-  } else if (editQuestionId) {
+  // ---- retry/edit: only now, with the answer reserved, rewrite the question and drop the reply it replaces.
+  // An Orbit retry does this just after its new reply row is saved (below), so a failed save never loses the old reply.
+  if (!(orbit && retry) && editQuestionId) {
     const { error } = await supabase.from("messages").update({ content }).eq("id", editQuestionId);
     if (error) {
       if (live) await settle(requestId, "released", 0, undefined, "save_failed");
@@ -844,11 +836,33 @@ async function chatTurn({ user, supabase, request, input, orbit }: {
   if (run) {
     await supabase.from("messages").update({ model_id: model.id, status: "partial", ...(orbit ? { orbit_details: orbitDetails("running") } : {}) }).eq("id", replyId);
   } else {
-    await supabase
+    const placeholder = await supabase
       .from("messages")
       .insert({ id: replyId, conversation_id: conversation.id, user_id: user.id, role: "assistant", content: "", model_id: model.id, status: "partial", ...(orbit ? { orbit_details: orbitDetails("running") } : {}) })
       .select("id")
       .single();
+    // Second-model note 3 (#146 PR 8b): an Orbit turn whose reply row can't be saved is refused, with its reservation
+    // given back. A retry's old reply (and the chat's plugin, app or folder marker on it) hasn't been touched yet.
+    if (orbit && (placeholder.error || !placeholder.data)) {
+      if (live) await settle(requestId, "released", 0, undefined, "save_failed");
+      return json({ error: "save_failed", conversationId: conversation.id }, 503);
+    }
+  }
+  if (orbit && retry) {
+    // #146 PR 8c (item 36): exactly the replies after the newest question, with the delete's error checked, still only
+    // once the answer is reserved. The new reply row (saved above, carrying the chat's private kinds) is not among them.
+    // On failure that row is removed again, the reservation given back and the turn refused; the old question and
+    // reply stay as they were. If the row can't be removed it stays as an unfinished reply that keeps the chat's kinds.
+    const target = input.orbitRetry!;
+    const ok = await replaceForRetry(supabase, user.id, conversation.id, target, orbitEdit ? { content, web: editSearch !== undefined ? editSearch : null } : undefined);
+    if (!ok) {
+      if (!run) {
+        const removed = await supabase.from("messages").delete().eq("id", replyId).eq("conversation_id", conversation.id).eq("user_id", user.id);
+        if (removed.error) console.error("[orbit] retry reply not removed", { conversationId: conversation.id, replyId, code: removed.error.code ?? "unknown" });
+      }
+      if (live) await settle(requestId, "released", 0, undefined, "save_failed");
+      return json({ error: "save_failed", conversationId: conversation.id }, 503);
+    }
   }
 
   const encoder = new TextEncoder();

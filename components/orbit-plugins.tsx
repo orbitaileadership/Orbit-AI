@@ -35,6 +35,11 @@ export const ORBIT_PLUGIN_TEXT = {
   remove: (name: string) => `Stop using ${name} in this chat`,
   using: (name: string) => `Using ${name}…`,
   quiz: "Plugins and Add from apps aren't available in quiz chats. Turn plugins off in Tools.",
+  // Reviewer round 9 (R9-1): a chat that has used plugins or apps stays private, so turning plugins off doesn't help.
+  quizUsed: "Quiz me isn't available in chats that have used plugins or Add from apps.",
+  // Second-model note 1: Try again on a turn that saved no reply goes without plugins (the server refuses them there).
+  retryNoPlugins: "Trying again without plugins. Send your question again to use them.",
+  retryNoPluginsOrTools: "Trying again without plugins, Run Python or the folder. Send your question again to use them.",
   courseOnly: "Plugins can't be used with Only my course material. Turn one of them off and send again.",
   courseOff: "Plugins are off while Only my course material is on.",
   voice: "Voice isn't available while a plugin is chosen, or in a chat that has used plugins or apps.",
@@ -95,6 +100,23 @@ export const withPluginSuggestion = (shown: "python" | "search" | null, plugin: 
  * Only my course material is on (the server refuses plugins there, so they aren't offered only to be refused on send).
  */
 export const pluginsOffered = (i: { quiz: boolean; courseOnly: boolean }) => !i.quiz && !i.courseOnly;
+
+/**
+ * Pure: why Quiz me is disabled for plugins, or null. A chat that has used plugins or Add from apps can't become a quiz
+ * chat at all; plugins chosen but not yet used can be turned off in Tools.
+ */
+export function pluginQuizBlock(i: { used: boolean; chosen: boolean }): string | null {
+  return i.used ? ORBIT_PLUGIN_TEXT.quizUsed : i.chosen ? ORBIT_PLUGIN_TEXT.quiz : null;
+}
+
+/** Pure: the note for Try again on a turn that saved no reply when plugins are chosen (they aren't sent), or null. */
+export function retryPluginNote(i: { noReply: boolean; plugins: boolean; tools: boolean }): string | null {
+  if (!i.noReply || !i.plugins) return null;
+  return i.tools ? ORBIT_PLUGIN_TEXT.retryNoPluginsOrTools : ORBIT_PLUGIN_TEXT.retryNoPlugins;
+}
+
+/** Pure: true for a retry note that should go once the retry has ended. */
+export const isRetryPluginNote = (note: string) => note === ORBIT_PLUGIN_TEXT.retryNoPlugins || note === ORBIT_PLUGIN_TEXT.retryNoPluginsOrTools;
 
 /** Pure: the plugins a send carries: the chat's, the @mentions and an accepted suggestion, each once, in Tools order. */
 export function pluginsForSend(i: { chat: readonly PluginId[]; mentions: readonly PluginId[]; once: PluginId | null; options: readonly PluginInfo[]; blocked?: boolean }): { plugins: PluginId[]; mentions: PluginId[] } {

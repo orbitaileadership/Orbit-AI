@@ -17,7 +17,8 @@ const STUDY_MODES = Object.keys(MODE_LABELS) as StudyMode[];
 export const STUDY_TEXT = {
   group: "Study mode",
   note: "Saved with this chat until you change it.",
-  quizPrivate: "Quiz me isn't available in chats with files, your folder or Only my course material.",
+  // Reviewer round 9 (R9-1): the server's orbit_quiz_private also covers chats that have used plugins or Add from apps.
+  quizPrivate: "Quiz me isn't available in chats with files, your folder or Only my course material. The same goes for chats that have used plugins or Add from apps.",
   quizTools: "Quiz me turned off Search the web, Run Python, the folder and Only my course material for this chat.",
   locked: "This course quiz keeps its study mode.",
   memory: "Memory updated",

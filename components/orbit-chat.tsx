@@ -43,7 +43,7 @@ import { downloadDataFile, loadDataFiles, readTurn, runToolStep, type TurnEvent 
 import { PLUGIN_BY_ID, pluginOfTool, type PluginId } from "@/lib/plugins/catalog";
 import { runPluginTool } from "@/lib/plugins/run";
 import { MentionChips, MentionMenu, mentionAria, mentionAt, mentionKey, mentionOptions, withoutMention, type Mention } from "@/components/plugin-mentions";
-import { type OrbitExtensions, focusAfterDialogClose, OrbitAppsPicker, pluginsOffered, OrbitPluginChooser, OrbitPluginsPane, ORBIT_PLUGIN_TEXT, orbitPluginOptions, pluginErrorText, pluginPhaseText, pluginsForSend, PluginSuggestion, suggestPlugin, withPluginSuggestion } from "@/components/orbit-plugins";
+import { type OrbitExtensions, focusAfterDialogClose, OrbitAppsPicker, pluginsOffered, OrbitPluginChooser, OrbitPluginsPane, ORBIT_PLUGIN_TEXT, orbitPluginOptions, isRetryPluginNote, pluginErrorText, pluginPhaseText, pluginQuizBlock, pluginsForSend, PluginSuggestion, retryPluginNote, suggestPlugin, withPluginSuggestion } from "@/components/orbit-plugins";
 import { asksForPython, COMPANY, CONTINUE_MESSAGE, orbitToolRoute } from "@/lib/orbit/tool-route";
 import { VoiceButton } from "@/components/voice-button";
 import { VoiceMode, type VoiceSendResult } from "@/components/voice-mode";
@@ -1260,6 +1260,8 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
     const offered=!retrying&&courseOnlyOffered({course:Boolean(course),on:courseOnly,quiz:quizNow||firstQuizTurn});
     // A retry of a turn that saved no reply can't know which tools it used, so it goes without Python and the folder: say so.
     setToolNote(retrying&&"questionId" in retrying.target&&(pythonOn||pythonOnce!==null||folderOn)?RETRY_TEXT.noTools:"");
+    // Second-model note 1 (#146 PR 8b): nor the chosen plugins (the server refuses plugins on such a retry): say so too.
+    const pluginNote=retryPluginNote({noReply:Boolean(retrying&&"questionId" in retrying.target),plugins:pluginsChosen,tools:pythonOn||pythonOnce!==null||folderOn});if(pluginNote)setToolNote(pluginNote);
     setPhase(startingPhase({web,live:usage?.live}));
     // Once the server accepts the turn, an accepted suggestion has been used: the next message is plain again.
     // Tester round 3 (S5): like Stop, an error after Orbit confirmed the turn leaves the files on the saved question.
@@ -1376,6 +1378,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
       approvals.current.clear();
       // Tester round 2 (R2-2): the "Trying again without Run Python or the folder" note ends with the retry.
       setToolNote(prev=>prev===RETRY_TEXT.noTools?"":prev);
+      setToolNote(prev=>isRetryPluginNote(prev)?"":prev);
       controller.current=null;sendLock.current=false;setBusy(false);setPhase("");loadToolState();await refresh().catch(()=>{});
     }
     return voice?voiceSendResult({failure:shown,status:finalStatus}):undefined;
@@ -1508,7 +1511,8 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
   };
   const studyTools=modeLocked||Boolean(active&&quizReadyIds.has(active))?undefined:{mode:studyMode,onMode:chooseMode,quizBlocked:quizRefusal({files:chatHasFiles||files.length>0,folder:folderChat||folderOn,courseOnly})
     // Merge of #146 PR 8b and 8c: nor in a chat that has used plugins or Add from apps, or with a plugin chosen (one AI only).
-    ??(appsChat||pluginsChosen?ORBIT_PLUGIN_TEXT.quiz:null)};
+    // Reviewer round 9 (R9-1): a chat that has used them gets a reason that is true for it (turning plugins off won't help).
+    ??pluginQuizBlock({used:appsChat,chosen:pluginsChosen})};
   const replySaved=(m:{id:string;displayKey?:string})=>m.displayKey===undefined||m.id!==m.displayKey;
   const retryTarget=busy||loading||!active||studyMode==="quiz"||quizChat?null:retryTargetFor(messages,replySaved);
   const lastQuestion=messages.findLastIndex(m=>m.role==="user");
