@@ -44,6 +44,9 @@ Part of #146
 - `components/folder-activity.tsx` (from the first build): only folder tools count as "your folder". So a run that used only Python, or an old Wolfram step, now reads "Used tools" in the four chats instead of "Used your folder". This is a wording correction.
 - `components/plugin-mentions.tsx` and `app/chat/chat-app.tsx`: the @mention list gets an `id` and option ids, and the message box gets `aria-controls`, `aria-autocomplete="list"` and `aria-activedescendant`, so a screen reader hears which plugin is highlighted. Keys work as before.
 
+**Fix round 2** (tester round 2, bug R2-1)
+- `components/orbit-chat.tsx`: on a phone the email card's Send and Don't send were cut off at the bottom until the student scrolled. The message box grew (its "One AI reads this" and memory lines) just after Orbit had scrolled to the card. Orbit's transcript now keeps its end in view when its box gets shorter, but only if the student was already at the end. Someone who scrolled up stays where they are. The four chats are unchanged.
+
 **Wolfram removal**
 - `lib/plugins/catalog.ts`: removed the entry, the `"wolfram"` PluginId, the `"server"` auth kind and the label.
 - `lib/plugins/public.ts` and `public-tools.ts`: removed the paid call, its reservation and settle, `serverPluginsReady`, and `wolfram_query` from `PUBLIC_TOOLS`. `runPublicTool` also refuses any tool that isn't listed.
@@ -64,7 +67,7 @@ Wolfram lines that remain (`git grep -n -i wolfram`):
 
 - `npm run lint`: clean, with no new `eslint-disable`.
 - `npm run typecheck`: passes.
-- `npm test`: 231 files and 2,872 tests pass (fix round 1).
+- `npm test`: 232 files and 2,877 tests pass (fix round 2).
 - `npm run build`: passes.
 - All of this ran locally with mocked providers and synthetic data, with LIVE_MODELS off and no live calls.
 
@@ -101,7 +104,12 @@ Fix round 1 tests (new cases only):
 - `app/api/orbit/plugins-route.test.ts`: GET returns saved steps (and an old Wolfram step), another student's chat stays 404, an over-long plugin result saves `results_shortened`, and out of allowance a plugin turn or round is refused before any provider call.
 - `app/api/chat/route.test.ts` (two new cases appended, none edited): a stale four-chat run carrying a `wolfram_query` step is refused with no reservation and no provider call, and a later question in a chat with an old Wolfram step offers no `wolfram_query`.
 
-Phone and desktop checks (student-tester round 1, `docs/reviews/feature-146-orbit-only-8b-tester.md`): 8 bugs (1 blocker, 7 minor), all fixed in fix round 1. Nothing leaked between students, and no Wolfram call was possible. The fixes still need the tester's second round at 375×812 and 1280×800, in particular adding a GitHub README from Add from apps, and the write card at 375px.
+Fix round 2 test: `components/orbit-scroll-r2.test.tsx` (new): when the transcript gets shorter, it scrolls to the end only if the student was there, using the tester's 375×812 numbers.
+
+Phone and desktop checks (`docs/reviews/feature-146-orbit-only-8b-tester.md`):
+- Round 1: 8 bugs (1 blocker, 7 minor), all fixed in fix round 1. Nothing leaked between students, and no Wolfram call was possible.
+- Round 2: bugs 1–8 confirmed fixed at 375×812 and 1280×800, light and dark. One minor bug, R2-1 (the write card cut off by 11px on a phone), fixed in fix round 2. The updater checked it in a browser with a stubbed email step: the whole card shows at 375×812, 375×667 and 1280×800, and a student who has scrolled up isn't moved. The tester still has to re-check it.
+- Round 2 also noted a "hi" reply from Claude Haiku 5.5 in a seeded chat. Investigated: it was a voice turn sent during round 1's API checks. Haiku is first in Orbit's voice order. The hand-written seed reply lacked a field the server always writes, so the chat wasn't recognised as a plugin chat and voice wasn't refused. Reproduced and confirmed: with the field present, voice gets 409 `voice_tools`. This is not a provider swap and not an 8b bug.
 
 ## Cost per question (estimates from plan section 7, no live call)
 
@@ -118,7 +126,7 @@ Every turn stays under $0.15 and 8 calls. Plugins run only when chosen, so a pla
 
 ## Reviewer verdict
 
-Round 1: CHANGES_REQUESTED, with HUMAN REVIEW REQUIRED. Findings 1–15 are addressed in fix round 1; round 2 is pending. The review file is `docs/reviews/feature-146-orbit-only-8b.md`.
+Round 1: CHANGES_REQUESTED, with HUMAN REVIEW REQUIRED. Findings 1–15 were addressed in fix round 1. Round 2 found no code defects and waited for the tester's round 2, whose one bug is fixed in fix round 2. The review file is `docs/reviews/feature-146-orbit-only-8b.md`.
 
 ## Kept as designed, and follow-ups
 
@@ -137,7 +145,7 @@ Round 1: CHANGES_REQUESTED, with HUMAN REVIEW REQUIRED. Findings 1–15 are addr
 
 ## Not verified yet
 
-- Phone and desktop browser checks of the fix round 1 changes (student-tester round 2).
+- The tester's re-check of the fix round 2 scroll change at 375×812 and 375×667.
 - Real connector sign-ins (Google, Microsoft, Notion); these need test accounts.
 - Live answer quality and costs with plugins; live tests aren't allowed on #146.
 - Staging.

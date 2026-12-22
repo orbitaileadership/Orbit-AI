@@ -114,6 +114,16 @@ export function savedActivity(replyId: string, log: unknown): Activity[] | undef
   return steps.length ? steps.map((t, i) => ({ id: `${replyId}-${i}`, name: t.name, label: t.label, status: t.status === "ok" || t.status === "declined" ? t.status : "error",
     ...(typeof t.code === "string" ? { code: t.code } : {}), ...(typeof t.output === "string" ? { stdout: t.output } : {}), ...(Array.isArray(t.links) ? { links: t.links } : {}) })) : undefined;
 }
+/**
+ * Pure (#146 PR 8b fix round 2, R2-1): where the transcript should scroll when its box gets shorter, e.g. the message
+ * box grows ("One AI reads this…", the memory line) just after a write card appeared, which hid Send and Don't send on a
+ * phone. Only when the student was at the end before the change (within 8px), or Orbit's own scroll to the end is still
+ * running (`following`): someone who scrolled up isn't moved. null = leave it.
+ */
+export function endAfterShrink(area: { scrollTop: number; scrollHeight: number; clientHeight: number }, before: number, following = false): number | null {
+  if (area.clientHeight >= before) return null;
+  return following || area.scrollHeight - before - area.scrollTop <= 8 ? area.scrollHeight - area.clientHeight : null;
+}
 /** Pure: a data file Python can read (lib/code/tools.ts DATA_FILE), attached now and not failed. */
 export const hasDataFile = (files: readonly { name: string; status?: string }[]) => files.some(f => f.status !== "failed" && DATA_FILE.test(f.name));
 /**
@@ -893,7 +903,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
   const errorLine=useRef<HTMLParagraphElement>(null), messageBox=useRef<HTMLTextAreaElement>(null);
   // Short phones: bring a new error into view next to the message box.
   useEffect(()=>{if(error)errorLine.current?.scrollIntoView?.({block:"nearest"});},[error]);
-  const controller=useRef<AbortController|null>(null), bottom=useRef<HTMLDivElement>(null), transcript=useRef<HTMLDivElement>(null), view=useRef(0);
+  const controller=useRef<AbortController|null>(null), bottom=useRef<HTMLDivElement>(null), transcript=useRef<HTMLDivElement>(null), view=useRef(0), endScroll=useRef(0);
   const refresh=useCallback(async()=>{
     const [list,groups,folders]=await Promise.all([fetch("/api/conversations?provider=orbit"),fetch("/api/courses"),fetch("/api/projects")]);
     if(groups.ok){const data=await groups.json();setCourseGroups(data.courses??[]);setArchivedCourseIds(new Set((data.archived??[]).map((c:{id:string})=>c.id)));}
@@ -927,7 +937,17 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
     if(area?.querySelector("details[data-orbit-activity][open]") ||
       (area?.contains(document.activeElement) && document.activeElement?.closest("[data-orbit-activity]")))return;
     bottom.current?.scrollIntoView({behavior:"smooth"});
+    endScroll.current=Date.now();
   },[messages,phase]);
+  // R2-1: the transcript's box also shrinks when the message box grows during or after that scroll; keep the end in view
+  // then (a smooth scroll still running counts as following the end for 1s).
+  const scroller=useCallback((area:HTMLDivElement|null)=>{
+    if(!area||typeof ResizeObserver==="undefined")return;
+    let before=area.clientHeight;
+    const watch=new ResizeObserver(()=>{const top=endAfterShrink(area,before,Date.now()-endScroll.current<1000);before=area.clientHeight;if(top!==null)area.scrollTop=top;});
+    watch.observe(area);
+    return()=>watch.disconnect();
+  },[]);
   // Orbit stays mounted while the student is elsewhere: report running (orange) / finished-unseen (blue) for the app rail.
   const seen=useRef(true);
   useEffect(()=>{
@@ -1614,7 +1634,7 @@ export function OrbitChat({ onSelectProvider, onCourses, courseLaunch, userId, a
             <span aria-hidden className="text-[16px] leading-none">{st.icon}</span>{st.label}</button>)}
         </div>}
       </div> : <>
-        <div className="min-h-0 flex-1 overflow-y-auto">
+        <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
           <div ref={transcript} className="chat-column chat-transcript mx-auto max-w-3xl px-4 py-6">
             {loading&&<p role="status" className="orbit-shimmer text-sm">Opening chat…</p>}
             {dropped&&<p className="mb-6 rounded-xl bg-surface-200 px-4 py-2.5 text-center text-xs text-ink-muted">Recent messages and any available summary are used. Older history may be left out or partly summarized. This view shows the latest {ORBIT.contextRows} saved messages.</p>}
