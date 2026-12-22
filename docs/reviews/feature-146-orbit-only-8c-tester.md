@@ -465,3 +465,99 @@ In all runs the rows of A, B and C were byte-identical in the database, and ther
 
 ## Test files changed
 None this round. R4-1 and R4-2 need a DOM test environment, which the repository's component tests don't use.
+
+# Round 5
+
+Branch `feature/146-orbit-only-8c` at 55e3674 (checked out at 1124adb, which only adds the review file). Dev server on port 3049 through safe-env: LIVE_MODELS off, demo replies, no paid calls. Synthetic accounts student8c1 and student8c2@example.test. Headless Chrome (Playwright) at 1280×800 and 375×812, light and dark. Scratch files, harnesses and screenshots are in `/tmp/claude-0/s/782726663303/scratchpad/pr8c-r5/` and are not committed. I didn't need the RLS guard this round; 0 guard policies are left. For the course tree, the synthetic course "BIO 1001 Synthetic" got `course_data = {"items":[]}`, plus one section ("R5 Section Lab") and two ChatGPT course chats.
+
+**2 bugs found** (both minor). One note about the four chats follows them.
+
+## R4-2 re-check: refused edits (fixed)
+
+I tested Edit, then Save and send, in the open chat at 1280 light, 1280 dark, 375 light and 375 dark (24 runs). Each refusal was held for 1.5 s. Stop was pressed during a 20 s hold. The typed words were "R5WORDS <case> ✨ café 🌀"; the 402 case used about 300 characters.
+
+| Refusal | Alert | Edit box | Old question and reply | Database |
+|---|---|---|---|---|
+| 402 | allowance text and Open Usage | reopened with the exact words, focused | byte-for-byte the same screen text | unchanged |
+| 409 | "This chat changed. Reload it to try again." | same | same | unchanged |
+| 503 `history_unavailable` | "…so no answer was started and nothing was charged. Try again shortly." | same | same | unchanged |
+| Stream `meta` then `error` before `replaced` | "Orbit could not start this turn (provider)…" | same | same | unchanged |
+| Offline (a stubbed fetch failure, and real browser offline at 1280 light and 375 dark) | "You're offline or the connection dropped…" | same | same | unchanged |
+| Stop | "Stopped locally. A dispatched answer may still finish…" | same | same | unchanged |
+
+- There was no sideways scroll in any run.
+- Cancel closes the box and moves focus back to the Edit button.
+- After real offline, pressing Save and send again from the reopened box saved the edited question ("R5 offline edit é 🌐") with one reply.
+
+## The restore is used once (pass, all four sizes and themes)
+- **Refused edit, Cancel, then Regenerate (success):** the box stays closed and the refused words appear nowhere.
+- **Refused edit, Cancel, then Regenerate refused with 402:** the box stays closed. Only the allowance alert shows.
+- **Refused edit with the box left open, then a new message:** the box closes and doesn't come back after the reply.
+- **Refused edit, Cancel, then a later edit:** the box opens with the current question, not the refused words. The successful edit saved one question and one reply, and the old words appeared nowhere.
+
+## Later-round history text (pass)
+- **How:** I stubbed `/api/orbit` with Run Python on. The real first round was answered, then rewritten to a `tool_calls` event for `run_python`. The round-2 POST returned 503 `{"error":"history_unavailable"}`.
+- **Result:** the alert read "Orbit couldn't read this chat's earlier messages for the next step. Your reply may be partly saved, and completed calls may use allowance. Reopen the chat before trying again." It did not say "nothing was charged".
+- **Where:** 1280 light and dark, 375 light and dark, with no sideways scroll. Screenshot: `shots/b3-py-history-375-dark.png`.
+- **Limitation:** the Pyodide sandbox couldn't load (cdn.jsdelivr.net is blocked here), so the Python card showed "Python run failed". Round 2 was still sent.
+
+## Disabled rows (Orbit chat rows pass, see B5-2)
+- **Orbit chats:** while a request is pending, every chat row is disabled and dimmed (opacity 0.5). The course tree's chat rows are dimmed too. Real taps on a chat row, a course chat, the course name and the section name changed nothing. Checked at 1280 light and 375 dark.
+- **Course and section names:** these are disabled but not dimmed. See B5-2.
+- **Four chats:** see the note below.
+
+## Bugs
+
+### B5-1: On a phone, the reopened Edit box after a refusal is partly hidden under the top bar (minor)
+- **Where:** an Orbit chat at 375×812, light and dark. Desktop is fine: the box stays where it was. The cause is probably the scroll to the new alert or to the bottom after the refusal (`components/orbit-chat.tsx` around lines 872 and 906).
+- **Steps:**
+  1. On a phone, send a question and wait for the reply.
+  2. Tap Edit, type a few words, then tap Save and send.
+  3. The request is refused (for example 409 or 402).
+- **Expected:** the reopened box and its words are fully visible, as they are after a fresh Edit tap. That box's top is at y=177, below the 64 px top bar.
+- **Actual:**
+  - The box is focused, but its top is at y=45, under the 64 px top bar. The first line of the words is cut off ("R5WORDS 409 ✨ café" is only half visible).
+  - In the 402 case, the alert is taller (it adds Open Usage), so almost the whole text area is off screen. Only Cancel and Save and send show.
+  - Screenshots: `shots/b1-409-375.png`, `shots/b1-402-375-dark.png`, `shots/b2-poslong-375.png`.
+- **Test:** none added. It needs a browser layout, which the jsdom-free component tests can't measure.
+
+### B5-2: Course and section names in the Orbit course tree don't look disabled while a request is pending (minor)
+- **Where:** the Orbit sidebar course tree, at 1280 and 375 dark (`shots/b4-orbit-pending-375-dark.png`). `components/course-chat-tree.tsx` lines 42 and 50: the course and section buttons have `disabled` but no `disabled:opacity-50`.
+- **Steps:**
+  1. Have a course with a section and a chat in it.
+  2. In Orbit, send a message that takes a while.
+  3. Open the menu while it is pending.
+- **Expected:** everything that can't be tapped looks dimmed, like the chat rows.
+- **Actual:**
+  - The chat rows under the course are dimmed (opacity 0.5).
+  - "BIO 1001 Synthetic" and "R5 Section Lab" keep full contrast (opacity 1), and tapping them does nothing.
+- **Test:** none added. It's a style check.
+
+### Note: the four chats' course tree isn't disabled while a reply is pending
+- **What happens:** in ChatGPT (1280 light and 375 dark), the course tree rows stay enabled while a send is pending. `app/chat/chat-app.tsx` line 1669 passes no `disabled`, as on main.
+- **What I did:** tapping "R5 GPT course chat two" during a held 402 opened chat two.
+- **Result:** going back to chat one showed the refusal ("You don't have enough budget left for a GPT-6.1 Sol answer…") and the typed message. Nothing was lost.
+- **Why it isn't a bug:** the four chats keep a pending run per chat and allow switching by design, and their plain chat list isn't disabled either. So the check's expectation of "dimmed in the four chats" doesn't apply. I'm noting it in case the reviewer expected otherwise.
+
+## Quick regression (all pass)
+- **Held Regenerate:**
+  - Success: "Trying again…" showed while held, then a new reply ID, with one question and one reply.
+  - Refusal (stream `meta` then `error: budget`): the screen was restored exactly, the reply ID was unchanged, and Open Usage showed. No edit box opened.
+  - Checked at 1280 light and 375 dark.
+- **One reply per retry:** a double-clicked Regenerate left one question and one reply with a new ID. Checked at 1280 light and 375 dark, plus one more run at 375 dark.
+- **Long tool chat summary notice (LONGTOOL seeded, 2202 rows):**
+  - "Older messages weren't summarized" shows with `summary_upto` null and with A1001.
+  - It doesn't show with A1000 (375 dark) or when the summary is up to date.
+  - The row count was unchanged, and the AI stayed Grok.
+- **Another student:** student 2 got 404 on student 1's plain chat and tool chat for retry by reply, retry by question, a follow-up, `mode` and `GET`, and 400 for the edit shape. Both chats were unchanged, and `/?c=<id>` showed none of student 1's text.
+- **Signed out:** POST retry, edit and send, and `GET`, returned 401. `/orbit` redirects to `/login`, and `/?c=<id>` shows the public landing page with no chat text.
+- **Four-chat regenerate:** a double-clicked Regenerate in ChatGPT, Claude, Gemini and Grok kept the row count unchanged (all complete) with no alert.
+
+## Not checked, and why
+- **Live models:** a real budget refusal or history failure under live calls. LIVE_MODELS stayed off.
+- **A real Python round 2:** Pyodide is blocked by this sandbox's network, so the round-2 refusal was stubbed. The server side is covered by the run-round route test.
+- **Stop after the server has dispatched the edit:** my Stop came before the request reached the server.
+- **Screen reader output.**
+
+## Test files changed
+None this round. B5-1 needs real layout and B5-2 is a style check; neither fits the repository's unit tests.
