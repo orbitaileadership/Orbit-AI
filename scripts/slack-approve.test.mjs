@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { APPROVAL_REQUEST, collectApprovals, collectRequestApprovals, decide, decidePinned, isApproval, prNumberFrom, requestFrom } from "./slack-approve.mjs";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { APPROVAL_REQUEST, branchToDelete, collectApprovals, collectRequestApprovals, decide, decidePinned, isApproval, prNumberFrom, requestFrom, run } from "./slack-approve.mjs";
 import { APPROVAL_REQUEST as POSTED_TYPE } from "./feature-channels.mjs";
 
 const repo = "orbitaileadership/Orbit-AI";
@@ -167,5 +167,103 @@ describe("approval requests in feature channels", () => {
       expect(decidePinned(pr({ head: { sha: SHA }, ...over }), pinned).act).toBe(false);
     }
     expect(decidePinned(pr({ head: { sha: SHA } }), { ...pinned, approvals: [] }).act).toBe(false);
+  });
+});
+
+describe("branchToDelete", () => {
+  const head = (ref, fullName = repo) => ({ head: { ref, sha: "abc1234", repo: { full_name: fullName } }, base: { ref: "main", repo: { full_name: repo, default_branch: "main" } } });
+  it("returns the head branch of a PR from this repository", () => {
+    expect(branchToDelete(head("feature/120-course-drive-1"), repo)).toBe("feature/120-course-drive-1");
+  });
+  it("never returns a fork's branch, main, the default branch or a missing ref", () => {
+    expect(branchToDelete(head("feature/x", "someone/fork"), repo)).toBeNull();
+    expect(branchToDelete({ head: { ref: "feature/x", repo: null } }, repo)).toBeNull();
+    expect(branchToDelete(head("main"), repo)).toBeNull();
+    const other = head("trunk");
+    other.base.repo.default_branch = "trunk";
+    expect(branchToDelete(other, repo)).toBeNull();
+    expect(branchToDelete({ head: { repo: { full_name: repo } } }, repo)).toBeNull();
+  });
+});
+
+describe("run: deletes the head branch after a Slack-approved merge", () => {
+  const env = { SLACK_BOT_TOKEN: "xoxb-test", SLACK_CHANNEL_ID: "CREL", SLACK_APPROVERS: "UNOAH", SLACK_GITHUB_BOT_USER: githubBotUser, GITHUB_TOKEN: "ghs-test", GITHUB_REPOSITORY: repo };
+  const nowS = Math.floor(Date.now() / 1000);
+  const parent = { ...post(97, `${nowS - 600}.0`), reply_count: 1 };
+  const reply = { ts: `${nowS - 300}.0`, user: "UNOAH", text: "approve" };
+  const ghPr = (over = {}) => pr({ head: { sha: "c".repeat(40), ref: "feature/120-course-drive-1", repo: { full_name: repo } }, ...over });
+  const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+
+  /** Mocked Slack and GitHub; `respond` overrides by "METHOD path". Records every GitHub call. */
+  function mockFetch(prBody, respond = {}) {
+    const calls = [];
+    const fetchMock = vi.fn(async (url, init = {}) => {
+      const u = new URL(url);
+      const method = init.method ?? "GET";
+      if (u.hostname === "slack.com") {
+        if (u.pathname.endsWith("conversations.history")) return json({ ok: true, messages: [parent] });
+        if (u.pathname.endsWith("conversations.replies")) return json({ ok: true, messages: [parent, reply] });
+        throw new Error(`unexpected Slack call ${u.pathname}`);
+      }
+      if (u.hostname !== "api.github.com") throw new Error(`unexpected host ${u.hostname}`);
+      const key = `${method} ${u.pathname}`;
+      calls.push(key);
+      if (respond[key]) return respond[key]();
+      if (key === `GET /repos/${repo}/pulls/97`) return json(prBody);
+      if (u.pathname.endsWith("/check-suites")) return json({ check_suites: [{ created_at: new Date((nowS - 900) * 1000).toISOString() }] });
+      if (u.pathname.endsWith("/timeline")) return json([]);
+      if (key === `PUT /repos/${repo}/pulls/97/merge`) return json({ merged: true });
+      if (key === `POST /repos/${repo}/issues/97/comments`) return json({ id: 1 }, 201);
+      if (method === "DELETE") return new Response(null, { status: 204 });
+      throw new Error(`unexpected GitHub call ${key}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    return calls;
+  }
+  const deletes = calls => calls.filter(c => c.startsWith("DELETE "));
+  const quiet = () => { vi.spyOn(console, "error").mockImplementation(() => {}); return vi.spyOn(console, "log").mockImplementation(() => {}); };
+  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+  it("sends exactly one DELETE to the encoded ref after the merge", async () => {
+    quiet();
+    const calls = mockFetch(ghPr({ head: { sha: "c".repeat(40), ref: "feature/120-course drive#1", repo: { full_name: repo } } }));
+    await run(env);
+    expect(deletes(calls)).toEqual([`DELETE /repos/${repo}/git/refs/heads/feature/120-course%20drive%231`]);
+    expect(calls.indexOf(`PUT /repos/${repo}/pulls/97/merge`)).toBeLessThan(calls.indexOf(deletes(calls)[0]));
+  });
+  it("does not delete a fork PR's branch", async () => {
+    quiet();
+    const calls = mockFetch(ghPr({ head: { sha: "c".repeat(40), ref: "feature/x", repo: { full_name: "someone/fork" } } }));
+    await run(env);
+    expect(calls).toContain(`PUT /repos/${repo}/pulls/97/merge`);
+    expect(deletes(calls)).toEqual([]);
+  });
+  it("does not delete main", async () => {
+    quiet();
+    const calls = mockFetch(ghPr({ head: { sha: "c".repeat(40), ref: "main", repo: { full_name: repo } } }));
+    await run(env);
+    expect(deletes(calls)).toEqual([]);
+  });
+  it("does not delete when the merge fails", async () => {
+    quiet();
+    const calls = mockFetch(ghPr(), { [`PUT /repos/${repo}/pulls/97/merge`]: () => json({ message: "Not mergeable" }, 405) });
+    await expect(run(env)).rejects.toThrow("1 PR(s) failed");
+    expect(deletes(calls)).toEqual([]);
+  });
+  it.each([404, 422])("treats a %i DELETE as already gone and logs nothing about it", async (status) => {
+    const log = quiet();
+    const del = `DELETE /repos/${repo}/git/refs/heads/feature/120-course-drive-1`;
+    const calls = mockFetch(ghPr(), { [del]: () => json({ message: "Reference does not exist" }, status) });
+    await run(env);
+    expect(deletes(calls)).toEqual([del]);
+    expect(log.mock.calls.flat().join("\n")).not.toMatch(/delet/i);
+  });
+  it("logs a 500 DELETE with PR, ref and status only, and the run still completes", async () => {
+    const log = quiet();
+    const del = `DELETE /repos/${repo}/git/refs/heads/feature/120-course-drive-1`;
+    mockFetch(ghPr(), { [del]: () => json({ message: "secret detail" }, 500) });
+    await expect(run(env)).resolves.toBeUndefined();
+    const lines = log.mock.calls.flat().filter(l => /delet/i.test(l));
+    expect(lines).toEqual(["PR #97: merged, but deleting branch feature/120-course-drive-1 failed (HTTP 500)."]);
   });
 });

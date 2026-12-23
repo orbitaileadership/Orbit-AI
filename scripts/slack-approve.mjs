@@ -178,12 +178,46 @@ async function pushHistory(repo, pr, token) {
   };
 }
 
-/** Squash-merges a PR at exactly `sha` and leaves a comment. */
+/**
+ * Head branch to delete after a merge, or null. Only branches in this repository (never a fork's), and never
+ * main or the default branch.
+ */
+export function branchToDelete(pr, repo) {
+  const ref = pr?.head?.ref;
+  if (typeof ref !== "string" || !ref) return null;
+  if (pr.head.repo?.full_name !== repo) return null;
+  if (ref === "main" || ref === pr.base?.repo?.default_branch) return null;
+  return ref;
+}
+
+/**
+ * Deletes a merged PR's head branch. GitHub's "Automatically delete head branches" does not fire for merges made
+ * with GITHUB_TOKEN, so this does it. 404/422 mean it is already gone. Never throws: a failure is logged (PR
+ * number, ref and HTTP status only) and does not change the merge result.
+ */
+async function deleteBranch(repo, pr, token) {
+  const ref = branchToDelete(pr, repo);
+  if (!ref) return;
+  const path = `/repos/${repo}/git/refs/heads/${ref.split("/").map(encodeURIComponent).join("/")}`;
+  try {
+    const res = await fetch(`https://api.github.com${path}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" },
+    });
+    if (res.ok) console.log(`PR #${pr.number}: deleted branch ${ref}.`);
+    else if (res.status !== 404 && res.status !== 422) console.log(`PR #${pr.number}: merged, but deleting branch ${ref} failed (HTTP ${res.status}).`);
+  } catch {
+    console.log(`PR #${pr.number}: merged, but deleting branch ${ref} failed (no response).`);
+  }
+}
+
+/** Squash-merges a PR at exactly `sha`, leaves a comment and deletes its head branch. */
 async function merge(repo, pr, sha, by, where, token) {
   await github(`/repos/${repo}/pulls/${pr.number}/merge`, token, { method: "PUT", body: JSON.stringify({ merge_method: "squash", sha }) });
   console.log(`PR #${pr.number}: merged at ${sha.slice(0, 7)}, approved by ${by.user}${where}.`);
   await github(`/repos/${repo}/issues/${pr.number}/comments`, token, { method: "POST", body: JSON.stringify({ body: `Merged after a Slack approval by Slack user \`${by.user}\`${where}, at commit ${sha.slice(0, 7)}.` }) })
     .catch(error => console.log(`PR #${pr.number}: merged, but the comment failed (${error.message}).`));
+  await deleteBranch(repo, pr, token);
 }
 
 /** Approval requests with replies in every channel the Orbit Approvals bot is a member of. */
