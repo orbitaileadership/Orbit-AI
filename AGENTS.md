@@ -5,32 +5,34 @@ For Orbit engineering work, follow [docs/ENGINEERING_PROTOCOL.md](docs/ENGINEERI
 ## Start here
 
 - Repository: https://github.com/orbitaileadership/Orbit-AI.
-- Read `docs/PROJECT_INDEX.md` and `docs/CURRENT_STATE.md`, then only task-relevant code and documents. Do not preload the whole repository or historical transcript.
-- Read `docs/PRODUCT_SPEC.md`, `docs/ARCHITECTURE.md`, and `docs/TASKS.md` when relevant to the task. Old checklists and feature notes are not evidence of current behavior.
-- Historical technical details previously in this file are preserved in `docs/AGENT_FEATURE_REFERENCE.md`; load relevant sections as needed.
-- Use `docs/PROJECT_WORKFLOW.md` for chat organization and handoffs. Save decisions and task outcomes in the repository, rather than relying on chat memory.
+- Orbit is being rebuilt from scratch, starting from one page (#180). Most safeguards below describe features that don't exist yet: they apply to each feature as it is rebuilt.
+- Read only task-relevant code, documents and handoffs (`docs/handoffs/`). Do not preload the whole repository or historical transcript.
+- The old app is kept under the git tag `old-orbit`. It, old checklists and feature notes are not evidence of current behavior.
+- Save decisions and task outcomes in the task's handoff, rather than relying on chat memory.
 
 ## Safeguards
 
 - Secrets and provider API calls stay server-side. Never expose keys or log student message content. Use synthetic test accounts and data.
-- Enforce verified-email eligibility (lib/auth/eligibility.ts: any email by default, school emails only with SCHOOL_EMAILS_ONLY=on; sign-up for a listed school needs that school's email, config/institutions.ts), early-access/waitlist rules, ownership checks and RLS on the server.
+- Enforce verified-email eligibility (any email by default, school emails only with SCHOOL_EMAILS_ONLY=on; sign-up for a listed school needs that school's email), early-access/waitlist rules, ownership checks and RLS on the server.
+- Until login exists, uploading and asking an AI must work only on a developer's own computer. The server enforces this by refusing those requests everywhere else, including Vercel previews and production; hiding them in the page is not enough.
 - Every billable model call requires atomic reserve → call → reconcile, including retries and tool rounds. Preserve budget limits and failure handling.
 - No silent provider substitution or history dropping. Preserve disclosed context handling, truthful citations and explicit incomplete-response states.
 - Keep payments disabled until Jake explicitly approves complete billing rules and activation.
-- Model IDs, pricing, allowances, limits and flags belong in the existing `config/` files. Reuse existing components and infrastructure.
+- Model IDs, pricing, allowances, limits and flags belong in `config/` files, not scattered through the code. Reuse existing components and infrastructure.
 - Preserve Orbit design tokens and branding; use `app/globals.css` and `components/brand.tsx` rather than arbitrary colors.
-- Follow user-approved scope. Orbit Mode is an explicitly approved preview; read `docs/ORBIT_MODE.md` before changing its routing or collaboration.
-- Before course import/context changes, read `docs/COURSE_WORKSPACE.md`; preserve source evidence, student review and concurrent edits.
+- Follow user-approved scope, including for model routing and collaboration between models.
+- Course import and context must preserve source evidence, student review and concurrent edits.
 
 ## Work and verification
 
+- Build one small step at a time, short enough for Noah to read each file.
 - One outcome per chat and focused branch. Preserve unrelated changes; use separate worktrees for concurrent edits.
 - Inspect code before changing it; plan multi-file changes. Honor explicit planning/approval boundaries.
 - Scale checks to risk using the engineering protocol. For application changes use relevant lint, typecheck, unit/integration and build checks; for user flows verify phone and desktop behavior. Documentation-only changes need link/path and diff checks.
 - Get a second-model review before merging auth, context transfer, cost accounting or payment changes.
 - Implementation permission does not itself authorize shared database migrations, paid live-provider tests or messages to others. Merging to `main` (which deploys) is allowed only through the Agent loop below: safe changes auto-merge after the reviewer passes and required checks pass; `needs-human` changes wait for Noah or Jake. Use the authorization already given for the current task; do not repeatedly ask.
 - Report actual checks, limitations and the next action. Never claim deployment, live quality or launch readiness from local tests alone.
-- Before closing, save a short `docs/handoffs/` entry using `TEMPLATE.md`; update current state and approved decisions when they change.
+- Before closing, save a short `docs/handoffs/` entry using `TEMPLATE.md`, and put shared-state and decision changes in it.
 
 ## Agent loop
 
@@ -58,7 +60,7 @@ Larger work runs as a **feature**: one GitHub issue with the `feature` label tha
 Each feature gets its own Slack channel, named from the brief's "Slack channel" field. The `Feature channels` workflow creates it when the issue opens, invites Noah and Jake, announces it in `#orbit-codex`, posts a line when each `Part of #<issue>` PR opens, merges or closes, and archives the channel when the issue closes. For a risky PR it posts an approval request, pinned to the PR's current commit (and a new one after every push), in the feature channel and in `#orbit-releases`; a risky PR outside a feature gets it in `#orbit-releases` only. It decides from the PR's current labels, not the event's. Noah or Jake replies `approve` in that thread and the `Slack approvals` workflow merges exactly that commit once checks pass. Agents never post to Slack themselves.
 
 1. **Start.** In the dispatcher chat (a Claude Code desktop session on this repository), Noah or Jake types `/feature <idea>`. The `feature` skill (`.claude/skills/feature/SKILL.md`) writes the brief, creates the issue and starts the feature session in its own worktree. It asks first only when a PR is risky or the idea overlaps an open feature. That session shows under the dispatcher, which hears when it finishes a turn.
-2. **Set up the worktree.** A new worktree has no `node_modules` or `.env.local`. Run `npm ci`, and copy `.env.local` from the main checkout (the first path in `git worktree list`). Never commit it.
+2. **Set up the worktree.** A new worktree has no `node_modules` or `.env.local`. Run `npm ci`, and copy `.env.local` from the main checkout (the first path in `git worktree list`) if it has one. Never commit it.
 3. **Build PR by PR.** The feature session runs the Agent loop above once for each PR in the issue's list, in order. Each PR:
    - starts from up-to-date main on its own branch, `feature/<issue>-<slack channel>-<part>` (for example `feature/120-course-drive-1`);
    - says `Part of #<issue>` in its description;
@@ -68,11 +70,11 @@ Each feature gets its own Slack channel, named from the brief's "Slack channel" 
    - a PR waiting for approval or with a failing check: build a later PR that doesn't depend on it;
    - nothing left that can be built: comment on the issue with what is waiting, then stop and tell the user to say `continue` once it's approved.
 5. **Finish.** When every PR in the list is merged, comment on the issue with a short summary and close it (`gh issue close <issue>`). Then clean up the worktree: `git switch --detach origin/main`, and delete each local branch from `git branch --list "feature/<issue>-*"` with `git branch -D`. GitHub deletes the remote branches when each PR merges. Finally tell the user the feature is done and this session can be archived.
-6. **Shared docs.** Feature PRs don't edit `docs/CURRENT_STATE.md` or `docs/DECISIONS.md`, because parallel features would keep conflicting there. Each feature keeps one handoff, `docs/handoffs/<YYYY-MM-DD>-<slack channel>.md`, updated with every PR. If shared state or a decision should change, say so under "Next action" in the handoff.
+6. **Shared docs.** There are no shared status or decision files, because parallel features would keep conflicting there. Each feature keeps one handoff, `docs/handoffs/<YYYY-MM-DD>-<slack channel>.md`, updated with every PR. If shared state or a decision should change, say so under "Next action" in the handoff.
 7. **Decide, don't ask.** The feature session makes design and implementation choices itself, including small scope changes the feature needs (another file, a token default, a test). Pick the option that is smaller and reversible and keeps Orbit's rules: design tokens, at least 4.5:1 text contrast in every theme, existing components, no new dependencies. Write each such decision as a comment on the issue and in the handoff, so Noah or Jake can overrule it later.
    - Ask the user only when the choice adds a dependency or outside service, costs money (including live model tests), touches something under "Needs a human" that the issue doesn't already list, or changes what the feature is for. Then ask once, with all open questions in ONE comment on the feature issue whose first line is `<!-- orbit-owner-question -->`; the `Feature channels` workflow posts it to the feature's Slack channel and mentions Noah and Jake. Keep building whatever doesn't depend on the answer.
    - Change the issue's PR list or scope sections only after the user agrees; decisions made under this step go in comments.
-8. **Live model tests.** Local testing uses demo replies (`LIVE_MODELS` off), so it costs nothing. Only when the issue's "Live model tests" section says `Allowed` (written because Noah or Jake asked for it) may the student-tester turn `LIVE_MODELS=on` in its local `.env.local`, with a synthetic account, for the checks listed there and within its message and dollar caps. It stops at whichever cap comes first, turns `LIVE_MODELS` off again, and lists every live message and its cost in its report. `npm run eval:quality` still needs its own explicit permission. This never changes Vercel, CI or production settings.
+8. **Live model tests.** Local testing uses demo replies (`LIVE_MODELS` off), so it costs nothing. Only when the issue's "Live model tests" section says `Allowed` (written because Noah or Jake asked for it) may the student-tester turn `LIVE_MODELS=on` in its local `.env.local`, with a synthetic account, for the checks listed there and within its message and dollar caps. It stops at whichever cap comes first, turns `LIVE_MODELS` off again, and lists every live message and its cost in its report. Live quality evaluations still need their own explicit permission. This never changes Vercel, CI or production settings.
 
 ## Commands
 

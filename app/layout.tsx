@@ -1,26 +1,12 @@
 import type { Metadata, Viewport } from "next";
-import { Geist, Geist_Mono, Google_Sans, Inter, Source_Serif_4 } from "next/font/google";
+import { Geist } from "next/font/google";
 import "./globals.css";
-import { APPEARANCE_BOOT_SCRIPT } from "@/lib/appearance";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
-  subsets: ["latin"],
-});
-
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
-});
-
-// Fonts for the per-provider chat themes (see [data-theme] blocks in globals.css).
-const inter = Inter({ variable: "--font-inter", subsets: ["latin"] });
-const sourceSerif = Source_Serif_4({ variable: "--font-source-serif", subsets: ["latin"] });
-const googleSans = Google_Sans({ variable: "--font-google-sans", subsets: ["latin"], adjustFontFallback: false });
+const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
 
 export const metadata: Metadata = {
   title: "Orbit AI",
-  description: "GPT, Claude, Gemini and Grok in one place for students.",
+  description: "A new Orbit is on the way.",
 };
 
 export const viewport: Viewport = {
@@ -32,14 +18,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html
-      lang="en"
-      suppressHydrationWarning // the boot script sets data-color/data-text/… before React hydrates
-      className={`${geistSans.variable} ${geistMono.variable} ${inter.variable} ${sourceSerif.variable} ${googleSans.variable} h-full antialiased`}
-    >
-      <head>
-        <script dangerouslySetInnerHTML={{ __html: APPEARANCE_BOOT_SCRIPT }} />
-      </head>
+    <html lang="en" className={`${geistSans.variable} h-full antialiased`}>
       <body className="flex min-h-full flex-col bg-surface-000 text-ink">{children}</body>
     </html>
   );
