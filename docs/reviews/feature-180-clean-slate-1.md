@@ -106,4 +106,46 @@ Not exercised by this PR, because no code for them remains: S2–S8 at runtime. 
 
 ## Rounds
 
-(none yet)
+### Round 1 — 2026-12-23 — commit `77af495` (base `87eae5e`)
+
+**Verdict: PASS** for the code. It does not replace the human review below, and items 24–26 are pending until the PR is written and opened.
+
+- **HUMAN REVIEW REQUIRED — auth and sign-up:** removes `lib/auth/`, `proxy.ts`, `app/login`, `app/signup`, `app/auth`, `app/reset`, `app/waitlist` and `app/api/waitlist`.
+- **HUMAN REVIEW REQUIRED — billing and budgets:** removes `lib/billing/`, `config/economics.ts` and the reserve/settle code.
+- **HUMAN REVIEW REQUIRED — database migrations:** removes `supabase/migrations/` from the repository. Nothing was run against a database.
+- **HUMAN REVIEW REQUIRED — agent rules and required check:** edits `AGENTS.md`, `docs/ENGINEERING_PROTOCOL.md`, `docs/code_review.md`, `.claude/agents/*`, `.claude/skills/feature/SKILL.md` and `.github/workflows/feedback-checks.yml`.
+
+**Problems:** none blocking.
+
+**To do before or when the PR opens (not code):**
+
+- Issue #180 has no comment listing the feature session's decisions yet (AGENTS.md "Features" step 7). They are only in the handoff. Post them, including the kept tab icons, which the issue doesn't name.
+- PR description: write it to item 25. The handoff's "40 tracked files" is right at `77af495`; the PR description file makes it 41.
+
+**Checklist**
+
+| Items | Result | Evidence |
+|---|---|---|
+| 1–4 | Met | `git diff` of the nine Slack files is empty; 90 Slack tests ran (9, 44, 37). The `feedback-checks.yml` diff has only the two allowed removals; the job name is unchanged. |
+| 5, 6 | Met | Config diffs read; `.env.example` has no values and no email address. |
+| 7, 8 | Met | A script compared the tokens: every one kept in the dark, light and `@theme` blocks has its BASE value. Dropped ones were for chat themes, the sidebar and Geist Mono. The logo and both icons have the same git blob as BASE. |
+| 9–11 | Met | Files read; page text and landmarks checked in the browser. |
+| 12, 13 | Met | `git ls-files`: 40 files, all allowed. Items 12 and 21 were widened for the two icons after round 0. I accept that: they are unchanged brand files and fix the tester's bug. |
+| 14 | Met | Lockfile compared entry by entry: 0 added, 299 removed, 489 kept. The only changes to kept entries are `dev: true` flags. |
+| 15 | Met | Item 15's search and a scan of every path in kept files found only places for rebuilt code (`config/`, `supabase/migrations/`), examples and `.gitignore` patterns. |
+| 16 | Met | S1–S20 compared with BASE, see below. |
+| 17, 18 | Met | Both new rules are in `AGENTS.md` and `docs/code_review.md`. The Agent loop section is unchanged. |
+| 19 | Met | Fresh clone, no `.env.local`: `npm ci`, then `npm run dev`'s command; `/` returned 200 with no terminal or console errors. |
+| 20 | Met | Chromium at 375×812 and 1280×800, light and dark: no sideways scroll or console errors, fits at 200% zoom, nothing to focus. Screenshots viewed. |
+| 21 | Met | See checks. |
+| 22, 23 | Met | Production build: 73 old addresses (every old page, route and public file, plus this list), GET and POST, all 404 with no redirect. No data code in `app` or `components`. |
+| 24 | Pending | `Offline verification` runs only once the PR is open. |
+| 25, 26 | Pending | The PR isn't written or open. The `old-orbit` tag on origin points at BASE. |
+
+**Safeguards:** S1–S20 keep their force. Protocol sections 5 and 7 are unchanged. S3 lost only file names. S13–S15 now describe what code does instead of file paths, with the same categories in all four places; "sessions", "payments", "allowances" and "wherever the code lives" make them wider. S18 keeps the separate permission without naming the removed script. The conflict over which emails may sign up (protocol 7 says exact `uwo.ca`, `AGENTS.md` says any verified email) was there before, and the handoff leaves it to Jake and Noah.
+
+**Tester's bug (tab icon hard to see on dark tabs): fixed.** The page links `/icon.png` and `/apple-icon.png`; both return 200 as PNG. Drawn at 16px and 60px on dark, black and light backgrounds, both are clear. Not checked in a real tab bar or on an iPhone. The tester did not rerun on `77af495`; this check stands in for that.
+
+**Checks run by the reviewer** in a fresh clone at `77af495`: `npm ci`, `npm run lint`, `npm run typecheck`, `npm test` (91 tests in 4 files), `npm run build` and `npm run build -- --webpack` all exit 0. The build lists `/`, `/_not-found`, `/icon.png` and `/apple-icon.png`. No live model calls.
+
+**Not verifiable here:** GitHub's check, the Vercel deployment, and whether a Supabase GitHub integration watches `supabase/` (Noah to confirm before approving).
