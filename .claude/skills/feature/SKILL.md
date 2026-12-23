@@ -21,7 +21,8 @@ If no idea was given, answer the status question below, or ask what the feature 
 
 ## 1. Understand the idea
 
-1. Read the newest handoffs in docs/handoffs/, then only the code and docs the idea touches. Check what already exists; don't plan to rebuild something that is already there.
+1. Read the newest handoffs in docs/handoffs/, then only the code and docs the idea touches. Check what already
+   exists; don't plan to rebuild something that is already there.
 2. Check open features so two don't overlap: `gh issue list --label feature --state open`. If the idea overlaps an
    open feature, say which one and ask whether to extend it instead.
 3. Don't ask clarifying questions. Choose the smaller, reversible reading that keeps Orbit's safeguards and write
@@ -51,15 +52,15 @@ The change from a student's point of view, on phone and desktop.
 Write "None" if there are none.
 
 ### Pull requests
-A checklist of small PRs, in build order. Each PR is one coherent change that can merge on its own without
-breaking main, and is short enough for Noah to read each file. Mark each one safe or risky, and name any PR it depends on:
+A checklist of small PRs, in build order. Each PR is one coherent change that can merge on its own without breaking
+main, and is short enough for Noah to read each file. Mark each one safe or risky, and name any PR it depends on:
 - [ ] PR 1: <what it does> (safe)
 - [ ] PR 2: <what it does> (risky: adds a migration) (after PR 1)
 A PR is risky if it touches anything under "Needs a human" in docs/code_review.md, wherever the code lives (auth:
-login, sign-up, sessions, email eligibility, early access or the waitlist, including their pages and the proxy that checks
-each request's session; billing: billing, payments, budgets, allowances, prices or reserve/settle code; database
-migrations; paid live provider calls). When unsure,
-mark it risky. Put risky PRs as late as the build order allows, so safe work isn't stuck behind an approval.
+login, sign-up, sessions, email eligibility, early access or the waitlist, including their pages and the proxy that
+checks each request's session; billing: billing, payments, budgets, allowances, prices or reserve/settle code;
+database migrations; paid live provider calls). When unsure, mark it risky. Put risky PRs as late as the build order
+allows, so safe work isn't stuck behind an approval.
 
 ### Done when
 Observable checks that prove the whole feature works, including failure and edge cases.

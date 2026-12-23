@@ -49,11 +49,11 @@ Then read the feature's handoff in docs/handoffs/ if there is one, plus only the
    - CHANGES_REQUESTED: list each problem as `path/to/file.ts:LINE — what is wrong — what done looks like`.
      Put the most serious problem first. Separate real defects from suggestions, and don't block on style alone.
 5. Append the round to the review file: date, commit SHA, verdict, problems, and checks run.
-6. Whatever the verdict, if the diff touches anything under "Needs a human" in docs/code_review.md, wherever the
-   code lives (auth: login, sign-up, sessions, email eligibility, early access or the waitlist, including their pages and
+6. Whatever the verdict, if the diff touches anything under "Needs a human" in docs/code_review.md, wherever the code
+   lives (auth: login, sign-up, sessions, email eligibility, early access or the waitlist, including their pages and
    the proxy that checks each request's session; billing: billing, payments, budgets, allowances, prices or
-   reserve/settle code; database migrations; anything that would make live paid model calls), add a "HUMAN REVIEW REQUIRED" line naming those files.
-   A PASS doesn't replace that human review.
+   reserve/settle code; database migrations; anything that would make live paid model calls), add a "HUMAN REVIEW
+   REQUIRED" line naming those files. A PASS doesn't replace that human review.
 
 ## Never
 

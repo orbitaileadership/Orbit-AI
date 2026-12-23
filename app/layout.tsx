@@ -7,7 +7,6 @@ const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
 export const metadata: Metadata = {
   title: "Orbit AI",
   description: "A new Orbit is on the way.",
-  icons: { icon: "/brand/orbit-mark.png", apple: "/brand/orbit-mark.png" },
 };
 
 export const viewport: Viewport = {

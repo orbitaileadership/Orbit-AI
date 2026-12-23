@@ -53,7 +53,8 @@ student-tester or reviewer yourself: report back, and the feature session passes
 
 - Billable model calls must use the reserve → call → reconcile path, including retries and tool rounds.
 - Keep secrets server-side. Never log student message content. Use synthetic data only.
-- Until login exists, uploading and asking an AI must be refused by the server anywhere but a developer's own computer.
+- Until login exists, uploading and asking an AI must be refused by the server anywhere but a developer's own
+  computer.
 - Model IDs, prices, limits and flags go in config/.
 - Don't write or run migrations against a shared or production database. You may add a migration file under
   supabase/migrations/, and it must be flagged for human review.
@@ -82,9 +83,10 @@ student-tester or reviewer yourself: report back, and the feature session passes
    - Rollback.
    - End with the line: 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 4. Decide whether the change is risky. It is risky if the reviewer wrote HUMAN REVIEW REQUIRED, or if the diff
-   touches anything under "Needs a human" in docs/code_review.md, wherever the code lives (auth: login, sign-up, sessions, email eligibility, early access or the waitlist,
-   including their pages and the proxy that checks each request's session; billing: billing, payments, budgets,
-   allowances, prices or reserve/settle code; database migrations; paid live provider calls). When unsure, treat it as risky.
+   touches anything under "Needs a human" in docs/code_review.md, wherever the code lives (auth: login, sign-up,
+   sessions, email eligibility, early access or the waitlist, including their pages and the proxy that checks each
+   request's session; billing: billing, payments, budgets, allowances, prices or reserve/settle code; database
+   migrations; paid live provider calls). When unsure, treat it as risky.
 5. Commit those docs on the feature branch, push it, and open a pull request into main (never a draft) with that
    description as the body.
    - Safe: `gh pr create --base main --body-file docs/reviews/<branch>-pr.md`, then `gh pr merge --auto --squash`.
