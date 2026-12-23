@@ -3,6 +3,7 @@ name: Slack approvals
 # Every 5 minutes: an "approve" reply from an allowed Slack account under a needs-human PR's post squash-merges
 # that PR once every required check has passed. Posts are GitHub's in #orbit-releases (nothing may be pushed after
 # the post) and the Orbit Approvals bot's requests in feature channels (pinned to one commit).
+# After each merge the script deletes the merged head branch, because GitHub's auto-delete doesn't fire for merges made with GITHUB_TOKEN.
 # See scripts/slack-approve.mjs and AGENTS.md "Agent loop" and "Features".
 # Started every 5 minutes by an external cron-job.org job that calls this workflow's dispatch API with a
 # fine-grained token (Orbit-AI only, Actions read/write). GitHub's own schedule trigger rarely fired here.
