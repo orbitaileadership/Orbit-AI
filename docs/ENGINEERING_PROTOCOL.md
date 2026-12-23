@@ -92,7 +92,7 @@ npm run build
 
 For provider changes, verify request adaptation, streaming/completion states, cross-provider history, failure and budget paths. For auth/data changes, test authorization and isolation. For user flows, test at least one realistic desktop and phone journey in staging. For response-quality work, compare measured quality, latency, and provider cost against a baseline using synthetic tasks; don't infer parity with native apps from a passing unit test.
 
-`npm run eval:quality` may make live paid API calls; run it only in an approved environment with suitable credentials and cost limits. Do not claim an end-to-end script or workflow exists unless it is actually present. Run migrations only against the explicitly approved environment and verify order, backup, and rollback implications.
+Live quality evaluations may make paid API calls; run them only with their own explicit permission, in an approved environment with suitable credentials and cost limits. Do not claim an end-to-end script or workflow exists unless it is actually present. Run migrations only against the explicitly approved environment and verify order, backup, and rollback implications.
 
 **A task is Done only if:**
 1. Its acceptance criteria are met and demonstrated.
@@ -118,11 +118,11 @@ Never describe work as deployed, released, production-ready, or fully tested unl
 
 ## 10. Source of truth and maintenance
 
-- `AGENTS.md`: technical invariants and local development conventions. Historical feature notes are in `docs/AGENT_FEATURE_REFERENCE.md`; start at `docs/PROJECT_INDEX.md` and `docs/CURRENT_STATE.md`.
-- `docs/PRODUCT_SPEC.md`: product promise and launch acceptance; confirm any outdated details with the product owner.
-- `docs/ARCHITECTURE.md`: relevant system boundaries; inspect real code if documentation is stale.
-- `docs/TASKS.md`: historical and planned work; **do not treat unchecked boxes as reliable proof of current state**.
-- `docs/RESPONSE_QUALITY.md` and `benchmarks/`: quality evaluation and regression cases when relevant.
+- `AGENTS.md`: technical invariants, local development conventions and how features are built.
+- The feature's GitHub issue: scope and acceptance; confirm any outdated details with the product owner. **Do not treat unchecked boxes as reliable proof of current state**.
+- The code: what Orbit does today; inspect it if documentation is stale.
+- `docs/handoffs/`: what each task changed, decided and left open, including shared-state and decision changes.
+- `docs/code_review.md`: what every change is checked against.
 - **This file:** cross-tool decision-making and engineering workflow; do not duplicate it in other agent instruction files.
 
 When the team changes priorities or standards, update the owning document in the same PR. Keep the always-loaded instructions short and contextual; do not force agents to read every file for a trivial change.

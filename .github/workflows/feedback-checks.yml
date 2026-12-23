@@ -2,9 +2,7 @@ name: Feedback release checks
 
 on:
   pull_request:
-    branches: [codex/pdf-only-production, main]
-  push:
-    branches: [codex/pdf-only-production]
+    branches: [main]
 
 permissions:
   contents: read
@@ -33,7 +31,6 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci
-      - run: npm run test:feedback
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test

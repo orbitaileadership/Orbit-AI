@@ -16,4 +16,4 @@
 - Next action and owner:
 - Authorization still needed:
 
-Keep this short. Link detailed evidence instead of copying logs, prompts or credentials. Update CURRENT_STATE and DECISIONS only when the task changes shared state or approved direction.
+Keep this short. Link detailed evidence instead of copying logs, prompts or credentials. If the task changes shared state or approved direction, say so under "Next action".

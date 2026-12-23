@@ -24,7 +24,7 @@ student-tester or reviewer yourself: report back, and the feature session passes
 
 - The feature issue (`gh issue view N`) is your scope. Build only the PR the feature session asked for.
 - If node_modules or .env.local is missing, run `npm ci` and copy .env.local from the main checkout (the first
-  path in `git worktree list`). Never commit .env.local.
+  path in `git worktree list`) if it has one. Never commit .env.local.
 - Keep one handoff for the whole feature (docs/handoffs/<YYYY-MM-DD>-<slack channel>.md) and update it with each PR.
 
 ## A build round
@@ -51,12 +51,13 @@ student-tester or reviewer yourself: report back, and the feature session passes
 
 ## Hard limits
 
-- Billable model calls must use the existing reserve → call → reconcile path, including retries and tool rounds.
+- Billable model calls must use the reserve → call → reconcile path, including retries and tool rounds.
 - Keep secrets server-side. Never log student message content. Use synthetic data only.
+- Until login exists, uploading and asking an AI must be refused by the server anywhere but a developer's own computer.
 - Model IDs, prices, limits and flags go in config/.
 - Don't write or run migrations against a shared or production database. You may add a migration file under
   supabase/migrations/, and it must be flagged for human review.
-- Don't run live paid model tests or npm run eval:quality, and don't turn on LIVE_MODELS yourself. Only the
+- Don't run live paid model tests or live quality evaluations, and don't turn on LIVE_MODELS yourself. Only the
   student-tester runs live tests, and only when the feature issue allows them (AGENTS.md "Features").
 - Payments stay disabled.
 - If the work touches auth, billing, migrations or paid calls, say clearly that it needs human review before
@@ -67,8 +68,8 @@ student-tester or reviewer yourself: report back, and the feature session passes
 1. Write or update the handoff in docs/handoffs/ using docs/handoffs/TEMPLATE.md. Fill in every field truthfully:
    checks actually run, what was only checked locally, database and release state (not deployed), risks,
    rollback, next action and owner, and approvals still needed.
-2. Never edit docs/CURRENT_STATE.md or docs/DECISIONS.md in feature work; write what should change under
-   "Next action" in the handoff instead.
+2. Put shared-state and decision changes under "Next action" in the handoff; don't create separate status or
+   decision files.
 3. Write the PR description to docs/reviews/<branch>-pr.md. This text gets posted to Slack, so write it for
    teammates who haven't seen the code:
    - Start with the line: Part of #N
@@ -81,8 +82,9 @@ student-tester or reviewer yourself: report back, and the feature session passes
    - Rollback.
    - End with the line: 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 4. Decide whether the change is risky. It is risky if the reviewer wrote HUMAN REVIEW REQUIRED, or if the diff
-   touches anything under "Needs a human" in docs/code_review.md (lib/auth, proxy.ts, login or signup,
-   lib/billing, config/economics.ts, supabase/migrations, paid live calls). When unsure, treat it as risky.
+   touches anything under "Needs a human" in docs/code_review.md, wherever the code lives (auth: login, sign-up, sessions, email eligibility, early access or the waitlist,
+   including their pages and the proxy that checks each request's session; billing: billing, payments, budgets,
+   allowances, prices or reserve/settle code; database migrations; paid live provider calls). When unsure, treat it as risky.
 5. Commit those docs on the feature branch, push it, and open a pull request into main (never a draft) with that
    description as the body.
    - Safe: `gh pr create --base main --body-file docs/reviews/<branch>-pr.md`, then `gh pr merge --auto --squash`.
