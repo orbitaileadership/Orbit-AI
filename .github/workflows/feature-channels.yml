@@ -3,10 +3,10 @@ name: Feature channels
 # A Slack channel per feature (AGENTS.md "Features"): created when a `feature` issue opens, gets a line for each of
 # its PRs ("Part of #N"), and is archived when the issue closes. New features are announced in #orbit-codex.
 # Risky (needs-human) feature PRs get an approval request there, pinned to the head commit and re-posted after new
-# commits; scripts/slack-approve.mjs merges on an "approve" reply from Noah or Jake.
+# commits; backbone/slack/slack-approve.mjs merges on an "approve" reply from Noah or Jake.
 # A trusted comment on a feature issue whose first line is <!-- orbit-owner-question --> is posted to the feature
 # channel with Noah and Jake mentioned (AGENTS.md "Features" step 7).
-# See scripts/feature-channels.mjs.
+# See backbone/slack/feature-channels.mjs.
 #
 # PR events use `pull_request`: GitHub blocks `pull_request_target` on public repositories by default (since
 # 2026-12-02). The script is always checked out from main and nothing from the PR is executed, but this workflow
@@ -55,7 +55,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node scripts/feature-channels.mjs
+      # The script (backbone/slack/feature-channels.mjs) is found by name: this file comes from the PR's branch but the
+      # script comes from main, so a PR that moves it still gets its approval request. Fails if it isn't found.
+      - run: |
+          script="$(git ls-files --error-unmatch '*/feature-channels.mjs')"
+          node "$script"
         env:
           # Orbit Approvals Slack app; needs chat:write, channels:manage, channels:read and channels:history.
           SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}

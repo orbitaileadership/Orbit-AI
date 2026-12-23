@@ -6,7 +6,7 @@ without approval.
 
 ## Blocking (any failure = CHANGES_REQUESTED)
 - [ ] Scope: the diff does only what the task asked; no unrelated edits, features, settings, dependencies or refactors.
-- [ ] No throwaway files committed: test harnesses, demo or mini apps, screenshot scripts, screenshots, logs or temporary configs. Only the change, its tests (`*.test.ts(x)` and fixtures they import) and the review, tester report, handoff and PR description files.
+- [ ] No throwaway files committed: test harnesses, demo or mini apps, screenshot scripts, screenshots, logs or temporary configs. Only the change and its tests (`*.test.ts(x)` and fixtures they import). The review, tester report and handoff go in the PR description, not in files.
 - [ ] Size fits the task: a copy or style change is a few lines plus focused tests. If the diff is much bigger than the change needs, list each file that doesn't belong.
 - [ ] One small step: every new or changed file is short enough for Noah to read.
 - [ ] Secrets stay server-side; no keys or tokens in client code, logs, screenshots or commits.
@@ -30,13 +30,13 @@ Any change, however small and wherever the code lives, to:
 
 ## Quality (request changes when clearly wrong)
 - Reuses existing components and infrastructure; no duplicate helpers.
-- Colours and styles come from `app/globals.css` tokens and `components/brand.tsx`.
+- Colours and styles come from `app/globals.css` tokens.
 - Model IDs, prices, limits and flags live in `config/`.
 - New behaviour has tests; loading, empty and error states are handled.
 - Text a student sees is clear and short.
 
 ## Output
-Write `docs/reviews/<branch name with / replaced by ->.md` containing:
+Write `review.md` in the temporary folder the feature session gives you (outside the repo, never committed), containing:
 1. Verdict: PASS, CHANGES_REQUESTED, or HUMAN REVIEW REQUIRED.
 2. Each problem as `file:line — what is wrong — what to change`.
 3. The check results (lint, typecheck, test, build).

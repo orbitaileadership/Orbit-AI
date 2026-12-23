@@ -1,7 +1,7 @@
 name: Daily Slack summary
 
 # Every morning: post one message to #orbit-releases listing the PRs merged to main in the last 24 hours
-# and what each one changed. Nothing is posted on days with no merges. See scripts/daily-summary.mjs.
+# and what each one changed. Nothing is posted on days with no merges. See backbone/slack/daily-summary.mjs.
 # Started at 9:00 AM America/Toronto by an external cron-job.org job that calls this workflow's dispatch API
 # (see slack-approve.yml). GitHub's own schedule trigger did not run reliably and could have posted twice.
 on:
@@ -22,7 +22,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node scripts/daily-summary.mjs
+      - run: node backbone/slack/daily-summary.mjs
         env:
           # Same Orbit Approvals Slack app as Slack approvals; needs the chat:write scope to post.
           SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}

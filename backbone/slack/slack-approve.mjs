@@ -5,7 +5,7 @@
 //
 // 1. GitHub's Slack app posts needs-human PRs to #orbit-releases. An approval counts when the PR's head commit
 //    was pushed before the Slack post and nothing was pushed or force-pushed after it.
-// 2. The Feature channels workflow (scripts/feature-channels.mjs) posts approval requests for feature PRs in
+// 2. The Feature channels workflow (backbone/slack/feature-channels.mjs) posts approval requests for feature PRs in
 //    each feature's channel, as the Orbit Approvals bot, with the PR number and exact head commit in the
 //    message metadata. An approval merges only that commit; after new commits a new request is posted.
 //

@@ -4,7 +4,7 @@ name: Slack approvals
 # that PR once every required check has passed. Posts are GitHub's in #orbit-releases (nothing may be pushed after
 # the post) and the Orbit Approvals bot's requests in feature channels (pinned to one commit).
 # After each merge the script deletes the merged head branch, because GitHub's auto-delete doesn't fire for merges made with GITHUB_TOKEN.
-# See scripts/slack-approve.mjs and AGENTS.md "Agent loop" and "Features".
+# See backbone/slack/slack-approve.mjs and AGENTS.md "Agent loop" and "Features".
 # Started every 5 minutes by an external cron-job.org job that calls this workflow's dispatch API with a
 # fine-grained token (Orbit-AI only, Actions read/write). GitHub's own schedule trigger rarely fired here.
 on:
@@ -31,7 +31,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node scripts/slack-approve.mjs
+      - run: node backbone/slack/slack-approve.mjs
         env:
           SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
           # #orbit-releases
