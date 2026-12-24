@@ -85,7 +85,7 @@ Each feature's tests are written and run in a temporary folder, and their result
 
 - `package.json`: npm's list of the packages and commands Orbit uses.
 - `package-lock.json`: the exact version of every package. npm writes it; never edit it by hand.
-- `next.config.ts`: settings for Next.js, which runs the site. Empty for now.
+- `next.config.ts`: settings for Next.js, which runs the site. It stops Next.js adding its own upgrade instructions to `AGENTS.md`.
 - `postcss.config.mjs`: turns on Tailwind, which we use for styling.
 - `tsconfig.json`: settings for TypeScript, which catches code mistakes.
 - `eslint.config.mjs`: settings for `npm run lint`.
