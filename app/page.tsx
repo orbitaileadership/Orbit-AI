@@ -1,11 +1,14 @@
 "use client";
 
 import { useState } from "react";
+import { SaveBox } from "@/app/save-box";
 import { chunkPages, type Chunk } from "@/lib/chunk";
 import { PdfReaderError, readFile } from "@/lib/read-file";
 
 export default function Home() {
   const [message, setMessage] = useState("No file chosen yet.");
+  const [fileName, setFileName] = useState("");
+  const [course, setCourse] = useState(""); // kept here so it stays when the file changes
   const [chunks, setChunks] = useState<Chunk[]>([]);
   const [busy, setBusy] = useState(false);
 
@@ -22,6 +25,7 @@ export default function Home() {
     try {
       const found = chunkPages(await readFile(file));
       if (found.length > 0) {
+        setFileName(file.name);
         setChunks(found);
         setMessage(`${file.name}: ${found.length} ${found.length === 1 ? "piece" : "pieces"}`);
       } else {
@@ -66,6 +70,8 @@ export default function Home() {
       <p className="max-w-full break-words text-ink-muted" aria-live="polite">
         {message}
       </p>
+
+      {chunks.length > 0 && <SaveBox fileName={fileName} chunks={chunks} course={course} setCourse={setCourse} />}
 
       {chunks.map(({ chunkIndex, page, content }) => (
         <section key={chunkIndex} className="w-full max-w-2xl rounded-lg bg-surface-100 p-4 text-left">

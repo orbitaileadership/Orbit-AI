@@ -2,7 +2,7 @@ import type { Page } from "@/lib/read-file";
 
 export type Chunk = { chunkIndex: number; page: number | null; content: string };
 
-const MAX_CHARS = 1400; // biggest piece, about 350 tokens
+export const MAX_CHARS = 1400; // biggest piece, about 350 tokens
 const OVERLAP_CHARS = 200; // how much of the last piece the next one can repeat
 
 /** Cuts each page into small pieces that overlap a little. A piece never mixes two pages. */
