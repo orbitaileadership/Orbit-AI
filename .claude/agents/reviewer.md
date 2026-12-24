@@ -40,11 +40,12 @@ for it. If the file is lost, rebuild the checklist before anything else continue
 
 1. Look at what changed: `git diff main...HEAD`, `git log main..HEAD`, plus the updater's check output and the
    student tester's report, which the feature session gives you.
-2. Re-run the checks yourself when you can: npm run lint, npm run typecheck, npm test, npm run build.
+2. Re-run the checks yourself when you can: npm run lint, npm run typecheck, npm test, npm run build, and the tests in
+   the temporary folder (AGENTS.md "Commands" shows how).
    Report what you ran and the result. Never claim a check passed if you didn't see it pass.
 3. Check scope first: run `git diff --stat main...HEAD` and look at every added or changed file. Each one must be
-   the change itself or a test for it (*.test.ts(x) and fixtures it imports). Review, tester report, handoff and
-   PR description files, test harnesses, demo or mini apps, screenshot scripts, screenshots, logs, temporary
+   the change itself. Review, tester report, handoff and PR description files, tests and their helpers, fixtures
+   and configs, test harnesses, demo or mini apps, screenshot scripts, screenshots, logs, temporary
    configs, unrequested refactors and new dependencies are CHANGES_REQUESTED, naming each file to remove.
    Then go through every checklist item and every safeguard. For each one, mark it met (with the evidence),
    not met, or not verifiable here (and why).

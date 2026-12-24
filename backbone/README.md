@@ -1,7 +1,8 @@
 # Orbit AI
 
 Orbit AI is a study assistant for students. It is being rebuilt from scratch, one small feature at a time.
-Today it is a single page: nobody can log in, chat or upload yet.
+Today it is a single page: a student can choose a PDF or text file and see its text. The file never leaves their
+computer. Nobody can log in, chat or save anything yet.
 
 ## Run it
 
@@ -23,15 +24,21 @@ npm test
 npm run build
 ```
 
-There are no tests right now, so `npm test` passes without running any. New features add their own.
+Tests are kept out of this repo so its folders stay easy to follow. That means `npm test` passes without running any.
+Each feature's tests are written and run in a temporary folder, and their results go in the pull request description.
+`AGENTS.md`, under "Commands", shows how to run them.
 
 ## What every file is for
 
 **The page: `app/`** (Next.js only looks for pages here)
 
-- `app/page.tsx`: the one page students see.
+- `app/page.tsx`: the one page students see, with the button to choose a file.
 - `app/layout.tsx`: wraps every page; sets the browser tab title and the font.
 - `app/globals.css`: Orbit's colours, light and dark mode, and text settings.
+
+**Code the page uses: `lib/`**
+
+- `lib/read-file.ts`: gets the text out of a PDF or text file, in the student's browser.
 
 **Behind the scenes: `backbone/`**
 
@@ -72,17 +79,18 @@ There are no tests right now, so `npm test` passes without running any. New feat
 
 ## Before you edit a Slack script
 
-These scripts can merge code into Orbit, so never edit one without its tests. They were removed to keep this folder
-small. Bring them back from Git and run them, from the main Orbit folder:
+These scripts can merge code into Orbit, so never edit one without its tests. The tests are kept out of this repo,
+but Git still has them. Run them on a copy of the scripts in a temporary folder, from the main Orbit folder:
 
 ```bash
-git restore --source=bc6b5e1 -- "scripts/*.test.mjs"
-mv scripts/*.test.mjs backbone/slack/
-npm test
+T=$(mktemp -d)
+git archive bc6b5e1 "scripts/*.test.mjs" | tar x -C "$T"
+cp backbone/slack/*.mjs "$T/scripts/"
+npx vitest run --dir "$T"
 ```
 
-All 90 tests should pass, before your edit and after it. Then delete the empty `scripts` folder, and include the tests
-in your change.
+All 90 tests should pass, before your edit and after it. Run all four lines again after your edit, so they test the new
+version. Put the results in the pull request description; don't add the tests to the repo.
 
 ## The old app
 
