@@ -1,14 +1,14 @@
 # Orbit AI — workspace instructions
 
-For Orbit engineering work, follow [docs/ENGINEERING_PROTOCOL.md](docs/ENGINEERING_PROTOCOL.md). Apply its intake, scope, validation, and reporting rules proportionally to the task.
+For Orbit engineering work, follow [backbone/rules/ENGINEERING_PROTOCOL.md](backbone/rules/ENGINEERING_PROTOCOL.md). Apply its intake, scope, validation, and reporting rules proportionally to the task.
 
 ## Start here
 
 - Repository: https://github.com/orbitaileadership/Orbit-AI.
 - Orbit is being rebuilt from scratch, starting from one page (#180). Most safeguards below describe features that don't exist yet: they apply to each feature as it is rebuilt.
-- Read only task-relevant code, documents and handoffs (`docs/handoffs/`). Do not preload the whole repository or historical transcript.
+- Read only task-relevant code, documents and merged PR descriptions (each one holds its handoff). Do not preload the whole repository or historical transcript.
 - The old app is kept under the git tag `old-orbit`. It, old checklists and feature notes are not evidence of current behavior.
-- Save decisions and task outcomes in the task's handoff, rather than relying on chat memory.
+- Save decisions and task outcomes in the PR description, rather than relying on chat memory.
 
 ## Safeguards
 
@@ -19,7 +19,7 @@ For Orbit engineering work, follow [docs/ENGINEERING_PROTOCOL.md](docs/ENGINEERI
 - No silent provider substitution or history dropping. Preserve disclosed context handling, truthful citations and explicit incomplete-response states.
 - Keep payments disabled until Jake explicitly approves complete billing rules and activation.
 - Model IDs, pricing, allowances, limits and flags belong in `config/` files, not scattered through the code. Reuse existing components and infrastructure.
-- Preserve Orbit design tokens and branding; use `app/globals.css` and `components/brand.tsx` rather than arbitrary colors.
+- Preserve Orbit design tokens and branding; use `app/globals.css` rather than arbitrary colors.
 - Follow user-approved scope, including for model routing and collaboration between models.
 - Course import and context must preserve source evidence, student review and concurrent edits.
 
@@ -32,26 +32,28 @@ For Orbit engineering work, follow [docs/ENGINEERING_PROTOCOL.md](docs/ENGINEERI
 - Get a second-model review before merging auth, context transfer, cost accounting or payment changes.
 - Implementation permission does not itself authorize shared database migrations, paid live-provider tests or messages to others. Merging to `main` (which deploys) is allowed only through the Agent loop below: safe changes auto-merge after the reviewer passes and required checks pass; `needs-human` changes wait for Noah or Jake. Use the authorization already given for the current task; do not repeatedly ask.
 - Report actual checks, limitations and the next action. Never claim deployment, live quality or launch readiness from local tests alone.
-- Before closing, save a short `docs/handoffs/` entry using `TEMPLATE.md`, and put shared-state and decision changes in it.
+- Before closing, put a short handoff in the PR description, including shared-state and decision changes.
 
 ## Agent loop
 
 Feature work runs in a Claude Code session on a `feature/...` branch using the three subagents in `.claude/agents/`. The session runs this loop itself and calls each subagent with the Agent tool; subagents can't call each other, so the session passes each one's output to the next. Round 0: **reviewer** writes the done checklist before any code.
 
+The checklist and verdict (`review.md`), the tester's report (`tester.md`) and the PR description (`pr.md`) are never committed. While working they live in one temporary folder outside the repo, and the feature session gives every subagent its exact path. They end up in the PR description. If the folder is lost, the reviewer rebuilds the checklist before work continues.
+
 1. **updater** implements the change.
 2. **student-tester** tries it with synthetic data on phone (375×812) and desktop (1280×800), including mistakes, network failures and signed-out use.
-3. **reviewer** checks the diff against [docs/code_review.md](docs/code_review.md) and writes `docs/reviews/<branch>.md` with PASS, CHANGES_REQUESTED or HUMAN REVIEW REQUIRED.
+3. **reviewer** checks the diff against [backbone/rules/code_review.md](backbone/rules/code_review.md) and writes `review.md` with PASS, CHANGES_REQUESTED or HUMAN REVIEW REQUIRED.
 4. On CHANGES_REQUESTED, go back to step 1 with the reviewer's list. Repeat until PASS.
 5. On PASS, updater runs `npm run lint`, `npm run typecheck`, `npm test` and `npm run build`. Any failure goes back to step 1.
-6. updater writes the `docs/handoffs/` entry and opens a PR from the `feature/...` branch with a detailed description (`docs/reviews/<branch>-pr.md`).
+6. updater opens a PR from the `feature/...` branch with a detailed description (`pr.md`) that includes the handoff, the checklist and verdict, and the tester's report.
 7. **Safe change:** updater turns on auto-merge (`gh pr merge --auto --squash`). GitHub merges once required checks pass, and Vercel deploys `main`.
-8. **Risky change** (reviewer wrote HUMAN REVIEW REQUIRED, or the diff touches anything under "Needs a human" in [docs/code_review.md](docs/code_review.md)): updater adds the `needs-human` label, does **not** turn on auto-merge, and stops. GitHub posts the PR to `#orbit-releases` in Slack. Noah or Jake replies `approve` from their own Slack account in that post's thread; the `Slack approvals` workflow (started every 5 minutes by an external cron-job.org timer) squash-merges it once required checks pass. An approval covers only what was posted: if commits are pushed after the Slack post, the PR must be merged by a person on GitHub.
+8. **Risky change** (reviewer wrote HUMAN REVIEW REQUIRED, or the diff touches anything under "Needs a human" in [backbone/rules/code_review.md](backbone/rules/code_review.md)): updater adds the `needs-human` label, does **not** turn on auto-merge, and stops. GitHub posts the PR to `#orbit-releases` in Slack. Noah or Jake replies `approve` from their own Slack account in that post's thread; the `Slack approvals` workflow (started every 5 minutes by an external cron-job.org timer) squash-merges it once required checks pass. An approval covers only what was posted: if commits are pushed after the Slack post, the PR must be merged by a person on GitHub.
 
 No agent approves its own PR, merges a `needs-human` PR, applies migrations to shared databases or makes paid live calls (except live model tests a feature issue allows; see "Features"). A PR that adds a migration is always `needs-human`; the migration is applied to production before that PR merges.
 
 **Every task ends at step 7 or 8.** Opening a PR is never the finish line. Even if a prompt says "open a PR" or "stop at the PR", the updater turns on auto-merge (safe) or adds `needs-human` (risky). The only exception is a prompt that explicitly says "do not merge": then the updater opens the PR without auto-merge and says so.
 
-**Scope.** Commit only what the task needs: the change, tests for it, and the review, tester report, handoff and PR description files. Test harnesses, demo or mini apps, screenshot scripts, screenshots, logs and temporary configs are built in a temporary folder outside the repo and never committed. If the task seems to need something extra (a dependency, new tooling, a refactor or another feature), the updater reports it and the session decides as in "Features" step 7.
+**Scope.** Commit only what the task needs: the change and tests for it. The review, tester report and handoff go in the PR description, not in files. Test harnesses, demo or mini apps, screenshot scripts, screenshots, logs and temporary configs are built in a temporary folder outside the repo and never committed. If the task seems to need something extra (a dependency, new tooling, a refactor or another feature), the updater reports it and the session decides as in "Features" step 7.
 
 ## Features (several at once)
 
@@ -70,8 +72,8 @@ Each feature gets its own Slack channel, named from the brief's "Slack channel" 
    - a PR waiting for approval or with a failing check: build a later PR that doesn't depend on it;
    - nothing left that can be built: comment on the issue with what is waiting, then stop and tell the user to say `continue` once it's approved.
 5. **Finish.** When every PR in the list is merged, comment on the issue with a short summary and close it (`gh issue close <issue>`). Then clean up the worktree: `git switch --detach origin/main`, and delete each local branch from `git branch --list "feature/<issue>-*"` with `git branch -D`. GitHub deletes the remote branches when each PR merges. Finally tell the user the feature is done and this session can be archived.
-6. **Shared docs.** There are no shared status or decision files, because parallel features would keep conflicting there. Each feature keeps one handoff, `docs/handoffs/<YYYY-MM-DD>-<slack channel>.md`, updated with every PR. If shared state or a decision should change, say so under "Next action" in the handoff.
-7. **Decide, don't ask.** The feature session makes design and implementation choices itself, including small scope changes the feature needs (another file, a token default, a test). Pick the option that is smaller and reversible and keeps Orbit's rules: design tokens, at least 4.5:1 text contrast in every theme, existing components, no new dependencies. Write each such decision as a comment on the issue and in the handoff, so Noah or Jake can overrule it later.
+6. **Shared docs.** There are no shared status or decision files, because parallel features would keep conflicting there. Each PR carries its own handoff in its description. If shared state or a decision should change, say so under "Next action" there.
+7. **Decide, don't ask.** The feature session makes design and implementation choices itself, including small scope changes the feature needs (another file, a token default, a test). Pick the option that is smaller and reversible and keeps Orbit's rules: design tokens, at least 4.5:1 text contrast in every theme, existing components, no new dependencies. Write each such decision as a comment on the issue and in the PR description, so Noah or Jake can overrule it later.
    - Ask the user only when the choice adds a dependency or outside service, costs money (including live model tests), touches something under "Needs a human" that the issue doesn't already list, or changes what the feature is for. Then ask once, with all open questions in ONE comment on the feature issue whose first line is `<!-- orbit-owner-question -->`; the `Feature channels` workflow posts it to the feature's Slack channel and mentions Noah and Jake. Keep building whatever doesn't depend on the answer.
    - Change the issue's PR list or scope sections only after the user agrees; decisions made under this step go in comments.
 8. **Live model tests.** Local testing uses demo replies (`LIVE_MODELS` off), so it costs nothing. Only when the issue's "Live model tests" section says `Allowed` (written because Noah or Jake asked for it) may the student-tester turn `LIVE_MODELS=on` in its local `.env.local`, with a synthetic account, for the checks listed there and within its message and dollar caps. It stops at whichever cap comes first, turns `LIVE_MODELS` off again, and lists every live message and its cost in its report. Live quality evaluations still need their own explicit permission. This never changes Vercel, CI or production settings.

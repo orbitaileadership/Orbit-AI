@@ -40,15 +40,8 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# allow the template
-!.env.example
-
-
 # live evaluation output (may contain model answers)
 /benchmarks/results/
-
-# Disposable local Supabase stack with uniquely numbered copies of legacy migrations.
-/.local-supabase/
 
 # Local feedback run state, held-out tasks, captured responses and reports.
 /.feedback-runs/

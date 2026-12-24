@@ -121,15 +121,15 @@ Never describe work as deployed, released, production-ready, or fully tested unl
 - `AGENTS.md`: technical invariants, local development conventions and how features are built.
 - The feature's GitHub issue: scope and acceptance; confirm any outdated details with the product owner. **Do not treat unchecked boxes as reliable proof of current state**.
 - The code: what Orbit does today; inspect it if documentation is stale.
-- `docs/handoffs/`: what each task changed, decided and left open, including shared-state and decision changes.
-- `docs/code_review.md`: what every change is checked against.
+- Merged PR descriptions: what each task changed, decided and left open, including shared-state and decision changes.
+- `backbone/rules/code_review.md`: what every change is checked against.
 - **This file:** cross-tool decision-making and engineering workflow; do not duplicate it in other agent instruction files.
 
 When the team changes priorities or standards, update the owning document in the same PR. Keep the always-loaded instructions short and contextual; do not force agents to read every file for a trivial change.
 
 ## 11. Tool integration
 
-**Claude Code:** Root `CLAUDE.md` imports this file with `@docs/ENGINEERING_PROTOCOL.md` (alongside `@AGENTS.md`). Feature work uses the `/feature` skill and the subagents in `.claude/` (AGENTS.md "Agent loop" and "Features").
+**Claude Code:** Root `CLAUDE.md` imports this file with `@backbone/rules/ENGINEERING_PROTOCOL.md` (alongside `@AGENTS.md`). Feature work uses the `/feature` skill and the subagents in `.claude/` (AGENTS.md "Agent loop" and "Features").
 
 **Claude Cowork:** Configure the Orbit project/folder instructions with: `When performing engineering work for Orbit AI, read and follow ENGINEERING_PROTOCOL.md from the connected Orbit repository before planning or changing code. Treat AGENTS.md as the technical constraints. If the file is inaccessible, say so instead of assuming its contents. Do not treat a planning prompt as authorization to edit code or deploy.` Give the session access to the correct local folder or project files.
 

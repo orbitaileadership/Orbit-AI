@@ -91,7 +91,7 @@ export function closedMessages(issue, channelId) {
   };
 }
 
-/** Slack message metadata type for approval requests; scripts/slack-approve.mjs reads it. */
+/** Slack message metadata type for approval requests; backbone/slack/slack-approve.mjs reads it. */
 export const APPROVAL_REQUEST = "orbit_approval_request";
 
 /** An approval request for a risky PR, pinned to its current head commit. */

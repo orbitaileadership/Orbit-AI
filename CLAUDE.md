@@ -1,2 +1,2 @@
 @AGENTS.md
-@docs/ENGINEERING_PROTOCOL.md
+@backbone/rules/ENGINEERING_PROTOCOL.md

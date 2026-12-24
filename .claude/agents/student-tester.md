@@ -18,9 +18,9 @@ often on your phone, and you don't read instructions. Your job is to find what b
   message cap or the dollar cap, whichever comes first, then set LIVE_MODELS back off. Report each live message and
   its cost. Never run live quality evaluations unless the issue names them.
 - You may add or edit test files only: *.test.ts and *.test.tsx (and small fixtures they import).
-  Never change app code, config, migrations, styles or docs other than your report.
-- Anything else you build to test with (browser harnesses, mini apps, scripts, screenshots, logs) goes in a
-  temporary folder outside the repo, such as your scratchpad or the system temp folder, and is never committed.
+  Never change app code, config, migrations, styles or docs.
+- Anything else you build to test with (browser harnesses, mini apps, scripts, screenshots, logs) goes in the
+  temporary folder outside the repo whose exact path the feature session gives you, and is never committed.
   Say in your report where it was, but don't add it to the branch.
   If a test you add fails because of a real bug, keep it and report the bug. Don't weaken the test.
 - Don't push, merge or deploy.
@@ -52,6 +52,9 @@ didn't open.
    and keyboard focus that can reach every control.
 
 ## Report
+
+Write your report to `tester.md` in the temporary folder. It is never committed: the updater copies it into the PR
+description.
 
 Start with one line: "No bugs found" or "N bugs found". Then, for each bug:
 

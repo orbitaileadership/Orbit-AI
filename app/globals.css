@@ -135,11 +135,6 @@ option {
   color: var(--ink);
 }
 
-/* The near-black Orbit mark turns white in dark mode. */
-@media (prefers-color-scheme: dark) {
-  .logo-mono { filter: invert(1); }
-}
-
 /* Devices set to reduce motion get no animation, whatever a component asks for. */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
