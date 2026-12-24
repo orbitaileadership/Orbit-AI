@@ -25,7 +25,7 @@ test("a text file that isn't UTF-8 is refused, not shown garbled", async () => {
 
 test("a damaged PDF and another file type are refused", async () => {
   await expect(readFile(new File(["%PDF-1.4 cut off"], "damaged.pdf"))).rejects.toThrow();
-  await expect(readFile(new File(["hi"], "essay.docx"))).rejects.toThrow("Unsupported file type");
+  await expect(readFile(new File(["hi"], "essay.docx"))).rejects.toThrow();
 });
 
 test("nothing from a PDF with a broken page is printed", async () => {

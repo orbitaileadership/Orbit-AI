@@ -1,33 +1,37 @@
 "use client";
 
 import { useState } from "react";
-import type { Page } from "@/lib/read-file";
+import { PdfReaderError, readFile, type Page } from "@/lib/read-file";
 
 export default function Home() {
   const [message, setMessage] = useState("No file chosen yet.");
   const [pages, setPages] = useState<Page[]>([]);
   const [busy, setBusy] = useState(false);
 
-  async function upload(file: File | undefined) {
+  async function read(file: File | undefined) {
     if (!file || busy) return;
-    setBusy(true);
     setPages([]);
-    setMessage(`Reading ${file.name}…`);
+    if (!/\.(pdf|txt)$/i.test(file.name)) {
+      setMessage("Orbit can only read PDF and text files for now.");
+      return;
+    }
 
+    setBusy(true);
+    setMessage(`Reading ${file.name}…`);
     try {
-      const form = new FormData();
-      form.append("file", file);
-      const response = await fetch("/api/upload", { method: "POST", body: form });
-      if (!response.headers.get("content-type")?.includes("application/json")) {
-        // The reply isn't from our route: the live site's host can refuse a big file itself.
-        setMessage("Not available yet.");
+      const found = await readFile(file);
+      if (found.some((page) => page.text.trim())) {
+        setPages(found);
+        setMessage(`Text from ${file.name}`);
       } else {
-        const result = await response.json();
-        if (response.ok) setPages(result.pages);
-        setMessage(response.ok ? `Text from ${file.name}` : result.error);
+        setMessage("Orbit found no text in that file. It may be a scan or empty.");
       }
-    } catch {
-      setMessage("Something went wrong. Check your connection and try again.");
+    } catch (error) {
+      setMessage(
+        error instanceof PdfReaderError
+          ? "Orbit couldn't load its PDF reader. Check your connection or update your browser, then refresh the page."
+          : "Orbit couldn't read that file. It may be damaged or locked.",
+      );
     }
     setBusy(false);
   }
@@ -52,7 +56,7 @@ export default function Home() {
             if (busy) event.preventDefault();
           }}
           onChange={(event) => {
-            upload(event.target.files?.[0]);
+            read(event.target.files?.[0]);
             event.target.value = ""; // lets you pick the same file again
           }}
         />
