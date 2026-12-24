@@ -9,6 +9,9 @@ For Orbit engineering work, follow [backbone/rules/ENGINEERING_PROTOCOL.md](back
 - Read only task-relevant code, documents and merged PR descriptions (each one holds its handoff). Do not preload the whole repository or historical transcript.
 - The old app is kept under the git tag `old-orbit`. It, old checklists and feature notes are not evidence of current behavior.
 - Save decisions and task outcomes in the PR description, rather than relying on chat memory.
+- Company context (customers, pricing, launch, evidence, risks) lives in the private Google Doc "Orbit AI — Centralized Intelligence", in the Drive folder "Company Systems & Organization". Read it before work that depends on that context, if your session can open Drive. If it can't, say so instead of guessing.
+- When a merged change alters company context (product state, a decision and its reason, a cost result, a new risk), update that doc and its Decision and Learning Log. If your session can't edit it, give the user the exact text to add in chat. Skip this for routine changes.
+- This repository is public. Never copy the doc's contents, or any non-public company fact, into code, issues or PRs.
 
 ## Safeguards
 

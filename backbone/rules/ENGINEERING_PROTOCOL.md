@@ -123,6 +123,7 @@ Never describe work as deployed, released, production-ready, or fully tested unl
 - The code: what Orbit does today; inspect it if documentation is stale.
 - Merged PR descriptions: what each task changed, decided and left open, including shared-state and decision changes.
 - `backbone/rules/code_review.md`: what every change is checked against.
+- The private Google Doc "Orbit AI — Centralized Intelligence": company context and founder decisions. It links to the sources above and does not override them on code. `AGENTS.md` "Start here" says when to read and update it.
 - **This file:** cross-tool decision-making and engineering workflow; do not duplicate it in other agent instruction files.
 
 When the team changes priorities or standards, update the owning document in the same PR. Keep the always-loaded instructions short and contextual; do not force agents to read every file for a trivial change.
