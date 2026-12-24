@@ -8,6 +8,7 @@ import { PdfReaderError, readFile } from "@/lib/read-file";
 export default function Home() {
   const [message, setMessage] = useState("No file chosen yet.");
   const [fileName, setFileName] = useState("");
+  const [course, setCourse] = useState(""); // kept here so it stays when the file changes
   const [chunks, setChunks] = useState<Chunk[]>([]);
   const [busy, setBusy] = useState(false);
 
@@ -70,7 +71,7 @@ export default function Home() {
         {message}
       </p>
 
-      {chunks.length > 0 && <SaveBox fileName={fileName} chunks={chunks} />}
+      {chunks.length > 0 && <SaveBox fileName={fileName} chunks={chunks} course={course} setCourse={setCourse} />}
 
       {chunks.map(({ chunkIndex, page, content }) => (
         <section key={chunkIndex} className="w-full max-w-2xl rounded-lg bg-surface-100 p-4 text-left">

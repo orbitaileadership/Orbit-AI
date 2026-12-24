@@ -3,9 +3,10 @@
 import { useState } from "react";
 import type { Chunk } from "@/lib/chunk";
 
+type Props = { fileName: string; chunks: Chunk[]; course: string; setCourse: (course: string) => void };
+
 /** Asks which course a file belongs to, then sends its pieces to be saved. */
-export function SaveBox({ fileName, chunks }: { fileName: string; chunks: Chunk[] }) {
-  const [course, setCourse] = useState("");
+export function SaveBox({ fileName, chunks, course, setCourse }: Props) {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
 

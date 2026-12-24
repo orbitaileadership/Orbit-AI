@@ -29,6 +29,9 @@ export async function POST(request: Request) {
   const chunks = sent.map((chunk) => ({ page: chunk?.page, content: clean(chunk?.content) }));
 
   if (!/^[A-Z]{2,10} \d{4}[A-Z]?$/.test(course)) return fail("Type a course like COMPSCI 1020.", 400);
+  if (chunks.some((chunk) => !chunk.content.trim())) {
+    return fail("Orbit can't read part of that file, so it wasn't saved.", 400);
+  }
   if (!fileName || fileName.length > 255 || !chunks.length || !chunks.every(isValid)) {
     return fail("Choose the file again, then save.", 400);
   }
@@ -67,5 +70,5 @@ function clean(text: unknown): string {
 }
 
 function isValid({ page, content }: { page?: number | null; content: string }) {
-  return content.trim() !== "" && content.length <= MAX_CHARS && (page === null || (Number.isInteger(page) && page! > 0));
+  return content.length <= MAX_CHARS && (page === null || (Number.isInteger(page) && page! > 0));
 }
