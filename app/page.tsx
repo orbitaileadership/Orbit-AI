@@ -65,7 +65,7 @@ export default function Home() {
       {pages.map(({ page, text }) => (
         <section key={page ?? 0} className="w-full max-w-2xl rounded-lg bg-surface-100 p-4 text-left">
           {page && <h2 className="font-medium">Page {page}</h2>}
-          <p className="whitespace-pre-wrap break-words text-ink-muted">{text}</p>
+          <p className="whitespace-pre-wrap break-words text-ink-muted">{text.trim() ? text : "No text on this page."}</p>
         </section>
       ))}
     </main>
