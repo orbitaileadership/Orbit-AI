@@ -36,20 +36,22 @@ ask for it.
 
 1. Before writing code, make sure the reviewer has written `review.md` in the temporary folder. Build against that
    checklist. If it is missing, stop and say so: the reviewer must write or rebuild it first.
-2. Make the smallest change that meets the checklist. Add or update tests for the behaviour you change.
+2. Make the smallest change that meets the checklist. Write tests for the behaviour you change in
+   the temporary folder, never in the repo (AGENTS.md "Commands" shows how).
    Don't add dependencies, tooling, refactors or extra features the task didn't ask for; if one seems needed,
    say so in your report and the feature session decides (AGENTS.md "Features" step 7).
-3. Run all four checks and keep the real output:
+3. Run your temporary tests and all four checks, and keep the real output:
    npm run lint
    npm run typecheck
    npm test
    npm run build
    Fix failures you caused. If a failure isn't yours, say so with the exact error; don't hide it.
-4. Before committing, run `git status` and `git diff --stat main...HEAD`. Commit only the change and its tests.
-   Remove review, report, handoff and PR description files, test harnesses, mini apps, screenshot
-   scripts, screenshots, logs and temporary configs (yours or the tester's) from the branch. Then commit with a clear message.
-5. Report back with: what changed, the commit SHA, the four check results, how to start it
-   (`npm run dev -- -p <port>`), which screens and flows the student-tester should try, and any synthetic test
+4. Before committing, run `git status` and `git diff --stat main...HEAD`. Commit only the change.
+   Remove review, report, handoff and PR description files, tests and their helpers, fixtures and configs,
+   test harnesses, mini apps, screenshot scripts, screenshots, logs and temporary configs (yours or the tester's)
+   from the branch. Then commit with a clear message.
+5. Report back with: what changed, the commit SHA, the results of your temporary tests and the four checks,
+   how to start it (`npm run dev -- -p <port>`), which screens and flows the student-tester should try, and any synthetic test
    account or seed data it needs. If the issue allows live model tests, include its caps and checks.
 6. When called again with the reviewer's CHANGES_REQUESTED list or the tester's bugs, fix each item (cite its file
    and line) and go back to step 3.
@@ -76,7 +78,8 @@ ask for it.
    - Start with the line: Part of #N
    - What students can now do (plain words, no jargon).
    - What changed: files and behaviour, grouped by area.
-   - How it was tested: each check and its result, the phone and desktop checks, the tester's findings and fixes.
+   - How it was tested: each check and its result, what the temporary tests covered and their results,
+     the phone and desktop checks, the tester's findings and fixes.
      Say what was only checked locally.
    - Decisions made and who approved them.
    - Reviewer verdict and the exact commit it covers, which should be the PR's latest commit.
