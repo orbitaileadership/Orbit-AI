@@ -1,8 +1,9 @@
 # Orbit AI
 
 Orbit AI is a study assistant for students. It is being rebuilt from scratch, one small feature at a time.
-Today it is a single page: a student can choose a PDF or text file and see its text cut into small pieces. The
-file never leaves their computer. Nobody can log in, chat or save anything yet.
+Today it is a single page: a student can choose a PDF or text file and see its text cut into small pieces. On a
+developer's own computer, those pieces can also be saved to a course. The live site refuses to save, and nobody can log in or
+chat yet.
 
 ## Run it
 
@@ -13,7 +14,13 @@ npm ci
 npm run dev
 ```
 
-Open http://localhost:3000. No keys or settings are needed yet.
+Open http://localhost:3000. Reading files needs no keys or settings. Saving to a course needs these four in a file
+called `.env.local` in the main Orbit folder. Never put that file in Git:
+
+- `NEXT_PUBLIC_SUPABASE_URL`: the address of Orbit's database.
+- `SUPABASE_SECRET_KEY`: lets Orbit's server use the database.
+- `OPENAI_API_KEY`: lets Orbit's server use OpenAI.
+- `LIVE_MODELS=on`: allows calls that cost money, up to the limit in `config/ai.ts`.
 
 Check it before sharing a change:
 
@@ -33,13 +40,21 @@ Each feature's tests are written and run in a temporary folder, and their result
 **The page: `app/`** (Next.js only looks for pages here)
 
 - `app/page.tsx`: the one page students see, with the button to choose a file.
+- `app/save-box.tsx`: the course box and the button that saves a file's pieces.
 - `app/layout.tsx`: wraps every page; sets the browser tab title and the font.
 - `app/globals.css`: Orbit's colours, light and dark mode, and text settings.
+- `app/api/save/route.ts`: runs on the server; checks what the page sent, then saves it to the course.
 
-**Code the page uses: `lib/`**
+**Code the app uses: `lib/`**
 
 - `lib/read-file.ts`: gets the text out of a PDF or text file, in the student's browser.
 - `lib/chunk.ts`: cuts that text into small overlapping pieces.
+- `lib/embed.ts`: runs on the server; pays OpenAI to turn pieces into numbers, within the spending limit.
+- `lib/supabase.ts`: runs on the server; connects to the database.
+
+**Settings: `config/`**
+
+- `config/ai.ts`: the AI spending limit, the model and its price, and the most pieces per file.
 
 **Behind the scenes: `backbone/`**
 

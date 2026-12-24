@@ -1,0 +1,51 @@
+"use client";
+
+import { useState } from "react";
+import type { Chunk } from "@/lib/chunk";
+
+/** Asks which course a file belongs to, then sends its pieces to be saved. */
+export function SaveBox({ fileName, chunks }: { fileName: string; chunks: Chunk[] }) {
+  const [course, setCourse] = useState("");
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function save(event: React.FormEvent) {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setMessage("Saving…");
+    try {
+      const response = await fetch("/api/save", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ course, fileName, chunks }),
+      });
+      const result = await response.json();
+      const pieces = result.saved === 1 ? "piece" : "pieces";
+      setMessage(response.ok ? `Saved ${result.saved} ${pieces} to ${result.course}.` : result.error);
+    } catch {
+      setMessage("Orbit couldn't tell if that saved. Check your connection and the course before trying again.");
+    }
+    setBusy(false);
+  }
+
+  return (
+    <form onSubmit={save} className="flex w-full max-w-md flex-col gap-3 text-left">
+      <label className="flex flex-col gap-1 font-medium">
+        Course
+        <input
+          value={course}
+          onChange={(event) => setCourse(event.target.value)}
+          placeholder="COMPSCI 1020"
+          required
+          className="rounded-lg border border-ink-subtle bg-surface-100 px-4 py-3 font-normal"
+        />
+      </label>
+      {/* "disabled" would drop keyboard focus, so save() ignores clicks while busy. */}
+      <button aria-disabled={busy} className="cursor-pointer rounded-lg bg-brand px-6 py-3 font-medium text-on-brand">
+        Save to course
+      </button>
+      <p className="break-words text-ink-muted" aria-live="polite">{message}</p>
+    </form>
+  );
+}
