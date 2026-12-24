@@ -1,6 +1,6 @@
 import { MAX_PIECES } from "@/config/ai";
 import { MAX_CHARS, type Chunk } from "@/lib/chunk";
-import { embed, RefusedTextError, SpendingLimitError } from "@/lib/embed";
+import { embed, RefusedTextError } from "@/lib/embed";
 import { supabase } from "@/lib/supabase";
 
 const fail = (error: string, status: number) => Response.json({ error }, { status });
@@ -37,18 +37,19 @@ export async function POST(request: Request) {
   }
   if (chunks.length > MAX_PIECES) return fail(`That file is too long. The limit is ${MAX_PIECES} pieces.`, 413);
 
+  let db: ReturnType<typeof supabase>;
   let lists: number[][];
   try {
+    db = supabase(); // first, so a missing setting stops the save before OpenAI is paid
     lists = await embed(chunks.map((chunk) => chunk.content));
   } catch (error) {
-    if (error instanceof SpendingLimitError) return fail("Orbit has reached its AI spending limit.", 402);
     if (error instanceof RefusedTextError) {
       return fail("OpenAI wouldn't accept that file. It may be too long. Nothing was added to the course.", 422);
     }
     return fail("Orbit couldn't save that file. Nothing was added to the course. Try again.", 502);
   }
 
-  const { data: version, error, status } = await supabase().rpc("save_course_file", {
+  const { data: version, error, status } = await db.rpc("save_course_file", {
     p_code: course,
     p_file: fileName,
     p_chunks: chunks.map((chunk, i) => ({ ...chunk, chunkIndex: i, embedding: JSON.stringify(lists[i]) })),

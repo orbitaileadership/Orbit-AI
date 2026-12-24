@@ -20,7 +20,7 @@ called `.env.local` in the main Orbit folder. Never put that file in Git:
 - `NEXT_PUBLIC_SUPABASE_URL`: the address of Orbit's database.
 - `SUPABASE_SECRET_KEY`: lets Orbit's server use the database.
 - `OPENAI_API_KEY`: lets Orbit's server use OpenAI.
-- `LIVE_MODELS=on`: allows calls that cost money, up to the limit in `config/ai.ts`.
+- `LIVE_MODELS=on`: allows calls that cost money. Orbit doesn't limit how much they cost.
 
 Check it before sharing a change:
 
@@ -49,12 +49,12 @@ Each feature's tests are written and run in a temporary folder, and their result
 
 - `lib/read-file.ts`: gets the text out of a PDF or text file, in the student's browser.
 - `lib/chunk.ts`: cuts that text into small overlapping pieces.
-- `lib/embed.ts`: runs on the server; pays OpenAI to turn pieces into numbers, within the spending limit.
+- `lib/embed.ts`: runs on the server; pays OpenAI to turn pieces into numbers.
 - `lib/supabase.ts`: runs on the server; connects to the database.
 
 **Settings: `config/`**
 
-- `config/ai.ts`: the AI spending limit, the model and its price, and the most pieces per file.
+- `config/ai.ts`: the AI model, how many numbers it gives for each piece, and the most pieces per file.
 
 **Behind the scenes: `backbone/`**
 
