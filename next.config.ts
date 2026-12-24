@@ -1,5 +1,6 @@
 import type { NextConfig } from "next";
 
-const nextConfig: NextConfig = {};
+// Stops `next dev` from adding its own upgrade instructions to AGENTS.md.
+const nextConfig: NextConfig = { experimental: { agentUpgrade: false } };
 
 export default nextConfig;
