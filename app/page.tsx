@@ -16,6 +16,8 @@ export default function Home() {
         <input
           type="file"
           accept=".pdf,.txt"
+          // Stops the browser refilling the file after Back, when our text has reset.
+          autoComplete="off"
           className="sr-only"
           onChange={(event) => setFile(event.target.files?.[0] ?? null)}
         />
