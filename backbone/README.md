@@ -1,8 +1,8 @@
 # Orbit AI
 
 Orbit AI is a study assistant for students. It is being rebuilt from scratch, one small feature at a time.
-Today it is a single page: a student can choose a PDF or text file and see its text. The file never leaves their
-computer. Nobody can log in, chat or save anything yet.
+Today it is a single page: a student can choose a PDF or text file and see its text cut into small pieces. The
+file never leaves their computer. Nobody can log in, chat or save anything yet.
 
 ## Run it
 
@@ -39,6 +39,7 @@ Each feature's tests are written and run in a temporary folder, and their result
 **Code the page uses: `lib/`**
 
 - `lib/read-file.ts`: gets the text out of a PDF or text file, in the student's browser.
+- `lib/chunk.ts`: cuts that text into small overlapping pieces.
 
 **Behind the scenes: `backbone/`**
 

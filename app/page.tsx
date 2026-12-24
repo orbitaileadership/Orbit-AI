@@ -1,16 +1,17 @@
 "use client";
 
 import { useState } from "react";
-import { PdfReaderError, readFile, type Page } from "@/lib/read-file";
+import { chunkPages, type Chunk } from "@/lib/chunk";
+import { PdfReaderError, readFile } from "@/lib/read-file";
 
 export default function Home() {
   const [message, setMessage] = useState("No file chosen yet.");
-  const [pages, setPages] = useState<Page[]>([]);
+  const [chunks, setChunks] = useState<Chunk[]>([]);
   const [busy, setBusy] = useState(false);
 
   async function read(file: File | undefined) {
     if (!file || busy) return;
-    setPages([]);
+    setChunks([]);
     if (!/\.(pdf|txt)$/i.test(file.name)) {
       setMessage("Orbit can only read PDF and text files for now.");
       return;
@@ -19,10 +20,10 @@ export default function Home() {
     setBusy(true);
     setMessage(`Reading ${file.name}…`);
     try {
-      const found = await readFile(file);
-      if (found.some((page) => page.text.trim())) {
-        setPages(found);
-        setMessage(`Text from ${file.name}`);
+      const found = chunkPages(await readFile(file));
+      if (found.length > 0) {
+        setChunks(found);
+        setMessage(`${file.name}: ${found.length} ${found.length === 1 ? "piece" : "pieces"}`);
       } else {
         setMessage("Orbit found no text in that file. It may be a scan or empty.");
       }
@@ -66,10 +67,13 @@ export default function Home() {
         {message}
       </p>
 
-      {pages.map(({ page, text }) => (
-        <section key={page ?? 0} className="w-full max-w-2xl rounded-lg bg-surface-100 p-4 text-left">
-          {page && <h2 className="font-medium">Page {page}</h2>}
-          <p className="whitespace-pre-wrap break-words text-ink-muted">{text.trim() ? text : "No text on this page."}</p>
+      {chunks.map(({ chunkIndex, page, content }) => (
+        <section key={chunkIndex} className="w-full max-w-2xl rounded-lg bg-surface-100 p-4 text-left">
+          <h2 className="font-medium">
+            Piece {chunkIndex + 1}
+            {page && ` · Page ${page}`}
+          </h2>
+          <p className="whitespace-pre-wrap break-words text-ink-muted">{content}</p>
         </section>
       ))}
     </main>
