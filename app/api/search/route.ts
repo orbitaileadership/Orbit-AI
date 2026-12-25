@@ -21,11 +21,9 @@ export async function POST(request: Request) {
   try {
     const db = supabase(); // first, so a missing setting stops the search before OpenAI is paid
     const [numbers] = await embed([question]);
-    const { data, error, status } = await db.rpc("search_course", {
-      p_code: course,
-      p_question: JSON.stringify(numbers),
-      p_count: TOP_PIECES,
-    });
+    const { data, error, status } = await db
+      .rpc("search_course", { p_code: course, p_question: JSON.stringify(numbers), p_count: TOP_PIECES })
+      .abortSignal(AbortSignal.timeout(10_000)); // stop waiting for a stuck database after 10 seconds
     if (error) {
       // Log only codes, never the whole error: it can quote the question.
       console.error("Couldn't search. Supabase answered", status, error.code);

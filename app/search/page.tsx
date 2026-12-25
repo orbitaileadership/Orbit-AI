@@ -26,14 +26,15 @@ export default function Search() {
         body: JSON.stringify(typed),
       });
       const result = await response.json();
-      if (!response.ok) setMessage(result.error);
+      if (!response.ok)
+        setMessage(typeof result.error === "string" ? result.error : "Orbit couldn't search. Try again.");
       else if (result.pieces.length === 0) setMessage(`Nothing is saved for ${result.course} yet.`);
       else {
         setPieces(result.pieces);
         setMessage(`Closest pieces in ${result.course}, best first:`);
       }
     } catch {
-      setMessage("Orbit couldn't search. Check your connection.");
+      setMessage("Orbit couldn't search. Check your connection and try again.");
     }
     setBusy(false);
   }
