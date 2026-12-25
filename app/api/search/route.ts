@@ -13,7 +13,8 @@ export async function POST(request: Request) {
 
   const course = typeof body?.course === "string" ? body.course.trim() : "";
   const question = typeof body?.question === "string" ? body.question.trim() : "";
-  if (!course) return fail("Type a course like COMPSCI 1020.", 400);
+  // Blank includes invisible characters.
+  if (/^[\s\p{Cc}\p{DI}\u2800]*$/u.test(course)) return fail("Type a course like COMPSCI 1020.", 400);
   if (!question) return fail("Type a question.", 400);
   if (question.length > MAX_QUESTION) return fail(`Keep the question to ${MAX_QUESTION} characters or fewer.`, 400);
 

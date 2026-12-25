@@ -17,7 +17,8 @@ export async function POST(request: Request) {
   const sent: Partial<Chunk>[] = Array.isArray(body?.chunks) ? body.chunks : [];
   const chunks = sent.map((chunk) => ({ page: chunk?.page, content: clean(chunk?.content) }));
 
-  if (!course || course.length > 50) return fail("Type a course like COMPSCI 1020.", 400);
+  // Blank includes invisible characters.
+  if (/^[\s\p{Cc}\p{DI}\u2800]*$/u.test(course) || course.length > 50) return fail("Type a course like COMPSCI 1020.", 400);
   if (chunks.some((chunk) => !chunk.content.trim())) {
     return fail("Orbit can't read part of that file, so it wasn't saved.", 400);
   }
