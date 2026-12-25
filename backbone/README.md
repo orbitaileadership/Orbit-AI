@@ -24,8 +24,8 @@ called `.env.local` in the main Orbit folder. Never put that file in Git:
 
 Saving online needs the same four settings in Vercel, plus one more:
 
-- `SAVE_PASSWORD`: the team password. Make it at least 20 random letters and numbers, because Orbit doesn't limit wrong
-  guesses. If it is missing or shorter than that, Orbit refuses every online save.
+- `SAVE_PASSWORD`: the team password. It can be any length. Orbit doesn't limit wrong guesses, so a short one is easier
+  to guess. If it is missing, Orbit refuses every online save.
 
 Add it in Vercel for Production only, so preview sites refuse to save. A changed setting works only after the site is
 deployed again. You don't need the password with `npm run dev` on your own computer.
