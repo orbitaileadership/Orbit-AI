@@ -1,5 +1,4 @@
 import { MAX_QUESTION, TOP_PIECES } from "@/config/ai";
-import { courseCode } from "@/lib/course";
 import { embed } from "@/lib/embed";
 import { whyRefused } from "@/lib/password";
 import { supabase } from "@/lib/supabase";
@@ -12,9 +11,10 @@ export async function POST(request: Request) {
   const refused = whyRefused(request, body?.password);
   if (refused) return refused;
 
-  const course = typeof body?.course === "string" ? courseCode(body.course) : null;
+  const course = typeof body?.course === "string" ? body.course.trim() : "";
   const question = typeof body?.question === "string" ? body.question.trim() : "";
-  if (!course) return fail("Type a course like COMPSCI 1020.", 400);
+  // Blank includes invisible characters.
+  if (/^[\s\p{Cc}\p{DI}\u2800]*$/u.test(course)) return fail("Type a course like COMPSCI 1020.", 400);
   if (!question) return fail("Type a question.", 400);
   if (question.length > MAX_QUESTION) return fail(`Keep the question to ${MAX_QUESTION} characters or fewer.`, 400);
 
