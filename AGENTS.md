@@ -17,7 +17,7 @@ For Orbit engineering work, follow [backbone/rules/ENGINEERING_PROTOCOL.md](back
 
 - Secrets and provider API calls stay server-side. Never expose keys or log student message content. Use synthetic test accounts and data.
 - Enforce verified-email eligibility (any email by default, school emails only with SCHOOL_EMAILS_ONLY=on; sign-up for a listed school needs that school's email), early-access/waitlist rules, ownership checks and RLS on the server.
-- Until login exists, uploading and asking an AI must work only on a developer's own computer. The server enforces this by refusing those requests everywhere else, including Vercel previews and production; hiding them in the page is not enough.
+- Until login exists, uploading and asking an AI must work only on a developer's own computer or with the team password. The server checks this and refuses those requests everywhere else, including on Vercel previews and production; hiding them in the page is not enough.
 - Every billable model call requires atomic reserve → call → reconcile, including retries and tool rounds. Preserve budget limits and failure handling.
 - No silent provider substitution or history dropping. Preserve disclosed context handling, truthful citations and explicit incomplete-response states.
 - Keep payments disabled until Jake explicitly approves complete billing rules and activation.

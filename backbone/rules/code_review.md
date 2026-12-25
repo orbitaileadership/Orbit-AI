@@ -14,7 +14,7 @@ without approval.
 - [ ] Every paid model call uses reserve → call → reconcile, including retries and tool rounds.
 - [ ] Ownership checks and RLS on every route that reads or writes user data.
 - [ ] Email eligibility and early-access rules are enforced on the server, not only in the UI.
-- [ ] Until login exists, uploading and asking an AI work only on a developer's own computer: the server refuses them everywhere else, including Vercel previews and production, and a test shows it (run from the temporary folder, result in the PR description).
+- [ ] Until login exists, uploading and asking an AI work only on a developer's own computer or with the team password: the server checks this and refuses them everywhere else, including on Vercel previews and production, and a test shows it (run from the temporary folder, result in the PR description).
 - [ ] No silent model substitution, dropped history, invented citations, or incomplete answers shown as complete.
 - [ ] Payments stay disabled.
 - [ ] `npm run lint`, `npm run typecheck`, `npm test` and `npm run build` pass (results pasted in the review).
