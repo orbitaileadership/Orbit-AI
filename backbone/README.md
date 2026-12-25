@@ -1,8 +1,8 @@
 # Orbit AI
 
 Orbit AI is a study assistant for students. It is being rebuilt from scratch, one small feature at a time.
-Today it is a single page: a student can choose a PDF or text file and see its text cut into small pieces. On a
-developer's own computer, those pieces can also be saved to a course. The live site refuses to save, and nobody can log in or
+Today it is a single page: a student can choose a PDF or text file and see its text cut into small pieces. The team can
+also save those pieces to a course, on a developer's own computer or online with the team password. Nobody can log in or
 chat yet.
 
 ## Run it
@@ -22,6 +22,14 @@ called `.env.local` in the main Orbit folder. Never put that file in Git:
 - `OPENAI_API_KEY`: lets Orbit's server use OpenAI.
 - `LIVE_MODELS=on`: allows calls that cost money. Orbit doesn't limit how much they cost.
 
+Saving online needs the same four settings in Vercel, plus one more:
+
+- `SAVE_PASSWORD`: the team password. Make it at least 20 random letters and numbers, because Orbit doesn't limit wrong
+  guesses. If it is missing or shorter than that, Orbit refuses every online save.
+
+Add it in Vercel for Production only, so preview sites refuse to save. A changed setting works only after the site is
+deployed again. You don't need the password with `npm run dev` on your own computer.
+
 Check it before sharing a change:
 
 ```bash
@@ -40,16 +48,17 @@ Each feature's tests are written and run in a temporary folder, and their result
 **The page: `app/`** (Next.js only looks for pages here)
 
 - `app/page.tsx`: the one page students see, with the button to choose a file.
-- `app/save-box.tsx`: the course box and the button that saves a file's pieces.
+- `app/save-box.tsx`: the team password box (online only), the course box and the button that saves a file's pieces.
 - `app/layout.tsx`: wraps every page; sets the browser tab title and the font.
 - `app/globals.css`: Orbit's colours, light and dark mode, and text settings.
-- `app/api/save/route.ts`: runs on the server; checks what the page sent, then saves it to the course.
+- `app/api/save/route.ts`: runs on the server; checks who is saving and what the page sent, then saves it to the course.
 
 **Code the app uses: `lib/`**
 
 - `lib/read-file.ts`: gets the text out of a PDF or text file, in the student's browser.
 - `lib/chunk.ts`: cuts that text into small overlapping pieces.
 - `lib/embed.ts`: runs on the server; pays OpenAI to turn pieces into numbers.
+- `lib/password.ts`: runs on the server; checks the team password.
 - `lib/supabase.ts`: runs on the server; connects to the database.
 
 **Settings: `config/`**

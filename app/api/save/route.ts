@@ -1,21 +1,15 @@
 import { MAX_PIECES } from "@/config/ai";
 import { MAX_CHARS, type Chunk } from "@/lib/chunk";
 import { embed, RefusedTextError } from "@/lib/embed";
+import { isTeamPassword } from "@/lib/password";
 import { supabase } from "@/lib/supabase";
 
 const fail = (error: string, status: number) => Response.json({ error }, { status });
 
 /** Saves a file's pieces to Course Memory (RAG). */
 export async function POST(request: Request) {
-  // Until login exists, this works only with `npm run dev` on your own computer.
-  if (process.env.NODE_ENV !== "development") {
-    return fail("Saving works only on a developer's computer until Orbit has login.", 403);
-  }
   if (process.env.LIVE_MODELS !== "on") {
-    return fail("Saving uses paid AI. Set LIVE_MODELS=on in .env.local to allow it.", 403);
-  }
-  if (!/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(request.headers.get("host") ?? "")) {
-    return fail("Open Orbit at localhost to save.", 403);
+    return fail("Saving uses paid AI, which is turned off. Set LIVE_MODELS=on to allow it.", 403);
   }
   // Other websites can't send JSON here, so they can't spend your money.
   if (!request.headers.get("content-type")?.startsWith("application/json")) {
@@ -23,6 +17,13 @@ export async function POST(request: Request) {
   }
 
   const body = await request.json().catch(() => null);
+
+  // Until login exists, only the team can save: with `npm run dev` on their own computer, or with the password.
+  const onOwnComputer =
+    process.env.NODE_ENV === "development" &&
+    /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(request.headers.get("host") ?? "");
+  if (!onOwnComputer && !isTeamPassword(body?.password)) return fail("That password isn't right.", 401);
+
   const course = clean(body?.course).trim().replace(/\s+/g, " ").toUpperCase();
   const fileName = clean(body?.fileName).trim();
   const sent: Partial<Chunk>[] = Array.isArray(body?.chunks) ? body.chunks : [];
