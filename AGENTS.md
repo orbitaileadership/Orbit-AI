@@ -56,6 +56,8 @@ No agent approves its own PR, merges a `needs-human` PR, applies migrations to s
 
 **Every task ends at step 7 or 8.** Opening a PR is never the finish line. Even if a prompt says "open a PR" or "stop at the PR", the updater turns on auto-merge (safe) or adds `needs-human` (risky). The only exception is a prompt that explicitly says "do not merge": then the updater opens the PR without auto-merge and says so.
 
+**Watch every PR you open, without asking.** Noah has said yes to this for all of them, so don't ask "Should I watch the PR?". Once the PR is open, call `subscribe_pr_activity` if the session has it. Fix failing checks and requested changes that are within the issue's scope. When the PR merges, tick its box and do "Features" step 5 if it was the last one. Watching never lets an agent approve or merge a `needs-human` PR.
+
 **Scope.** Commit only the change the task needs. The review, tester report, test results and handoff go in the PR description, not in files. Tests are still written and run for new behaviour, but tests, their helpers, fixtures and configs, test harnesses, demo or mini apps, screenshot scripts, screenshots, logs and temporary configs are built in a temporary folder outside the repo and never committed. If the task seems to need something extra (a dependency, new tooling, a refactor or another feature), the updater reports it and the session decides as in "Features" step 7.
 
 ## Features (several at once)
