@@ -1,5 +1,5 @@
 import { ANSWER } from "@/config/ai";
-import { readLines } from "@/lib/read-lines";
+import { readAnswer } from "@/lib/read-answer";
 
 export type Piece = { source_file: string; page: number | null; content: string; score: number };
 
@@ -34,7 +34,7 @@ export async function* answer(question: string, pieces: Piece[], stop: AbortSign
   }
 
   let wrote = false;
-  for await (const line of readLines(response.body)) {
+  for await (const line of readAnswer(response.body)) {
     if (!line.startsWith("data: ")) continue;
     const event = JSON.parse(line.slice(6));
     if (event.type === "response.output_text.delta" || event.type === "response.refusal.delta") {

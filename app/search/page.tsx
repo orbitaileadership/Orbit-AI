@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ANSWER } from "@/config/ai";
 import type { Piece } from "@/lib/answer";
-import { readLines } from "@/lib/read-lines";
+import { readAnswer } from "@/lib/read-answer";
 
 type Line = { course?: string; pieces?: Piece[]; text?: string; done?: boolean };
 
@@ -47,7 +47,7 @@ export default function Search() {
         setMessage(typeof error === "string" ? error : "Orbit couldn't search. Try again.");
         return setBusy(false);
       }
-      for await (const json of readLines(response.body)) {
+      for await (const json of readAnswer(response.body)) {
         const line: Line = JSON.parse(json);
         if (line.pieces) {
           if (line.pieces.length === 0) {
