@@ -1,6 +1,5 @@
 import { MAX_PIECES } from "@/config/ai";
 import { MAX_CHARS, type Chunk } from "@/lib/chunk";
-import { courseCode } from "@/lib/course";
 import { embed, RefusedTextError } from "@/lib/embed";
 import { whyRefused } from "@/lib/password";
 import { supabase } from "@/lib/supabase";
@@ -13,12 +12,12 @@ export async function POST(request: Request) {
   const refused = whyRefused(request, body?.password);
   if (refused) return refused;
 
-  const course = courseCode(clean(body?.course));
+  const course = clean(body?.course).trim();
   const fileName = clean(body?.fileName).trim();
   const sent: Partial<Chunk>[] = Array.isArray(body?.chunks) ? body.chunks : [];
   const chunks = sent.map((chunk) => ({ page: chunk?.page, content: clean(chunk?.content) }));
 
-  if (!course) return fail("Type a course like COMPSCI 1020.", 400);
+  if (!course || course.length > 50) return fail("Type a course like COMPSCI 1020.", 400);
   if (chunks.some((chunk) => !chunk.content.trim())) {
     return fail("Orbit can't read part of that file, so it wasn't saved.", 400);
   }

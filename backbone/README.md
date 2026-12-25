@@ -60,7 +60,6 @@ Each feature's tests are written and run in a temporary folder, and their result
 
 - `lib/read-file.ts`: gets the text out of a PDF or text file, in the student's browser.
 - `lib/chunk.ts`: cuts that text into small overlapping pieces.
-- `lib/course.ts`: tidies a typed course and checks it looks like COMPSCI 1020.
 - `lib/embed.ts`: runs on the server; pays OpenAI to turn pieces and questions into numbers.
 - `lib/password.ts`: runs on the server; checks if a save or search is allowed, including the team password.
 - `lib/supabase.ts`: runs on the server; connects to the database.
