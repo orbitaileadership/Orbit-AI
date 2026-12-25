@@ -13,6 +13,7 @@ const inputStyle = "rounded-lg border border-ink-subtle bg-surface-100 px-4 py-3
 export default function Search() {
   const [message, setMessage] = useState("");
   const [answer, setAnswer] = useState("");
+  const [incomplete, setIncomplete] = useState(false);
   const [pieces, setPieces] = useState<Piece[]>([]);
   const [busy, setBusy] = useState(false);
   const request = useRef<AbortController>(null);
@@ -27,16 +28,19 @@ export default function Search() {
     setBusy(true);
     setPieces([]);
     setAnswer("");
+    setIncomplete(false);
     setMessage("Searching…");
     request.current = new AbortController();
     let started = false;
+    let wrote = false;
     let finished = false;
     try {
       const response = await fetch("/api/search", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(typed),
-        signal: request.current.signal,
+        // Gives up on a dead connection after 150 seconds. The server can take 130: 60 + 10 to search, 60 to answer.
+        signal: AbortSignal.any([request.current.signal, AbortSignal.timeout(150_000)]),
       });
       if (!response.ok || !response.body) {
         const { error } = await response.json();
@@ -54,14 +58,20 @@ export default function Search() {
           setPieces(line.pieces);
           setMessage("Writing the answer…");
         }
-        if (line.text) setAnswer((soFar) => soFar + line.text);
+        if (line.text) {
+          wrote = true;
+          setAnswer((soFar) => soFar + line.text);
+        }
         if (line.done) finished = true;
       }
     } catch {
       // A lost connection. The message below says how far it got.
     }
     if (finished) setMessage(`Answered by ${ANSWER.name}. It can make mistakes, so check the pieces below.`);
-    else if (started) setMessage("Orbit couldn't finish the answer, so it's incomplete. Try again.");
+    else if (wrote) {
+      setIncomplete(true);
+      setMessage("Orbit couldn't finish the answer, so it's incomplete. Try again, or ask for something shorter.");
+    } else if (started) setMessage("Orbit couldn't write an answer. Try again.");
     else setMessage("Orbit couldn't search. Check your connection and try again.");
     setBusy(false);
   }
@@ -89,13 +99,15 @@ export default function Search() {
         </label>
         {/* "disabled" would drop keyboard focus, so search() ignores clicks while busy. */}
         <button aria-disabled={busy} className="cursor-pointer rounded-lg bg-brand px-6 py-3 font-medium text-on-brand">
-          Ask
+          {busy ? "Asking…" : "Ask"}
         </button>
         <p className="break-words text-ink-muted" aria-live="polite">{message}</p>
       </form>
 
       {/* Not aria-live, or a screen reader could start over at every new word. The message above says when it's done. */}
       {answer && <p className="w-full max-w-2xl whitespace-pre-wrap break-words">{answer}</p>}
+      {/* A long answer can push the message above off the screen, so this marks where the answer stopped. */}
+      {incomplete && <p className="w-full max-w-2xl font-medium text-warning">Incomplete: the answer stopped here.</p>}
 
       {pieces.map(({ source_file, page, content, score }, i) => (
         <section key={i} className="w-full max-w-2xl rounded-lg bg-surface-100 p-4">
