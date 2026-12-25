@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { SaveBox } from "@/app/save-box";
 import { chunkPages, type Chunk } from "@/lib/chunk";
@@ -67,6 +68,10 @@ export default function Home() {
           }}
         />
       </label>
+
+      <Link href="/search" className="text-brand underline">
+        Search a course
+      </Link>
 
       <p className="max-w-full break-words text-ink-muted" aria-live="polite">
         {message}

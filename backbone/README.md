@@ -1,9 +1,10 @@
 # Orbit AI
 
 Orbit AI is a study assistant for students. It is being rebuilt from scratch, one small feature at a time.
-Today it is a single page: a student can choose a PDF or text file and see its text cut into small pieces. The team can
-also save those pieces to a course, on a developer's own computer or online with the team password. Nobody can log in or
-chat yet.
+Today it has two pages. On the first, a student can choose a PDF or text file and see its text cut into small pieces,
+and the team can save those pieces to a course. On the second, the team can type a question and see the saved pieces
+of a course that match it best. Saving and searching work on a developer's own computer, or online with the team
+password. Nobody can log in or chat yet.
 
 ## Run it
 
@@ -14,21 +15,21 @@ npm ci
 npm run dev
 ```
 
-Open http://localhost:3000. Reading files needs no keys or settings. Saving to a course needs these four in a file
-called `.env.local` in the main Orbit folder. Never put that file in Git:
+Open http://localhost:3000. Reading files needs no keys or settings. Saving to a course and searching one need these
+four in a file called `.env.local` in the main Orbit folder. Never put that file in Git:
 
 - `NEXT_PUBLIC_SUPABASE_URL`: the address of Orbit's database.
 - `SUPABASE_SECRET_KEY`: lets Orbit's server use the database.
 - `OPENAI_API_KEY`: lets Orbit's server use OpenAI.
 - `LIVE_MODELS=on`: allows calls that cost money. Orbit doesn't limit how much they cost.
 
-Saving online needs the same four settings in Vercel, plus one more:
+Saving and searching online need the same four settings in Vercel, plus one more:
 
 - `SAVE_PASSWORD`: the team password. It can be any length. Orbit doesn't limit wrong guesses, so a short one is easier
-  to guess. If it is missing, Orbit refuses every online save.
+  to guess. If it is missing, Orbit refuses every online save and search.
 
-Add it in Vercel for Production only, so preview sites refuse to save. A changed setting works only after the site is
-deployed again. You don't need the password with `npm run dev` on your own computer.
+Add it in Vercel for Production only, so preview sites refuse to save or search. A changed setting works only after the
+site is deployed again. You don't need the password with `npm run dev` on your own computer.
 
 Check it before sharing a change:
 
@@ -45,25 +46,29 @@ Each feature's tests are written and run in a temporary folder, and their result
 
 ## What every file is for
 
-**The page: `app/`** (Next.js only looks for pages here)
+**The pages: `app/`** (Next.js only looks for pages here)
 
-- `app/page.tsx`: the one page students see, with the button to choose a file.
+- `app/page.tsx`: the home page, with the button to choose a file and a link to search.
 - `app/save-box.tsx`: the team password box (online only), the course box and the button that saves a file's pieces.
+- `app/search/page.tsx`: the search page; type a question and see the 5 saved pieces of a course that match it best.
 - `app/layout.tsx`: wraps every page; sets the browser tab title and the font.
 - `app/globals.css`: Orbit's colours, light and dark mode, and text settings.
 - `app/api/save/route.ts`: runs on the server; checks who is saving and what the page sent, then saves it to the course.
+- `app/api/search/route.ts`: runs on the server; checks who is searching, then finds the pieces closest to the question.
 
 **Code the app uses: `lib/`**
 
 - `lib/read-file.ts`: gets the text out of a PDF or text file, in the student's browser.
 - `lib/chunk.ts`: cuts that text into small overlapping pieces.
-- `lib/embed.ts`: runs on the server; pays OpenAI to turn pieces into numbers.
-- `lib/password.ts`: runs on the server; checks the team password.
+- `lib/course.ts`: tidies a typed course and checks it looks like COMPSCI 1020.
+- `lib/embed.ts`: runs on the server; pays OpenAI to turn pieces and questions into numbers.
+- `lib/password.ts`: runs on the server; checks if a save or search is allowed, including the team password.
 - `lib/supabase.ts`: runs on the server; connects to the database.
 
 **Settings: `config/`**
 
-- `config/ai.ts`: the AI model, how many numbers it gives for each piece, and the most pieces per file.
+- `config/ai.ts`: the AI model, how many numbers it gives for each piece, the most pieces per file, how many
+  pieces a search finds, and the longest question.
 
 **Behind the scenes: `backbone/`**
 

@@ -1,35 +1,24 @@
 import { MAX_PIECES } from "@/config/ai";
 import { MAX_CHARS, type Chunk } from "@/lib/chunk";
+import { courseCode } from "@/lib/course";
 import { embed, RefusedTextError } from "@/lib/embed";
-import { isTeamPassword } from "@/lib/password";
+import { whyRefused } from "@/lib/password";
 import { supabase } from "@/lib/supabase";
 
 const fail = (error: string, status: number) => Response.json({ error }, { status });
 
 /** Saves a file's pieces to Course Memory (RAG). */
 export async function POST(request: Request) {
-  if (process.env.LIVE_MODELS !== "on") {
-    return fail("Saving uses paid AI, which is turned off. Set LIVE_MODELS=on to allow it.", 403);
-  }
-  // Other websites can't send JSON here, so they can't spend your money.
-  if (!request.headers.get("content-type")?.startsWith("application/json")) {
-    return fail("Send JSON.", 415);
-  }
-
   const body = await request.json().catch(() => null);
+  const refused = whyRefused(request, body?.password);
+  if (refused) return refused;
 
-  // Until login exists, only the team can save: with `npm run dev` on their own computer, or with the password.
-  const onOwnComputer =
-    process.env.NODE_ENV === "development" &&
-    /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(request.headers.get("host") ?? "");
-  if (!onOwnComputer && !isTeamPassword(body?.password)) return fail("That password isn't right.", 401);
-
-  const course = clean(body?.course).trim().replace(/\s+/g, " ").toUpperCase();
+  const course = courseCode(clean(body?.course));
   const fileName = clean(body?.fileName).trim();
   const sent: Partial<Chunk>[] = Array.isArray(body?.chunks) ? body.chunks : [];
   const chunks = sent.map((chunk) => ({ page: chunk?.page, content: clean(chunk?.content) }));
 
-  if (!/^[A-Z]{2,10} \d{4}[A-Z]?$/.test(course)) return fail("Type a course like COMPSCI 1020.", 400);
+  if (!course) return fail("Type a course like COMPSCI 1020.", 400);
   if (chunks.some((chunk) => !chunk.content.trim())) {
     return fail("Orbit can't read part of that file, so it wasn't saved.", 400);
   }
