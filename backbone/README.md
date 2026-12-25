@@ -70,7 +70,7 @@ Each feature's tests are written and run in a temporary folder, and their result
 - `daily-summary.yml`: runs the daily summary script.
 - `feature-channels.yml`: runs the feature channels script.
 - `slack-approve.yml`: runs the approval script.
-- `feedback-checks.yml`: runs the checks above on every pull request (shown as "Offline verification").
+- `code-checks.yml`: runs the checks above on every pull request (shown as "Offline verification").
 
 **Claude Code's instructions** (Claude Code only looks for them here)
 
