@@ -1,0 +1,5 @@
+{
+  "functions": {
+    "app/api/search/route.ts": { "supportsCancellation": true }
+  }
+}
