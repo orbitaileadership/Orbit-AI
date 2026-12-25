@@ -7,3 +7,6 @@ export const MAX_PIECES = 500;
 /** How many pieces a search finds to use for the student's prompt, and the longest question it accepts, in characters (since OpenAI charges by length of a prompt). */
 export const TOP_PIECES = 5;
 export const MAX_QUESTION = 1000;
+
+/** The AI that writes answers, and the longest answer it can write (800 tokens is about 600 words). Longer answers cost more. */
+export const ANSWER = { name: "GPT-6 Luna", model: "gpt-6-luna", effort: "none", maxTokens: 800 };

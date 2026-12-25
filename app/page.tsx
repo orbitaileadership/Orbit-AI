@@ -70,7 +70,7 @@ export default function Home() {
       </label>
 
       <Link href="/search" className="text-brand underline">
-        Search a course
+        Ask a course
       </Link>
 
       <p className="max-w-full break-words text-ink-muted" aria-live="polite">
