@@ -28,7 +28,7 @@ for it. If the file is lost, rebuild the checklist before anything else continue
    - Safeguards that apply, taken from AGENTS.md: server-side secrets, no student message content in logs,
      ownership and RLS checks, reserve → call → reconcile for billable calls, no silent model substitution,
      truthful citations, payments disabled, config values kept in config/, and uploading and asking an AI
-     refused by the server anywhere but a developer's own computer until login exists.
+     refused by the server anywhere but a developer's own computer or with the team password, until login exists.
    - Human review needed: list every part that touches auth or sign-up, billing or budgets, database migrations,
      or live paid model tests. Mark each one "HUMAN REVIEW REQUIRED".
    - Rounds: an empty log you will append to.

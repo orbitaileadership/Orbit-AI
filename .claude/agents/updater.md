@@ -61,7 +61,7 @@ ask for it.
 - Billable model calls must use the reserve → call → reconcile path, including retries and tool rounds.
 - Keep secrets server-side. Never log student message content. Use synthetic data only.
 - Until login exists, uploading and asking an AI must be refused by the server anywhere but a developer's own
-  computer.
+  computer or with the team password.
 - Model IDs, prices, limits and flags go in config/.
 - Don't write or run migrations against a shared or production database. You may add a migration file under
   supabase/migrations/, and it must be flagged for human review.
