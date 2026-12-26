@@ -63,7 +63,7 @@ Each feature's tests are written and run in a temporary folder, and their result
 - `lib/chunk.ts`: cuts that text into small overlapping pieces.
 - `lib/embed.ts`: runs on the server; pays OpenAI to turn pieces and questions into numbers.
 - `lib/answer.ts`: runs on the server; pays OpenAI to write an answer from the pieces.
-- `lib/read-lines.ts`: reads a reply line by line as it arrives, on the server and in the browser.
+- `lib/read-answer.ts`: reads the AI's answer line by line as it arrives, on the server and in the browser.
 - `lib/password.ts`: runs on the server; checks if a save or question is allowed, including the team password.
 - `lib/supabase.ts`: runs on the server; connects to the database.
 
